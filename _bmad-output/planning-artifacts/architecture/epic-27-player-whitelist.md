@@ -141,7 +141,7 @@ Findings:
 
 **Decision:**
 
-1. **Ban.** `POST /players/bans` takes `name`, an optional `reason` (up to 200 characters, one line: control characters are refused with 422) and optional `days` (1 to 3650). The game requires a reason, so without one the manager sends `No reason given`. With `days` it sends `/ban <name> <days> day <reason>`; without, the ban is permanent: `/ban <name> 1000 year <reason>`, matching `/hardban`'s 1000 years while keeping the reason (Story 27.4 confirms `1000 year` on a container before relying on it; if refused, `/hardban` without the reason). Banning a banned player replaces its until date and reason, and answers `changed: true`. *(Revised in Story 27.1 from the recorded syntax.)*
+1. **Ban.** `POST /players/bans` takes `name`, an optional `reason` (up to 200 characters, one line: control characters are refused with 422) and optional `days` (1 to 3650). The game requires a reason, so without one the manager sends `No reason given`. With `days` it sends `/ban <name> <days> day <reason>`; without, the ban is permanent: `/ban <name> 1000 year <reason>`, matching `/hardban`'s 1000 years while keeping the reason (confirmed in Story 27.4 on 1.22.7: `Player is now banned until 11/29/3026 20:18:27`). Banning a banned player replaces its until date and reason, and answers `changed: true`. *(Revised in Story 27.1 from the recorded syntax.)*
 2. **Unban.** `DELETE /players/bans/{name}` sends `/unban <name>`.
 3. **Kick.** A ban of a player who is online disconnects them (the game does this). There is no separate kick.
 4. **Not covered.** IP bans and the game's anti-abuse temporary bans are shown if they appear in the file, and unbanned the same way; the manager does not create them.
