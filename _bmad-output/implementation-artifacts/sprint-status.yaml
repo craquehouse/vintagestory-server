@@ -285,7 +285,7 @@ development_status:
   28-5-mods-from-github-and-forgejo-releases-get-updates: done
   27-1-the-manager-reads-the-games-replies-to-player-commands: done
   27-2-the-whitelist-can-be-read-and-changed-through-the-api: done
-  27-3-the-whitelist-mode-can-be-read-and-set: in-progress
+  27-3-the-whitelist-mode-can-be-read-and-set: done
   27-4-bans-can-be-read-and-changed-through-the-api: review
   27-5-the-api-lists-the-players-who-have-joined: backlog
   27-6-the-players-page-manages-the-whitelist: backlog
