@@ -289,7 +289,7 @@ development_status:
   27-4-bans-can-be-read-and-changed-through-the-api: done
   27-5-the-api-lists-the-players-who-have-joined: done
   27-6-the-players-page-manages-the-whitelist: done
-  27-7-the-players-page-manages-bans: backlog
+  27-7-the-players-page-manages-bans: review
 # RETRO ACTION ITEMS
 # Action items from retrospectives are now tracked in beads with the RETRO label.
 # Run: bd list --label RETRO --status open
