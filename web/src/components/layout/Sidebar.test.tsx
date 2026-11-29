@@ -130,7 +130,7 @@ describe('Sidebar', () => {
 
       // Sub-items container should be collapsed (hidden)
       const container = screen.getByTestId('sub-items-container');
-      expect(container).toHaveClass('max-h-0', 'opacity-0');
+      expect(container).toHaveClass('grid-rows-[0fr]', 'opacity-0');
     });
 
     it('expands Game Server sub-items when toggle clicked again', async () => {
@@ -145,7 +145,7 @@ describe('Sidebar', () => {
       await user.click(gameServerToggle);
 
       const container = screen.getByTestId('sub-items-container');
-      expect(container).toHaveClass('max-h-40', 'opacity-100');
+      expect(container).toHaveClass('grid-rows-[1fr]', 'opacity-100');
     });
 
     it('shows correct sub-item links', () => {

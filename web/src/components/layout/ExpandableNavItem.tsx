@@ -166,46 +166,50 @@ export function ExpandableNavItem({
         </Tooltip>
 
         {/* Sub-items expanded below (icons only with tooltips) */}
+        {/* The open height is the items' own: a grid row from 0fr to 1fr animates without a
+            fixed maximum, which cut off a fifth item (Story 27.6 added Players) */}
         <div
           className={cn(
-            'overflow-hidden transition-all duration-200 ease-in-out space-y-1',
-            isOpen ? 'max-h-40 opacity-100' : 'max-h-0 opacity-0'
+            'grid transition-all duration-200 ease-in-out',
+            isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
           )}
           data-testid="collapsed-sub-items-container"
         >
-          {subItems.map((item) => (
-            <Tooltip key={item.to}>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  asChild
-                  className="relative w-full justify-center"
-                >
-                  <NavLink
-                    to={item.to}
-                    className={({ isActive }) =>
-                      cn(
-                        'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-                        isActive && 'bg-sidebar-accent text-sidebar-primary'
-                      )
-                    }
+          <div className="min-h-0 space-y-1 overflow-hidden">
+            {subItems.map((item) => (
+              <Tooltip key={item.to}>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    asChild
+                    className="relative w-full justify-center"
                   >
-                    <item.icon className="h-4 w-4 shrink-0" />
-                    {(item.badge ?? 0) > 0 && (
-                      <>
-                        <CountDot testId={`nav-badge-${item.label}`} />
-                        <span className="sr-only">{`${item.label}, ${badgeText(item)}`}</span>
-                      </>
-                    )}
-                  </NavLink>
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="right">
-                {(item.badge ?? 0) > 0 ? `${item.label} (${item.badge})` : item.label}
-              </TooltipContent>
-            </Tooltip>
-          ))}
+                    <NavLink
+                      to={item.to}
+                      className={({ isActive }) =>
+                        cn(
+                          'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+                          isActive && 'bg-sidebar-accent text-sidebar-primary'
+                        )
+                      }
+                    >
+                      <item.icon className="h-4 w-4 shrink-0" />
+                      {(item.badge ?? 0) > 0 && (
+                        <>
+                          <CountDot testId={`nav-badge-${item.label}`} />
+                          <span className="sr-only">{`${item.label}, ${badgeText(item)}`}</span>
+                        </>
+                      )}
+                    </NavLink>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="right">
+                  {(item.badge ?? 0) > 0 ? `${item.label} (${item.badge})` : item.label}
+                </TooltipContent>
+              </Tooltip>
+            ))}
+          </div>
         </div>
       </div>
     );
@@ -250,12 +254,12 @@ export function ExpandableNavItem({
       {/* Sub-items with smooth animation */}
       <div
         className={cn(
-          'overflow-hidden transition-all duration-200 ease-in-out',
-          isOpen ? 'max-h-40 opacity-100' : 'max-h-0 opacity-0'
+          'grid transition-all duration-200 ease-in-out',
+          isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
         )}
         data-testid="sub-items-container"
       >
-        <div className="ml-4 space-y-1 border-l border-sidebar-border pl-2">
+        <div className="ml-4 min-h-0 space-y-1 overflow-hidden border-l border-sidebar-border pl-2">
           {subItems.map((item) => (
             <Button
               key={item.to}
