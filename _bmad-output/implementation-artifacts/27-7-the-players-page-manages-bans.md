@@ -1,6 +1,6 @@
 # Story 27.7: The Players Page Manages Bans
 
-Status: review
+Status: done
 
 <!-- Implements FR381, FR382 (bans part), Epic 27 ADR-9 decision 3. Bead: VSS-msrt.5 (UI-107), closes with this story after merge. Branch story/27-7-the-players-page-manages-bans from story/27-6; the PR targets main after 27.6 merges. Web only. -->
 
