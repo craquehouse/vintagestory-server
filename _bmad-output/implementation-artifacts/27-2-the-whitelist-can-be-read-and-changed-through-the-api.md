@@ -56,7 +56,7 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 ### Debug Log References
 
-- `just check` (2026-11-29): exit 0; API 4471 passed, web 4001 passed; Pyright 0/0; lints green.
+- `just check` (2026-11-29, after the review fixes): exit 0; API 4488 passed, web 4001 passed; Pyright 0/0; lints green.
 
 ### Implementation decisions
 
@@ -68,6 +68,8 @@ Claude Opus 5.5 (claude-opus-5-5).
 - Logs carry the action and outcome only (`player_command_done`, `player_command_no_reply`, `player_command_refused`, `player_file_invalid`); a test checks neither the name nor the UID appears.
 
 ### Completion Notes List
+
+- Throwaway container `vss-272-whitelist` (image built from this branch, the dev stack's 1.22.7 install copied into a fresh data dir, 2026-11-29; removed with its image afterwards): a change while stopped answered 409; once ready, add (entry after about 1.4 s, the file wait), add again (`changed: false`), Monitor read and 403 on change, unknown name 404, bad name 422, remove and remove again, and a remove and an add at once all answered as expected. After the access log fix the container log held no player name (`DELETE /api/v1alpha1/players/whitelist/<name>`).
 
 ### Review
 
