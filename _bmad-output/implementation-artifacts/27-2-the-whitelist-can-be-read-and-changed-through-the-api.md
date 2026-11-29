@@ -1,6 +1,6 @@
 # Story 27.2: The Whitelist Can Be Read and Changed Through the API
 
-Status: in-progress
+Status: done
 
 <!-- Implements FR367 to FR372 and FR379 (whitelist part), Epic 27 ADR-3, ADR-4, ADR-5. Bead: VSS-2n2 (API-021), which also covers Story 27.6 and closes after it. Branch story/27-2-the-whitelist-can-be-read-and-changed-through-the-api from main; the PR targets main. API only. -->
 
