@@ -510,7 +510,7 @@ Filters can include: `name`, `type`, `class`, `alive`, `range`, and position fil
 **Whitelist:**
 - `/serverconfig WhitelistMode [default|off|on]` - Control whitelist mode
   - `default` - On for dedicated, off for LAN servers
-  - Can also use `0|1|2` (default/off/on)
+  - Only the words are accepted; `0|1|2` is refused ("Invalid word, not in word range [on, off, default]", 1.22.7). The file stores `0|1|2` (default/off/on)
 
 **Performance:**
 - `/serverconfig tickrate [10-100]` - Set server tick rate (higher = more responsive)

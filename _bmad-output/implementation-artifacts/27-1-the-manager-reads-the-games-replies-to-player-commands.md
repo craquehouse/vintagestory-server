@@ -31,15 +31,15 @@ so that **the whitelist and ban stories answer from what the game said**.
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: Record the game's replies (AC: 1). No code; findings only.
-  - [ ] 1.1: Throwaway container `vss-271-players` from the current image, game 1.22.7, with internet; a fresh data dir (never the dev stack's)
-  - [ ] 1.2: Run each command of ADR-2 decision 1 from the console (`POST` to the console route or the WebSocket) and copy the exact lines, with their tags. Use real player names you control for the "offline, has joined" and "never joined" cases; use a name that does not exist (e.g. a random 16-character one) for "unknown"
-  - [ ] 1.3: Block the auth server for the container (e.g. `--add-host auth3.vintagestory.at:127.0.0.1` on a second run) and record the add and ban replies
-  - [ ] 1.4: After each change, check when `playerswhitelisted.json` and `playersbanned.json` change on disk (at once, at the next autosave, or at `/stop`); record a ban entry's fields; check whether `/whitelist on|off` changes `WhitelistMode` in `serverconfig.json`
-  - [ ] 1.5: Record the accepted `/ban` duration syntax and whether a permanent ban needs `/hardban`
-  - [ ] 1.6: Write the findings into ADR-2 ("Recorded on 1.22.7 …") and, where they change a decision, the affected ADR (ADR-4 decision 3, ADR-7 decision 1). If a reply needed by 27.2 or 27.4 does not exist, stop and ask Matt
-  - [ ] 1.7: Remove the container and its image (docker-test-cleanup memory)
-  - [ ] 1.8: Commit `docs(story-27.1/task-1): record the game's replies to player commands`
+- [x] Task 1: Record the game's replies (AC: 1). No code; findings only.
+  - [x] 1.1: Throwaway container `vss-271-players` from the current image, game 1.22.7, with internet; a fresh data dir (never the dev stack's)
+  - [x] 1.2: Run each command of ADR-2 decision 1 from the console (`POST` to the console route or the WebSocket) and copy the exact lines, with their tags. Use real player names you control for the "offline, has joined" and "never joined" cases; use a name that does not exist (e.g. a random 16-character one) for "unknown"
+  - [x] 1.3: Block the auth server for the container (e.g. `--add-host auth3.vintagestory.at:127.0.0.1` on a second run) and record the add and ban replies
+  - [x] 1.4: After each change, check when `playerswhitelisted.json` and `playersbanned.json` change on disk (at once, at the next autosave, or at `/stop`); record a ban entry's fields; check whether `/whitelist on|off` changes `WhitelistMode` in `serverconfig.json`
+  - [x] 1.5: Record the accepted `/ban` duration syntax and whether a permanent ban needs `/hardban`
+  - [x] 1.6: Write the findings into ADR-2 ("Recorded on 1.22.7 …") and, where they change a decision, the affected ADR (ADR-4 decision 3, ADR-7 decision 1). If a reply needed by 27.2 or 27.4 does not exist, stop and ask Matt
+  - [x] 1.7: Remove the container and its image (docker-test-cleanup memory)
+  - [x] 1.8: Commit `docs(story-27.1/task-1): record the game's replies to player commands`
 
 - [ ] Task 2: The shared watcher (AC: 2, 3)
   - [ ] 2.1: `services/console_replies.py`: `ConsoleReplyWatcher` with `observe(line)`, `reset()` and `async expect(patterns, timeout, send)` that registers the waiter, calls `send`, and returns the matching pattern and `re.Match` or `None` (not sent, timed out, or the process ended)

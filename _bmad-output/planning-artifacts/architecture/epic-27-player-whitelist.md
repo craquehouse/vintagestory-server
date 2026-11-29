@@ -62,6 +62,36 @@ The maintainer named the scope on 2026-11-29 (four answers): the list is read at
 2. It also records when the game writes `playerswhitelisted.json` and `playersbanned.json` after a change (at once, at the next save, or at stop), the field names of a ban entry, and whether `/whitelist on|off` changes `WhitelistMode` in `serverconfig.json`.
 3. If a file is written late, ADR-4 decision 3 applies. If a reply cannot be told apart from another command's, the lock of ADR-1 decision 3 covers it; if a needed reply does not exist at all, the story stops and asks.
 
+**Recorded on 1.22.7** (Story 27.1 Task 1, throwaway container `vss-271-players` with the dev stack's install copied in and a fresh data dir, 2026-11-29; a second run with `auth3.vintagestory.at` mapped to 127.0.0.1). Every reply is one line tagged `[Server Notification]` after the timestamp (`29.11.2026 18:48:50 [Server Notification] …`), printed after the echo `Handling Console Command <command>`. A lookup through the auth server first prints `[Server Debug] Response from auth server: {…}` lines (they hold the UID); a name the server already knows is resolved locally without them.
+
+| Command | Reply |
+|---|---|
+| `/whitelist add <name>` | `Player is now whitelisted until 11/29/2076 18:48:50` (50 years, server local time) |
+| the same, already listed | `Player is already whitelisted` |
+| `/whitelist add <name> <reason>` | the same replies; the reason is ignored by the replies |
+| `/whitelist remove <name>` | `Player is now removed from the whitelist`; not listed: `Player is not whitelisted` |
+| add or remove, unknown name | `Error in argument 1 (player): No player with name or uid '<name>' exists` |
+| `/player <name> whitelist` | `Player is currently whitelisted` / `not whitelisted` |
+| `/whitelist on`, `/whitelist off` | `Whitelist now enabled` / `Whitelist now disabled`; again: `Whitelist was already enabled` / `disabled`. They set `WhitelistMode` in `serverconfig.json` to `2` / `1` |
+| `/ban <name> <n> <unit> <reason>` | `Player is now banned until 12/01/2026 18:50:29`; the same for a player already banned, whose until date and reason are replaced. Units: `minute`, `hour`, `day`, `week`, `year`, singular only (`3 years` and `3d` fail) |
+| `/ban` errors | `Argument 1 (player name) is missing`, `Argument 2 (duration) is missing`, `Argument 3 (reason) is missing` (a reason is required), `Error in argument 2 (duration): Invalid time unit. Valid units: minute, hour, day, week, year. Syntax: /ban playername timespan (hour\|day\|week\|year) reason`, `Error in argument 2 (duration): Invalid timespan. …` |
+| ban or unban, unknown name | `Error in argument 1 (player name): No player with name or uid '<name>' exists` |
+| `/hardban <name>` | `Player is now banned until 11/29/3026 18:50:09` (1000 years), reason `hard ban` |
+| `/unban <name>` | `Player is now unbanned`; not banned: `Player was not banned` |
+| `/list banned` | `List of Banned Users:` then one line per ban, `craquehead until 12/06/2026 18:50:32. Reason: updated reason` |
+| `/serverconfig whitelistmode` | `Current WhitelistMode is Default` (`Off`, `On`) |
+| `/serverconfig whitelistmode off\|on\|default` | `WhitelistMode set to Off` (`On`, `Default`); the file is `1`, `2`, `0` |
+| `/serverconfig whitelistmode bogus` or `1` | `Error in argument 1 (Whitelist mode): Invalid word, not in word range [on, off, default]`: numbers are refused (`agentdocs/server-commands.md:513` was wrong) |
+
+Findings:
+
+- **Files.** Both lists are written about a second after the reply (whitelist reply 18:49:19, file 18:49:20.47; ban 18:50:09, file 18:50:10.25), not at stop. ADR-4 decision 3 is changed accordingly.
+- **Entries.** A ban entry has the whitelist's fields: `PlayerUID`, `PlayerName`, `UntilDate`, `Reason`, `IssuedByPlayerName` (`Console Admin` for a ban, `Console` for a whitelist add). `PlayerName` keeps the case as typed (`CraqueHead`); the game matches players by UID, so a name in another case finds the same entry.
+- **Known players.** Whitelisting or banning a player who never joined adds them to `playerdata.json` with `FirstJoinDate` and `LastJoinDate` null (ADR-8 is changed accordingly).
+- **Auth server unreachable.** A name already in `playerdata.json` still works; any other name gets the same "No player with name or uid" error as a name that does not exist, at once. The two cannot be told apart.
+- **Timing.** With the auth server reachable, every reply came within one second.
+- **Not run.** Cases with a player online (no game client was available): whether a ban disconnects them, and whether an online player resolves without the auth server. ADR-7 decision 3 stays as read from the game's strings.
+
 ## ADR-3: Read the Files, Change Through the Game
 
 **Status:** Accepted (Matt, 2026-11-29, answer 1: read anytime, change only while running)
@@ -79,8 +109,8 @@ The maintainer named the scope on 2026-11-29 (four answers): the list is read at
 **Decision:**
 
 1. **Names.** A name must match the game's rule `^(\w|-){1,16}$` (ASCII word characters); anything else is 422 `PLAYER_NAME_INVALID` before a command is formed. This also keeps a request from adding a second command to the line.
-2. **Replies to answers.** Done (`now whitelisted`, `now removed`, banned, unbanned) answers 200 with the entry as the file next shows it, or the name alone when the file has not caught up. Already in that state (`already whitelisted`, `not whitelisted`, `was not banned`) answers 200 with `changed: false`. An unknown name answers 404 `PLAYER_NOT_FOUND`. No reply in time answers 502 `PLAYER_COMMAND_FAILED`.
-3. **A file written late.** If ADR-2 finds the game writes the file later than the reply, the service keeps the changes it made since the file was last read (a short overlay, cleared when the file changes or the game stops), so a list read just after a change shows it. If the file is written at once, there is no overlay.
+2. **Replies to answers.** Done (`now whitelisted`, `now removed`, banned, unbanned) answers 200 with the entry as the file next shows it, or the name alone when the file has not caught up. Already in that state (`already whitelisted`, `not whitelisted`, `was not banned`) answers 200 with `changed: false`. An unknown name (`No player with name or uid`) answers 404 `PLAYER_NOT_FOUND`, saying the game found no such player here or through the Vintage Story auth server, since an unreachable auth server gives the same reply (ADR-2 findings). No reply in time answers 502 `PLAYER_COMMAND_FAILED`.
+3. **A file written late.** The game writes the file about a second after its reply (ADR-2 findings). After a reply that changed something, the service waits up to 3 seconds for the file's modification time to change, then answers with the entry read from it; if the file has not changed by then, it answers with the name alone. A list read later reads the file as usual. No overlay is kept. *(Revised in Story 27.1 from the findings; it replaces an overlay of recent changes.)*
 4. **Logging.** As for the player tracker, no log line at INFO or above holds a player name or UID: logs carry the action, the outcome and counts.
 
 ## ADR-5: What a List Entry Carries
@@ -98,7 +128,7 @@ The maintainer named the scope on 2026-11-29 (four answers): the list is read at
 
 **Decision:**
 
-1. **Setting.** `WhitelistMode` joins `LIVE_SETTINGS` as a choice setting with values `default`, `off`, `on`, stored in `serverconfig.json` as `0`, `1`, `2`. `ValueType` gains `choice` with a `choices` mapping. The console command is `/serverconfig whitelistmode {value}` and the reply `WhitelistMode set to {0}` is awaited through ADR-1.
+1. **Setting.** `WhitelistMode` joins `LIVE_SETTINGS` as a choice setting with values `default`, `off`, `on`, stored in `serverconfig.json` as `0`, `1`, `2`. `ValueType` gains `choice` with a `choices` mapping. The console command is `/serverconfig whitelistmode {value}` with the word (the game refuses numbers), and the reply `WhitelistMode set to (Default|Off|On)` is awaited through ADR-1. `/whitelist on|off` typed in the console also changes it (to `2` / `1`); the file is the value read.
 2. **Stopped.** While the game is not running the setting is written to the file and takes effect at the next start, as other live settings do (it lives in `serverconfig.json`, unlike Entity Spawning).
 3. **Env.** `VS_CFG_WHITELIST_MODE` makes it env-managed as for other settings; it also accepts `default`, `off` or `on`, besides the numbers.
 4. **Explanation.** The API returns the effective meaning: `default` is "on" for this dedicated server (agentdocs), so the page says "Only whitelisted players can join" for `default` and `on`, and "Anyone with the address (and password, if set) can join" for `off`.
@@ -111,7 +141,7 @@ The maintainer named the scope on 2026-11-29 (four answers): the list is read at
 
 **Decision:**
 
-1. **Ban.** `POST /players/bans` takes `name`, an optional `reason` (up to 200 characters, one line: control characters are refused with 422) and optional `days` (1 to 3650). Without `days` the ban is permanent: `/ban <name> <long duration> <reason>` or `/hardban <name>` without a reason, whichever ADR-2 shows the game accepts. The exact duration syntax is recorded in 27.1.
+1. **Ban.** `POST /players/bans` takes `name`, an optional `reason` (up to 200 characters, one line: control characters are refused with 422) and optional `days` (1 to 3650). The game requires a reason, so without one the manager sends `No reason given`. With `days` it sends `/ban <name> <days> day <reason>`; without, the ban is permanent: `/ban <name> 1000 year <reason>`, matching `/hardban`'s 1000 years while keeping the reason (Story 27.4 confirms `1000 year` on a container before relying on it; if refused, `/hardban` without the reason). Banning a banned player replaces its until date and reason, and answers `changed: true`. *(Revised in Story 27.1 from the recorded syntax.)*
 2. **Unban.** `DELETE /players/bans/{name}` sends `/unban <name>`.
 3. **Kick.** A ban of a player who is online disconnects them (the game does this). There is no separate kick.
 4. **Not covered.** IP bans and the game's anti-abuse temporary bans are shown if they appear in the file, and unbanned the same way; the manager does not create them.
@@ -122,7 +152,7 @@ The maintainer named the scope on 2026-11-29 (four answers): the list is read at
 
 **Decision:**
 
-1. `GET /players` lists the players in `playerdata.json`: `name` (`LastKnownPlayername`), `uid`, `last_joined` (the game's local time, returned as given), `online`, `whitelisted` and `banned`. Any role may read it.
+1. `GET /players` lists the players in `playerdata.json` who have joined (`LastJoinDate` set; a player only whitelisted or banned has it null, ADR-2 findings): `name` (`LastKnownPlayername`), `uid`, `last_joined` (the game's local time, returned as given), `online`, `whitelisted` and `banned`, the last two matched by UID. Any role may read it.
 2. **Online.** `PlayerTracker` gains `is_online(name)`, case-insensitive. Names still never leave the tracker as a set and are still never logged; the list's names come from the game's file.
 3. **Personal data.** Player names and UIDs are now returned to Admin and Monitor (Matt chose that Monitor sees the lists). FR287's "names are never returned" is narrowed to the metrics and the logs: the metrics, the dashboard and every log line still carry counts only.
 
