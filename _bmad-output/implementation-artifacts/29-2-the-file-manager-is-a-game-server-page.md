@@ -1,6 +1,6 @@
 # Story 29.2: The File Manager Is a Game Server Page
 
-Status: review
+Status: done
 
 <!-- Implements FR387, FR388, Epic 29 ADR-3 and ADR-4. Bead: VSS-av87 (UI-108), closes with this story after merge. Branch story/29-2-the-file-manager-is-a-game-server-page from story/29-1; the PR targets main after 29.1 merges. Web only. -->
 
