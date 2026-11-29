@@ -1,0 +1,112 @@
+"""Player commands run one at a time (Story 27.1, FR373, Epic 27 ADR-1)."""
+
+import asyncio
+import re
+from pathlib import Path
+
+import pytest
+
+from vintagestory_api.config import Settings
+from vintagestory_api.services.console_replies import ConsoleReplyWatcher, Reply
+from vintagestory_api.services.player_access import (
+    PLAYER_COMMAND_TIMEOUT_SECONDS,
+    PlayerAccessService,
+)
+from vintagestory_api.services.server import ServerService
+
+pytestmark = pytest.mark.asyncio
+
+ADDED = re.compile(r"^[^\[]*\[Server Notification\] Player is now whitelisted until (?P<until>.+)$")
+REMOVED = re.compile(r"^[^\[]*\[Server Notification\] Player is now removed from the whitelist$")
+ADDED_LINE = "29.11.2026 18:48:50 [Server Notification] Player is now whitelisted until 11/29/2076"
+REMOVED_LINE = "29.11.2026 18:49:07 [Server Notification] Player is now removed from the whitelist"
+
+
+class Recorder:
+    def __init__(self) -> None:
+        self.sent: list[str] = []
+        self.event = asyncio.Event()
+
+    async def send(self, command: str) -> bool:
+        self.sent.append(command)
+        self.event.set()
+        return True
+
+
+async def settle() -> None:
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+
+async def test_a_second_command_waits_for_the_first_reply() -> None:
+    replies = ConsoleReplyWatcher()
+    game = Recorder()
+    service = PlayerAccessService(replies, game.send, timeout=5.0)
+
+    first = asyncio.create_task(service.run("/whitelist add a", [ADDED]))
+    second = asyncio.create_task(service.run("/whitelist remove b", [REMOVED]))
+    await settle()
+    assert game.sent == ["/whitelist add a"]
+
+    replies.observe(ADDED_LINE)
+    assert isinstance(await first, Reply)
+    await settle()
+    assert game.sent == ["/whitelist add a", "/whitelist remove b"]
+
+    replies.observe(REMOVED_LINE)
+    assert isinstance(await second, Reply)
+
+
+async def test_a_second_command_waits_for_the_first_timeout() -> None:
+    replies = ConsoleReplyWatcher()
+    game = Recorder()
+    service = PlayerAccessService(replies, game.send, timeout=0.05)
+
+    first = asyncio.create_task(service.run("/whitelist add a", [ADDED]))
+    second = asyncio.create_task(service.run("/whitelist remove b", [REMOVED]))
+    await settle()
+    assert game.sent == ["/whitelist add a"]
+
+    assert await first == "timed_out"
+    assert await second == "timed_out"
+    assert game.sent == ["/whitelist add a", "/whitelist remove b"]
+
+
+async def test_a_cancelled_caller_releases_the_lock() -> None:
+    replies = ConsoleReplyWatcher()
+    game = Recorder()
+    service = PlayerAccessService(replies, game.send, timeout=5.0)
+
+    first = asyncio.create_task(service.run("/whitelist add a", [ADDED]))
+    await game.event.wait()
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+
+    second = asyncio.create_task(service.run("/whitelist remove b", [REMOVED]))
+    await settle()
+    assert game.sent == ["/whitelist add a", "/whitelist remove b"]
+    replies.observe(REMOVED_LINE)
+    assert isinstance(await second, Reply)
+
+
+async def test_a_stopped_game_answers_at_once() -> None:
+    replies = ConsoleReplyWatcher()
+
+    async def not_running(command: str) -> bool:
+        return False
+
+    service = PlayerAccessService(replies, not_running)
+
+    assert await service.run("/whitelist add a", [ADDED]) == "not_sent"
+
+
+async def test_the_server_runs_player_commands(tmp_path: Path) -> None:
+    """The server's service sends through `send_command`, so a stopped game answers at once."""
+    server = ServerService(Settings(data_dir=tmp_path, api_key_admin="test-admin-key"))
+    try:
+        assert await server.player_access.run("/whitelist add a", [ADDED]) == "not_sent"
+    finally:
+        await server.close()
+    # Long enough for the game to ask the auth server first (ADR-1 decision 4)
+    assert PLAYER_COMMAND_TIMEOUT_SECONDS == 10.0

@@ -38,6 +38,7 @@ from vintagestory_api.services.pending_config_edits import (
     PendingConfigEdits,
     reapply_edits,
 )
+from vintagestory_api.services.player_access import PlayerAccessService
 from vintagestory_api.services.players import PlayerTracker
 
 # Lazy import to avoid circular dependency - imported at runtime when needed
@@ -253,6 +254,8 @@ class ServerService:
 
         # Commands waiting for the game's reply (Story 27.1, Epic 27 ADR-1)
         self._console_replies = ConsoleReplyWatcher()
+        # Whitelist and ban commands, one at a time (Story 27.1, Epic 27 ADR-1)
+        self._player_access = PlayerAccessService(self._console_replies, self.send_command)
 
         # Entity Spawning as the game reports it (Story 25.3, Epic 25 ADR-4, ADR-5)
         self._entity_spawning = EntitySpawningWatcher(
@@ -304,6 +307,11 @@ class ServerService:
     def console_replies(self) -> ConsoleReplyWatcher:
         """Commands waiting for the game's reply (Story 27.1)."""
         return self._console_replies
+
+    @property
+    def player_access(self) -> PlayerAccessService:
+        """Whitelist and ban commands sent to the running game (Story 27.1)."""
+        return self._player_access
 
     @property
     def entity_spawning(self) -> EntitySpawningWatcher:
