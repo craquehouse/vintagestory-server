@@ -304,7 +304,15 @@ export interface ModRescanData {
 /**
  * Setting type values for game configuration.
  */
-export type SettingType = 'string' | 'int' | 'bool' | 'float';
+export type SettingType = 'string' | 'int' | 'bool' | 'float' | 'choice';
+
+/**
+ * Story 27.3: one value of a choice setting (WhitelistMode), with what it means.
+ */
+export interface SettingChoice {
+  value: string;
+  description: string;
+}
 
 /**
  * Individual game setting with metadata.
@@ -328,9 +336,12 @@ export interface GameSetting {
    */
   configured?: boolean;
   /**
-   * Story 17.6: the game's value when `value` is null; absent when unknown
+   * Story 17.6: the game's value when `value` is null; absent when unknown. Story 27.3:
+   * a choice setting's default is one of its values.
    */
-  default?: boolean;
+  default?: boolean | string;
+  /** Story 27.3: a choice setting's values, with what each means */
+  choices?: SettingChoice[];
   /** The VS_CFG_* variable that manages the setting, when `envManaged` */
   envVar?: string;
   /**

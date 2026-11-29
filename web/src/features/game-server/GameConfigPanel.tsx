@@ -102,6 +102,12 @@ const PLAYER_SETTINGS: SettingDefinition[] = [
     label: 'Allow PvP',
     description: 'Allow players to attack each other',
   },
+  {
+    // Story 27.3: the choice shows what each value means for joining
+    key: 'WhitelistMode',
+    label: 'Whitelist Mode',
+    description: 'Who may join; manage the list on the Players page',
+  },
 ];
 
 /**
@@ -336,7 +342,9 @@ export function GameConfigPanel({ className }: GameConfigPanelProps) {
         envVar={setting.envVar}
         description={gameKept ? gameKeptDescription(def.description, setting) : def.description}
         masked={def.masked}
-        gameDefault={setting.default}
+        gameDefault={typeof setting.default === 'boolean' ? setting.default : undefined}
+        choices={setting.choices}
+        choiceDefault={typeof setting.default === 'string' ? setting.default : undefined}
         unsetLabel={gameKept ? 'Not known yet' : undefined}
         disabled={!isAdmin || (gameKept && !fromGame)}
         disabledReasonId={readOnlyNote ? READ_ONLY_NOTE_ID : undefined}
