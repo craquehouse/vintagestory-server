@@ -166,25 +166,53 @@ class GameVersionNotFoundError(ModApiError):
         super().__init__(f"Game version '{version}' not found")
 
 
+_MOD_PAGE = re.compile(r"^show/mod/(?P<asset_id>\d+)$")
+"""A mod's page on the mod database, `/show/mod/<asset id>` (VSS-4ry8): the number is the
+asset ID, which the mod API does not look up (`/api/mod/<asset id>` is a 404)."""
+
+_MOD_DB_HOST = "mods.vintagestory.at"
+
+
 def extract_slug(slug_or_url: str) -> str:
     """Extract mod slug from URL or return as-is if already a slug.
 
     Args:
         slug_or_url: Either a mod slug (e.g., "smithingplus") or a full URL
-                     (e.g., "https://mods.vintagestory.at/smithingplus")
+                     (e.g., "https://mods.vintagestory.at/smithingplus"); the scheme may
+                     be left out, and a query string or fragment is ignored
 
     Returns:
-        The extracted slug.
+        The extracted slug; for a mod page link (`/show/mod/<asset id>`) the path, which
+        `ModApiClient.resolve_reference` turns into the mod ID.
     """
-    if slug_or_url.startswith("http"):
-        parsed = urlparse(slug_or_url)
+    text = slug_or_url.strip()
+    # Host names have no letter case (review L2)
+    if text.casefold().startswith(_MOD_DB_HOST + "/"):
+        text = "https://" + text
+    if text.casefold().startswith("http"):
+        parsed = urlparse(text)
         # Path is like /smithingplus or /mod/smithingplus
         path = parsed.path.strip("/")
         # Remove "mod/" prefix if present
         if path.startswith("mod/"):
             path = path[4:]
         return path
-    return slug_or_url
+    # Stripped here too, as for a URL (review L5)
+    return text
+
+
+def mod_page_asset_id(slug_or_url: str) -> int | None:
+    """The asset ID of a mod page link (`https://mods.vintagestory.at/show/mod/79152`);
+    None for any other reference, a link to another host included (review L3)."""
+    text = slug_or_url.strip()
+    if not text.casefold().startswith(_MOD_DB_HOST + "/"):
+        host = urlparse(text).hostname if text.casefold().startswith("http") else None
+        if host != _MOD_DB_HOST:
+            return None
+    page = _MOD_PAGE.match(extract_slug(text))
+    asset_id = None if page is None else int(page.group("asset_id"))
+    # A mod without an asset ID is listed as 0, so 0 names no mod (review L1)
+    return asset_id if asset_id else None
 
 
 def validate_slug(slug: str) -> bool:
@@ -474,6 +502,28 @@ class ModApiClient:
         if self._client is not None:
             await self._client.aclose()
             self._client = None
+
+    async def resolve_reference(self, slug_or_url: str) -> str:
+        """The slug to look a mod up by (VSS-4ry8).
+
+        A mod page link (`/show/mod/<asset id>`) gives the mod's ID, found in the mod list
+        (cached for 5 minutes, as for Browse), since the mod API looks mods up by mod ID
+        or name only. Any other reference is returned as `extract_slug` gives it, without
+        a request.
+
+        Raises:
+            ModNotFoundError: No mod in the list has that asset ID.
+            ExternalApiError: The mod list could not be fetched.
+        """
+        asset_id = mod_page_asset_id(slug_or_url)
+        if asset_id is None:
+            return extract_slug(slug_or_url)
+        for mod in await self.get_all_mods():
+            if int(mod.get("assetid") or 0) == asset_id and mod.get("modid"):
+                logger.debug("mod_page_resolved", asset_id=asset_id, modid=mod["modid"])
+                return str(mod["modid"])
+        logger.debug("mod_page_not_found", asset_id=asset_id)
+        raise ModNotFoundError(slug_or_url)
 
     async def get_mod(self, slug: str) -> ModDict | None:
         """Get mod details by slug.

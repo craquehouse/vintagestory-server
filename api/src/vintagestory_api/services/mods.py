@@ -45,6 +45,7 @@ from vintagestory_api.services.mod_api import (
     ReleaseDict,
     check_compatibility,
     extract_slug,
+    mod_page_asset_id,
     validate_slug,
 )
 from vintagestory_api.services.mod_api import (
@@ -911,15 +912,18 @@ class ModService:
             ModNotFoundError: If the mod doesn't exist in the database.
             ExternalApiError: If the mod API is unavailable.
         """
-        # Extract and validate slug
-        slug = extract_slug(slug_or_url)
+        # Extract and validate slug; a mod page link gives its mod ID (VSS-4ry8)
+        api_client = self._get_mod_api_client()
+        try:
+            slug = await api_client.resolve_reference(slug_or_url)
+        except ApiModNotFoundError as e:
+            raise ModNotFoundError(slug_or_url) from e
         logger.info("lookup_mod_start", slug=slug, input=slug_or_url, version=version)
 
         if not validate_slug(slug):
             raise InvalidSlugError(slug)
 
         # Fetch mod from API
-        api_client = self._get_mod_api_client()
         mod = await api_client.get_mod(slug)
 
         if mod is None:
@@ -1614,13 +1618,21 @@ class ModService:
             ExternalApiError: If the mod API is unavailable.
             DownloadError: If the download fails.
         """
-        # Extract slug from URL if needed
-        slug = extract_slug(slug_or_url)
+        # Extract slug from URL if needed; a mod page link gives its mod ID, from the
+        # cached mod list (VSS-4ry8)
+        page_link = mod_page_asset_id(slug_or_url) is not None
+        if page_link:
+            slug = await self._get_mod_api_client().resolve_reference(slug_or_url)
+        else:
+            slug = extract_slug(slug_or_url)
         logger.debug("install_mod_start", slug=slug, input=slug_or_url, version=version)
 
-        # 1-2. Fast paths for the requested slug, before any network request
-        self._refuse_if_busy(slug)
-        self._refuse_if_installed(slug)
+        # 1-2. Fast paths for the requested slug, before any network request. A page link
+        # gives a numeric mod ID, which no install or lock is kept under, so step 4 is
+        # where its mod is checked (VSS-4ry8 review M1)
+        if not page_link:
+            self._refuse_if_busy(slug)
+            self._refuse_if_installed(slug)
 
         # 3. Resolve the install mod ID; no lock is held and nothing is written yet
         api_client = self._get_mod_api_client()

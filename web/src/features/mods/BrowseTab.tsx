@@ -39,7 +39,9 @@ import { ModBrowseGrid } from '@/components/ModBrowseGrid';
 import { FilterControls } from '@/components/FilterControls';
 import { SortControl } from '@/components/SortControl';
 import { Pagination } from '@/components/Pagination';
-import { detectSlugOrUrl } from '@/lib/mod-utils';
+import { detectModPageLink, detectSlugOrUrl } from '@/lib/mod-utils';
+import { lookupMod } from '@/api/mods';
+import { ApiError } from '@/api/errors';
 import {
   BROWSE_PATH,
   isReturnFromModDetail,
@@ -71,6 +73,9 @@ export function BrowseTab() {
 
   // The search box keeps local state for responsiveness; the URL gets the debounced value.
   const [searchInput, setSearchInput] = useState(browseState.search);
+  // VSS-4ry8: a mod page link is resolved to its mod before opening it
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [resolvingLink, setResolvingLink] = useState(false);
   // When the URL search changes from outside (browser back/forward), show it in the box.
   const [syncedUrlSearch, setSyncedUrlSearch] = useState(browseState.search);
   if (browseState.search !== syncedUrlSearch) {
@@ -190,6 +195,26 @@ export function BrowseTab() {
 
   function handleClearSearch(): void {
     setSearchInput('');
+    setLinkError(null);
+  }
+
+  // VSS-4ry8: the mod database's page links name an asset ID; the API finds the mod
+  async function openModPageLink(link: string): Promise<void> {
+    if (resolvingLink) return;
+    setLinkError(null);
+    setResolvingLink(true);
+    try {
+      const response = await lookupMod(link);
+      openModDetail(response.data.slug);
+    } catch (failure) {
+      setLinkError(
+        failure instanceof ApiError && failure.status === 404
+          ? 'No mod on the mod database has that page.'
+          : `Could not open that link: ${failure instanceof Error ? failure.message : 'unknown error'}`
+      );
+    } finally {
+      setResolvingLink(false);
+    }
   }
 
   // VSS-195: Handle Enter key for direct slug/URL navigation
@@ -201,6 +226,12 @@ export function BrowseTab() {
     }
 
     if (e.key === 'Enter') {
+      const pageLink = detectModPageLink(searchInput);
+      if (pageLink) {
+        e.preventDefault();
+        void openModPageLink(pageLink);
+        return;
+      }
       const slug = detectSlugOrUrl(searchInput);
       if (slug) {
         e.preventDefault();
@@ -239,8 +270,14 @@ export function BrowseTab() {
             type="text"
             placeholder="Search mods or enter slug/URL and press Enter..."
             value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
+            onChange={(e) => {
+              setSearchInput(e.target.value);
+              setLinkError(null);
+            }}
             onKeyDown={handleKeyDown}
+            aria-invalid={linkError !== null}
+            aria-describedby={linkError ? 'browse-link-error' : undefined}
+            aria-busy={resolvingLink}
             className="pl-9 pr-9"
             data-testid="browse-search-input"
             aria-label="Search mods"
@@ -267,6 +304,27 @@ export function BrowseTab() {
           />
         </div>
       </div>
+
+      {resolvingLink && (
+        // VSS-4ry8 review L4: the first link can wait on the whole mod list
+        <p
+          className="text-sm text-muted-foreground"
+          role="status"
+          data-testid="browse-link-opening"
+        >
+          Opening the mod's page…
+        </p>
+      )}
+      {linkError && (
+        <p
+          id="browse-link-error"
+          role="alert"
+          className="text-sm text-destructive"
+          data-testid="browse-link-error"
+        >
+          {linkError}
+        </p>
+      )}
 
       {/* Filter Controls */}
       <FilterControls

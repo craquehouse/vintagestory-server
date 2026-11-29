@@ -71,3 +71,22 @@ export function detectSlugOrUrl(input: string): string | null {
 
   return null;
 }
+
+/**
+ * A mod's page on the mod database, `mods.vintagestory.at/show/mod/<asset id>` (VSS-4ry8).
+ * The number is the asset ID, which the mod API does not look up; the manager's lookup
+ * route resolves the whole link to the mod.
+ */
+const MOD_PAGE_PATTERN = /^(?:https?:\/\/)?mods\.vintagestory\.at\/show\/mod\/(\d+)\/?(?:[?#]|$)/i;
+
+/**
+ * Whether the input is a mod page link (`https://mods.vintagestory.at/show/mod/79152`,
+ * with or without the scheme, a query string or a fragment).
+ *
+ * @param input - User input from the search field
+ * @returns The link, trimmed, or null for anything else
+ */
+export function detectModPageLink(input: string): string | null {
+  const trimmed = input.trim();
+  return MOD_PAGE_PATTERN.test(trimmed) ? trimmed : null;
+}
