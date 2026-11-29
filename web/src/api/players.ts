@@ -50,3 +50,23 @@ export async function removeFromWhitelist(
 export async function fetchBans(): Promise<ApiResponse<PlayerListData<BanEntry>>> {
   return apiClient<ApiResponse<PlayerListData<BanEntry>>>(`${API_PREFIX}/bans`);
 }
+
+/** Story 27.4: ban a player (Admin); without `days` the ban is permanent. */
+export async function banPlayer(ban: {
+  name: string;
+  reason?: string;
+  days?: number;
+}): Promise<ApiResponse<PlayerChangeData<BanEntry>>> {
+  return apiClient<ApiResponse<PlayerChangeData<BanEntry>>>(`${API_PREFIX}/bans`, {
+    method: 'POST',
+    body: ban,
+  });
+}
+
+/** Story 27.4: unban a player (Admin). */
+export async function unbanPlayer(name: string): Promise<ApiResponse<PlayerChangeData<BanEntry>>> {
+  return apiClient<ApiResponse<PlayerChangeData<BanEntry>>>(
+    `${API_PREFIX}/bans/${encodeURIComponent(name)}`,
+    { method: 'DELETE' }
+  );
+}

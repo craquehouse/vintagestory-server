@@ -47,14 +47,14 @@ test that carries `@moddb-live`, `@install` or `@game-server`:
 | `@install` | to install or remove a real mod (always with `@moddb`; local only) | the real-API block of `mod-install-release.spec.ts` |
 
 `@moddb-live` replaces `@moddb` on a test; the first pass's pattern `@moddb` leaves it out as
-well. Of the 291 tests, CI runs 285: 258 untagged and 27 `@moddb`. The six that stay
+well. Of the 292 tests, CI runs 285: 258 untagged and 27 `@moddb`. The seven that stay
 local-only are the live test of `browse-game-version.spec.ts` (`@moddb-live`: on recorded
 answers and a stack with no game server its game version is null, so it would check
 nothing), the three `@install` tests in `installed-status.spec.ts` and
 `mod-install-release.spec.ts` (they install a real mod), and the `@game-server` tests in
 `entity-spawning.spec.ts` (Story 25.3: Entity Spawning comes from a game server's reply)
-and `players-whitelist-game.spec.ts` (Story 27.6: adding and removing a whitelisted player
-needs a running game and a real player name in `E2E_PLAYER_NAME`).
+and the two in `players-whitelist-game.spec.ts` (Stories 27.6 and 27.7: whitelisting, banning
+and undoing it need a running game and a real player name in `E2E_PLAYER_NAME`).
 
 Story 25.3's `entity-spawning.spec.ts` was the first `@game-server` test. It is the right tag for a test that needs a
 running game server process, or files only a game server writes that the CI script cannot

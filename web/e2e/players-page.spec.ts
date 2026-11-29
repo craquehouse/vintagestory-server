@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { pretendServerInstalled, serveConfigKey } from './config-js';
 
 /**
- * E2E tests for the Players page (Story 27.6, FR380, FR382, Epic 27 ADR-9).
+ * E2E tests for the Players page (Stories 27.6 and 27.7, FR380 to FR382, Epic 27 ADR-9).
  *
  * On a stack without a running game server (the CI stack): the page is reached from the
  * Game Server navigation, shows the whitelist mode with its meaning and the whitelist
@@ -55,6 +55,12 @@ test('the mode, the whitelist and the stopped-server note', async ({ page }) => 
   );
   // The mode can still be changed: it is written to serverconfig.json
   await expect(page.getByLabel('Whitelist Mode')).toBeEnabled();
+  // Story 27.7: the bans, read the same way
+  await expect(page.getByTestId('bans-empty')).toHaveText('No players are banned.');
+  await expect(page.getByTestId('ban-open')).toBeDisabled();
+  await expect(page.getByTestId('bans-needs-running')).toHaveText(
+    'Changes need the server to be running.'
+  );
 });
 
 test('a Monitor key (stubbed role) sees no change control', async ({ page }) => {
@@ -65,6 +71,8 @@ test('a Monitor key (stubbed role) sees no change control', async ({ page }) => 
 
   await expect(page.getByTestId('whitelist-empty')).toBeVisible({ timeout: 30000 });
   await expect(page.getByTestId('whitelist-add-form')).toHaveCount(0);
+  await expect(page.getByTestId('bans-empty')).toBeVisible();
+  await expect(page.getByTestId('ban-open')).toHaveCount(0);
   await expect(page.getByLabel('Whitelist Mode')).toBeDisabled();
 });
 
@@ -72,7 +80,12 @@ test('the add controls keep a 44px touch target at phone width', async ({ page }
   await page.setViewportSize(PHONE);
   await page.goto('/game-server/players');
 
-  for (const testId of ['whitelist-add-input', 'whitelist-add', 'setting-choice-WhitelistMode']) {
+  for (const testId of [
+    'whitelist-add-input',
+    'whitelist-add',
+    'setting-choice-WhitelistMode',
+    'ban-open',
+  ]) {
     const box = await page.getByTestId(testId).boundingBox();
     expect(box, testId).not.toBeNull();
     expect(box!.height, testId).toBeGreaterThanOrEqual(44);
