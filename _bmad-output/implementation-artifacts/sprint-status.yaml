@@ -292,7 +292,7 @@ development_status:
   27-7-the-players-page-manages-bans: done
   epic-29: in-progress
   epic-29-retrospective: optional
-  29-1-the-file-manager-sorts-its-files: backlog
+  29-1-the-file-manager-sorts-its-files: review
   29-2-the-file-manager-is-a-game-server-page: backlog
 # RETRO ACTION ITEMS
 # Action items from retrospectives are now tracked in beads with the RETRO label.
