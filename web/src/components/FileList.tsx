@@ -11,6 +11,7 @@
 import { File, Folder, FolderOpen } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/skeleton';
+import { relativeTime } from '@/lib/relative-time';
 
 /**
  * Represents an item in the file list (file or directory).
@@ -18,6 +19,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 export interface FileListItem {
   name: string;
   type: 'file' | 'directory';
+  /** Story 29.1: modification time (ISO 8601), shown for a file */
+  modified?: string;
 }
 
 /**
@@ -127,6 +130,10 @@ export function FileList({
           const isSelected = item.name === selectedFile;
           const isDirectory = item.type === 'directory';
           const Icon = isDirectory ? Folder : File;
+          // Story 29.1 review L3: a time that does not parse is not shown (as the sort
+          // treats it as missing)
+          const modified =
+            item.modified && !Number.isNaN(Date.parse(item.modified)) ? item.modified : undefined;
 
           return (
             <li key={item.name}>
@@ -137,7 +144,9 @@ export function FileList({
                 aria-label={
                   isDirectory
                     ? `${item.name} folder, press Enter to open`
-                    : `${item.name} file, press Enter to view`
+                    : modified
+                      ? `${item.name} file, changed ${new Date(modified).toLocaleString()}, press Enter to view`
+                      : `${item.name} file, press Enter to view`
                 }
                 data-testid={`file-item-${item.name}`}
                 className={cn(
@@ -156,7 +165,20 @@ export function FileList({
                 }}
               >
                 <Icon className="h-4 w-4 shrink-0" />
-                <span className="truncate">{item.name}</span>
+                <span className="min-w-0">
+                  <span className="block truncate">{item.name}</span>
+                  {!isDirectory && modified && (
+                    // Story 29.1: when the file last changed (Epic 29 ADR-2 decision 5)
+                    <time
+                      dateTime={modified}
+                      title={relativeTime(modified)}
+                      className="block truncate text-xs font-normal text-muted-foreground"
+                      data-testid={`file-modified-${item.name}`}
+                    >
+                      {new Date(modified).toLocaleString()}
+                    </time>
+                  )}
+                </span>
               </button>
             </li>
           );

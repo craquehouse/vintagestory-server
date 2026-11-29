@@ -62,8 +62,12 @@ async function openFileManager(page: Page) {
   await expect(page.getByTestId('file-list')).toBeVisible();
 }
 
-const FOLDER_LABEL = ' folder, press Enter to open';
-const FILE_LABEL = ' file, press Enter to view';
+const FOLDER_LABEL = /^(.*) folder, press Enter to open$/;
+// Story 29.1: a file's name also says when it changed
+const FILE_LABEL = /^(.*) file(?:, changed .*)?, press Enter to view$/;
+
+/** Names in one fixed order: the page sorts them its own way (Story 29.1). */
+const inOrder = (names: string[]) => [...names].sort();
 
 /** The panel's list as [directories, files], each in order, read from the item labels. */
 async function listedItems(page: Page) {
@@ -71,8 +75,8 @@ async function listedItems(page: Page) {
     .getByTestId('file-list')
     .getByRole('option')
     .evaluateAll((items) => items.map((item) => item.getAttribute('aria-label') ?? ''));
-  const named = (suffix: string) =>
-    labels.filter((label) => label.endsWith(suffix)).map((label) => label.slice(0, -suffix.length));
+  const named = (pattern: RegExp) =>
+    inOrder(labels.flatMap((label) => pattern.exec(label)?.[1] ?? []));
   return [named(FOLDER_LABEL), named(FILE_LABEL)];
 }
 
@@ -189,6 +193,8 @@ test.describe('Story 19.1: the file browser with a Monitor key', () => {
 
     await openFileManager(page);
     await expect(page.getByTestId('file-manager-admin-note')).toHaveText(NOTE);
-    await expect.poll(() => listedItems(page)).toEqual([expectedDirectories, expectedFiles]);
+    await expect
+      .poll(() => listedItems(page))
+      .toEqual([inOrder(expectedDirectories), inOrder(expectedFiles)]);
   });
 });

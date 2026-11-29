@@ -43,6 +43,7 @@ import secrets
 import stat
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TypeGuard
 
@@ -222,6 +223,15 @@ def content_version(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _by_name(name: str) -> tuple[str, str]:
+    """Names in any letter case together, then by case (Story 29.1, ADR-1 decision 3).
+
+    Locale-independent, so the API's order is the same everywhere; the web sorts again
+    with the viewer's locale (ADR-2), so for letters outside ASCII the two orders can
+    differ, by design (review L4)."""
+    return (name.casefold(), name)
+
+
 class ConfigFilesService:
     """Service for listing and reading raw configuration files.
 
@@ -350,6 +360,40 @@ class ConfigFilesService:
             return None
         return target_dir
 
+    def modified_times(
+        self, names: list[str], directory: str | None = None, role: str | None = None
+    ) -> dict[str, str]:
+        """Each listed entry's modification time, ISO 8601 in UTC (Story 29.1, ADR-1).
+
+        The entry's own time (`lstat`, not a link's target). An entry whose time cannot
+        be read, or is out of range, is left out of the result, never out of the listing.
+        Each name is checked here too (review L1): only a plain name in the directory
+        that the role may list or read gets a time.
+
+        Args:
+            names: Names returned by `list_files` or `list_directories` for the same
+                directory and role.
+            directory: As for those methods.
+            role: As for those methods.
+        """
+        target_dir = self._target_directory(directory, role)
+        if target_dir is None:
+            return {}
+        times: dict[str, str] = {}
+        for name in names:
+            if name in ("", ".", "..") or "/" in name or "\\" in name:
+                continue
+            entry = target_dir / name
+            try:
+                if not self._role_may_open(entry.resolve(), role, file_request=not entry.is_dir()):
+                    continue
+                stamp = entry.lstat().st_mtime
+                # A time outside years 1 to 9999 raises (review M1): left out, as unreadable
+                times[name] = datetime.fromtimestamp(stamp, UTC).isoformat()
+            except OSError, ValueError, OverflowError:
+                continue
+        return times
+
     def list_directories(self, directory: str | None = None, role: str | None = None) -> list[str]:
         """List subdirectories in serverdata directory or a subdirectory.
 
@@ -378,9 +422,12 @@ class ConfigFilesService:
         # Find all subdirectories the role may list (including hidden ones for Admin -
         # let frontend handle visibility); decided on each entry's resolved path
         directories = sorted(
-            d.name
-            for d in target_dir.iterdir()
-            if d.is_dir() and self._role_may_open(d.resolve(), role, file_request=False)
+            (
+                d.name
+                for d in target_dir.iterdir()
+                if d.is_dir() and self._role_may_open(d.resolve(), role, file_request=False)
+            ),
+            key=_by_name,
         )
 
         logger.debug("config_directories_listed", count=len(directories), directory=directory)
@@ -419,9 +466,13 @@ class ConfigFilesService:
         # resolving inside the server data directory, in a directory the role may read
         # (Story 19.1, Epic 19 ADR-1 and ADR-3; containment in _role_may_open, Epic 21 ADR-5)
         json_files = sorted(
-            f.name
-            for f in target_dir.iterdir()
-            if _is_viewable_file(f) and self._role_may_open(f.resolve(), role, file_request=True)
+            (
+                f.name
+                for f in target_dir.iterdir()
+                if _is_viewable_file(f)
+                and self._role_may_open(f.resolve(), role, file_request=True)
+            ),
+            key=_by_name,
         )
 
         logger.debug("config_files_listed", count=len(json_files), directory=directory)

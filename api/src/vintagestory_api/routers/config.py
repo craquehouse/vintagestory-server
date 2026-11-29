@@ -559,6 +559,9 @@ async def list_config_directories(
     response.headers.update(NO_STORE)
     try:
         directories = service.list_directories(directory, role)
+        # Story 29.1: each entry's modification time, beside the unchanged list (ADR-1);
+        # inside the try, as for the files (review L2)
+        modified = service.modified_times(directories, directory, role)
     except ConfigPathInvalidError as e:
         raise HTTPException(
             status_code=400,
@@ -571,7 +574,7 @@ async def list_config_directories(
             detail={"code": ErrorCode.FORBIDDEN, "message": e.message},
             headers=NO_STORE,
         )
-    return ApiResponse(status="ok", data={"directories": directories})
+    return ApiResponse(status="ok", data={"directories": directories, "modified": modified})
 
 
 @router.get("/files", response_model=ApiResponse, summary="List config files")
@@ -602,7 +605,10 @@ async def list_config_files(
 
     Returns:
         ApiResponse with data containing:
-        - files: Array of JSON filenames in the target directory
+        - files: Array of JSON filenames in the target directory, by name in any
+          letter case
+        - modified: Object from each file name to its modification time (ISO 8601,
+          UTC); a file whose time cannot be read is missing from it (Story 29.1)
 
     Raises:
         HTTPException: 400 if directory contains path traversal
@@ -612,7 +618,9 @@ async def list_config_files(
     response.headers.update(NO_STORE)
     try:
         files = service.list_files(directory=directory, role=role)
-        return ApiResponse(status="ok", data={"files": files})
+        # Story 29.1: each file's modification time, beside the unchanged list (ADR-1)
+        modified = service.modified_times(files, directory, role)
+        return ApiResponse(status="ok", data={"files": files, "modified": modified})
     except ConfigPathInvalidError as e:
         raise HTTPException(
             status_code=400,
