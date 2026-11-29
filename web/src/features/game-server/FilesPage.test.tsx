@@ -42,7 +42,9 @@ describe('FilesPage (Story 29.2)', () => {
   it('shows the file manager under its title, sorted', async () => {
     renderPage('running');
 
-    expect(screen.getByRole('heading', { name: 'Config Files' })).toBeInTheDocument();
+    expect(screen.getByTestId('files-page')).toContainElement(
+      screen.getByRole('heading', { name: 'Config Files' })
+    );
     expect(screen.getByTestId('file-manager-panel')).toBeInTheDocument();
     expect(await screen.findByTestId('file-item-serverconfig.json')).toBeInTheDocument();
     const names = screen

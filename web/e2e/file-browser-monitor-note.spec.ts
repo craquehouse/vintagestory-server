@@ -7,7 +7,7 @@ import { serveConfigKey } from './config-js';
  * Story 19.1 (FR208, FR233, Epic 19 ADR-3):
  * - A Monitor key lists and reads the root of the server data directory and `ModConfig`
  *   only; any other directory is 403 FORBIDDEN, and the listings are never cached.
- * - Settings, File Manager shows the line "Some folders are only shown to Admin keys."
+ * - Game Server → Config Files shows the line "Some folders are only shown to Admin keys."
  *   to a role other than Admin. It names no folder, and it is not shown to the Admin key
  *   or while the role is loading.
  *

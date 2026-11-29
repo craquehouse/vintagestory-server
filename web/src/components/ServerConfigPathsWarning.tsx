@@ -113,7 +113,7 @@ export function ServerConfigPathsWarning() {
         </ul>
         <p className="text-muted-foreground" data-testid="server-config-paths-fix">
           {isAdmin
-            ? 'Use absolute paths such as /data/serverdata/Mods. Edit serverconfig.json in Settings → File Manager while the game server is stopped.'
+            ? 'Use absolute paths such as /data/serverdata/Mods. Edit serverconfig.json on Game Server → Config Files while the game server is stopped.'
             : 'Ask an administrator to correct serverconfig.json.'}
         </p>
       </div>

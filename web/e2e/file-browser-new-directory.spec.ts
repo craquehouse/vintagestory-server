@@ -4,8 +4,8 @@ import { test, expect, type Page } from '@playwright/test';
 import { serveConfigKey } from './config-js';
 
 /**
- * E2E test: a directory that appears while the File Manager is open (Settings → File
- * Manager) is listed after the page is loaded again (VSS-3mr).
+ * E2E test: a directory that appears while the file manager is open (Game Server → Config
+ * Files) is listed after the page is loaded again (VSS-3mr).
  *
  * The directory is created from outside the page with `docker exec`, the way a game server
  * would write one. That changes the stack's data, so the test runs only in the throwaway

@@ -195,7 +195,7 @@ describe('ServerConfigPathsWarning', () => {
     expect(warning).toHaveTextContent('Mod folder "../data/serverdata/Mods"');
     expect(warning).toHaveTextContent('ModPaths does not include /data/serverdata/Mods');
     expect(screen.getByTestId('server-config-paths-fix')).toHaveTextContent(
-      'Settings → File Manager'
+      'Game Server → Config Files'
     );
   });
 
@@ -241,7 +241,7 @@ describe('ServerConfigPathsWarning', () => {
       queryClient.setQueryData(queryKeys.auth.me, { status: 'ok', data: { role: 'admin' } });
     });
     expect(await screen.findByTestId('server-config-paths-fix')).toHaveTextContent(
-      'Settings → File Manager'
+      'Game Server → Config Files'
     );
   });
 

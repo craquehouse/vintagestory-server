@@ -7,7 +7,7 @@ Playwright tests against a running Docker stack (the API serving the built web U
 - `just test-e2e-ci` runs the set CI runs on every pull request, in two passes, and removes
   everything it started afterwards, also after a failure. It never touches the dev stack,
   `./data` or `dev/`, and starts no game server.
-  - First pass: the tests with no tag (251) and the API's E2E tests, against a throwaway
+  - First pass: the tests with no tag (262) and the API's E2E tests, against a throwaway
     container (`vintagestory-manager-e2e` on `127.0.0.1:18080`) from the image, seeded with
     `fixtures/serverconfig.json`, the empty directory `Logs/Archive`, placeholder keys and
     no game server. It exports `E2E_CONTAINER` for the one spec that creates a directory in

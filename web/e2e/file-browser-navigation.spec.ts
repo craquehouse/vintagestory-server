@@ -2,7 +2,7 @@ import { test, expect, type Page, type APIRequestContext } from '@playwright/tes
 import { serveConfigKey } from './config-js';
 
 /**
- * E2E tests for directory navigation in the File Manager (Settings → File Manager).
+ * E2E tests for directory navigation in the file manager (Game Server → Config Files).
  *
  * Story 16.7 (FR174, VSS-8lh): the current path is a breadcrumb of clickable segments
  * (`serverdata › Logs › Archive`) that replaces the Back button. Also the directory

@@ -44,9 +44,20 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 ### Completion Notes List
 
+### Review
+
+Delegated review (opencode `zai-coding-plan/glm-5.3-flash`, variant high, read-only worktree, 2026-11-29): **changes requested**. Findings and what was done:
+
+- **H-1** The serverconfig.json paths warning on Game Server Settings still said "Edit serverconfig.json in Settings → File Manager". Fixed: "on Game Server → Config Files"; its two tests updated.
+- **L-1** The root README pointed to Settings → File Manager. Fixed.
+- **L-2** `web/e2e/README.md` still said 251 untagged tests in the first pass. Fixed (262).
+- **L-3** Three spec headers named the old tab. Fixed.
+- **L-4** The page lacked the `h-full overflow-auto` wrapper of its siblings, and `files-page` was asserted by no test. Fixed, and the page test checks the title is inside it.
+
 ### File List
 
 - `web/src/features/game-server/FilesPage.tsx` (new), `FilesPage.test.tsx` (new), `index.ts`
 - `web/src/App.tsx`, `web/src/components/layout/Sidebar.tsx`, `Sidebar.test.tsx`
 - `web/src/features/settings/SettingsPage.tsx`, `SettingsPage.test.tsx`
+- `web/src/components/ServerConfigPathsWarning.tsx`, `ServerConfigPathsWarning.test.tsx`, `README.md`
 - `web/e2e/config-file-editor.spec.ts`, `config-file-history.spec.ts`, `file-browser-monitor-note.spec.ts`, `file-browser-navigation.spec.ts`, `file-browser-new-directory.spec.ts`, `file-manager-sort.spec.ts`, `monitor-password-redaction.spec.ts`, `settings-as-saved.spec.ts`, `layout-widths.spec.ts`, `README.md`

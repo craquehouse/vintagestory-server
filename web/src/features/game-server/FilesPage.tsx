@@ -12,7 +12,7 @@ import { PAGE_CONTENT_WIDTH } from '@/components/layout/content-width';
 
 export function FilesPage() {
   return (
-    <div data-testid="files-page">
+    <div className="h-full overflow-auto" data-testid="files-page">
       <div className={PAGE_CONTENT_WIDTH}>
         <h1 className="mb-6 text-2xl font-bold">Config Files</h1>
         {/* The page's height below the title, and never less than the tab's 500px */}
