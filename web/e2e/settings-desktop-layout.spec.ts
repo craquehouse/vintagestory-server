@@ -47,10 +47,17 @@ const card = (page: Page, title: string) =>
     has: page.locator('[data-slot="card-title"]', { hasText: title }),
   });
 
+/**
+ * A card's box relative to the settings layout. The page scrolls inside its container when
+ * it is taller than the viewport (Story 27.3 added Whitelist Mode to Player Settings), and
+ * clicking a group header scrolls it into view, which moves every card on screen alike;
+ * relative to the layout, only a real move in the layout shows.
+ */
 async function box(page: Page, title: string): Promise<Box> {
   const b = await card(page, title).boundingBox();
-  if (!b) throw new Error(`No box for ${title}`);
-  return b;
+  const layout = await page.getByTestId('game-config-layout').boundingBox();
+  if (!b || !layout) throw new Error(`No box for ${title}`);
+  return { x: b.x - layout.x, y: b.y - layout.y, width: b.width, height: b.height };
 }
 
 /** Same position and size, each within half a pixel (sub-pixel layout can differ slightly). */
