@@ -7,6 +7,8 @@ inputDocuments:
 lastUpdated: '2026-11-29'
 updates:
   - date: '2026-11-29'
+    description: 'Added Epic 29 (2 stories) for The File Manager Page; FR383-FR388, scope named by the maintainer (VSS-ak3j, VSS-av87)'
+  - date: '2026-11-29'
     description: 'Added Epic 27 (7 stories) for Player Whitelist; FR367-FR382, with the maintainer''s four answers of the same day (VSS-msrt, VSS-2n2)'
   - date: '2026-11-27'
     description: 'Added Epic 28 (5 stories) for Mods From Outside the Mod Database; FR354-FR366, scope named by the maintainer (VSS-guzf)'
@@ -612,6 +614,12 @@ This document provides the complete epic and story breakdown for vintagestory-se
 | FR380 | Epic 27 | The Players page manages the whitelist |
 | FR381 | Epic 27 | The Players page manages bans |
 | FR382 | Epic 27 | Players page controls follow state and role |
+| FR383 | Epic 29 | Listings carry modification times |
+| FR384 | Epic 29 | The file manager sorts |
+| FR385 | Epic 29 | The sort is remembered |
+| FR386 | Epic 29 | Files show their modification time |
+| FR387 | Epic 29 | The file manager is a Game Server page |
+| FR388 | Epic 29 | VSManager loses the File Manager tab |
 
 ## Epic List
 
@@ -9289,3 +9297,37 @@ As an administrator, I want the bans on the Players page, so that I can ban and 
 3. **Given** "Unban", **then** it asks for confirmation naming the player.
 4. **Given** the game is stopped or Monitor, **then** as in 27.6 (FR382).
 5. `just check` green; the E2E test covers a ban and an unban.
+
+## Epic 29: The File Manager Page
+
+**Goal:** The file manager is easy to find and to read: it is a Game Server page instead of a VSManager tab, and its files sort by name or by last modified, in either direction.
+
+**Architecture:** `architecture/epic-29-file-manager-page.md` (ADR-1 to ADR-4, with the facts checked at `9d21c7da`). There is no preparation story.
+
+**Decided by the maintainer (Matt, 2026-11-29):** the scope, the beads `VSS-ak3j` and `VSS-av87`. Every ADR is a planner decision, listed for review in `sprint-change-proposal-2026-11-29-epic-29.md`, section 5.
+
+**FRs:** FR383 to FR388. Order: 29.1 then 29.2, the second branching from the first, each PR to `main`.
+
+### Story 29.1: The File Manager Sorts Its Files
+
+As an administrator, I want to sort the config files by name or by when they changed, so that I find the file I want, or the one that just changed.
+
+**Acceptance criteria:**
+
+1. **Given** `GET /config/files` or `GET /config/directories`, **then** the response has `modified` (name to ISO 8601 UTC time) beside the unchanged list of names, and the names are listed case-insensitively (FR383; ADR-1).
+2. **Given** the file manager, **then** a "Sort by" control offers Name and Last modified with an Ascending/Descending button; the default is Name, ascending, case-insensitive; folders stay above files, sorted by the same rule (FR384; ADR-2).
+3. **Given** a sort is chosen, **when** the page is opened again in that browser, **then** the same sort applies (FR385).
+4. **Given** a file row, **then** its modification time shows (FR386).
+5. `just check` green; E2E for the sort in the CI set.
+
+### Story 29.2: The File Manager Is a Game Server Page
+
+As an administrator, I want the config files next to the other game server pages, so that I find them where the game server is.
+
+**Acceptance criteria:**
+
+1. **Given** the Game Server nav group, **then** it has "Config Files" after Settings, opening `/game-server/files` with the file manager (FR387; ADR-3).
+2. **Given** VSManager settings, **then** there is no File Manager tab (FR388; ADR-4).
+3. **Given** an unsaved edit, **when** the page is left and the file opened again, **then** "Resume editing" offers it (as for the tab before).
+4. **Given** the E2E specs that used the tab, **then** they open the page instead and pass.
+5. `just check` green.

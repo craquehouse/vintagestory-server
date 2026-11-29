@@ -14,6 +14,8 @@ documentCounts:
 lastUpdated: '2026-11-29'
 updates:
   - date: '2026-11-29'
+    description: 'Added FR383-FR388 for Epic 29 (The File Manager Page), scope named by the maintainer (VSS-ak3j, VSS-av87)'
+  - date: '2026-11-29'
     description: 'Added FR367-FR382 for Epic 27 (Player Whitelist), with the maintainer''s four answers of the same day (VSS-msrt, VSS-2n2); FR287 narrowed: player names are returned by the player-access routes, never by metrics or logs'
   - date: '2026-11-27'
     description: 'Added FR354-FR366 for Epic 28 (Mods From Outside the Mod Database), scope named by the maintainer (VSS-guzf)'
@@ -1072,3 +1074,14 @@ These complete FR25 and FR26.
 - FR380: The web has a Players page under Game Server with the whitelist mode, the whitelist, adding (picking a known player or typing a name) and removing
 - FR381: The Players page has the bans, with banning (name, reason, days) and unbanning, each confirmed
 - FR382: On the Players page, change controls are disabled while the game is not running (except the mode) and hidden for Monitor
+
+### Epic 29: The File Manager Page
+
+#### File Manager (Matt, 2026-11-29)
+
+- FR383: The config file and folder listings return each entry's modification time, and list names case-insensitively
+- FR384: The file manager sorts by name (default, case-insensitive) or by last modified, ascending or descending, folders first
+- FR385: The chosen sort is remembered per browser
+- FR386: Each file shows its modification time
+- FR387: The file manager is a Game Server page, "Config Files", after Settings in the navigation
+- FR388: VSManager settings no longer has a File Manager tab
