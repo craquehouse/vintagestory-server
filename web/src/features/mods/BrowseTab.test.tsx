@@ -1200,6 +1200,69 @@ describe('BrowseTab', () => {
     });
   });
 
+  describe('VSS-4ry8: mod page links', () => {
+    const LINK = 'https://mods.vintagestory.at/show/mod/79152#tab-files';
+
+    function serve(lookup: () => unknown) {
+      const fetchMock = vi
+        .fn()
+        .mockImplementation((url: string) =>
+          Promise.resolve(
+            url.includes('/mods/lookup/')
+              ? lookup()
+              : { ok: true, json: () => Promise.resolve(mockBrowseResponse) }
+          )
+        );
+      globalThis.fetch = fetchMock;
+      return fetchMock;
+    }
+
+    it('opens the mod a page link names', async () => {
+      const fetchMock = serve(() => ({
+        ok: true,
+        json: () => Promise.resolve({ status: 'ok', data: { slug: '13407', name: 'Sickle' } }),
+      }));
+      render(<BrowseTab />, { wrapper: createWrapper(createTestQueryClient()) });
+
+      const searchInput = await screen.findByTestId('browse-search-input');
+      fireEvent.change(searchInput, { target: { value: ` ${LINK} ` } });
+      fireEvent.keyDown(searchInput, { key: 'Enter' });
+
+      await waitFor(() =>
+        expect(mockNavigate).toHaveBeenCalledWith('/game-server/mods/browse/13407', {
+          state: { browseSearch: '' },
+        })
+      );
+      const lookup = fetchMock.mock.calls.find(([url]) => String(url).includes('/mods/lookup/'));
+      expect(String(lookup?.[0])).toContain(encodeURIComponent(LINK));
+    });
+
+    it('says when no mod has that page, keeping the link', async () => {
+      serve(() => ({
+        ok: false,
+        status: 404,
+        statusText: 'Not Found',
+        json: () =>
+          Promise.resolve({ detail: { code: 'MOD_NOT_FOUND', message: 'Mod not found' } }),
+      }));
+      render(<BrowseTab />, { wrapper: createWrapper(createTestQueryClient()) });
+
+      const searchInput = await screen.findByTestId('browse-search-input');
+      fireEvent.change(searchInput, { target: { value: LINK } });
+      fireEvent.keyDown(searchInput, { key: 'Enter' });
+
+      expect(await screen.findByTestId('browse-link-error')).toHaveTextContent(
+        'No mod on the mod database has that page.'
+      );
+      expect(searchInput).toHaveValue(LINK);
+      expect(searchInput).toHaveAttribute('aria-invalid', 'true');
+      expect(mockNavigate).not.toHaveBeenCalled();
+
+      fireEvent.change(searchInput, { target: { value: 'sickle' } });
+      expect(screen.queryByTestId('browse-link-error')).not.toBeInTheDocument();
+    });
+  });
+
   describe('Story 10.7: Pagination Integration', () => {
     it('renders pagination controls when results span multiple pages', async () => {
       globalThis.fetch = vi.fn().mockResolvedValue({

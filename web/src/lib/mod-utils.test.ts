@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { isValidSlug, detectSlugOrUrl } from './mod-utils';
+import { isValidSlug, detectSlugOrUrl, detectModPageLink } from './mod-utils';
 
 describe('isValidSlug', () => {
   it('returns true for simple slug', () => {
@@ -363,5 +363,31 @@ describe('detectSlugOrUrl', () => {
     it('returns null for hashtag style', () => {
       expect(detectSlugOrUrl('#hashtag')).toBeNull();
     });
+  });
+});
+
+describe('detectModPageLink (VSS-4ry8)', () => {
+  it.each([
+    'https://mods.vintagestory.at/show/mod/79152',
+    'http://mods.vintagestory.at/show/mod/79152/',
+    'mods.vintagestory.at/show/mod/79152',
+    'https://mods.vintagestory.at/show/mod/79152#tab-files',
+    'https://mods.vintagestory.at/show/mod/79152?tab=files',
+  ])('recognises %s', (link) => {
+    expect(detectModPageLink(`  ${link} `)).toBe(link);
+  });
+
+  it.each([
+    'https://mods.vintagestory.at/sickle',
+    'https://mods.vintagestory.at/show/mod/',
+    'https://mods.vintagestory.at/show/mod/12ab',
+    'sickle',
+    'show mod 79152',
+  ])('ignores %s', (input) => {
+    expect(detectModPageLink(input)).toBeNull();
+  });
+
+  it('is not taken for a slug', () => {
+    expect(detectSlugOrUrl('https://mods.vintagestory.at/show/mod/79152')).toBeNull();
   });
 });
