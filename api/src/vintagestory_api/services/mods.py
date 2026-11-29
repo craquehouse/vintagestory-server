@@ -45,6 +45,7 @@ from vintagestory_api.services.mod_api import (
     ReleaseDict,
     check_compatibility,
     extract_slug,
+    mod_page_asset_id,
     validate_slug,
 )
 from vintagestory_api.services.mod_api import (
@@ -911,15 +912,18 @@ class ModService:
             ModNotFoundError: If the mod doesn't exist in the database.
             ExternalApiError: If the mod API is unavailable.
         """
-        # Extract and validate slug
-        slug = extract_slug(slug_or_url)
+        # Extract and validate slug; a mod page link gives its mod ID (VSS-4ry8)
+        api_client = self._get_mod_api_client()
+        try:
+            slug = await api_client.resolve_reference(slug_or_url)
+        except ApiModNotFoundError as e:
+            raise ModNotFoundError(slug_or_url) from e
         logger.info("lookup_mod_start", slug=slug, input=slug_or_url, version=version)
 
         if not validate_slug(slug):
             raise InvalidSlugError(slug)
 
         # Fetch mod from API
-        api_client = self._get_mod_api_client()
         mod = await api_client.get_mod(slug)
 
         if mod is None:
@@ -1614,8 +1618,12 @@ class ModService:
             ExternalApiError: If the mod API is unavailable.
             DownloadError: If the download fails.
         """
-        # Extract slug from URL if needed
-        slug = extract_slug(slug_or_url)
+        # Extract slug from URL if needed; a mod page link gives its mod ID, from the
+        # cached mod list (VSS-4ry8)
+        if mod_page_asset_id(slug_or_url) is None:
+            slug = extract_slug(slug_or_url)
+        else:
+            slug = await self._get_mod_api_client().resolve_reference(slug_or_url)
         logger.debug("install_mod_start", slug=slug, input=slug_or_url, version=version)
 
         # 1-2. Fast paths for the requested slug, before any network request
