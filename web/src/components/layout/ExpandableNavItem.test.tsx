@@ -105,14 +105,14 @@ describe('ExpandableNavItem', () => {
       renderWithRouter({ isExpanded: false });
 
       const container = screen.getByTestId('sub-items-container');
-      expect(container).toHaveClass('max-h-0', 'opacity-0');
+      expect(container).toHaveClass('grid-rows-[0fr]', 'opacity-0');
     });
 
     it('shows sub-items when expanded', () => {
       renderWithRouter({ isExpanded: true });
 
       const container = screen.getByTestId('sub-items-container');
-      expect(container).toHaveClass('max-h-40', 'opacity-100');
+      expect(container).toHaveClass('grid-rows-[1fr]', 'opacity-100');
 
       // All sub-items should be visible
       expect(screen.getByRole('link', { name: /version/i })).toBeInTheDocument();
@@ -179,12 +179,18 @@ describe('ExpandableNavItem', () => {
       renderWithRouter({ isExpanded: false });
 
       const container = screen.getByTestId('sub-items-container');
-      expect(container).toHaveClass(
-        'overflow-hidden',
-        'transition-all',
-        'duration-200',
-        'ease-in-out'
-      );
+      expect(container).toHaveClass('grid', 'transition-all', 'duration-200', 'ease-in-out');
+      // The items' own height, clipped while the row closes (no fixed maximum)
+      expect(container.firstElementChild).toHaveClass('min-h-0', 'overflow-hidden');
+    });
+
+    it('fits any number of sub-items when open', () => {
+      // Story 27.6 added a fifth Game Server item; a fixed max-h-40 cut it off
+      renderWithRouter({ isExpanded: true });
+
+      const container = screen.getByTestId('sub-items-container');
+      expect(container.className).not.toMatch(/max-h-/);
+      expect(container).toHaveClass('grid-rows-[1fr]');
     });
   });
 
@@ -290,7 +296,7 @@ describe('ExpandableNavItem', () => {
       renderWithRouter({ isCollapsed: true, isExpanded: true });
 
       const container = screen.getByTestId('collapsed-sub-items-container');
-      expect(container).toHaveClass('max-h-40', 'opacity-100');
+      expect(container).toHaveClass('grid-rows-[1fr]', 'opacity-100');
 
       // Sub-items should be links
       const links = screen.getAllByRole('link');
@@ -301,7 +307,7 @@ describe('ExpandableNavItem', () => {
       renderWithRouter({ isCollapsed: true, isExpanded: false });
 
       const container = screen.getByTestId('collapsed-sub-items-container');
-      expect(container).toHaveClass('max-h-0', 'opacity-0');
+      expect(container).toHaveClass('grid-rows-[0fr]', 'opacity-0');
     });
 
     it('sets aria-expanded correctly in collapsed mode', () => {
