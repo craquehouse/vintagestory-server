@@ -50,13 +50,18 @@ ADMIN = {"X-API-Key": TEST_ADMIN_KEY}
 MONITOR = {"X-API-Key": TEST_MONITOR_KEY}
 
 
+# A fixed time on every entry: with a bare name, `writestr` stamps the current time, so
+# two builds a second apart differ and a byte comparison of the same archive flakes
+_ENTRY_TIME = (2026, 1, 1, 0, 0, 0)
+
+
 def mod_zip(modinfo: dict[str, Any] | None, *, extra: dict[str, bytes] | None = None) -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as zf:
         if modinfo is not None:
-            zf.writestr("modinfo.json", json.dumps(modinfo))
+            zf.writestr(zipfile.ZipInfo("modinfo.json", _ENTRY_TIME), json.dumps(modinfo))
         for name, data in (extra or {}).items():
-            zf.writestr(name, data)
+            zf.writestr(zipfile.ZipInfo(name, _ENTRY_TIME), data)
     return buffer.getvalue()
 
 

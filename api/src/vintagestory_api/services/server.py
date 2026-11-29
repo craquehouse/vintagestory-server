@@ -31,12 +31,14 @@ from vintagestory_api.services.config_files import changed_top_level_keys
 from vintagestory_api.services.config_init_service import ConfigInitService
 from vintagestory_api.services.config_parse import ConfigParseError, parse_config_text
 from vintagestory_api.services.console import ConsoleBuffer
+from vintagestory_api.services.console_replies import ConsoleReplyWatcher
 from vintagestory_api.services.entity_spawning import EntitySpawningWatcher
 from vintagestory_api.services.pending_config_edits import (
     PendingConfigEdit,
     PendingConfigEdits,
     reapply_edits,
 )
+from vintagestory_api.services.player_access import PlayerAccessService
 from vintagestory_api.services.players import PlayerTracker
 
 # Lazy import to avoid circular dependency - imported at runtime when needed
@@ -250,8 +252,15 @@ class ServerService:
         # Players online, counted from the game's output (Epic 22 ADR-1)
         self._player_tracker = PlayerTracker()
 
+        # Commands waiting for the game's reply (Story 27.1, Epic 27 ADR-1)
+        self._console_replies = ConsoleReplyWatcher()
+        # Whitelist and ban commands, one at a time (Story 27.1, Epic 27 ADR-1)
+        self._player_access = PlayerAccessService(self._console_replies, self.send_command)
+
         # Entity Spawning as the game reports it (Story 25.3, Epic 25 ADR-4, ADR-5)
-        self._entity_spawning = EntitySpawningWatcher(self._settings.state_dir, self.send_command)
+        self._entity_spawning = EntitySpawningWatcher(
+            self._settings.state_dir, self.send_command, replies=self._console_replies
+        )
 
         # Restart-required settings saved while a game process lives (Story 22.7, ADR-15);
         # the one store, read from disk on first use
@@ -293,6 +302,16 @@ class ServerService:
     def pending_config_edits(self) -> PendingConfigEdits:
         """Restart-required settings saved while a game process lived (Story 22.7)."""
         return self._pending_config_edits
+
+    @property
+    def console_replies(self) -> ConsoleReplyWatcher:
+        """Commands waiting for the game's reply (Story 27.1)."""
+        return self._console_replies
+
+    @property
+    def player_access(self) -> PlayerAccessService:
+        """Whitelist and ban commands sent to the running game (Story 27.1)."""
+        return self._player_access
 
     @property
     def entity_spawning(self) -> EntitySpawningWatcher:
@@ -1237,6 +1256,7 @@ class ServerService:
         await self._cancel_background_tasks()
         # No name from an earlier run survives a start, and a failed spawn leaves 0
         self._player_tracker.reset()
+        self._console_replies.reset()
         self._entity_spawning.reset()
 
         try:
@@ -1360,6 +1380,7 @@ class ServerService:
 
             # After the readers are cancelled, so no reader adds a name after the reset
             self._player_tracker.reset()
+            self._console_replies.reset()
             self._entity_spawning.reset()
 
             # Notify mod service that server is no longer running
@@ -1403,6 +1424,7 @@ class ServerService:
         # The monitor left this exit to the stop (Story 22.7, "ADR against the code" 2)
         self._reapply_pending_config_edits("exit")
         self._player_tracker.reset()
+        self._console_replies.reset()
         self._entity_spawning.reset()
         self._update_mod_service_server_state(False)
 
@@ -1491,6 +1513,7 @@ class ServerService:
             returncode = await self._process.wait()
             # The game exited: nobody is online, whatever the state (also during a stop)
             self._player_tracker.reset()
+            self._console_replies.reset()
             self._entity_spawning.reset()
 
             # Update state based on exit
@@ -1554,6 +1577,15 @@ class ServerService:
                     # A tracker fault must never stop console capture (Epic 22 ADR-1 decision 1).
                     logger.warning(
                         "player_tracker_error", stream=stream_name, error_type=type(e).__name__
+                    )
+                try:
+                    self._console_replies.observe(text)
+                except Exception as e:
+                    # Never stops console capture (Epic 27 ADR-1 decision 1)
+                    logger.warning(
+                        "console_reply_watcher_error",
+                        stream=stream_name,
+                        error_type=type(e).__name__,
                     )
                 try:
                     self._entity_spawning.observe(text)

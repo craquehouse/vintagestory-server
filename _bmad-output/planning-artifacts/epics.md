@@ -9246,7 +9246,7 @@ As an administrator, I want to list, ban and unban players through the API, so t
 **Acceptance criteria:**
 
 1. **Given** any role, **when** `GET /players/bans`, **then** the entries of `playersbanned.json` with `name`, `uid`, `until` (null when permanent) and `reason` (FR375; ADR-5).
-2. **Given** an Admin and a running game, **when** `POST /players/bans` with `name`, optional `reason` (one line, up to 200 characters) and optional `days` (1 to 3650), **then** the game's ban command is sent and the answer follows the reply as in 27.2; without `days` the ban is permanent (FR376; ADR-7).
+2. **Given** an Admin and a running game, **when** `POST /players/bans` with `name`, optional `reason` (one line, up to 200 characters) and optional `days` (1 to 3650), **then** the game's ban command is sent (`No reason given` when no reason, since the game requires one) and the answer follows the reply as in 27.2; without `days` the ban is permanent; banning a banned player replaces its until date and reason (FR376; ADR-7).
 3. **Given** `DELETE /players/bans/{name}`, **then** `/unban <name>`, with `changed: false` when not banned (FR377).
 4. **Given** a reason with a control character or over 200 characters, or `days` out of range, **then** 422 and nothing is sent.
 5. **Given** the game is stopped, a bad name or a Monitor key, **then** as in 27.2 (FR370, FR371).
@@ -9258,7 +9258,7 @@ As an administrator, I want a list of the players who have joined, so that I can
 
 **Acceptance criteria:**
 
-1. **Given** any role, **when** `GET /players`, **then** each player in `playerdata.json` with `name`, `uid`, `last_joined`, `online`, `whitelisted` and `banned`; no file is an empty list (FR378; ADR-8).
+1. **Given** any role, **when** `GET /players`, **then** each player in `playerdata.json` who has joined (a player only whitelisted or banned has no join date and is left out) with `name`, `uid`, `last_joined`, `online`, `whitelisted` and `banned`; no file is an empty list (FR378; ADR-8).
 2. **Given** a player online, **then** `online` is true, matched case-insensitively against the player tracker; the tracker still returns no set of names.
 3. **Given** the metrics, the dashboard and every log line, **then** they still carry counts only (FR379).
 4. `just check` green.
