@@ -11,3 +11,4 @@ export { GameConfigPanel } from './GameConfigPanel';
 export { VersionPage } from './VersionPage';
 export { SettingsPage } from './SettingsPage';
 export { ConsolePage } from './ConsolePage';
+export { PlayersPage } from './PlayersPage';

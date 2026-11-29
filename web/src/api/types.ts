@@ -863,3 +863,52 @@ export interface ModUpdateAllData {
   failed: number;
   pendingRestart: boolean;
 }
+
+// ===== Player Access Types (Epic 27) =====
+
+/** Story 27.2: a whitelist entry, as the game stored it. */
+export interface WhitelistEntry {
+  name: string;
+  uid: string;
+  /** The entry no longer lets the player join */
+  expired: boolean;
+}
+
+/** Story 27.4: a ban. */
+export interface BanEntry {
+  name: string;
+  uid: string;
+  /** ISO 8601; null for a permanent ban */
+  until: string | null;
+  reason: string | null;
+  /** The ban no longer applies */
+  expired: boolean;
+}
+
+/** Story 27.5: a player who has joined the server. */
+export interface KnownPlayer {
+  name: string;
+  uid: string;
+  /** As the game writes it, `MM/dd/yyyy HH:mm` in the server's time */
+  lastJoined: string;
+  online: boolean;
+  whitelisted: boolean;
+  banned: boolean;
+}
+
+export interface PlayerListData<T> {
+  entries: T[];
+}
+
+export interface KnownPlayersData {
+  players: KnownPlayer[];
+}
+
+/** The answer to a whitelist or ban change. */
+export interface PlayerChangeData<T> {
+  name: string;
+  /** False when the player was already in that state */
+  changed: boolean;
+  /** The entry the game's file shows afterwards; null once removed or while it lags */
+  entry: T | null;
+}
