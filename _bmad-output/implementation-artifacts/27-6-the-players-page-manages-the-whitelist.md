@@ -1,6 +1,6 @@
 # Story 27.6: The Players Page Manages the Whitelist
 
-Status: review
+Status: done
 
 <!-- Implements FR380, FR382 (whitelist part), FR374 (on the page), Epic 27 ADR-9. Bead: VSS-2n2 (API-021), which closes with this story after merge (it also covered 27.2). Branch story/27-6-the-players-page-manages-the-whitelist from story/27-5; the PR targets main after 27.5 merges. Web only. -->
 
