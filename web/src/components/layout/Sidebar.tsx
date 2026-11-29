@@ -1,5 +1,6 @@
 import { NavLink } from 'react-router';
 import {
+  FolderOpen,
   HardDrive,
   LayoutDashboard,
   Package,
@@ -65,6 +66,8 @@ export function Sidebar({ className, inSheet = false }: SidebarProps) {
   const gameServerSubItems: SubNavItem[] = [
     { to: '/game-server/version', icon: HardDrive, label: versionLabel },
     { to: '/game-server/settings', icon: Settings2, label: 'Settings' },
+    // Story 29.2: the file manager (Epic 29 ADR-3)
+    { to: '/game-server/files', icon: FolderOpen, label: 'Config Files' },
     {
       to: '/game-server/mods',
       icon: Package,

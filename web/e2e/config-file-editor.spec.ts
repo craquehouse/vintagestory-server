@@ -43,8 +43,7 @@ function dockerExec(args: string[], input?: string) {
 }
 
 async function openFile(page: Page, name: string) {
-  await page.goto('/config');
-  await page.getByTestId('file-manager-tab').click();
+  await page.goto('/game-server/files');
   await expect(page.getByTestId('file-manager-panel')).toBeVisible({ timeout: 30000 });
   await page.getByTestId('file-item-ModConfig').click();
   await expect(page.getByTestId('path-breadcrumb-current')).toHaveText('ModConfig');
@@ -112,8 +111,7 @@ test.describe('Config file editor (Story 23.5)', () => {
     await page.route('**/api/v1alpha1/auth/me', (route) =>
       route.fulfill({ json: { status: 'ok', data: { role: 'monitor' } } })
     );
-    await page.goto('/config');
-    await page.getByTestId('file-manager-tab').click();
+    await page.goto('/game-server/files');
     await expect(page.getByTestId('file-list')).toBeVisible({ timeout: 30000 });
     await page.getByTestId('file-item-serverconfig.json').click();
 

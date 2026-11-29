@@ -109,8 +109,7 @@ test.describe('Story 17.5: the server password with a Monitor key', () => {
     await expect(page.locator('#Password')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Show password' })).toHaveCount(0);
 
-    await page.goto('/config');
-    await page.getByTestId('file-manager-tab').click();
+    await page.goto('/game-server/files');
     await expect(page.getByTestId('file-list')).toBeVisible({ timeout: 30000 });
     await page.getByTestId('file-item-serverconfig.json').click();
     const viewer = page.getByTestId('file-viewer-content');
