@@ -165,8 +165,9 @@ class EntitySpawningWatcher:
     It records any reply (a value typed in the console included, ADR-4 decision 3). A
     query or set waits for its reply through a `ConsoleReplyWatcher` (Epic 27 ADR-1):
     the server's shared one, which the server feeds and resets, or, when none is given,
-    one of its own that `observe` and `reset` feed and reset. The ready line starts the
-    ready hook.
+    one of its own that `observe` and `reset` feed and reset. Given a shared one, the
+    owner must reset it wherever this watcher is reset (the server does both at each
+    process start and end). The ready line starts the ready hook.
     """
 
     def __init__(

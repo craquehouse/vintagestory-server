@@ -336,6 +336,34 @@ class TestReadStream:
         assert reply.pattern is pattern
 
     @pytest.mark.asyncio
+    async def test_entity_spawning_waits_through_the_shared_watcher(
+        self, test_settings: Settings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Story 27.1 (AC 3, review M2): the server's Entity Spawning query waits in the
+        shared watcher, and a reply on stdout answers it."""
+        service = ServerService(test_settings)
+        sent = asyncio.Event()
+
+        async def send(command: str) -> bool:
+            sent.set()
+            return True
+
+        monkeypatch.setattr(service.entity_spawning, "_send_command", send)
+        query = asyncio.create_task(service.entity_spawning.query())
+        await sent.wait()
+        assert service.console_replies.waiting == 1
+
+        line = "21.11.2026 01:32:30 [Server Notification] Current Entity spawning mode is off"
+        stream = MagicMock(spec=asyncio.StreamReader)
+        stream.readline = AsyncMock(side_effect=[_encoded(line), b""])
+        await service._read_stream(stream, "stdout")
+
+        assert await query is False
+        record = service.entity_spawning.record
+        assert record is not None and record.via == "query"
+        assert service.console_replies.waiting == 0
+
+    @pytest.mark.asyncio
     async def test_read_stream_survives_a_shared_watcher_fault(
         self, test_settings: Settings, monkeypatch: pytest.MonkeyPatch
     ) -> None:

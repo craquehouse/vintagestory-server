@@ -17,7 +17,12 @@ import asyncio
 import re
 from collections.abc import Awaitable, Callable, Sequence
 
-from vintagestory_api.services.console_replies import ConsoleReplyWatcher, NoReply, Reply
+from vintagestory_api.services.console_replies import (
+    ConsoleReplyWatcher,
+    NoReply,
+    Reply,
+    echo_of,
+)
 
 PLAYER_COMMAND_TIMEOUT_SECONDS = 10.0
 """How long a player command waits for its reply; the game may ask the Vintage Story
@@ -50,6 +55,11 @@ class PlayerAccessService:
             The reply, or why there is none.
         """
         async with self._lock:
+            # Replies count only after the game's echo of this command, so a late reply
+            # to a command that timed out is never taken for this one (review M1)
             return await self._replies.expect(
-                patterns, lambda: self._send_command(command), self._timeout
+                patterns,
+                lambda: self._send_command(command),
+                self._timeout,
+                after=echo_of(command),
             )

@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from vintagestory_api.services.console_replies import ConsoleReplyWatcher, Reply
+from vintagestory_api.services.console_replies import ConsoleReplyWatcher, Reply, echo_of
 
 pytestmark = pytest.mark.asyncio
 
@@ -167,3 +167,32 @@ class TestExpect:
 
         assert watcher.waiting == 0
         assert watcher.observe(ADDED_LINE) is False
+
+
+class TestAfterTheEcho:
+    """Story 27.1 review M1: `after` makes only lines after the command's echo count."""
+
+    async def test_a_line_before_the_echo_is_not_the_reply(self) -> None:
+        watcher = ConsoleReplyWatcher()
+        game = FakeGame(watcher)
+        task = asyncio.create_task(
+            watcher.expect([ADDED], game.send, 5.0, after=echo_of("/whitelist add someone"))
+        )
+        await settle()
+
+        assert watcher.observe(ADDED_LINE) is False
+        assert watcher.observe(HANDLING_LINE) is False
+        assert watcher.observe(ADDED_LINE) is True
+        assert isinstance(await task, Reply)
+
+    async def test_the_echo_must_be_of_this_command(self) -> None:
+        pattern = echo_of("/whitelist add someone")
+
+        assert pattern.match(HANDLING_LINE) is not None
+        assert pattern.match(HANDLING_LINE + "x") is None
+        assert pattern.match(HANDLING_LINE.replace("someone", "someone else")) is None
+        assert echo_of("/ban a 1 day (x)").match(
+            "29.11.2026 [Server Notification] Handling Console Command /ban a 1 day (x)"
+        )
+        chat = "29.11.2026 [Server Chat] 0 | a: Handling Console Command /whitelist add someone"
+        assert pattern.match(chat) is None

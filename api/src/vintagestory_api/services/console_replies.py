@@ -24,7 +24,8 @@ from typing import Literal
 
 NoReply = Literal["not_sent", "timed_out", "process_ended"]
 """Why `expect` has no reply: the command could not be sent (the game is not running),
-no matching line came in time, or the game process started or ended meanwhile."""
+no matching line came in time, or the game process started or ended meanwhile. These are
+non-empty strings, so test for a reply with `isinstance(result, Reply)`, never truth."""
 
 
 @dataclass(frozen=True)
@@ -41,10 +42,26 @@ class Reply:
 class _Waiter:
     patterns: tuple[re.Pattern[str], ...]
     future: asyncio.Future[Reply | None]
+    after: re.Pattern[str] | None
+    """A line the reply must follow (the game's echo of this command); None: any line."""
+    armed: bool
+
+
+def echo_of(command: str) -> re.Pattern[str]:
+    """The line the game prints when it starts handling `command` (ADR-2's recordings):
+    `29.11.2026 18:48:50 [Server Notification] Handling Console Command /whitelist add a`."""
+    return re.compile(
+        r"^[^\[]*\[Server Notification\] Handling Console Command " + re.escape(command) + "$"
+    )
 
 
 class ConsoleReplyWatcher:
-    """Resolves waiting commands from the console lines that follow them."""
+    """Resolves waiting commands from the console lines that follow them.
+
+    Callers whose replies can match another caller's (the player commands) go through a
+    service that sends one command at a time (`PlayerAccessService`), never through
+    `expect` directly.
+    """
 
     def __init__(self) -> None:
         self._waiters: list[_Waiter] = []
@@ -62,6 +79,11 @@ class ConsoleReplyWatcher:
         """
         for waiter in self._waiters:
             if waiter.future.done():
+                continue
+            if not waiter.armed:
+                if waiter.after is not None and waiter.after.match(line) is not None:
+                    waiter.armed = True
+                    return False
                 continue
             for pattern in waiter.patterns:
                 found = pattern.match(line)
@@ -82,6 +104,8 @@ class ConsoleReplyWatcher:
         patterns: Sequence[re.Pattern[str]],
         send: Callable[[], Awaitable[bool]],
         timeout: float,
+        *,
+        after: re.Pattern[str] | None = None,
     ) -> Reply | NoReply:
         """Send a command and wait for the first later line matching one of `patterns`.
 
@@ -89,6 +113,10 @@ class ConsoleReplyWatcher:
             patterns: The replies that answer the command.
             send: Sends the command; False when it could not be sent.
             timeout: Seconds to wait for the reply after sending.
+            after: Only lines after one matching this count, e.g. `echo_of(command)`:
+                a late reply to an earlier command that timed out then comes before this
+                command's echo and is not taken for this command's reply (Story 27.1
+                review M1).
 
         Returns:
             The reply, or why there is none.
@@ -96,6 +124,8 @@ class ConsoleReplyWatcher:
         waiter = _Waiter(
             patterns=tuple(patterns),
             future=asyncio.get_running_loop().create_future(),
+            after=after,
+            armed=after is None,
         )
         # Registered before the command is sent, so the reply cannot be missed
         self._waiters.append(waiter)

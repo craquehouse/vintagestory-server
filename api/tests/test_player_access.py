@@ -22,6 +22,11 @@ ADDED_LINE = "29.11.2026 18:48:50 [Server Notification] Player is now whiteliste
 REMOVED_LINE = "29.11.2026 18:49:07 [Server Notification] Player is now removed from the whitelist"
 
 
+def echo(command: str) -> str:
+    """The line the game prints before handling a command (Epic 27 ADR-2)."""
+    return f"29.11.2026 18:48:50 [Server Notification] Handling Console Command {command}"
+
+
 class Recorder:
     def __init__(self) -> None:
         self.sent: list[str] = []
@@ -48,11 +53,13 @@ async def test_a_second_command_waits_for_the_first_reply() -> None:
     await settle()
     assert game.sent == ["/whitelist add a"]
 
+    replies.observe(echo("/whitelist add a"))
     replies.observe(ADDED_LINE)
     assert isinstance(await first, Reply)
     await settle()
     assert game.sent == ["/whitelist add a", "/whitelist remove b"]
 
+    replies.observe(echo("/whitelist remove b"))
     replies.observe(REMOVED_LINE)
     assert isinstance(await second, Reply)
 
@@ -86,8 +93,43 @@ async def test_a_cancelled_caller_releases_the_lock() -> None:
     second = asyncio.create_task(service.run("/whitelist remove b", [REMOVED]))
     await settle()
     assert game.sent == ["/whitelist add a", "/whitelist remove b"]
+    replies.observe(echo("/whitelist remove b"))
     replies.observe(REMOVED_LINE)
     assert isinstance(await second, Reply)
+
+
+async def test_a_reply_before_the_echo_is_not_this_commands() -> None:
+    """Story 27.1 review M1: a late reply to a timed-out command, printed before the
+    next command's echo, is not taken for the next command's reply."""
+    replies = ConsoleReplyWatcher()
+    game = Recorder()
+    service = PlayerAccessService(replies, game.send, timeout=0.05)
+    assert await service.run("/whitelist add a", [ADDED]) == "timed_out"
+
+    service = PlayerAccessService(replies, game.send, timeout=5.0)
+    second = asyncio.create_task(service.run("/whitelist add b", [ADDED]))
+    await settle()
+    assert replies.observe(ADDED_LINE) is False  # the first command's late reply
+    await settle()
+    assert not second.done()
+
+    replies.observe(echo("/whitelist add b"))
+    assert replies.observe(ADDED_LINE) is True
+    assert isinstance(await second, Reply)
+
+
+async def test_another_commands_echo_does_not_arm_the_wait() -> None:
+    replies = ConsoleReplyWatcher()
+    game = Recorder()
+    service = PlayerAccessService(replies, game.send, timeout=5.0)
+    task = asyncio.create_task(service.run("/whitelist add b", [ADDED]))
+    await settle()
+
+    replies.observe(echo("/whitelist add a"))
+    assert replies.observe(ADDED_LINE) is False
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
 
 
 async def test_a_stopped_game_answers_at_once() -> None:
