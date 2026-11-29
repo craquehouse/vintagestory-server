@@ -1,7 +1,7 @@
 /**
  * Players page (Epic 27, ADR-9): who may join the game server.
  *
- * Story 27.6: the whitelist mode and the whitelist. The lists are read from the game at
+ * Story 27.6: the whitelist mode and the whitelist. Story 27.7: the bans. The lists are read from the game at
  * any time; adding and removing go through the running game, so they are disabled while
  * it is not running. A Monitor key sees the lists without any change control.
  */
@@ -14,6 +14,7 @@ import { PAGE_CONTENT_WIDTH } from '@/components/layout/content-width';
 import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { WhitelistModeSection } from './WhitelistModeSection';
 import { WhitelistSection } from './WhitelistSection';
+import { BansSection } from './BansSection';
 
 export function PlayersPage() {
   const { data: statusResponse, isLoading, error } = useServerStatus();
@@ -38,6 +39,7 @@ export function PlayersPage() {
           <>
             <WhitelistModeSection canChange={isAdmin} />
             <WhitelistSection canChange={isAdmin} running={running} />
+            <BansSection canChange={isAdmin} running={running} />
           </>
         ) : (
           <EmptyServerState

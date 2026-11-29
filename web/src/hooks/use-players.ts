@@ -10,10 +10,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/query-keys';
 import {
   addToWhitelist,
+  banPlayer,
   fetchBans,
   fetchKnownPlayers,
   fetchWhitelist,
   removeFromWhitelist,
+  unbanPlayer,
 } from '@/api/players';
 
 /** How often the lists are read again while the page is open. */
@@ -43,7 +45,7 @@ export function useBans() {
   });
 }
 
-function usePlayerChange<T>(change: (name: string) => Promise<T>) {
+function usePlayerChange<A, T>(change: (arg: A) => Promise<T>) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: change,
@@ -60,4 +62,12 @@ export function useAddToWhitelist() {
 
 export function useRemoveFromWhitelist() {
   return usePlayerChange(removeFromWhitelist);
+}
+
+export function useBanPlayer() {
+  return usePlayerChange(banPlayer);
+}
+
+export function useUnbanPlayer() {
+  return usePlayerChange(unbanPlayer);
 }

@@ -37,6 +37,7 @@ function renderPage(role: string, state: string) {
       );
     if (url.endsWith('/players/whitelist'))
       return Promise.resolve(ok({ entries: [{ name: 'CraqueHead', uid: 'u1', expired: false }] }));
+    if (url.endsWith('/players/bans')) return Promise.resolve(ok({ entries: [] }));
     if (url.endsWith('/players')) return Promise.resolve(ok({ players: [] }));
     return Promise.reject(new Error(`unexpected ${url}`));
   }) as unknown as typeof fetch;
@@ -69,6 +70,8 @@ describe('PlayersPage (Story 27.6)', () => {
     );
     expect(await screen.findByText('CraqueHead')).toBeInTheDocument();
     expect(screen.getByTestId('whitelist-add-form')).toBeInTheDocument();
+    expect(await screen.findByTestId('bans-empty')).toHaveTextContent('No players are banned.');
+    expect(screen.getByTestId('ban-open')).toBeEnabled();
   });
 
   it('gives Monitor the lists and a read-only mode', async () => {
@@ -80,6 +83,7 @@ describe('PlayersPage (Story 27.6)', () => {
       screen.getByText('Only an Admin key can change the whitelist mode.')
     ).toBeInTheDocument();
     expect(screen.queryByTestId('whitelist-add-form')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('ban-open')).not.toBeInTheDocument();
   });
 
   it('keeps the mode settable while the server is stopped', async () => {

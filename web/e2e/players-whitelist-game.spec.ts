@@ -2,8 +2,9 @@ import { test, expect } from '@playwright/test';
 import { serveConfigKey } from './config-js';
 
 /**
- * E2E test for adding and removing a whitelisted player on a running game (Story 27.6,
- * FR368, FR369, FR380).
+ * E2E tests for changing players on a running game: adding and removing a whitelisted
+ * player (Story 27.6, FR368, FR369, FR380), banning and unbanning (Story 27.7, FR376,
+ * FR377, FR381; the ban uses the longest reason and duration, Story 27.4 review L2).
  *
  * Needs a running game server that can reach the Vintage Story auth server, and the name
  * of a real player account in E2E_PLAYER_NAME (skipped without it). The player is added
@@ -57,3 +58,35 @@ test(
     }
   }
 );
+
+// @game-server: needs a running game server and a real player name
+test('an Admin bans and unbans a player', { tag: '@game-server' }, async ({ page, request }) => {
+  test.skip(PLAYER === '', 'E2E_PLAYER_NAME is not set');
+  const headers = { 'X-API-Key': ADMIN_KEY };
+  const bans = (await (await request.get('/api/v1alpha1/players/bans', { headers })).json()) as {
+    data: { entries: { name: string }[] };
+  };
+  test.skip(
+    bans.data.entries.some((e) => e.name.toLowerCase() === PLAYER.toLowerCase()),
+    `${PLAYER} is banned on this stack`
+  );
+  const reason = `e2e ${'x'.repeat(196)}`;
+
+  await serveConfigKey(page, ADMIN_KEY);
+  await page.goto('/game-server/players');
+  await expect(page.getByTestId('ban-open')).toBeEnabled({ timeout: 30000 });
+  await page.getByTestId('ban-open').click();
+  await page.getByTestId('ban-name').fill(PLAYER);
+  await page.getByTestId('ban-reason-input').fill(reason);
+  await page.getByTestId('ban-days').fill('3650');
+  await page.getByTestId('ban-confirm').click();
+
+  const row = page.getByTestId('ban-entry').filter({ hasText: new RegExp(PLAYER, 'i') });
+  await expect(row).toBeVisible({ timeout: 15000 });
+  await expect(row.getByTestId('ban-reason')).toHaveText(reason);
+  await expect(row.getByTestId('ban-until')).toHaveText(/^Until /);
+
+  await row.getByTestId('ban-unban').click();
+  await page.getByTestId('ban-unban-confirm').getByRole('button', { name: 'Unban' }).click();
+  await expect(row).toHaveCount(0, { timeout: 15000 });
+});
