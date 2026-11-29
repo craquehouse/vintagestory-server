@@ -41,12 +41,12 @@ so that **the whitelist and ban stories answer from what the game said**.
   - [x] 1.7: Remove the container and its image (docker-test-cleanup memory)
   - [x] 1.8: Commit `docs(story-27.1/task-1): record the game's replies to player commands`
 
-- [ ] Task 2: The shared watcher (AC: 2, 3)
-  - [ ] 2.1: `services/console_replies.py`: `ConsoleReplyWatcher` with `observe(line)`, `reset()` and `async expect(patterns, timeout, send)` that registers the waiter, calls `send`, and returns the matching pattern and `re.Match` or `None` (not sent, timed out, or the process ended)
-  - [ ] 2.2: Feed it from `_read_stream` (`services/server.py:1552`) in its own `try`, logging `console_reply_watcher_error` with the error type only; reset it where the tracker and Entity Spawning are reset (`:1239`, `:1362`, `:1405`)
-  - [ ] 2.3: Move `EntitySpawningWatcher._ask` onto `expect`. Keep `observe` recording every reply (a value typed in the console too, with `via` `console` when no request is waiting), the ready hook and the 5-second timeout. `test_entity_spawning.py` and `test_entity_spawning_settings.py` pass without changes to what they assert
-  - [ ] 2.4: Tests: resolves on a later matching line only; a line before registration does not count; several waiters resolve in order; timeout gives `None`; `reset` ends every wait; a send that returns False gives `None` at once; a raising pattern consumer is logged and capture continues
-  - [ ] 2.5: Commit `refactor(story-27.1/task-2): share one console reply watcher`
+- [x] Task 2: The shared watcher (AC: 2, 3)
+  - [x] 2.1: `services/console_replies.py`: `ConsoleReplyWatcher` with `observe(line)`, `reset()` and `async expect(patterns, timeout, send)` that registers the waiter, calls `send`, and returns the matching pattern and `re.Match` or `None` (not sent, timed out, or the process ended)
+  - [x] 2.2: Feed it from `_read_stream` (`services/server.py:1552`) in its own `try`, logging `console_reply_watcher_error` with the error type only; reset it where the tracker and Entity Spawning are reset (`:1239`, `:1362`, `:1405`)
+  - [x] 2.3: Move `EntitySpawningWatcher._ask` onto `expect`. Keep `observe` recording every reply (a value typed in the console too, with `via` `console` when no request is waiting), the ready hook and the 5-second timeout. `test_entity_spawning.py` and `test_entity_spawning_settings.py` pass without changes to what they assert
+  - [x] 2.4: Tests: resolves on a later matching line only; a line before registration does not count; several waiters resolve in order; timeout gives `None`; `reset` ends every wait; a send that returns False gives `None` at once; a raising pattern consumer is logged and capture continues
+  - [x] 2.5: Commit `refactor(story-27.1/task-2): share one console reply watcher`
 
 - [ ] Task 3: One player command at a time (AC: 4)
   - [ ] 3.1: `services/player_access.py`: `PlayerAccessService.run(command, patterns)` holding one `asyncio.Lock` around `expect`, with a 10-second timeout (ADR-1 decisions 3 and 4). No routes yet; 27.2 adds them

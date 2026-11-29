@@ -30,6 +30,7 @@ import structlog
 from pydantic import BaseModel, ValidationError
 
 from vintagestory_api.services.config_init import parse_env_value
+from vintagestory_api.services.console_replies import ConsoleReplyWatcher
 
 logger = structlog.get_logger()
 
@@ -77,10 +78,6 @@ def parse_reply(line: str) -> tuple[ReplyKind, bool] | None:
     if set_reply is not None:
         return "set", set_reply.group("value") == "on"
     return None
-
-
-class _ProcessEndedError(Exception):
-    """A waiting query or set ended because the game process started or ended."""
 
 
 def is_ready_line(line: str) -> bool:
@@ -165,8 +162,11 @@ class EntitySpawningWatcher:
     """Watches the game's console for Entity Spawning replies (ADR-4).
 
     `observe` is called with every console line, synchronously, from the stream reader.
-    It records any reply (a value typed in the console included, ADR-4 decision 3) and
-    resolves the waiter of a pending query or set. The ready line starts the ready hook.
+    It records any reply (a value typed in the console included, ADR-4 decision 3). A
+    query or set waits for its reply through a `ConsoleReplyWatcher` (Epic 27 ADR-1):
+    the server's shared one, which the server feeds and resets, or, when none is given,
+    one of its own that `observe` and `reset` feed and reset. The ready line starts the
+    ready hook.
     """
 
     def __init__(
@@ -174,15 +174,20 @@ class EntitySpawningWatcher:
         state_dir: Path,
         send_command: Callable[[str], Awaitable[bool]],
         *,
+        replies: ConsoleReplyWatcher | None = None,
         now: Callable[[], datetime] = _utc_now,
         timeout: float = REPLY_TIMEOUT_SECONDS,
     ) -> None:
         self._store = EntitySpawningStore(state_dir, now=now)
         self._send_command = send_command
+        self._owns_replies = replies is None
+        self._replies = ConsoleReplyWatcher() if replies is None else replies
         self._timeout = timeout
         self._ready = False
         self._seen_since_start = False
-        self._waiters: list[tuple[ReplyKind, asyncio.Future[bool]]] = []
+        # Requests waiting for a reply of each kind: a reply nobody waits for was typed
+        # in the console (ADR-4 decision 3)
+        self._pending: dict[ReplyKind, int] = {"current": 0, "set": 0}
         self._ready_task: asyncio.Task[None] | None = None
 
     @property
@@ -204,10 +209,8 @@ class EntitySpawningWatcher:
         """A game process starts or ends: forget readiness and stop waiting."""
         self._ready = False
         self._seen_since_start = False
-        for _, future in self._waiters:
-            if not future.done():
-                future.set_exception(_ProcessEndedError())
-        self._waiters.clear()
+        if self._owns_replies:
+            self._replies.reset()
         if self._ready_task is not None and not self._ready_task.done():
             self._ready_task.cancel()
         self._ready_task = None
@@ -221,23 +224,14 @@ class EntitySpawningWatcher:
         reply = parse_reply(line)
         if reply is None:
             return
+        if self._owns_replies:
+            self._replies.observe(line)
         kind, value = reply
-        # The game answers commands in order, so a reply belongs to the oldest waiter of its
-        # kind (Story 25.3 review L2); one nobody waits for was typed in the console
-        waiting = next(
-            (
-                future
-                for waiting_kind, future in self._waiters
-                if waiting_kind == kind and not future.done()
-            ),
-            None,
-        )
-        via: Via = ("query" if kind == "current" else "set") if waiting else "console"
+        # A waiting request resumes only after this returns, so it still counts here
+        via: Via = ("query" if kind == "current" else "set") if self._pending[kind] else "console"
         self._store.observe(value, via)
         self._seen_since_start = True
         logger.info("entity_spawning_observed", value=value, via=via)
-        if waiting is not None:
-            waiting.set_result(value)
 
     async def query(self) -> bool | None:
         """Ask the game; the value it reported, or None without a reply in time."""
@@ -248,26 +242,20 @@ class EntitySpawningWatcher:
         return await self._ask(set_command(value), "set", "set")
 
     async def _ask(self, command: str, kind: ReplyKind, via: Via) -> bool | None:
-        future: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
-        entry = (kind, future)
-        # Registered before the command is sent, so the reply cannot be missed
-        self._waiters.append(entry)
+        pattern = _CURRENT if kind == "current" else _SET
+        self._pending[kind] += 1
         try:
-            if not await self._send_command(command):
-                return None
-            return await asyncio.wait_for(future, self._timeout)
-        except TimeoutError:
+            reply = await self._replies.expect(
+                [pattern], lambda: self._send_command(command), self._timeout
+            )
+        finally:
+            self._pending[kind] -= 1
+        if reply == "timed_out":
             logger.warning("entity_spawning_reply_timeout", via=via)
             return None
-        except _ProcessEndedError:
+        if isinstance(reply, str):
             return None
-        finally:
-            if entry in self._waiters:
-                self._waiters.remove(entry)
-            if future.done() and not future.cancelled():
-                # reset() may have ended the wait while the command was still being sent
-                # and the caller was cancelled: mark the exception retrieved (review L1)
-                future.exception()
+        return reply.match.group("value") == "on"
 
     async def _on_ready(self) -> None:
         """Apply the env var, or ask for the value (ADR-6 decision 3)."""

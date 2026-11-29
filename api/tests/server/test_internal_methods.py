@@ -4,6 +4,7 @@ Tests private methods that are only indirectly tested through public API calls.
 """
 
 import asyncio
+import re
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -13,6 +14,7 @@ from structlog.typing import EventDict
 
 from vintagestory_api.config import Settings
 from vintagestory_api.models.server import ServerState
+from vintagestory_api.services.console_replies import Reply
 from vintagestory_api.services.server import ServerService
 
 # pyright: reportPrivateUsage=false
@@ -309,6 +311,59 @@ class TestReadStream:
         errors = [log for log in logs if log["event"] == "console_reply_watcher_error"]
         assert [log["error_type"] for log in errors] == ["ValueError", "ValueError"]
         assert "second line" not in repr(logs)
+
+    @pytest.mark.asyncio
+    async def test_read_stream_answers_a_waiting_command(self, test_settings: Settings) -> None:
+        """Story 27.1 (AC 2): a reply on stdout resolves the shared watcher's wait."""
+        service = ServerService(test_settings)
+        pattern = re.compile(r"^[^\[]*\[Server Notification\] Player is already whitelisted$")
+        line = "29.11.2026 18:48:54 [Server Notification] Player is already whitelisted"
+        sent = asyncio.Event()
+
+        async def send() -> bool:
+            sent.set()
+            return True
+
+        waiting = asyncio.create_task(service.console_replies.expect([pattern], send, 5.0))
+        await sent.wait()
+        stream = MagicMock(spec=asyncio.StreamReader)
+        stream.readline = AsyncMock(side_effect=[_encoded(line), b""])
+
+        await service._read_stream(stream, "stdout")
+
+        reply = await waiting
+        assert isinstance(reply, Reply)
+        assert reply.pattern is pattern
+
+    @pytest.mark.asyncio
+    async def test_read_stream_survives_a_shared_watcher_fault(
+        self, test_settings: Settings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Story 27.1 (AC 2): the shared watcher raising never stops capture or the
+        Entity Spawning watcher."""
+        service = ServerService(test_settings)
+
+        def failing_observe(line: str) -> bool:
+            raise ValueError(f"cannot handle {line}")
+
+        monkeypatch.setattr(service.console_replies, "observe", failing_observe)
+        lines = [
+            "first line",
+            "21.11.2026 01:32:30 [Server Notification] Entity spawning mode set to off",
+        ]
+        stream = MagicMock(spec=asyncio.StreamReader)
+        stream.readline = AsyncMock(side_effect=[*(_encoded(line) for line in lines), b""])
+
+        with capture_logs() as logs:
+            await service._read_stream(stream, "stdout")
+
+        for line in lines:
+            assert line in service.console_buffer.get_history()
+        errors = [log for log in logs if log["event"] == "console_reply_watcher_error"]
+        assert [log["error_type"] for log in errors] == ["ValueError", "ValueError"]
+        assert "first line" not in repr(logs)
+        record = service.entity_spawning.record
+        assert record is not None and record.value is False
 
 
 class TestUpdateModServiceServerState:
