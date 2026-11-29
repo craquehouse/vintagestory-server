@@ -54,6 +54,14 @@ class PlayerTracker:
         if left is not None:
             self._leave(left.group("name"))
 
+    def is_online(self, name: str) -> bool:
+        """Whether a player of this name is online, in any letter case (Story 27.5).
+
+        The answer only: the set itself never leaves the class.
+        """
+        folded = name.casefold()
+        return any(online.casefold() == folded for online in self._online)
+
     def reset(self) -> None:
         """Empty the set: the game started, stopped or exited."""
         previous_count = len(self._online)

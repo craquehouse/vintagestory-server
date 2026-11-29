@@ -22,6 +22,7 @@ import re
 import unicodedata
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 import structlog
@@ -34,6 +35,7 @@ from vintagestory_api.services.console_replies import (
 )
 from vintagestory_api.services.player_lists import (
     BANS_FILENAME,
+    PLAYERDATA_FILENAME,
     WHITELIST_FILENAME,
     PlayerFileInvalidError,
     PlayerListEntry,
@@ -139,6 +141,18 @@ class PlayerCommandFailedError(PlayerAccessError):
 
 
 @dataclass(frozen=True)
+class KnownPlayer:
+    """A player who has joined the server (Story 27.5, ADR-8)."""
+
+    name: str
+    uid: str
+    last_joined: str
+    online: bool
+    whitelisted: bool
+    banned: bool
+
+
+@dataclass(frozen=True)
 class PlayerChange:
     """The outcome of a change: whether the game changed anything, and the entry the
     game's file shows afterwards (None when removed, or the file has not caught up)."""
@@ -158,17 +172,47 @@ class PlayerAccessService:
         *,
         playerdata_dir: Path,
         is_ready: Callable[[], bool],
+        is_online: Callable[[str], bool] = lambda _name: False,
         timeout: float = PLAYER_COMMAND_TIMEOUT_SECONDS,
         file_wait: float = FILE_WAIT_SECONDS,
     ) -> None:
         self._replies = replies
         self._send_command = send_command
         self._is_ready = is_ready
+        self._is_online = is_online
         self._timeout = timeout
         self._file_wait = file_wait
         self._lock = asyncio.Lock()
         self.whitelist = PlayerListFile(playerdata_dir, WHITELIST_FILENAME)
         self.bans = PlayerListFile(playerdata_dir, BANS_FILENAME)
+        self.playerdata = PlayerListFile(playerdata_dir, PLAYERDATA_FILENAME)
+
+    def known_players(self) -> list[KnownPlayer]:
+        """The players who have joined (FR378), from `playerdata.json`, newest first.
+
+        A player only whitelisted or banned has no join date and is left out (ADR-8
+        decision 1). `whitelisted` and `banned` match by UID and count only entries that
+        have not expired.
+
+        Raises:
+            PlayerFileInvalidError: One of the three files is not the game's format.
+        """
+        now = self.whitelist.now()
+        whitelisted = {e.uid for e in self.whitelist.entries() if not e.expired(now)}
+        banned = {e.uid for e in self.bans.entries() if not e.expired(now)}
+        players = [
+            KnownPlayer(
+                name=p.name,
+                uid=p.uid,
+                last_joined=p.last_joined,
+                online=self._is_online(p.name),
+                whitelisted=p.uid in whitelisted,
+                banned=p.uid in banned,
+            )
+            for p in self.playerdata.players()
+            if p.name and p.last_joined
+        ]
+        return sorted(players, key=lambda p: _join_order(p.last_joined), reverse=True)
 
     async def run(self, command: str, patterns: Sequence[re.Pattern[str]]) -> Reply | NoReply:
         """Send `command` once no other player command waits, and wait for its reply.
@@ -331,3 +375,18 @@ def _ban_days(days: int) -> int:
     if isinstance(days, bool) or not 1 <= days <= BAN_DAYS_MAX:
         raise PlayerBanInvalidError(f"A ban lasts 1 to {BAN_DAYS_MAX} days, or is permanent")
     return days
+
+
+_JOIN_FORMATS = ("%m/%d/%Y %H:%M", "%m/%d/%Y %H:%M:%S")
+"""The game's `MM/dd/yyyy HH:mm` (1.22.7), and the same with seconds, which its console
+replies carry, in case a later version writes them (Story 27.5 review L2)."""
+
+
+def _join_order(last_joined: str) -> tuple[int, str]:
+    """A sort key for the game's join date; a date in another form sorts last."""
+    for form in _JOIN_FORMATS:
+        try:
+            return (1, datetime.strptime(last_joined, form).isoformat())
+        except ValueError:
+            continue
+    return (0, last_joined)
