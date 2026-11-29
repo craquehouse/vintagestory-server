@@ -66,6 +66,13 @@ export const queryKeys = {
   console: {
     logs: ['console', 'logs'] as const,
   },
+  // Epic 27: the game's player lists; invalidating `all` refetches every one
+  players: {
+    all: ['players'] as const,
+    known: ['players', 'known'] as const,
+    whitelist: ['players', 'whitelist'] as const,
+    bans: ['players', 'bans'] as const,
+  },
   jobs: {
     all: ['jobs'] as const,
   },

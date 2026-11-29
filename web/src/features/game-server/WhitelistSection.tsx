@@ -1,0 +1,208 @@
+/**
+ * The whitelist on the Players page (Story 27.6, FR380, ADR-9 decisions 2 to 6).
+ *
+ * Lists each whitelisted player with "Online" and "Expired" where they apply. An Admin
+ * adds a player by name, picking from players who have joined and are not listed or typing
+ * any name, and removes one after confirming. Both need the game server running.
+ */
+
+import { useId, useState, type FormEvent } from 'react';
+import { toast } from 'sonner';
+import { Loader2, UserMinus, UserPlus } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { SettingGroup } from '@/components/SettingGroup';
+import { ConfirmDialog } from '@/features/settings/ConfirmDialog';
+import {
+  useAddToWhitelist,
+  useKnownPlayers,
+  useRemoveFromWhitelist,
+  useWhitelist,
+} from '@/hooks/use-players';
+import { NEEDS_RUNNING_NOTE } from './players-notes';
+
+interface WhitelistSectionProps {
+  /** An Admin key: the add form and the remove buttons are shown */
+  canChange: boolean;
+  /** The game server runs: the controls are enabled */
+  running: boolean;
+}
+
+export function WhitelistSection({ canChange, running }: WhitelistSectionProps) {
+  const whitelist = useWhitelist();
+  const known = useKnownPlayers();
+  const add = useAddToWhitelist();
+  const remove = useRemoveFromWhitelist();
+  const [name, setName] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const ids = { input: useId(), suggestions: useId(), note: useId(), error: useId() };
+
+  const entries = whitelist.data?.data?.entries ?? [];
+  const players = known.data?.data?.players ?? [];
+  const onlineUids = new Set(players.filter((p) => p.online).map((p) => p.uid));
+  const listedUids = new Set(entries.map((e) => e.uid));
+  const suggestions = players.filter((p) => !listedUids.has(p.uid) && !p.whitelisted);
+  const disabled = !running || add.isPending;
+  const typed = name.trim();
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!typed || disabled) return;
+    setError(null);
+    add.mutate(typed, {
+      onSuccess: (response) => {
+        const { name: added, changed } = response.data;
+        toast.success(changed ? `${added} whitelisted` : `${added} was already whitelisted`);
+        setName('');
+      },
+      onError: (failure) => setError(failure.message),
+    });
+  };
+
+  const confirmRemove = () => {
+    const target = removing;
+    setRemoving(null);
+    if (target === null) return;
+    remove.mutate(target, {
+      onSuccess: (response) => {
+        const { name: removed, changed } = response.data;
+        toast.success(
+          changed ? `${removed} removed from the whitelist` : `${removed} was not whitelisted`
+        );
+      },
+      onError: (failure) => toast.error('Remove failed', { description: failure.message }),
+    });
+  };
+
+  return (
+    <SettingGroup title="Whitelist" description="Players who may join while the whitelist applies">
+      {canChange && (
+        <form
+          className="space-y-2"
+          onSubmit={submit}
+          aria-describedby={running ? undefined : ids.note}
+          data-testid="whitelist-add-form"
+        >
+          <label htmlFor={ids.input} className="text-sm font-medium">
+            Player name
+          </label>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input
+              id={ids.input}
+              list={ids.suggestions}
+              autoComplete="off"
+              maxLength={16}
+              className="min-h-11 sm:max-w-xs"
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value);
+                setError(null);
+              }}
+              disabled={disabled}
+              aria-describedby={error ? ids.error : running ? undefined : ids.note}
+              aria-invalid={error !== null}
+              data-testid="whitelist-add-input"
+            />
+            <datalist id={ids.suggestions} data-testid="whitelist-suggestions">
+              {suggestions.map((player) => (
+                <option key={player.uid} value={player.name} />
+              ))}
+            </datalist>
+            <Button
+              type="submit"
+              className="min-h-11"
+              disabled={disabled || typed === ''}
+              data-testid="whitelist-add"
+            >
+              {add.isPending ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <UserPlus className="mr-2 h-4 w-4" aria-hidden="true" />
+              )}
+              {add.isPending ? 'Adding…' : 'Add'}
+            </Button>
+          </div>
+          {error && (
+            <p
+              id={ids.error}
+              role="alert"
+              className="text-sm text-destructive"
+              data-testid="whitelist-add-error"
+            >
+              {error}
+            </p>
+          )}
+          {!running && (
+            <p
+              id={ids.note}
+              className="text-sm text-muted-foreground"
+              data-testid="whitelist-needs-running"
+            >
+              {NEEDS_RUNNING_NOTE}
+            </p>
+          )}
+        </form>
+      )}
+
+      {whitelist.isLoading ? (
+        <p className="text-sm text-muted-foreground">Loading…</p>
+      ) : whitelist.error ? (
+        <p className="text-sm text-destructive" role="alert" data-testid="whitelist-error">
+          Could not read the whitelist: {whitelist.error.message}
+        </p>
+      ) : entries.length === 0 ? (
+        <p className="text-sm text-muted-foreground" data-testid="whitelist-empty">
+          No players are whitelisted.
+        </p>
+      ) : (
+        <ul className="divide-y rounded-md border" data-testid="whitelist-entries">
+          {entries.map((entry) => (
+            <li
+              key={entry.uid}
+              className="flex min-h-11 flex-wrap items-center justify-between gap-2 px-3 py-2"
+              data-testid="whitelist-entry"
+            >
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">{entry.name}</span>
+                {onlineUids.has(entry.uid) && <Badge variant="secondary">Online</Badge>}
+                {entry.expired && (
+                  <Badge variant="outline" className="border-warning/50 text-warning">
+                    Expired
+                  </Badge>
+                )}
+              </span>
+              {canChange && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="min-h-11"
+                  onClick={() => setRemoving(entry.name)}
+                  disabled={!running || remove.isPending}
+                  aria-label={`Remove ${entry.name} from the whitelist`}
+                  aria-describedby={running ? undefined : ids.note}
+                  data-testid="whitelist-remove"
+                >
+                  <UserMinus className="mr-2 h-4 w-4" aria-hidden="true" />
+                  Remove
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <ConfirmDialog
+        open={removing !== null}
+        title="Remove from the whitelist?"
+        description={`${removing ?? ''} can no longer join while the whitelist applies.`}
+        confirmLabel="Remove"
+        cancelLabel="Cancel"
+        onConfirm={confirmRemove}
+        onCancel={() => setRemoving(null)}
+        data-testid="whitelist-remove-confirm"
+      />
+    </SettingGroup>
+  );
+}

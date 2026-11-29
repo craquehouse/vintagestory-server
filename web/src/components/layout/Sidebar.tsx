@@ -1,14 +1,15 @@
 import { NavLink } from 'react-router';
 import {
+  HardDrive,
   LayoutDashboard,
   Package,
-  Settings,
-  Terminal,
-  PanelLeftClose,
   PanelLeft,
+  PanelLeftClose,
   Server,
-  HardDrive,
+  Settings,
   Settings2,
+  Terminal,
+  Users,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { APP_VERSION } from '@/lib/version';
@@ -71,6 +72,8 @@ export function Sidebar({ className, inSheet = false }: SidebarProps) {
       badge: updateCount,
       badgeLabel: `${updateCount} mod ${updateCount === 1 ? 'update' : 'updates'} available`,
     },
+    // Story 27.6: the whitelist and its mode (Epic 27 ADR-9 decision 1)
+    { to: '/game-server/players', icon: Users, label: 'Players' },
     { to: '/game-server/console', icon: Terminal, label: 'Console' },
   ];
 

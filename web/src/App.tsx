@@ -31,6 +31,9 @@ const GameServerSettingsPage = lazy(() =>
 const ConsolePage = lazy(() =>
   import('@/features/game-server/ConsolePage').then((m) => ({ default: m.ConsolePage }))
 );
+const PlayersPage = lazy(() =>
+  import('@/features/game-server/PlayersPage').then((m) => ({ default: m.PlayersPage }))
+);
 const SettingsPage = lazy(() =>
   import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
@@ -135,6 +138,8 @@ function App() {
                         <Route path="browse" element={<BrowseTab />} />
                         <Route path="browse/:slug" element={<ModDetailPage />} />
                       </Route>
+                      {/* Story 27.6: the whitelist and its mode (Epic 27 ADR-9) */}
+                      <Route path="players" element={<PlayersPage />} />
                       <Route path="console" element={<ConsolePage />} />
                     </Route>
                     <Route path="/config" element={<SettingsPage />} />
