@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -117,6 +118,8 @@ class TestBanning:
             ("tab\there", 1),
             ("bell\x07", 1),
             ("zero​width", 1),
+            ("line\u2028separator", 1),
+            ("para\u2029separator", 1),
             ("ok", 0),
             ("ok", 3651),
             ("ok", -1),
@@ -248,6 +251,53 @@ class TestRoutes:
         [entry] = client.get(URL, headers=ADMIN).json()["data"]["entries"]
 
         assert entry["until"] == "2099-12-01T18:50:29+00:00"
+
+    def test_a_date_without_an_offset_reads_as_utc(
+        self, client: TestClient, playerdata: Path
+    ) -> None:
+        """Review M1: a hand-edited date without an offset is not a 500."""
+        write_bans(playerdata, [ban_entry("Edited", until="2020-01-01T00:00:00")])
+
+        response = client.get(URL, headers=MONITOR)
+
+        assert response.status_code == 200
+        [entry] = response.json()["data"]["entries"]
+        assert (entry["until"], entry["expired"]) == ("2020-01-01T00:00:00+00:00", True)
+
+    def test_about_a_hundred_years_is_the_line_for_permanent(
+        self, client: TestClient, playerdata: Path
+    ) -> None:
+        now = datetime.now(UTC)
+        write_bans(
+            playerdata,
+            [
+                ban_entry("Under", until=(now + timedelta(days=36500)).isoformat()),
+                ban_entry("Over", until=(now + timedelta(days=36600)).isoformat()),
+            ],
+        )
+
+        entries = client.get(URL, headers=ADMIN).json()["data"]["entries"]
+
+        assert [(e["name"], e["until"] is None) for e in entries] == [
+            ("Under", False),
+            ("Over", True),
+        ]
+
+    def test_reading_needs_a_key(self, client: TestClient) -> None:
+        assert client.get(URL).status_code == 401
+
+    def test_unban_in_another_letter_case(
+        self, client: TestClient, game: FakeGame, playerdata: Path
+    ) -> None:
+        write_bans(playerdata, [ban_entry("Griefer")])
+        game.reply = UNBANNED
+        game.writes = []
+
+        response = client.delete(f"{URL}/gRIEFER", headers=ADMIN)
+
+        assert response.status_code == 200
+        assert response.json()["data"] == {"name": "gRIEFER", "changed": True, "entry": None}
+        assert game.sent == ["/unban gRIEFER"]
 
     def test_no_file(self, client: TestClient) -> None:
         assert client.get(URL, headers=ADMIN).json()["data"] == {"entries": []}

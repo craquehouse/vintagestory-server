@@ -75,6 +75,8 @@ BANNED = re.compile(_NOTIFICATION + r"Player is now banned until .+$")
 UNBANNED = re.compile(_NOTIFICATION + r"Player is now unbanned$")
 NOT_BANNED = re.compile(_NOTIFICATION + r"Player was not banned$")
 
+_NOT_IN_A_REASON = frozenset({"Zl", "Zp"})
+
 BAN_REASON_MAX = 200
 BAN_DAYS_MAX = 3650
 NO_REASON = "No reason given"
@@ -315,8 +317,12 @@ def _ban_reason(reason: str | None) -> str:
     text = reason.strip()
     if len(text) > BAN_REASON_MAX:
         raise PlayerBanInvalidError(f"A ban reason has at most {BAN_REASON_MAX} characters")
-    # A control character (a newline above all) could end the command line early
-    if any(unicodedata.category(c).startswith("C") for c in text):
+    # A control character (a newline above all) could end the command line early; a line
+    # or paragraph separator could make one look like two where it is shown (review L1)
+    if any(
+        unicodedata.category(c) in _NOT_IN_A_REASON or unicodedata.category(c)[0] == "C"
+        for c in text
+    ):
         raise PlayerBanInvalidError("A ban reason is one line of text")
     return text
 

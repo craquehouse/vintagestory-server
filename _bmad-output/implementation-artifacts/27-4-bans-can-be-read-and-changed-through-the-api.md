@@ -52,6 +52,17 @@ Claude Opus 5.5 (claude-opus-5-5).
 - Throwaway container `vss-274-bans` (image from this branch, the dev stack's 1.22.7 install copied into a fresh data dir, 2026-11-29; removed with its image): a 2-day ban with a reason, Monitor reading it, a permanent ban without a reason (`/ban craquehead 1000 year No reason given` gave `banned until 11/29/3026`, shown as `until: null`), unknown name 404, `days: 0` 422, unban and unban again all answered as expected; the container log held no player name or reason.
 - Not run: a player online being disconnected (no game client).
 
+### Review
+
+Delegated review (opencode `zai-coding-plan/glm-5.3-flash`, variant high, read-only worktree, 2026-11-29): **changes requested**. Findings and what was done:
+
+- **M1** A ban date without an offset made the list a 500 (comparing naive and aware times). Fixed: such a date is read as UTC; a test reads one.
+- **M2** The "superior or equal group level" reply was in the code only. Recorded in ADR-2's findings as read from the game's strings (no account with a higher role was available to run it).
+- **L1** Line and paragraph separators (`U+2028`, `U+2029`) passed the reason check. Fixed: refused, with tests.
+- **L2** The longest command was not run on the game. Run in Story 27.6's container check (the stack holds this code).
+- **L3** Test gaps. Added: 401 for the list, the 100-year line, unban in another letter case through the route.
+- **L4** Names and reasons are seen in the Console page and the game's logs. Recorded in ADR-7 decision 5 and the README.
+
 ### File List
 
 - `api/src/vintagestory_api/services/player_access.py`

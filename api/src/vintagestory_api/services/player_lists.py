@@ -23,7 +23,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import structlog
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, field_validator
 
 logger = structlog.get_logger()
 
@@ -44,6 +44,15 @@ class PlayerListEntry(BaseModel):
     name: str = Field(alias="PlayerName")
     until: datetime | None = Field(default=None, alias="UntilDate")
     reason: str | None = Field(default=None, alias="Reason")
+
+    @field_validator("until")
+    @classmethod
+    def _aware(cls, until: datetime | None) -> datetime | None:
+        """The game writes an offset; a date without one (a hand edit) is read as UTC, so
+        comparing it never fails (Story 27.4 review M1)."""
+        if until is not None and until.tzinfo is None:
+            return until.replace(tzinfo=UTC)
+        return until
 
     def permanent(self, now: datetime) -> bool:
         """Whether the entry lasts for good: no end, or one more than 100 years ahead
