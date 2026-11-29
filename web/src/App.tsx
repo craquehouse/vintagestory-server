@@ -31,6 +31,9 @@ const GameServerSettingsPage = lazy(() =>
 const ConsolePage = lazy(() =>
   import('@/features/game-server/ConsolePage').then((m) => ({ default: m.ConsolePage }))
 );
+const FilesPage = lazy(() =>
+  import('@/features/game-server/FilesPage').then((m) => ({ default: m.FilesPage }))
+);
 const PlayersPage = lazy(() =>
   import('@/features/game-server/PlayersPage').then((m) => ({ default: m.PlayersPage }))
 );
@@ -130,6 +133,8 @@ function App() {
                       <Route index element={<Navigate to="version" replace />} />
                       <Route path="version" element={<VersionPage />} />
                       <Route path="settings" element={<GameServerSettingsPage />} />
+                      {/* Story 29.2: the file manager, out of the VSManager tabs (Epic 29 ADR-3) */}
+                      <Route path="files" element={<FilesPage />} />
                       {/* Mods routes - moved from top-level /mods (Story 11.4) */}
                       {/* GameServerModsPage checks server status and shows empty state if not installed */}
                       <Route path="mods" element={<GameServerModsPage />}>

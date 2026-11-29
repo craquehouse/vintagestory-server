@@ -2,7 +2,8 @@ import { test, expect, type Page } from '@playwright/test';
 import { serveConfigKey } from './config-js';
 
 /**
- * E2E tests for the file manager's sort (Story 29.1, FR383 to FR386, Epic 29 ADR-1, ADR-2).
+ * E2E tests for the file manager's sort (Story 29.1, FR383 to FR386, Epic 29 ADR-1, ADR-2)
+ * and its place among the Game Server pages (Story 29.2, FR387, FR388).
  *
  * The listings carry each entry's modification time; the file manager sorts by name
  * (default, A to Z) or last modified, in either direction, remembers the choice in the
@@ -17,8 +18,7 @@ const API_KEY = process.env.VS_API_KEY_ADMIN || 'changeme';
 
 async function openFileManager(page: Page) {
   await serveConfigKey(page, API_KEY);
-  await page.goto('/config');
-  await page.getByTestId('file-manager-tab').click();
+  await page.goto('/game-server/files');
   await expect(page.getByTestId('file-item-serverconfig.json')).toBeVisible({ timeout: 30000 });
 }
 
@@ -63,7 +63,6 @@ test('sorts by name by default and by last modified on request, and remembers it
 
   // Remembered in this browser
   await page.reload();
-  await page.getByTestId('file-manager-tab').click();
   await expect(page.getByRole('combobox', { name: 'Sort by' })).toHaveText('Last modified', {
     timeout: 30000,
   });
@@ -86,4 +85,16 @@ test('folders stay above files in either direction', async ({ page }) => {
   expect(foldersFirst(await kinds())).toBe(true);
   await page.getByTestId('file-sort-direction').click();
   expect(foldersFirst(await kinds())).toBe(true);
+});
+
+test('Config Files is a Game Server page, not a VSManager tab (Story 29.2)', async ({ page }) => {
+  await serveConfigKey(page, API_KEY);
+  await page.goto('/config');
+  await expect(page.getByTestId('ui-preferences-tab')).toBeVisible({ timeout: 30000 });
+  await expect(page.getByTestId('file-manager-tab')).toHaveCount(0);
+
+  await page.getByRole('link', { name: 'Config Files' }).click();
+  await expect(page).toHaveURL(/\/game-server\/files$/);
+  await expect(page.getByRole('heading', { name: 'Config Files' })).toBeVisible();
+  await expect(page.getByTestId('file-item-serverconfig.json')).toBeVisible({ timeout: 30000 });
 });

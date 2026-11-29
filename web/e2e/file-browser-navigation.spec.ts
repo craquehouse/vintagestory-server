@@ -74,8 +74,7 @@ async function findNestedPath(request: APIRequestContext): Promise<string[]> {
 async function openFileManager(page: Page, width: number, height = 900) {
   await page.setViewportSize({ width, height });
   await serveConfigKey(page, API_KEY);
-  await page.goto('/config');
-  await page.getByTestId('file-manager-tab').click();
+  await page.goto('/game-server/files');
   await expect(page.getByTestId('file-manager-panel')).toBeVisible({ timeout: 30000 });
   await expect(page.getByTestId('file-list')).toBeVisible();
 }

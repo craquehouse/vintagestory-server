@@ -160,14 +160,16 @@ describe('SettingsPage', () => {
       expect(screen.getByRole('tab', { name: /api settings/i })).toBeInTheDocument();
     });
 
-    it('renders File Manager tab', async () => {
+    it('has no File Manager tab (Story 29.2: it is the Config Files page)', async () => {
       const queryClient = createTestQueryClient();
       render(<SettingsPage />, {
         wrapper: createWrapper(queryClient),
       });
 
-      expect(screen.getByTestId('file-manager-tab')).toBeInTheDocument();
-      expect(screen.getByRole('tab', { name: /file manager/i })).toBeInTheDocument();
+      expect(await screen.findByTestId('api-settings-tab')).toBeInTheDocument();
+      expect(screen.queryByTestId('file-manager-tab')).not.toBeInTheDocument();
+      expect(screen.queryByRole('tab', { name: /file manager/i })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('file-manager-panel')).not.toBeInTheDocument();
     });
 
     it('UI Preferences tab is active by default', async () => {
@@ -192,22 +194,6 @@ describe('SettingsPage', () => {
 
       await waitFor(() => {
         expect(apiTab).toHaveAttribute('data-state', 'active');
-      });
-      expect(screen.getByTestId('ui-preferences-tab')).toHaveAttribute('data-state', 'inactive');
-    });
-
-    it('switches to File Manager tab on click', async () => {
-      const user = userEvent.setup();
-      const queryClient = createTestQueryClient();
-      render(<SettingsPage />, {
-        wrapper: createWrapper(queryClient),
-      });
-
-      const fileManagerTab = screen.getByTestId('file-manager-tab');
-      await user.click(fileManagerTab);
-
-      await waitFor(() => {
-        expect(fileManagerTab).toHaveAttribute('data-state', 'active');
       });
       expect(screen.getByTestId('ui-preferences-tab')).toHaveAttribute('data-state', 'inactive');
     });
@@ -296,15 +282,15 @@ describe('SettingsPage', () => {
       return queryClient;
     }
 
-    it('a Monitor sees UI Preferences and File Manager only', async () => {
+    it('a Monitor sees UI Preferences only', async () => {
       await renderAsMonitor();
 
       expect(screen.queryByTestId('api-settings-tab')).not.toBeInTheDocument();
       expect(screen.queryByTestId('scheduled-jobs-tab')).not.toBeInTheDocument();
       const tabs = screen.getAllByRole('tab');
-      expect(tabs).toHaveLength(2);
+      // Story 29.2: the File Manager tab is now the Config Files page
+      expect(tabs).toHaveLength(1);
       expect(tabs[0]).toHaveTextContent('UI Preferences');
-      expect(tabs[1]).toHaveTextContent('File Manager');
       expect(screen.getByTestId('ui-preferences-tab')).toHaveAttribute('data-state', 'active');
     });
 
@@ -353,60 +339,7 @@ describe('SettingsPage', () => {
         expect(queryClient.getQueryState(['auth', 'me'])?.fetchStatus).toBe('fetching');
       });
       expect(screen.queryByTestId('api-settings-tab')).not.toBeInTheDocument();
-      expect(screen.getAllByRole('tab')).toHaveLength(2);
-    });
-  });
-
-  describe('File Manager tab content (Story 6.6)', () => {
-    it('shows FileManagerPanel when File Manager tab is active', async () => {
-      const user = userEvent.setup();
-      const queryClient = createTestQueryClient();
-      render(<SettingsPage />, {
-        wrapper: createWrapper(queryClient),
-      });
-
-      // Switch to File Manager tab
-      await user.click(screen.getByTestId('file-manager-tab'));
-
-      await waitFor(() => {
-        expect(screen.getByTestId('file-manager-panel')).toBeInTheDocument();
-      });
-    });
-
-    it('displays file list in File Manager', async () => {
-      const user = userEvent.setup();
-      const queryClient = createTestQueryClient();
-      render(<SettingsPage />, {
-        wrapper: createWrapper(queryClient),
-      });
-
-      // Switch to File Manager tab
-      await user.click(screen.getByTestId('file-manager-tab'));
-
-      await waitFor(() => {
-        expect(screen.getByTestId('file-list')).toBeInTheDocument();
-      });
-
-      // Verify file names are displayed
-      expect(screen.getByText('serverconfig.json')).toBeInTheDocument();
-      expect(screen.getByText('worldconfig.json')).toBeInTheDocument();
-    });
-
-    it('shows prompt to select a file when none selected', async () => {
-      const user = userEvent.setup();
-      const queryClient = createTestQueryClient();
-      render(<SettingsPage />, {
-        wrapper: createWrapper(queryClient),
-      });
-
-      // Switch to File Manager tab
-      await user.click(screen.getByTestId('file-manager-tab'));
-
-      await waitFor(() => {
-        expect(screen.getByTestId('file-viewer-empty')).toBeInTheDocument();
-      });
-
-      expect(screen.getByText('Select a file to view its contents')).toBeInTheDocument();
+      expect(screen.getAllByRole('tab')).toHaveLength(1);
     });
   });
 
@@ -434,15 +367,5 @@ describe('SettingsPage', () => {
       const tabList = screen.getByRole('tablist');
       expect(tabList).toHaveClass('flex-wrap', 'max-w-full', 'h-auto');
     });
-  });
-
-  // Story 23.5: an edit in progress survives switching tabs
-  it('keeps the File Manager mounted, hidden, while another tab is active', async () => {
-    render(<SettingsPage />, { wrapper: createWrapper(createTestQueryClient()) });
-
-    const content = await screen.findByTestId('file-manager-tab-content');
-    expect(content).toHaveAttribute('data-state', 'inactive');
-    expect(content).toHaveClass('data-[state=inactive]:hidden');
-    expect(screen.getByTestId('file-manager-panel')).toBeInTheDocument();
   });
 });

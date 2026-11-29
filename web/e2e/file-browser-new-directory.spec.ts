@@ -28,9 +28,8 @@ const NOT_THROWAWAY =
 
 const current = (page: Page) => page.getByTestId('path-breadcrumb-current');
 
-/** Opens the File Manager tab and the PARENT directory in it. */
+/** Opens the PARENT directory on the Config Files page (Story 29.2). */
 async function openParent(page: Page) {
-  await page.getByTestId('file-manager-tab').click();
   await expect(page.getByTestId('file-manager-panel')).toBeVisible({ timeout: 30000 });
   await page.getByTestId(`file-item-${PARENT}`).click();
   await expect(current(page)).toHaveText(PARENT);
@@ -46,7 +45,7 @@ test('a directory created while the file manager is open is listed after a reloa
   const name = `e2e-new-${randomUUID().slice(0, 8)}`;
 
   await serveConfigKey(page, API_KEY);
-  await page.goto('/config');
+  await page.goto('/game-server/files');
   await openParent(page);
   await expect(page.getByTestId(`file-item-${name}`)).toHaveCount(0);
 

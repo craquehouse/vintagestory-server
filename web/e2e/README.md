@@ -47,7 +47,7 @@ test that carries `@moddb-live`, `@install` or `@game-server`:
 | `@install` | to install or remove a real mod (always with `@moddb`; local only) | the real-API block of `mod-install-release.spec.ts` |
 
 `@moddb-live` replaces `@moddb` on a test; the first pass's pattern `@moddb` leaves it out as
-well. Of the 295 tests, CI runs 288: 261 untagged and 27 `@moddb`. The seven that stay
+well. Of the 296 tests, CI runs 289: 262 untagged and 27 `@moddb`. The seven that stay
 local-only are the live test of `browse-game-version.spec.ts` (`@moddb-live`: on recorded
 answers and a stack with no game server its game version is null, so it would check
 nothing), the three `@install` tests in `installed-status.spec.ts` and

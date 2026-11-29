@@ -121,6 +121,27 @@ describe('Sidebar', () => {
       expect(screen.getByRole('link', { name: /console/i })).toBeInTheDocument();
     });
 
+    it('lists Config Files after Settings (Story 29.2)', () => {
+      renderWithProviders(<Sidebar />);
+
+      const order = screen
+        .getAllByRole('link')
+        .map((link) => link.getAttribute('href'))
+        .filter((href) => href?.startsWith('/game-server/'));
+      expect(order).toEqual([
+        '/game-server/version',
+        '/game-server/settings',
+        '/game-server/files',
+        '/game-server/mods',
+        '/game-server/players',
+        '/game-server/console',
+      ]);
+      expect(screen.getByRole('link', { name: 'Config Files' })).toHaveAttribute(
+        'href',
+        '/game-server/files'
+      );
+    });
+
     it('collapses Game Server sub-items when toggle clicked', async () => {
       const user = userEvent.setup();
       renderWithProviders(<Sidebar />);

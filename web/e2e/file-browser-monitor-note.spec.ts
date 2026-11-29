@@ -56,8 +56,7 @@ async function directories(request: APIRequestContext, apiKey: string, directory
 }
 
 async function openFileManager(page: Page) {
-  await page.goto('/config');
-  await page.getByTestId('file-manager-tab').click();
+  await page.goto('/game-server/files');
   await expect(page.getByTestId('file-manager-panel')).toBeVisible({ timeout: 30000 });
   await expect(page.getByTestId('file-list')).toBeVisible();
 }

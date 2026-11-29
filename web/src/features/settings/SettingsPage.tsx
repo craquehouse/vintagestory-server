@@ -4,8 +4,9 @@
  * Provides tabbed interface for different settings domains:
  * - UI Preferences: Theme, console font size, layout defaults
  * - API Settings: Server auto-start, environment handling, refresh intervals (Admin only)
- * - File Manager: Browse and view server configuration files
  * - Scheduled Jobs: View registered background jobs (Admin only)
+ *
+ * Story 29.2: the File Manager tab moved to the Game Server page Config Files.
  *
  * Story 6.4: Settings UI - AC6
  * Story 6.6: File Manager UI
@@ -15,11 +16,10 @@
  * Story 22.5: API Settings is Admin only (Epic 22 ADR-12)
  */
 
-import { Settings, FolderOpen, Palette, Clock } from 'lucide-react';
+import { Settings, Palette, Clock } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { UIPreferencesPanel } from './UIPreferencesPanel';
 import { ApiSettingsPanel } from './ApiSettingsPanel';
-import { FileManagerPanel } from './FileManagerPanel';
 import { ScheduledJobsPanel } from './ScheduledJobsPanel';
 import { useIsAdmin } from '@/api/hooks/use-auth-me';
 
@@ -29,7 +29,6 @@ import { useIsAdmin } from '@/api/hooks/use-auth-me';
  * Displays different settings domains in separate tabs:
  * - UI Preferences: Local appearance and behavior preferences
  * - API Settings: Operational configuration for the API server (Admin only)
- * - File Manager: Browse and view server configuration files
  * - Scheduled Jobs: View registered background jobs (Admin only)
  */
 export function SettingsPage() {
@@ -54,10 +53,6 @@ export function SettingsPage() {
               API Settings
             </TabsTrigger>
           )}
-          <TabsTrigger value="file-manager" data-testid="file-manager-tab">
-            <FolderOpen className="h-4 w-4" />
-            File Manager
-          </TabsTrigger>
           {isAdmin && (
             <TabsTrigger value="scheduled-jobs" data-testid="scheduled-jobs-tab">
               <Clock className="h-4 w-4" />
@@ -75,17 +70,6 @@ export function SettingsPage() {
             <ApiSettingsPanel />
           </TabsContent>
         )}
-
-        {/* Story 23.5: kept mounted (hidden when inactive), so an edit in progress survives
-            switching tabs */}
-        <TabsContent
-          value="file-manager"
-          forceMount
-          className="flex-1 mt-4 data-[state=inactive]:hidden"
-          data-testid="file-manager-tab-content"
-        >
-          <FileManagerPanel />
-        </TabsContent>
 
         {isAdmin && (
           <TabsContent value="scheduled-jobs" className="flex-1 mt-4">

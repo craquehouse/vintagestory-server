@@ -59,8 +59,7 @@ test('an Admin key compares an earlier version and restores it', async ({ page, 
     await save(request, name, SECOND, THIRD);
 
     await serveConfigKey(page, ADMIN_KEY);
-    await page.goto('/config');
-    await page.getByTestId('file-manager-tab').click();
+    await page.goto('/game-server/files');
     await expect(page.getByTestId('file-manager-panel')).toBeVisible({ timeout: 30000 });
     await page.getByTestId('file-item-ModConfig').click();
     await page.getByTestId(`file-item-${name}`).click();

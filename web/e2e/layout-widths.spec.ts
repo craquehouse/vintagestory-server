@@ -618,7 +618,8 @@ test.describe('Sort control above the installed mod cards (Story 18.4, AC 1-4)',
   }
 });
 
-const CONFIG_TABS = ['ui-preferences', 'api-settings', 'file-manager', 'scheduled-jobs'];
+// Story 29.2: the File Manager tab is now the Game Server page Config Files
+const CONFIG_TABS = ['ui-preferences', 'api-settings', 'scheduled-jobs'];
 
 test.describe('Settings tabs on phones (Story 17.8, AC 3)', () => {
   // Below md the sidebar is a sheet, so its state does not matter
@@ -909,7 +910,8 @@ test.describe('Tab heights (Story 21.7, AC 1-2)', () => {
       );
 
       const list = await boxOf(listLocator, 'Settings tab list');
-      expect(list.height, 'two rows').toBeGreaterThan(88);
+      // Story 29.2: with three tabs the list may fit one row at 430px; whatever the rows,
+      // every tab stays inside it
       for (const trigger of TAB_LISTS[0].triggers) {
         const box = await boxOf(page.getByTestId(trigger), trigger);
         expect(box.x, `${trigger} left`).toBeGreaterThanOrEqual(list.x);
