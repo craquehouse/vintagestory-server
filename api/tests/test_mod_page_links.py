@@ -29,6 +29,11 @@ from vintagestory_api.services.mod_api import (
     extract_slug,
     mod_page_asset_id,
 )
+from vintagestory_api.services.mod_updates import (
+    ModUpdateService,
+    ModUpdateStore,
+    get_mod_update_service,
+)
 from vintagestory_api.services.mods import ModService, get_mod_service
 from vintagestory_api.services.pending_restart import PendingRestartState
 
@@ -212,8 +217,16 @@ def client(tmp_path: Path, mod_service: ModService) -> Generator[TestClient]:
         data_dir=tmp_path,
         debug=True,
     )
+    # A store of its own: an install records its lookup in the update service, which
+    # otherwise writes to the shared data directory (dev/ under `just test-api`)
+    update_service = ModUpdateService(
+        store=ModUpdateStore(tmp_path / "state"),
+        mod_source=mod_service,
+        game_version_provider=lambda: "1.21.3",
+    )
     test_app: FastAPI = app
     test_app.dependency_overrides[get_mod_service] = lambda: mod_service
+    test_app.dependency_overrides[get_mod_update_service] = lambda: update_service
     test_app.dependency_overrides[get_settings] = lambda: settings
     try:
         yield TestClient(test_app)
