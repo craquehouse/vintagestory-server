@@ -18,6 +18,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { AlertCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { FileList, type FileListItem } from '@/components/FileList';
+import { FileSortControl } from '@/components/FileSortControl';
+import { loadFileSort, saveFileSort, sortFileItems, type FileSort } from '@/lib/file-sort';
 import { FileViewer } from '@/components/FileViewer';
 import { PathBreadcrumb } from '@/components/PathBreadcrumb';
 import { useIsAdmin } from '@/api/hooks/use-auth-me';
@@ -88,6 +90,13 @@ export function FileManagerPanel({ className }: FileManagerPanelProps) {
   const { isAdmin, isKnown } = useIsAdmin();
   const showAdminNote = isKnown && !isAdmin;
 
+  // Story 29.1: the order, remembered in this browser
+  const [sort, setSort] = useState<FileSort>(loadFileSort);
+  const changeSort = (next: FileSort) => {
+    setSort(next);
+    saveFileSort(next);
+  };
+
   // Fetch directories for the current path (Story 9.7 - nested directory support)
   const { data: directoriesData, isLoading: isLoadingDirectories } =
     useConfigDirectories(currentDirectory);
@@ -114,20 +123,23 @@ export function FileManagerPanel({ className }: FileManagerPanelProps) {
     if (directoriesData?.data?.directories) {
       // Filter hidden directories by default
       const visibleDirs = directoriesData.data.directories.filter((d) => !d.startsWith('.'));
+      const times = directoriesData.data.modified ?? {};
       for (const dir of visibleDirs) {
-        result.push({ name: dir, type: 'directory' });
+        result.push({ name: dir, type: 'directory', modified: times[dir] });
       }
     }
 
     // Add files
     if (filesData?.data?.files) {
+      const times = filesData.data.modified ?? {};
       for (const file of filesData.data.files) {
-        result.push({ name: file, type: 'file' });
+        result.push({ name: file, type: 'file', modified: times[file] });
       }
     }
 
-    return result;
-  }, [directoriesData, filesData]);
+    // Story 29.1: the chosen order, folders first (Epic 29 ADR-2)
+    return sortFileItems(result, sort);
+  }, [directoriesData, filesData, sort]);
 
   // Story 23.5: editing (Epic 23 ADR-5)
   const queryClient = useQueryClient();
@@ -291,6 +303,9 @@ export function FileManagerPanel({ className }: FileManagerPanelProps) {
       <div className="flex min-h-0 flex-1">
         {/* File List - Left Side */}
         <div className="w-56 shrink-0 border-r flex flex-col">
+          <div className="border-b px-2 py-2">
+            <FileSortControl value={sort} onChange={changeSort} />
+          </div>
           <FileList
             items={items}
             selectedFile={selectedNameHere}

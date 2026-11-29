@@ -465,6 +465,8 @@ export interface ApiSettingUpdateData {
  */
 export interface ConfigDirectoryListData {
   directories: string[];
+  /** Story 29.1: each name's modification time (ISO 8601); missing when unreadable */
+  modified?: Record<string, string>;
 }
 
 /**
@@ -472,6 +474,8 @@ export interface ConfigDirectoryListData {
  */
 export interface ConfigFileListData {
   files: string[];
+  /** Story 29.1: each name's modification time (ISO 8601); missing when unreadable */
+  modified?: Record<string, string>;
 }
 
 /**

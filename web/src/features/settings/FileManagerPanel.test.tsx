@@ -1888,11 +1888,12 @@ describe('FileManagerPanel', () => {
       const names = within(list)
         .getAllByTestId(/^file-item-/)
         .map((item) => item.getAttribute('data-testid'));
+      // Story 29.1: folders first, then files by name
       expect(names).toEqual([
         'file-item-ModConfig',
+        'file-item-clientsettings.json',
         'file-item-serverconfig.json',
         'file-item-worldconfig.json',
-        'file-item-clientsettings.json',
       ]);
     });
 

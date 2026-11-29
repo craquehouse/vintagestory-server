@@ -11,6 +11,7 @@
 import { File, Folder, FolderOpen } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/skeleton';
+import { relativeTime } from '@/lib/relative-time';
 
 /**
  * Represents an item in the file list (file or directory).
@@ -18,6 +19,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 export interface FileListItem {
   name: string;
   type: 'file' | 'directory';
+  /** Story 29.1: modification time (ISO 8601), shown for a file */
+  modified?: string;
 }
 
 /**
@@ -137,7 +140,9 @@ export function FileList({
                 aria-label={
                   isDirectory
                     ? `${item.name} folder, press Enter to open`
-                    : `${item.name} file, press Enter to view`
+                    : item.modified
+                      ? `${item.name} file, changed ${new Date(item.modified).toLocaleString()}, press Enter to view`
+                      : `${item.name} file, press Enter to view`
                 }
                 data-testid={`file-item-${item.name}`}
                 className={cn(
@@ -156,7 +161,20 @@ export function FileList({
                 }}
               >
                 <Icon className="h-4 w-4 shrink-0" />
-                <span className="truncate">{item.name}</span>
+                <span className="min-w-0">
+                  <span className="block truncate">{item.name}</span>
+                  {!isDirectory && item.modified && (
+                    // Story 29.1: when the file last changed (Epic 29 ADR-2 decision 5)
+                    <time
+                      dateTime={item.modified}
+                      title={relativeTime(item.modified)}
+                      className="block truncate text-xs font-normal text-muted-foreground"
+                      data-testid={`file-modified-${item.name}`}
+                    >
+                      {new Date(item.modified).toLocaleString()}
+                    </time>
+                  )}
+                </span>
               </button>
             </li>
           );
