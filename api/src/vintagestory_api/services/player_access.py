@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import unicodedata
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,6 +33,7 @@ from vintagestory_api.services.console_replies import (
     echo_of,
 )
 from vintagestory_api.services.player_lists import (
+    BANS_FILENAME,
     WHITELIST_FILENAME,
     PlayerFileInvalidError,
     PlayerListEntry,
@@ -64,7 +66,21 @@ WHITELIST_NOT_LISTED = re.compile(_NOTIFICATION + r"Player is not whitelisted$")
 NO_SUCH_PLAYER = re.compile(
     _NOTIFICATION + r"Error in argument \d+ \([^)]*\): No player with name or uid '.*' exists$"
 )
-OTHER_ERROR = re.compile(_NOTIFICATION + r"(?P<message>(?:Error in argument|Argument) .+)$")
+OTHER_ERROR = re.compile(
+    _NOTIFICATION
+    + r"(?P<message>(?:Error in argument|Argument) .+"
+    + r"|Can't kick or ban a player with a superior or equal group level)$"
+)
+BANNED = re.compile(_NOTIFICATION + r"Player is now banned until .+$")
+UNBANNED = re.compile(_NOTIFICATION + r"Player is now unbanned$")
+NOT_BANNED = re.compile(_NOTIFICATION + r"Player was not banned$")
+
+BAN_REASON_MAX = 200
+BAN_DAYS_MAX = 3650
+NO_REASON = "No reason given"
+"""Sent when an Admin gives no reason: the game requires one (ADR-7 decision 1)."""
+PERMANENT_BAN = "1000 year"
+"""A permanent ban's duration, as `/hardban` gives (ADR-2), keeping the reason."""
 
 
 class PlayerAccessError(Exception):
@@ -84,6 +100,12 @@ class PlayerNameInvalidError(PlayerAccessError):
 
     def __init__(self) -> None:
         super().__init__("A player name has 1 to 16 letters, digits, underscores or hyphens")
+
+
+class PlayerBanInvalidError(PlayerAccessError):
+    """The reason or the number of days is not accepted; nothing was sent (422)."""
+
+    code = "PLAYER_BAN_INVALID"
 
 
 class PlayerCommandNeedsRunningServerError(PlayerAccessError):
@@ -144,6 +166,7 @@ class PlayerAccessService:
         self._file_wait = file_wait
         self._lock = asyncio.Lock()
         self.whitelist = PlayerListFile(playerdata_dir, WHITELIST_FILENAME)
+        self.bans = PlayerListFile(playerdata_dir, BANS_FILENAME)
 
     async def run(self, command: str, patterns: Sequence[re.Pattern[str]]) -> Reply | NoReply:
         """Send `command` once no other player command waits, and wait for its reply.
@@ -194,6 +217,32 @@ class PlayerAccessService:
             removes=True,
         )
 
+    async def ban(self, name: str, reason: str | None, days: int | None) -> PlayerChange:
+        """Ban a player (`/ban`, FR376): for `days` days, or permanently without.
+
+        Banning a banned player replaces its until date and reason (ADR-2's findings).
+
+        Raises:
+            PlayerBanInvalidError: The reason or the days are not accepted.
+        """
+        text = _ban_reason(reason)
+        duration = PERMANENT_BAN if days is None else f"{_ban_days(days)} day"
+        return await self._change(
+            "ban", f"/ban {name} {duration} {text}", name, self.bans, done=BANNED, removes=False
+        )
+
+    async def unban(self, name: str) -> PlayerChange:
+        """Unban a player (`/unban`, FR377)."""
+        return await self._change(
+            "unban",
+            f"/unban {name}",
+            name,
+            self.bans,
+            done=UNBANNED,
+            unchanged=NOT_BANNED,
+            removes=True,
+        )
+
     async def _change(
         self,
         action: str,
@@ -202,7 +251,7 @@ class PlayerAccessService:
         file: PlayerListFile,
         *,
         done: re.Pattern[str],
-        unchanged: re.Pattern[str],
+        unchanged: re.Pattern[str] | None = None,
         removes: bool,
     ) -> PlayerChange:
         if PLAYER_NAME.fullmatch(name) is None:
@@ -213,9 +262,8 @@ class PlayerAccessService:
         # never taken for this one's (Story 27.2 review M1)
         async with self._lock:
             before = file.modified()
-            reply = await self._send_and_wait(
-                command, [done, unchanged, NO_SUCH_PLAYER, OTHER_ERROR]
-            )
+            expected = [done] if unchanged is None else [done, unchanged]
+            reply = await self._send_and_wait(command, [*expected, NO_SUCH_PLAYER, OTHER_ERROR])
             if reply == "not_sent":
                 raise PlayerCommandNeedsRunningServerError()
             if not isinstance(reply, Reply):
@@ -258,3 +306,22 @@ class PlayerAccessService:
         deadline = loop.time() + self._file_wait
         while file.modified() == before and loop.time() < deadline:
             await asyncio.sleep(_FILE_POLL_SECONDS)
+
+
+def _ban_reason(reason: str | None) -> str:
+    """The reason to send: one line, at most 200 characters; the default when empty."""
+    if reason is None or reason.strip() == "":
+        return NO_REASON
+    text = reason.strip()
+    if len(text) > BAN_REASON_MAX:
+        raise PlayerBanInvalidError(f"A ban reason has at most {BAN_REASON_MAX} characters")
+    # A control character (a newline above all) could end the command line early
+    if any(unicodedata.category(c).startswith("C") for c in text):
+        raise PlayerBanInvalidError("A ban reason is one line of text")
+    return text
+
+
+def _ban_days(days: int) -> int:
+    if isinstance(days, bool) or not 1 <= days <= BAN_DAYS_MAX:
+        raise PlayerBanInvalidError(f"A ban lasts 1 to {BAN_DAYS_MAX} days, or is permanent")
+    return days

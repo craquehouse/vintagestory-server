@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import structlog
@@ -31,6 +31,9 @@ PLAYERDATA_DIRNAME = "Playerdata"
 WHITELIST_FILENAME = "playerswhitelisted.json"
 BANS_FILENAME = "playersbanned.json"
 
+PERMANENT_AFTER = timedelta(days=36525)
+"""An entry ending more than about 100 years ahead is shown as permanent."""
+
 
 class PlayerListEntry(BaseModel):
     """One entry of the whitelist or the bans; fields the manager does not use are ignored."""
@@ -41,6 +44,11 @@ class PlayerListEntry(BaseModel):
     name: str = Field(alias="PlayerName")
     until: datetime | None = Field(default=None, alias="UntilDate")
     reason: str | None = Field(default=None, alias="Reason")
+
+    def permanent(self, now: datetime) -> bool:
+        """Whether the entry lasts for good: no end, or one more than 100 years ahead
+        (`/hardban` and the manager's permanent ban give 1000 years)."""
+        return self.until is None or self.until > now + PERMANENT_AFTER
 
     def expired(self, now: datetime) -> bool:
         """Whether the entry no longer applies (the game refuses an expired whitelist
