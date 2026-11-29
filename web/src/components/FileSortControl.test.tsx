@@ -53,6 +53,7 @@ describe('FileList times', () => {
           { name: 'Logs', type: 'directory', modified },
           { name: 'serverconfig.json', type: 'file', modified },
           { name: 'odd.json', type: 'file' },
+          { name: 'garbled.json', type: 'file', modified: 'not a time' },
         ]}
         selectedFile={null}
         onSelectFile={vi.fn()}
@@ -67,5 +68,10 @@ describe('FileList times', () => {
     );
     expect(screen.queryByTestId('file-modified-Logs')).not.toBeInTheDocument();
     expect(screen.queryByTestId('file-modified-odd.json')).not.toBeInTheDocument();
+    // Review L3: a time that does not parse is not shown, and nothing throws
+    expect(screen.queryByTestId('file-modified-garbled.json')).not.toBeInTheDocument();
+    expect(screen.getByTestId('file-item-garbled.json')).toHaveAccessibleName(
+      'garbled.json file, press Enter to view'
+    );
   });
 });

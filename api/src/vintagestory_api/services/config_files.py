@@ -224,7 +224,11 @@ def content_version(data: bytes) -> str:
 
 
 def _by_name(name: str) -> tuple[str, str]:
-    """Names in any letter case together, then by case (Story 29.1, ADR-1 decision 3)."""
+    """Names in any letter case together, then by case (Story 29.1, ADR-1 decision 3).
+
+    Locale-independent, so the API's order is the same everywhere; the web sorts again
+    with the viewer's locale (ADR-2), so for letters outside ASCII the two orders can
+    differ, by design (review L4)."""
     return (name.casefold(), name)
 
 
@@ -362,7 +366,9 @@ class ConfigFilesService:
         """Each listed entry's modification time, ISO 8601 in UTC (Story 29.1, ADR-1).
 
         The entry's own time (`lstat`, not a link's target). An entry whose time cannot
-        be read is left out of the result, never out of the listing.
+        be read, or is out of range, is left out of the result, never out of the listing.
+        Each name is checked here too (review L1): only a plain name in the directory
+        that the role may list or read gets a time.
 
         Args:
             names: Names returned by `list_files` or `list_directories` for the same
@@ -375,11 +381,17 @@ class ConfigFilesService:
             return {}
         times: dict[str, str] = {}
         for name in names:
-            try:
-                stamp = (target_dir / name).lstat().st_mtime
-            except OSError:
+            if name in ("", ".", "..") or "/" in name or "\\" in name:
                 continue
-            times[name] = datetime.fromtimestamp(stamp, UTC).isoformat()
+            entry = target_dir / name
+            try:
+                if not self._role_may_open(entry.resolve(), role, file_request=not entry.is_dir()):
+                    continue
+                stamp = entry.lstat().st_mtime
+                # A time outside years 1 to 9999 raises (review M1): left out, as unreadable
+                times[name] = datetime.fromtimestamp(stamp, UTC).isoformat()
+            except OSError, ValueError, OverflowError:
+                continue
         return times
 
     def list_directories(self, directory: str | None = None, role: str | None = None) -> list[str]:

@@ -130,6 +130,10 @@ export function FileList({
           const isSelected = item.name === selectedFile;
           const isDirectory = item.type === 'directory';
           const Icon = isDirectory ? Folder : File;
+          // Story 29.1 review L3: a time that does not parse is not shown (as the sort
+          // treats it as missing)
+          const modified =
+            item.modified && !Number.isNaN(Date.parse(item.modified)) ? item.modified : undefined;
 
           return (
             <li key={item.name}>
@@ -140,8 +144,8 @@ export function FileList({
                 aria-label={
                   isDirectory
                     ? `${item.name} folder, press Enter to open`
-                    : item.modified
-                      ? `${item.name} file, changed ${new Date(item.modified).toLocaleString()}, press Enter to view`
+                    : modified
+                      ? `${item.name} file, changed ${new Date(modified).toLocaleString()}, press Enter to view`
                       : `${item.name} file, press Enter to view`
                 }
                 data-testid={`file-item-${item.name}`}
@@ -163,15 +167,15 @@ export function FileList({
                 <Icon className="h-4 w-4 shrink-0" />
                 <span className="min-w-0">
                   <span className="block truncate">{item.name}</span>
-                  {!isDirectory && item.modified && (
+                  {!isDirectory && modified && (
                     // Story 29.1: when the file last changed (Epic 29 ADR-2 decision 5)
                     <time
-                      dateTime={item.modified}
-                      title={relativeTime(item.modified)}
+                      dateTime={modified}
+                      title={relativeTime(modified)}
                       className="block truncate text-xs font-normal text-muted-foreground"
                       data-testid={`file-modified-${item.name}`}
                     >
-                      {new Date(item.modified).toLocaleString()}
+                      {new Date(modified).toLocaleString()}
                     </time>
                   )}
                 </span>

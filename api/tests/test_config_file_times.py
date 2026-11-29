@@ -93,3 +93,52 @@ class TestOrder:
             "zeta.json",
         ]
         assert service.list_directories(role="admin") == ["Cache", "Logs", "mods"]
+
+
+class TestReviewFixes:
+    def test_a_time_out_of_range_is_left_out(
+        self, service: ConfigFilesService, serverdata: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Review M1: a year past 9999 (possible on some file systems) is not a 500."""
+        touch(serverdata / "a.json", T1)
+        touch(serverdata / "b.json", T1)
+        real_lstat = Path.lstat
+
+        def lstat(path: Path) -> os.stat_result:
+            result = real_lstat(path)
+            if path.name != "a.json":
+                return result
+            fields = list(result)
+            fields[8] = int(8.9e14)  # st_mtime
+            return os.stat_result(fields)
+
+        monkeypatch.setattr(Path, "lstat", lstat)
+
+        files = service.list_files(role="admin")
+
+        assert files == ["a.json", "b.json"]
+        assert service.modified_times(files, role="admin") == {
+            "b.json": "2026-11-01T12:00:00+00:00"
+        }
+
+    @pytest.mark.parametrize("name", ["../outside.json", "sub/a.json", "..", ".", ""])
+    def test_only_plain_names_get_a_time(
+        self, service: ConfigFilesService, serverdata: Path, name: str
+    ) -> None:
+        """Review L1: the names are checked here, not only by the caller."""
+        touch(serverdata.parent / "outside.json", T1)
+        (serverdata / "sub").mkdir()
+        touch(serverdata / "sub" / "a.json", T1)
+
+        assert service.modified_times([name], role="admin") == {}
+
+    def test_a_folder_the_role_may_not_list_gets_no_time(
+        self, service: ConfigFilesService, serverdata: Path
+    ) -> None:
+        """Review L1: a Monitor gets no time for an Admin-only folder named to it."""
+        (serverdata / "Logs").mkdir()
+        (serverdata / "ModConfig").mkdir()
+
+        times = service.modified_times(["Logs", "ModConfig"], role="monitor")
+
+        assert list(times) == ["ModConfig"]

@@ -31,7 +31,7 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 ### Debug Log References
 
-- `just check` (2026-11-29): exit 0; API 4618 passed, web 4073 passed.
+- `just check` (2026-11-29, before the review): exit 0; API 4618 passed, web 4073 passed.
 - `just test-e2e-ci e2e/file-manager-sort.spec.ts e2e/file-browser-navigation.spec.ts e2e/config-file-editor.spec.ts`: passed.
 
 ### Implementation decisions
@@ -43,6 +43,17 @@ Claude Opus 5.5 (claude-opus-5-5).
 - Two existing tests pinned the old order (the service's case-sensitive order and the panel's API order); both now expect the new one.
 
 ### Completion Notes List
+
+### Review
+
+Delegated review (opencode `zai-coding-plan/glm-5.3-flash`, variant high, read-only worktree, 2026-11-29): **changes requested**. Findings and what was done:
+
+- **M1** A modification time outside years 1 to 9999 raised in `datetime.fromtimestamp` and made the listing a 500. Fixed: such a time is left out, as an unreadable one; a test gives a file a year past 9999.
+- **L1** `modified_times` trusted the names it was given. Fixed: only plain names in the directory that the role may list or read get a time; tests for traversal, sub-paths and an Admin-only folder named to a Monitor.
+- **L2** The folders route computed the times outside its `try`. Fixed: inside, as for the files.
+- **L3** A time that does not parse would make the row's relative time throw. Fixed: not shown; tested.
+- **L4** The API orders names without a locale and the web with the viewer's, so letters outside ASCII can differ. Kept, by design (ADR-1 and ADR-2); said so on `_by_name`.
+- Also found while testing 29.2: the Monitor E2E spec read file names from labels that now carry the time, and compared the API's order. Fixed in `test(story-29.1)`.
 
 ### File List
 

@@ -559,6 +559,9 @@ async def list_config_directories(
     response.headers.update(NO_STORE)
     try:
         directories = service.list_directories(directory, role)
+        # Story 29.1: each entry's modification time, beside the unchanged list (ADR-1);
+        # inside the try, as for the files (review L2)
+        modified = service.modified_times(directories, directory, role)
     except ConfigPathInvalidError as e:
         raise HTTPException(
             status_code=400,
@@ -571,8 +574,6 @@ async def list_config_directories(
             detail={"code": ErrorCode.FORBIDDEN, "message": e.message},
             headers=NO_STORE,
         )
-    # Story 29.1: each entry's modification time, beside the unchanged list (ADR-1)
-    modified = service.modified_times(directories, directory, role)
     return ApiResponse(status="ok", data={"directories": directories, "modified": modified})
 
 
