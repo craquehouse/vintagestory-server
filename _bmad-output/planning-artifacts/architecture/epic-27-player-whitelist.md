@@ -145,8 +145,8 @@ Findings:
 1. **Ban.** `POST /players/bans` takes `name`, an optional `reason` (up to 200 characters, one line: control characters are refused with 422) and optional `days` (1 to 3650). The game requires a reason, so without one the manager sends `No reason given`. With `days` it sends `/ban <name> <days> day <reason>`; without, the ban is permanent: `/ban <name> 1000 year <reason>`, matching `/hardban`'s 1000 years while keeping the reason (confirmed in Story 27.4 on 1.22.7: `Player is now banned until 11/29/3026 20:18:27`). Banning a banned player replaces its until date and reason, and answers `changed: true`. *(Revised in Story 27.1 from the recorded syntax.)*
 2. **Unban.** `DELETE /players/bans/{name}` sends `/unban <name>`.
 3. **Kick.** A ban of a player who is online disconnects them (the game does this). There is no separate kick.
-5. **Where a reason is seen.** The manager's own log lines never hold a name or a reason (ADR-4 decision 4), but the command does appear, with both, in the Console page (the manager's `[CMD]` echo and the game's `Handling Console Command` line) and in the game's own log files, as anything typed in the console does. The reason refuses control, format, line and paragraph separator characters, so it is always one line. *(Story 27.4 review L1, L4.)*
 4. **Not covered.** IP bans and the game's anti-abuse temporary bans are shown if they appear in the file, and unbanned the same way; the manager does not create them.
+5. **Where a reason is seen.** The manager's own log lines never hold a name or a reason (ADR-4 decision 4), but the command does appear, with both, in the Console page (the manager's `[CMD]` echo and the game's `Handling Console Command` line) and in the game's own log files, as anything typed in the console does. The reason refuses control, format, line and paragraph separator characters, so it is always one line. *(Story 27.4 review L1, L4.)*
 
 ## ADR-8: Players Who Have Joined
 
