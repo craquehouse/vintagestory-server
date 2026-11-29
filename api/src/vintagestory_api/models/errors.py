@@ -59,6 +59,13 @@ class ErrorCode:
     # Story 25.3: a setting the game keeps changes only while it runs and is ready
     SETTING_NEEDS_RUNNING_SERVER = "SETTING_NEEDS_RUNNING_SERVER"
 
+    # Player access (Epic 27): the whitelist and bans, changed through the running game
+    PLAYER_NAME_INVALID = "PLAYER_NAME_INVALID"
+    PLAYER_NOT_FOUND = "PLAYER_NOT_FOUND"
+    PLAYER_COMMAND_FAILED = "PLAYER_COMMAND_FAILED"
+    PLAYER_COMMAND_NEEDS_RUNNING_SERVER = "PLAYER_COMMAND_NEEDS_RUNNING_SERVER"
+    PLAYER_FILE_INVALID = "PLAYER_FILE_INVALID"
+
     # API Settings (Story 6.3) - api-settings.json for management API configuration
     # These apply to API operational settings (auto_start, refresh intervals, etc.)
     API_SETTING_UNKNOWN = "API_SETTING_UNKNOWN"
