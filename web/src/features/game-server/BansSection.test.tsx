@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { toast } from 'sonner';
+import { handleApiError } from '@/api/error-handler';
 import { BansSection, banUntilLabel } from './BansSection';
 
 // Story 27.7: bans on the Players page
@@ -40,8 +41,12 @@ function refused(status: number, code: string, message: string) {
 }
 
 function wrapper({ children }: { children: ReactNode }) {
+  // With the app's global mutation error toast, as in api/query-client.ts
   const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false, onError: (error) => handleApiError(error) },
+    },
   });
   return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 }
@@ -124,18 +129,25 @@ describe('BansSection (Story 27.7)', () => {
     });
   });
 
-  it.each(['0', '3651', '1.5'])('refuses %s days before sending', async (value) => {
-    const user = userEvent.setup();
-    render(<BansSection canChange running />, { wrapper });
+  it.each(['0', '3651', '1.5', '-1', '3o', '1e3', 'thirty'])(
+    'refuses %s days before sending',
+    async (value) => {
+      const user = userEvent.setup();
+      render(<BansSection canChange running />, { wrapper });
 
-    await user.click(await screen.findByTestId('ban-open'));
-    await user.type(screen.getByTestId('ban-name'), 'Newcomer');
-    await user.type(screen.getByTestId('ban-days'), value);
+      await user.click(await screen.findByTestId('ban-open'));
+      await user.type(screen.getByTestId('ban-name'), 'Newcomer');
+      await user.type(screen.getByTestId('ban-days'), value);
 
-    expect(screen.getByTestId('ban-days-invalid')).toBeInTheDocument();
-    expect(screen.getByTestId('ban-confirm')).toBeDisabled();
-    expect(posted()).toBeUndefined();
-  });
+      const invalid = screen.getByTestId('ban-days-invalid');
+      expect(screen.getByTestId('ban-days')).toHaveAttribute('aria-describedby', invalid.id);
+      expect(screen.getByTestId('ban-confirm')).toBeDisabled();
+      // Review L1: the button never says "permanently" for a value that is not empty
+      expect(screen.getByTestId('ban-confirm')).toHaveTextContent('Ban Newcomer');
+      expect(screen.getByTestId('ban-confirm')).not.toHaveTextContent('permanently');
+      expect(posted()).toBeUndefined();
+    }
+  );
 
   it('shows the API error in the dialog and keeps the input', async () => {
     const user = userEvent.setup();
@@ -150,6 +162,55 @@ describe('BansSection (Story 27.7)', () => {
       'The game server found no player'
     );
     expect(screen.getByTestId('ban-name')).toHaveValue('nobody');
+    expect(screen.getByTestId('ban-name')).toHaveAttribute(
+      'aria-describedby',
+      screen.getByTestId('ban-error').id
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+
+    // Review L2: editing any field clears it
+    await user.type(screen.getByTestId('ban-days'), '2');
+    expect(screen.queryByTestId('ban-error')).not.toBeInTheDocument();
+  });
+
+  it('stays open while the ban is being sent', async () => {
+    const user = userEvent.setup();
+    let answer: (value: unknown) => void = () => {};
+    change = () => new Promise((resolve) => (answer = resolve));
+    render(<BansSection canChange running />, { wrapper });
+
+    await user.click(await screen.findByTestId('ban-open'));
+    await user.type(screen.getByTestId('ban-name'), 'Newcomer');
+    await user.click(screen.getByTestId('ban-confirm'));
+    await user.keyboard('{Escape}');
+
+    expect(screen.getByTestId('ban-dialog')).toBeInTheDocument();
+    expect(screen.getByTestId('ban-confirm')).toHaveTextContent('Banning…');
+    answer(ok({ name: 'Newcomer', changed: true, entry: null }));
+    await waitFor(() => expect(screen.queryByTestId('ban-dialog')).not.toBeInTheDocument());
+
+    // Opened again, the fields are empty
+    await user.click(screen.getByTestId('ban-open'));
+    expect(screen.getByTestId('ban-name')).toHaveValue('');
+    expect(screen.getByTestId('ban-days')).toHaveValue('');
+  });
+
+  it('shows a failed unban next to the list', async () => {
+    const user = userEvent.setup();
+    change = () => refused(502, 'PLAYER_COMMAND_FAILED', 'The game server did not answer in time');
+    render(<BansSection canChange running />, { wrapper });
+
+    await user.click(await screen.findByRole('button', { name: 'Unban Griefer' }));
+    await user.click(
+      within(await screen.findByTestId('ban-unban-confirm')).getByRole('button', {
+        name: 'Unban',
+      })
+    );
+
+    expect(await screen.findByTestId('ban-unban-error')).toHaveTextContent(
+      'Could not unban Griefer: The game server did not answer in time'
+    );
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it('unbans after confirming', async () => {

@@ -63,9 +63,10 @@ test(
 test('an Admin bans and unbans a player', { tag: '@game-server' }, async ({ page, request }) => {
   test.skip(PLAYER === '', 'E2E_PLAYER_NAME is not set');
   const headers = { 'X-API-Key': ADMIN_KEY };
-  const bans = (await (await request.get('/api/v1alpha1/players/bans', { headers })).json()) as {
-    data: { entries: { name: string }[] };
-  };
+  const bansResponse = await request.get('/api/v1alpha1/players/bans', { headers });
+  // Review L3: an error answer fails here, legibly, instead of as a TypeError
+  expect(bansResponse.status(), await bansResponse.text()).toBe(200);
+  const bans = (await bansResponse.json()) as { data: { entries: { name: string }[] } };
   test.skip(
     bans.data.entries.some((e) => e.name.toLowerCase() === PLAYER.toLowerCase()),
     `${PLAYER} is banned on this stack`
@@ -82,7 +83,8 @@ test('an Admin bans and unbans a player', { tag: '@game-server' }, async ({ page
   await page.getByTestId('ban-confirm').click();
 
   const row = page.getByTestId('ban-entry').filter({ hasText: new RegExp(PLAYER, 'i') });
-  await expect(row).toBeVisible({ timeout: 15000 });
+  // Review L4: a reply can take 10 s and the file 3 s more
+  await expect(row).toBeVisible({ timeout: 30000 });
   await expect(row.getByTestId('ban-reason')).toHaveText(reason);
   await expect(row.getByTestId('ban-until')).toHaveText(/^Until /);
 

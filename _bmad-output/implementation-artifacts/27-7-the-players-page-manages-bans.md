@@ -45,6 +45,19 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 - Throwaway container (image from this branch, 1.22.7, 2026-11-29; removed with its image): the CI spec passed with the game stopped; the `@game-server` ban test passed with the game running, banning for 3650 days with a 200-character reason and unbanning. This also covers Story 27.4's review L2: the game echoes the longest command whole and its reply is matched. The container log held no player name or reason.
 
+### Review
+
+Delegated review (opencode `zai-coding-plan/glm-5.3-flash`, variant high, read-only worktree, 2026-11-29): **approve**, two mediums. What was done:
+
+- **M1** A number field hands back an empty value for text it cannot parse, so "3o" became a permanent ban. Fixed: Days is a text field (numeric keyboard) taking digits only; anything else is refused before sending; tests for `3o`, `1e3`, `thirty`, `-1`.
+- **M2** The days message and the API error were not tied to their fields. Fixed: `aria-describedby` on Days and on the name field, `aria-invalid` on the name after an API error.
+- **L1** The disabled button could read "permanently" for an invalid value. Fixed: it says "permanently" only for an empty field.
+- **L2** The API error cleared only on a name edit. Fixed: any field edit clears it.
+- **L3** The `@game-server` test read the bans without checking the answer. Fixed: it expects a 200 first.
+- **L4** 15 s for a ban that can take 13 s. Raised to 30 s.
+- **L5** The pending-close guard and the field reset were untested. Added.
+- Also, as in Story 27.6's review: a failed unban shows next to the list instead of only in a toast, the change hooks skip the global toast, and a failed poll keeps the last list.
+
 ### File List
 
 - `web/src/api/players.ts`, `web/src/hooks/use-players.ts`

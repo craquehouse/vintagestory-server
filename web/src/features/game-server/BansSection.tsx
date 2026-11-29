@@ -48,6 +48,7 @@ export function BansSection({ canChange, running }: BansSectionProps) {
   const unban = useUnbanPlayer();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [unbanning, setUnbanning] = useState<string | null>(null);
+  const [unbanError, setUnbanError] = useState<string | null>(null);
   const noteId = useId();
 
   const entries = bans.data?.data?.entries ?? [];
@@ -56,12 +57,14 @@ export function BansSection({ canChange, running }: BansSectionProps) {
     const target = unbanning;
     setUnbanning(null);
     if (target === null) return;
+    setUnbanError(null);
     unban.mutate(target, {
       onSuccess: (response) => {
         const { name, changed } = response.data;
         toast.success(changed ? `${name} unbanned` : `${name} was not banned`);
       },
-      onError: (failure) => toast.error('Unban failed', { description: failure.message }),
+      // Next to the list, as a failed whitelist remove (Story 27.6 review L5)
+      onError: (failure) => setUnbanError(`Could not unban ${target}: ${failure.message}`),
     });
   };
 
@@ -91,13 +94,23 @@ export function BansSection({ canChange, running }: BansSectionProps) {
         </div>
       )}
 
+      {unbanError && (
+        <p role="alert" className="text-sm text-destructive" data-testid="ban-unban-error">
+          {unbanError}
+        </p>
+      )}
+
+      {bans.error && (
+        // A failed poll keeps the last list (as the whitelist, Story 27.6 review L1)
+        <p className="text-sm text-destructive" data-testid="bans-error">
+          Could not read the bans: {bans.error.message}
+          {bans.data ? ' Showing the last list read.' : ''}
+        </p>
+      )}
+
       {bans.isLoading ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
-      ) : bans.error ? (
-        <p className="text-sm text-destructive" role="alert" data-testid="bans-error">
-          Could not read the bans: {bans.error.message}
-        </p>
-      ) : entries.length === 0 ? (
+      ) : !bans.data ? null : entries.length === 0 ? (
         <p className="text-sm text-muted-foreground" data-testid="bans-empty">
           No players are banned.
         </p>
@@ -186,13 +199,29 @@ function BanDialog({ open, onOpenChange, suggestions }: BanDialogProps) {
   const [reason, setReason] = useState('');
   const [days, setDays] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const ids = { name: useId(), reason: useId(), days: useId(), list: useId(), error: useId() };
+  const ids = {
+    name: useId(),
+    reason: useId(),
+    days: useId(),
+    daysInvalid: useId(),
+    list: useId(),
+    error: useId(),
+  };
 
   const typed = name.trim();
-  const dayCount = days.trim() === '' ? undefined : Number(days);
+  // A text field of digits (review M1): a number field hands back '' for anything it
+  // cannot parse ("3o"), which would read as "permanent"
+  const daysText = days.trim();
+  const dayCount = daysText === '' ? undefined : /^\d+$/.test(daysText) ? Number(daysText) : NaN;
   const daysValid =
     dayCount === undefined ||
     (Number.isInteger(dayCount) && dayCount >= 1 && dayCount <= BAN_DAYS_MAX);
+  const permanent = dayCount === undefined;
+  const edit = (set: (value: string) => void) => (value: string) => {
+    set(value);
+    // Any edit clears the last error (review L2)
+    setError(null);
+  };
 
   const close = (next: boolean) => {
     if (!next && ban.isPending) return;
@@ -211,7 +240,11 @@ function BanDialog({ open, onOpenChange, suggestions }: BanDialogProps) {
     setError(null);
     const text = reason.trim();
     ban.mutate(
-      { name: typed, ...(text ? { reason: text } : {}), ...(dayCount ? { days: dayCount } : {}) },
+      {
+        name: typed,
+        ...(text ? { reason: text } : {}),
+        ...(dayCount !== undefined ? { days: dayCount } : {}),
+      },
       {
         onSuccess: (response) => {
           toast.success(`${response.data.name} banned`);
@@ -245,10 +278,9 @@ function BanDialog({ open, onOpenChange, suggestions }: BanDialogProps) {
               maxLength={16}
               className="min-h-11"
               value={name}
-              onChange={(event) => {
-                setName(event.target.value);
-                setError(null);
-              }}
+              onChange={(event) => edit(setName)(event.target.value)}
+              aria-invalid={error !== null}
+              aria-describedby={error ? ids.error : undefined}
               data-testid="ban-name"
             />
             <datalist id={ids.list} data-testid="ban-suggestions">
@@ -267,7 +299,7 @@ function BanDialog({ open, onOpenChange, suggestions }: BanDialogProps) {
               maxLength={BAN_REASON_MAX}
               className="min-h-11"
               value={reason}
-              onChange={(event) => setReason(event.target.value)}
+              onChange={(event) => edit(setReason)(event.target.value)}
               data-testid="ban-reason-input"
             />
           </div>
@@ -278,19 +310,22 @@ function BanDialog({ open, onOpenChange, suggestions }: BanDialogProps) {
             </label>
             <Input
               id={ids.days}
-              type="number"
+              type="text"
               inputMode="numeric"
-              min={1}
-              max={BAN_DAYS_MAX}
-              step={1}
+              autoComplete="off"
               className="min-h-11 max-w-xs"
               value={days}
-              onChange={(event) => setDays(event.target.value)}
+              onChange={(event) => edit(setDays)(event.target.value)}
               aria-invalid={!daysValid}
+              aria-describedby={daysValid ? undefined : ids.daysInvalid}
               data-testid="ban-days"
             />
             {!daysValid && (
-              <p className="text-sm text-destructive" data-testid="ban-days-invalid">
+              <p
+                id={ids.daysInvalid}
+                className="text-sm text-destructive"
+                data-testid="ban-days-invalid"
+              >
                 A ban lasts 1 to {BAN_DAYS_MAX} days, or is permanent.
               </p>
             )}
@@ -330,7 +365,7 @@ function BanDialog({ open, onOpenChange, suggestions }: BanDialogProps) {
               {ban.isPending
                 ? 'Banning…'
                 : typed
-                  ? `Ban ${typed}${dayCount ? ` for ${dayCount} ${dayCount === 1 ? 'day' : 'days'}` : ' permanently'}`
+                  ? `Ban ${typed}${permanent ? ' permanently' : daysValid ? ` for ${dayCount} ${dayCount === 1 ? 'day' : 'days'}` : ''}`
                   : 'Ban'}
             </Button>
           </DialogFooter>
