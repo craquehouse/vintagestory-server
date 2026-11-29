@@ -1,6 +1,6 @@
 # Story 27.3: The Whitelist Mode Can Be Read and Set
 
-Status: review
+Status: done
 
 <!-- Implements FR374, Epic 27 ADR-6. Bead: VSS-msrt.2 (API-104), closes with this story after merge. Branch story/27-3-the-whitelist-mode-can-be-read-and-set from main; the PR targets main. API and web. -->
 
