@@ -55,6 +55,7 @@ class FakeGame:
         self.running = True
         self.reply: str | None = None
         self.writes: list[dict[str, Any]] | None = None
+        self.writes_for: dict[str, list[dict[str, Any]]] = {}
         self.write_delay = 0.05
 
     async def send(self, command: str) -> bool:
@@ -65,12 +66,12 @@ class FakeGame:
         loop.call_soon(self.replies.observe, f"{NOTE}Handling Console Command {command}")
         if self.reply is not None:
             loop.call_soon(self.replies.observe, self.reply)
-        if self.writes is not None:
-            entries = self.writes
-            loop.call_later(self.write_delay, lambda: self._write(entries))
+        entries = self.writes_for.get(command, self.writes)
+        if entries is not None:
+            loop.call_later(self.write_delay, lambda: self.write_file(entries))
         return True
 
-    def _write(self, entries: list[dict[str, Any]]) -> None:
+    def write_file(self, entries: list[dict[str, Any]]) -> None:
         self.whitelist.parent.mkdir(parents=True, exist_ok=True)
         self.whitelist.write_text(json.dumps(entries))
 
@@ -232,7 +233,7 @@ class TestChanging:
             await access.whitelist_add("someone")
 
     @pytest.mark.parametrize(
-        "name", ["", "a" * 17, "two words", "a;b", "a\n/stop", "naïve", "../x", "a​"]
+        "name", ["", "a" * 17, "two words", "a;b", "a\n/stop", "abc\n", "naïve", "../x", "a​"]
     )
     async def test_an_invalid_name_sends_nothing(
         self, access: PlayerAccessService, game: FakeGame, name: str
@@ -257,6 +258,67 @@ class TestChanging:
 
         with pytest.raises(PlayerCommandNeedsRunningServerError):
             await access.whitelist_add("someone")
+
+    async def test_a_confirmed_removal_has_no_entry_while_the_file_lags(
+        self, access: PlayerAccessService, game: FakeGame, playerdata: Path
+    ) -> None:
+        """Review M2: the game said removed; the file still listing them is stale."""
+        write_whitelist(playerdata, [entry("someone")])
+        game.reply = REMOVED
+
+        change = await access.whitelist_remove("someone")
+
+        assert (change.changed, change.entry) == (True, None)
+
+    async def test_concurrent_changes_each_wait_for_their_own_write(
+        self, access: PlayerAccessService, game: FakeGame
+    ) -> None:
+        """Review M1: the second change does not take the first one's rewrite for its own."""
+        game.reply = ADDED
+        game.write_delay = 0.1
+        game.writes_for = {
+            "/whitelist add Abe": [entry("Abe")],
+            "/whitelist add Bea": [entry("Abe"), {**entry("Bea"), "PlayerUID": "b"}],
+        }
+
+        first, second = await asyncio.gather(
+            access.whitelist_add("Abe"), access.whitelist_add("Bea")
+        )
+
+        assert first.entry is not None and first.entry.name == "Abe"
+        assert second.entry is not None and second.entry.name == "Bea"
+
+    async def test_a_file_caught_mid_write_is_read_again(
+        self, access: PlayerAccessService, game: FakeGame, playerdata: Path
+    ) -> None:
+        """Review L2: a torn read right after the rewrite is retried once."""
+        torn: list[str] = []
+
+        class TornGame(FakeGame):
+            def write_file(self, entries: list[dict[str, Any]]) -> None:
+                self.whitelist.parent.mkdir(parents=True, exist_ok=True)
+                self.whitelist.write_text('[{"PlayerUID": "')
+                torn.append("torn")
+                asyncio.get_running_loop().call_later(
+                    0.1, lambda: FakeGame.write_file(self, entries)
+                )
+
+        torn_game = TornGame(game.replies, game.whitelist)
+        torn_game.reply = ADDED
+        torn_game.writes = [entry("someone")]
+        retried = PlayerAccessService(
+            game.replies,
+            torn_game.send,
+            playerdata_dir=playerdata,
+            is_ready=lambda: True,
+            timeout=0.5,
+            file_wait=0.5,
+        )
+
+        change = await retried.whitelist_add("someone")
+
+        assert torn == ["torn"]
+        assert change.entry is not None and change.entry.name == "someone"
 
     async def test_no_name_or_uid_is_logged(
         self, access: PlayerAccessService, game: FakeGame
@@ -367,6 +429,26 @@ class TestRoutes:
 
     def test_an_invalid_name(self, client: TestClient, game: FakeGame) -> None:
         response = client.post(URL, headers=ADMIN, json={"name": "a b"})
+
+        assert response.status_code == 422
+        assert response.json()["detail"]["code"] == "PLAYER_NAME_INVALID"
+        assert game.sent == []
+
+    def test_already_listed(self, client: TestClient, game: FakeGame, playerdata: Path) -> None:
+        write_whitelist(playerdata, [entry("CraqueHead")])
+        game.reply = ALREADY
+
+        response = client.post(URL, headers=ADMIN, json={"name": "craquehead"})
+
+        assert response.status_code == 200
+        assert response.json()["data"]["changed"] is False
+        assert response.json()["data"]["entry"]["name"] == "CraqueHead"
+
+    @pytest.mark.parametrize("path", ["a%20b", "abc%0A", "a%3Bb", "na%C3%AFve"])
+    def test_an_invalid_name_in_the_path(
+        self, client: TestClient, game: FakeGame, path: str
+    ) -> None:
+        response = client.delete(f"{URL}/{path}", headers=ADMIN)
 
         assert response.status_code == 422
         assert response.json()["detail"]["code"] == "PLAYER_NAME_INVALID"

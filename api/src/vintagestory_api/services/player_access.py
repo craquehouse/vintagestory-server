@@ -33,6 +33,7 @@ from vintagestory_api.services.console_replies import (
 )
 from vintagestory_api.services.player_lists import (
     WHITELIST_FILENAME,
+    PlayerFileInvalidError,
     PlayerListEntry,
     PlayerListFile,
 )
@@ -47,10 +48,12 @@ FILE_WAIT_SECONDS = 3.0
 """How long a change waits for the game to rewrite its file (ADR-4 decision 3)."""
 
 _FILE_POLL_SECONDS = 0.1
+_REREAD_SECONDS = 0.2
 
-PLAYER_NAME = re.compile(r"^[A-Za-z0-9_-]{1,16}$")
+PLAYER_NAME = re.compile(r"[A-Za-z0-9_-]{1,16}")
 """The game's own rule, `^(\\w|-){1,16}$`, kept to ASCII (ADR-4 decision 1). It also keeps a
-name from adding anything else to the command line."""
+name from adding anything else to the command line. Use `fullmatch`: `$` would also
+accept a name ending in a newline (Story 27.2 review L1)."""
 
 # Replies recorded on 1.22.7 (ADR-2): one line, tagged, after the timestamp
 _NOTIFICATION = r"^[^\[]*\[Server Notification\] "
@@ -153,14 +156,19 @@ class PlayerAccessService:
             The reply, or why there is none.
         """
         async with self._lock:
-            # Replies count only after the game's echo of this command, so a late reply
-            # to a command that timed out is never taken for this one (review M1)
-            return await self._replies.expect(
-                patterns,
-                lambda: self._send_command(command),
-                self._timeout,
-                after=echo_of(command),
-            )
+            return await self._send_and_wait(command, patterns)
+
+    async def _send_and_wait(
+        self, command: str, patterns: Sequence[re.Pattern[str]]
+    ) -> Reply | NoReply:
+        # Replies count only after the game's echo of this command, so a late reply to a
+        # command that timed out is never taken for this one (Story 27.1 review M1)
+        return await self._replies.expect(
+            patterns,
+            lambda: self._send_command(command),
+            self._timeout,
+            after=echo_of(command),
+        )
 
     async def whitelist_add(self, name: str) -> PlayerChange:
         """Whitelist a player (`/whitelist add`, FR368)."""
@@ -171,6 +179,7 @@ class PlayerAccessService:
             self.whitelist,
             done=WHITELIST_ADDED,
             unchanged=WHITELIST_ALREADY,
+            removes=False,
         )
 
     async def whitelist_remove(self, name: str) -> PlayerChange:
@@ -182,6 +191,7 @@ class PlayerAccessService:
             self.whitelist,
             done=WHITELIST_REMOVED,
             unchanged=WHITELIST_NOT_LISTED,
+            removes=True,
         )
 
     async def _change(
@@ -193,38 +203,54 @@ class PlayerAccessService:
         *,
         done: re.Pattern[str],
         unchanged: re.Pattern[str],
+        removes: bool,
     ) -> PlayerChange:
-        if PLAYER_NAME.match(name) is None:
+        if PLAYER_NAME.fullmatch(name) is None:
             raise PlayerNameInvalidError()
         if not self._is_ready():
             raise PlayerCommandNeedsRunningServerError()
-        before = file.modified()
-        reply = await self.run(command, [done, unchanged, NO_SUCH_PLAYER, OTHER_ERROR])
-        if reply == "not_sent":
-            raise PlayerCommandNeedsRunningServerError()
-        if not isinstance(reply, Reply):
-            logger.warning("player_command_no_reply", action=action, outcome=reply)
-            raise PlayerCommandFailedError(
-                "The game server did not answer in time"
-                if reply == "timed_out"
-                else "The game server stopped before it answered"
+        # The lock is held until the file has caught up, so another change's rewrite is
+        # never taken for this one's (Story 27.2 review M1)
+        async with self._lock:
+            before = file.modified()
+            reply = await self._send_and_wait(
+                command, [done, unchanged, NO_SUCH_PLAYER, OTHER_ERROR]
             )
-        if reply.pattern is NO_SUCH_PLAYER:
-            logger.info("player_command_done", action=action, outcome="not_found")
-            raise PlayerNotFoundError()
-        if reply.pattern is OTHER_ERROR:
-            logger.warning("player_command_refused", action=action)
-            raise PlayerCommandFailedError(
-                f"The game server refused the change: {reply.match.group('message')}"
-            )
-        changed = reply.pattern is done
-        if changed:
-            await self._wait_for_file(file, before)
-        entry = file.find(name)
+            if reply == "not_sent":
+                raise PlayerCommandNeedsRunningServerError()
+            if not isinstance(reply, Reply):
+                logger.warning("player_command_no_reply", action=action, outcome=reply)
+                raise PlayerCommandFailedError(
+                    "The game server did not answer in time"
+                    if reply == "timed_out"
+                    else "The game server stopped before it answered"
+                )
+            if reply.pattern is NO_SUCH_PLAYER:
+                logger.info("player_command_done", action=action, outcome="not_found")
+                raise PlayerNotFoundError()
+            if reply.pattern is OTHER_ERROR:
+                logger.warning("player_command_refused", action=action)
+                raise PlayerCommandFailedError(
+                    f"The game server refused the change: {reply.match.group('message')}"
+                )
+            changed = reply.pattern is done
+            if changed:
+                await self._wait_for_file(file, before)
+            # A removal the game confirmed has no entry, even if the file is late (review M2)
+            entry = None if changed and removes else await self._find(file, name)
         logger.info(
             "player_command_done", action=action, outcome="changed" if changed else "unchanged"
         )
         return PlayerChange(name=name, changed=changed, entry=entry)
+
+    async def _find(self, file: PlayerListFile, name: str) -> PlayerListEntry | None:
+        """The entry, read once more after a moment if the game was still writing the
+        file (Story 27.2 review L2)."""
+        try:
+            return file.find(name)
+        except PlayerFileInvalidError:
+            await asyncio.sleep(_REREAD_SECONDS)
+            return file.find(name)
 
     async def _wait_for_file(self, file: PlayerListFile, before: int | None) -> None:
         """Wait until the game has rewritten the file, at most `file_wait` seconds."""
