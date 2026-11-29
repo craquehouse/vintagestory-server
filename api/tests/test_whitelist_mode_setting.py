@@ -13,6 +13,7 @@ import pytest
 from vintagestory_api.config import Settings
 from vintagestory_api.models.server import ServerState
 from vintagestory_api.services.config_init import ENV_VAR_MAP, parse_env_value
+from vintagestory_api.services.config_init_service import ConfigInitService
 from vintagestory_api.services.console_replies import ConsoleReplyWatcher
 from vintagestory_api.services.game_config import (
     LIVE_SETTINGS,
@@ -194,3 +195,18 @@ class TestEnvVar:
     def test_anything_else_is_refused(self, raw: str) -> None:
         with pytest.raises(ValueError, match="default, off or on"):
             parse_env_value(raw, "whitelist_mode")
+
+
+@pytest.mark.parametrize(("raw", "stored"), [("on", 2), ("off", 1), ("0", 0)])
+def test_a_first_start_writes_the_number(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raw: str, stored: int
+) -> None:
+    """The env var is applied when serverconfig.json is first created, as every VS_CFG_* is."""
+    monkeypatch.setenv(ENV_VAR, raw)
+    settings = Settings(data_dir=tmp_path, api_key_admin="admin-key")
+    service = ConfigInitService(settings)
+    assert service.needs_initialization()
+
+    service.initialize_config()
+
+    assert read_config(settings)["WhitelistMode"] == stored
