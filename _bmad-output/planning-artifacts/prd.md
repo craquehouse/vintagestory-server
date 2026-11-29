@@ -11,8 +11,10 @@ documentCounts:
   research: 0
   brainstorming: 1
   projectDocs: 1
-lastUpdated: '2026-11-27'
+lastUpdated: '2026-11-29'
 updates:
+  - date: '2026-11-29'
+    description: 'Added FR367-FR382 for Epic 27 (Player Whitelist), with the maintainer''s four answers of the same day (VSS-msrt, VSS-2n2); FR287 narrowed: player names are returned by the player-access routes, never by metrics or logs'
   - date: '2026-11-27'
     description: 'Added FR354-FR366 for Epic 28 (Mods From Outside the Mod Database), scope named by the maintainer (VSS-guzf)'
   - date: '2026-11-20'
@@ -1047,3 +1049,26 @@ If trivial to implement:
 - FR364: The dialog offers to replace an installed mod
 - FR365: A mod installed from a GitHub or Forgejo release link is checked against the repo's latest release
 - FR366: Updating such a mod installs the latest release's matching asset
+
+### Epic 27: Player Whitelist
+
+#### Player Access (Matt, 2026-11-29)
+
+These complete FR25 and FR26.
+
+- FR367: Any role can read the whitelist, from the game's `playerswhitelisted.json`, whether or not the game runs; each entry has the player's name, UID and whether it has expired
+- FR368: An Admin can add a player to the whitelist by name while the game runs; the manager sends the game's command and answers from its reply
+- FR369: An Admin can remove a player from the whitelist while the game runs
+- FR370: While the game is not running, a whitelist or ban change is refused with 409 `PLAYER_COMMAND_NEEDS_RUNNING_SERVER`, and nothing is queued; the manager never writes the game's player files
+- FR371: A player name that does not match the game's rule (`^(\w|-){1,16}$`) is refused before any command is sent
+- FR372: A name the game cannot find answers 404 `PLAYER_NOT_FOUND`; a change already in effect answers 200 with `changed: false`; no reply in time answers 502 `PLAYER_COMMAND_FAILED`
+- FR373: Player commands are sent one at a time, each waiting for its reply
+- FR374: Any role can read the whitelist mode (default, off, on) and what it means for joining; an Admin can set it, live while the game runs and in `serverconfig.json` while it is stopped; `VS_CFG_WHITELIST_MODE` makes it env-managed
+- FR375: Any role can read the bans, from `playersbanned.json`, with each ban's name, until date (or permanent) and reason
+- FR376: An Admin can ban a player by name with an optional reason and an optional number of days (permanent without), while the game runs
+- FR377: An Admin can unban a player while the game runs
+- FR378: Any role can list the players who have joined the server, with name, last join, online, whitelisted and banned
+- FR379: No log line at INFO or above holds a player name or UID; metrics and the dashboard still carry counts only
+- FR380: The web has a Players page under Game Server with the whitelist mode, the whitelist, adding (picking a known player or typing a name) and removing
+- FR381: The Players page has the bans, with banning (name, reason, days) and unbanning, each confirmed
+- FR382: On the Players page, change controls are disabled while the game is not running (except the mode) and hidden for Monitor

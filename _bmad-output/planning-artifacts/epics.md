@@ -4,8 +4,10 @@ inputDocuments:
   - '_bmad-output/planning-artifacts/prd.md'
   - '_bmad-output/planning-artifacts/architecture.md'
   - '_bmad-output/planning-artifacts/ux-design-specification.md'
-lastUpdated: '2026-11-27'
+lastUpdated: '2026-11-29'
 updates:
+  - date: '2026-11-29'
+    description: 'Added Epic 27 (7 stories) for Player Whitelist; FR367-FR382, with the maintainer''s four answers of the same day (VSS-msrt, VSS-2n2)'
   - date: '2026-11-27'
     description: 'Added Epic 28 (5 stories) for Mods From Outside the Mod Database; FR354-FR366, scope named by the maintainer (VSS-guzf)'
   - date: '2026-11-20'
@@ -594,6 +596,22 @@ This document provides the complete epic and story breakdown for vintagestory-se
 | FR364 | Epic 28 | The dialog offers a replace |
 | FR365 | Epic 28 | Release mods are checked for updates |
 | FR366 | Epic 28 | Release mods can be updated |
+| FR367 | Epic 27 | Any role reads the whitelist |
+| FR368 | Epic 27 | Admin adds a player to the whitelist |
+| FR369 | Epic 27 | Admin removes a player from the whitelist |
+| FR370 | Epic 27 | Player changes need the running game |
+| FR371 | Epic 27 | Invalid player names are refused |
+| FR372 | Epic 27 | Unknown, unchanged and unanswered player commands |
+| FR373 | Epic 27 | Player commands run one at a time |
+| FR374 | Epic 27 | The whitelist mode is read and set |
+| FR375 | Epic 27 | Any role reads the bans |
+| FR376 | Epic 27 | Admin bans a player |
+| FR377 | Epic 27 | Admin unbans a player |
+| FR378 | Epic 27 | The players who have joined are listed |
+| FR379 | Epic 27 | Player names stay out of logs and metrics |
+| FR380 | Epic 27 | The Players page manages the whitelist |
+| FR381 | Epic 27 | The Players page manages bans |
+| FR382 | Epic 27 | Players page controls follow state and role |
 
 ## Epic List
 
@@ -9171,3 +9189,103 @@ As an administrator, I want a mod I installed from a GitHub or Forgejo release t
 6. **Given** the Installed tab, **then** such a mod shows the update with the Update button, and Update all skips it as not verified; the webhook alert includes it.
 7. **Given** a link that is not a release asset, **then** its status stays `manual_install`.
 8. `just check` green; README documents release updates.
+
+## Epic 27: Player Whitelist
+
+**Goal:** An administrator controls who can join the game server from the web UI: the whitelist and its mode, and bans, on a new Players page, picking from players who have joined before. Monitor sees the same lists read-only. The lists are read from the game's files at any time and changed through the running game, so the game stays the only writer.
+
+**Architecture:** `architecture/epic-27-player-whitelist.md` (ADR-1 to ADR-9, with the facts checked at `b36897c9`). Story 27.1 prepares the console reply watcher and records the game's replies.
+
+**Decided by the maintainer (Matt, 2026-11-29):** read anytime and change only while the game runs; the whitelist mode shown and set next to the list; bans, picking from known players and Monitor read access in; a Players page. Showing the whitelist's expiry and reason, and a reason when whitelisting, out. The remaining decisions are the planner's, listed for review in `sprint-change-proposal-2026-11-29-epic-27.md`, section 5.
+
+**FRs:** FR367 to FR382 (completing FR25 and FR26). Order: 27.1 to 27.7, each branch from the previous story's branch, each PR to `main`.
+
+### Story 27.1: The Manager Reads the Game's Replies to Player Commands
+
+As a maintainer, I want one way to send a game command and wait for its reply, recorded against the real game, so that the whitelist and ban stories answer from what the game said.
+
+**Acceptance criteria:**
+
+1. **Given** a throwaway container on game 1.22.7, **then** the exact console lines for every command in ADR-2 decision 1 are recorded in the architecture file, with when each player file is written and the ban entry's field names (ADR-2).
+2. **Given** `ConsoleReplyWatcher.expect(patterns, timeout)`, **then** a waiter registered before a command is sent resolves on the first matching line after it, times out to `None`, and ends when the process stops; a fault in it is logged by type and never stops console capture (ADR-1).
+3. **Given** Entity Spawning, **then** it waits through the shared watcher and its tests pass unchanged (a `refactor`).
+4. **Given** two player commands at once, **then** the second is sent only after the first's reply or timeout (FR373).
+5. `just check` green; no suppression added.
+
+### Story 27.2: The Whitelist Can Be Read and Changed Through the API
+
+As an administrator, I want to list, add and remove whitelisted players through the API, so that I can control who joins without the console.
+
+**Acceptance criteria:**
+
+1. **Given** any role, **when** `GET /players/whitelist`, **then** the entries of `playerswhitelisted.json` with `name`, `uid` and `expired`, whether or not the game runs; no file is an empty list; an invalid file is 502 `PLAYER_FILE_INVALID` (FR367; ADR-3, ADR-5).
+2. **Given** an Admin and a running game, **when** `POST /players/whitelist` with a name, **then** `/whitelist add <name>` is sent and the answer follows the reply: 200 with the entry, 200 `changed: false` when already listed, 404 `PLAYER_NOT_FOUND`, or 502 `PLAYER_COMMAND_FAILED` on no reply (FR368, FR372; ADR-4).
+3. **Given** `DELETE /players/whitelist/{name}`, **then** the same for `/whitelist remove` (FR369).
+4. **Given** the game is not running, **then** a change is 409 `PLAYER_COMMAND_NEEDS_RUNNING_SERVER` and no file is written (FR370).
+5. **Given** a name not matching `^(\w|-){1,16}$`, **then** 422 `PLAYER_NAME_INVALID` and nothing is sent (FR371).
+6. **Given** a Monitor key, **then** reading works and changes are 403.
+7. **Given** a change, **then** a list read right after shows it (ADR-4 decision 3), and no INFO or higher log line holds the name or UID (FR379).
+8. `just check` green; README documents the routes.
+
+### Story 27.3: The Whitelist Mode Can Be Read and Set
+
+As an administrator, I want to see and set whether the whitelist is enforced, so that the list I manage actually applies.
+
+**Acceptance criteria:**
+
+1. **Given** `GET /config/game`, **then** `WhitelistMode` is a choice setting `default`, `off` or `on`, read from the file's `0`, `1`, `2`, with what it means for joining (FR374; ADR-6).
+2. **Given** an Admin and a running game, **when** it is set, **then** `/serverconfig whitelistmode <value>` is sent and the reply is awaited; **given** the game is stopped, **then** the file is written and applies at the next start.
+3. **Given** `VS_CFG_WHITELIST_MODE` (a number or `default`, `off`, `on`), **then** the setting is env-managed and an update is 400 `SETTING_ENV_MANAGED`.
+4. **Given** the Game Server Settings page, **then** the mode shows with the other live settings as a choice.
+5. `just check` green.
+
+### Story 27.4: Bans Can Be Read and Changed Through the API
+
+As an administrator, I want to list, ban and unban players through the API, so that I can keep a disruptive player out.
+
+**Acceptance criteria:**
+
+1. **Given** any role, **when** `GET /players/bans`, **then** the entries of `playersbanned.json` with `name`, `uid`, `until` (null when permanent) and `reason` (FR375; ADR-5).
+2. **Given** an Admin and a running game, **when** `POST /players/bans` with `name`, optional `reason` (one line, up to 200 characters) and optional `days` (1 to 3650), **then** the game's ban command is sent and the answer follows the reply as in 27.2; without `days` the ban is permanent (FR376; ADR-7).
+3. **Given** `DELETE /players/bans/{name}`, **then** `/unban <name>`, with `changed: false` when not banned (FR377).
+4. **Given** a reason with a control character or over 200 characters, or `days` out of range, **then** 422 and nothing is sent.
+5. **Given** the game is stopped, a bad name or a Monitor key, **then** as in 27.2 (FR370, FR371).
+6. `just check` green; README documents the routes.
+
+### Story 27.5: The API Lists the Players Who Have Joined
+
+As an administrator, I want a list of the players who have joined, so that I can pick one instead of typing a name.
+
+**Acceptance criteria:**
+
+1. **Given** any role, **when** `GET /players`, **then** each player in `playerdata.json` with `name`, `uid`, `last_joined`, `online`, `whitelisted` and `banned`; no file is an empty list (FR378; ADR-8).
+2. **Given** a player online, **then** `online` is true, matched case-insensitively against the player tracker; the tracker still returns no set of names.
+3. **Given** the metrics, the dashboard and every log line, **then** they still carry counts only (FR379).
+4. `just check` green.
+
+### Story 27.6: The Players Page Manages the Whitelist
+
+As an administrator, I want a Players page with the whitelist and its mode, so that I can let players in from the web UI.
+
+**Acceptance criteria:**
+
+1. **Given** the Game Server nav group, **then** it has Players after Mods, opening `/game-server/players` (FR380; ADR-9).
+2. **Given** the page, **then** the whitelist mode shows with its meaning and an Admin can change it, also while the game is stopped (FR374).
+3. **Given** the whitelist, **then** each entry shows its name, "online" and "expired" where they apply.
+4. **Given** "Add", **then** a picker offers players who have joined and are not listed, and also takes a typed name; the API's error shows next to it and the input is kept.
+5. **Given** "Remove", **then** it asks for confirmation naming the player.
+6. **Given** the game is stopped, **then** add and remove are disabled with "Changes need the server to be running"; **given** Monitor, **then** no change control is shown (FR382).
+7. **Given** phone width, **then** the list is cards and every control is at least 44px.
+8. `just check` green; an E2E test in the CI set covers listing, adding and removing on a throwaway container.
+
+### Story 27.7: The Players Page Manages Bans
+
+As an administrator, I want the bans on the Players page, so that I can ban and unban players from the web UI.
+
+**Acceptance criteria:**
+
+1. **Given** the Players page, **then** a Bans section lists each ban's name, until date or "Permanent", and reason (FR381; ADR-9).
+2. **Given** "Ban", **then** a dialog takes the name (same picker as 27.6), a reason and days (empty for permanent), and confirms, saying an online player is disconnected.
+3. **Given** "Unban", **then** it asks for confirmation naming the player.
+4. **Given** the game is stopped or Monitor, **then** as in 27.6 (FR382).
+5. `just check` green; the E2E test covers a ban and an unban.
