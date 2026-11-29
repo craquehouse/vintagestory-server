@@ -16,6 +16,7 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.types import Scope
 
 from vintagestory_api import __version__
+from vintagestory_api.access_log import install_player_name_filter
 from vintagestory_api.config import (
     DEFAULT_MOD_DB_URL,
     Settings,
@@ -167,6 +168,8 @@ def lifespan_for(settings: Settings) -> Callable[[FastAPI], AbstractAsyncContext
         # Apply VS_DEBUG and VS_LOG_LEVEL from the settings (FR48, Epic 21 ADR-4)
         # This must be called before any logging to ensure correct log levels
         initialize_debug_state(settings.debug, settings.log_level)
+        # Player names never reach the access log (Story 27.2, FR379)
+        install_player_name_filter()
 
         # Ensure data directories exist
         settings.ensure_data_directories()
