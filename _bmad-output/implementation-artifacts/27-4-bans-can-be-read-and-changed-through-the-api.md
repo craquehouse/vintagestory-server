@@ -1,6 +1,6 @@
 # Story 27.4: Bans Can Be Read and Changed Through the API
 
-Status: review
+Status: done
 
 <!-- Implements FR375 to FR377, Epic 27 ADR-3, ADR-4, ADR-7. Bead: VSS-msrt.3 (API-105), closes with this story after merge. Branch story/27-4-bans-can-be-read-and-changed-through-the-api from story/27-3; the PR targets main after 27.3 merges. API only. -->
 
