@@ -48,6 +48,9 @@ function usePlayerChange<T>(change: (name: string) => Promise<T>) {
   return useMutation({
     mutationFn: change,
     onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.players.all }),
+    // The callers report errors; skip the global toast so they are not shown twice
+    // (Story 27.6 review M1)
+    onError: () => {},
   });
 }
 

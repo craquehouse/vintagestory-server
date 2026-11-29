@@ -53,8 +53,10 @@ export function ConfirmDialog({
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>{cancelLabel}</AlertDialogCancel>
+          {/* A 44px touch target (Story 27.6 review L2) */}
+          <AlertDialogCancel className="min-h-11">{cancelLabel}</AlertDialogCancel>
           <AlertDialogAction
+            className="min-h-11"
             onClick={() => {
               confirming.current = true;
               onConfirm();

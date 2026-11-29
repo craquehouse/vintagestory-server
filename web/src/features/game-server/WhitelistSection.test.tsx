@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { toast } from 'sonner';
+import { handleApiError } from '@/api/error-handler';
 import { WhitelistSection } from './WhitelistSection';
 
 // Story 27.6: the whitelist on the Players page
@@ -48,8 +49,12 @@ function refused(status: number, code: string, message: string) {
 }
 
 function wrapper({ children }: { children: ReactNode }) {
+  // The app's global mutation error toast, as in api/query-client.ts (review M1)
   const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false, onError: (error) => handleApiError(error) },
+    },
   });
   return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 }
@@ -137,6 +142,72 @@ describe('WhitelistSection (Story 27.6)', () => {
     );
     expect(screen.getByLabelText('Player name')).toHaveValue('nobody');
     expect(screen.getByLabelText('Player name')).toHaveAttribute('aria-invalid', 'true');
+    // Shown once, next to the field: no global toast as well (review M1)
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('shows a failed remove next to the list, once', async () => {
+    const user = userEvent.setup();
+    change = () =>
+      refused(409, 'PLAYER_COMMAND_NEEDS_RUNNING_SERVER', 'Players can be changed only while');
+    render(<WhitelistSection canChange running />, { wrapper });
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Remove oldfriend from the whitelist' })
+    );
+    await user.click(
+      within(await screen.findByTestId('whitelist-remove-confirm')).getByRole('button', {
+        name: 'Remove',
+      })
+    );
+
+    expect(await screen.findByTestId('whitelist-remove-error')).toHaveTextContent(
+      'Could not remove oldfriend: Players can be changed only while'
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('keeps the last list when a later read fails', async () => {
+    let fail = false;
+    fetchMock.mockImplementation((url: string) => {
+      if (url.endsWith('/players/whitelist'))
+        return Promise.resolve(
+          fail ? refused(502, 'PLAYER_FILE_INVALID', 'unreadable') : ok({ entries: WHITELIST })
+        );
+      return Promise.resolve(ok({ players: PLAYERS }));
+    });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <WhitelistSection canChange running />
+      </QueryClientProvider>
+    );
+    expect(await screen.findAllByTestId('whitelist-entry')).toHaveLength(2);
+
+    fail = true;
+    await queryClient.refetchQueries();
+
+    expect(await screen.findByTestId('whitelist-error')).toHaveTextContent(
+      'Could not read the whitelist: unreadable Showing the last list read.'
+    );
+    expect(screen.getByTestId('whitelist-error')).not.toHaveAttribute('role', 'alert');
+    expect(screen.getAllByTestId('whitelist-entry')).toHaveLength(2);
+  });
+
+  it('says when the whitelist cannot be read at all', async () => {
+    fetchMock.mockImplementation((url: string) =>
+      Promise.resolve(
+        url.endsWith('/players/whitelist')
+          ? refused(502, 'PLAYER_FILE_INVALID', 'unreadable')
+          : ok({ players: [] })
+      )
+    );
+    render(<WhitelistSection canChange running />, { wrapper });
+
+    expect(await screen.findByTestId('whitelist-error')).toHaveTextContent(
+      'Could not read the whitelist: unreadable'
+    );
+    expect(screen.queryByTestId('whitelist-empty')).not.toBeInTheDocument();
   });
 
   it('removes a player after confirming', async () => {

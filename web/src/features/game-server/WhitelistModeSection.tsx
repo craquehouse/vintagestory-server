@@ -6,12 +6,14 @@
  * (the manager then writes serverconfig.json), so it is not disabled with the list.
  */
 
+import { useId } from 'react';
 import { toast } from 'sonner';
 import { SettingField } from '@/components/SettingField';
 import { SettingGroup } from '@/components/SettingGroup';
 import { useGameConfig, useUpdateGameSetting } from '@/hooks/use-game-config';
 
 export function WhitelistModeSection({ canChange }: { canChange: boolean }) {
+  const noteId = useId();
   const { data, isLoading, error } = useGameConfig();
   const update = useUpdateGameSetting();
   const setting = data?.data?.settings.find((s) => s.key === 'WhitelistMode');
@@ -36,6 +38,12 @@ export function WhitelistModeSection({ canChange }: { canChange: boolean }) {
 
   return (
     <SettingGroup title="Whitelist mode" description="Whether the whitelist decides who can join">
+      {!canChange && (
+        // Story 27.6 review L3: a disabled control names why, as on Game Settings
+        <p id={noteId} role="note" className="text-sm text-muted-foreground">
+          Only an Admin key can change the whitelist mode.
+        </p>
+      )}
       {isLoading ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : error ? (
@@ -53,6 +61,7 @@ export function WhitelistModeSection({ canChange }: { canChange: boolean }) {
           envManaged={setting.envManaged}
           envVar={setting.envVar}
           disabled={!canChange}
+          disabledReasonId={canChange ? undefined : noteId}
           onSave={save}
         />
       ) : (

@@ -37,6 +37,7 @@ export function WhitelistSection({ canChange, running }: WhitelistSectionProps) 
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
   const ids = { input: useId(), suggestions: useId(), note: useId(), error: useId() };
 
   const entries = whitelist.data?.data?.entries ?? [];
@@ -65,6 +66,7 @@ export function WhitelistSection({ canChange, running }: WhitelistSectionProps) 
     const target = removing;
     setRemoving(null);
     if (target === null) return;
+    setRemoveError(null);
     remove.mutate(target, {
       onSuccess: (response) => {
         const { name: removed, changed } = response.data;
@@ -72,7 +74,8 @@ export function WhitelistSection({ canChange, running }: WhitelistSectionProps) 
           changed ? `${removed} removed from the whitelist` : `${removed} was not whitelisted`
         );
       },
-      onError: (failure) => toast.error('Remove failed', { description: failure.message }),
+      // Next to the list, where it stays until the next attempt (review L5)
+      onError: (failure) => setRemoveError(`Could not remove ${target}: ${failure.message}`),
     });
   };
 
@@ -146,13 +149,24 @@ export function WhitelistSection({ canChange, running }: WhitelistSectionProps) 
         </form>
       )}
 
+      {removeError && (
+        <p role="alert" className="text-sm text-destructive" data-testid="whitelist-remove-error">
+          {removeError}
+        </p>
+      )}
+
+      {whitelist.error && (
+        // Review L1: a failed poll keeps the last list and says so once (not an alert, so
+        // it is not announced again at every failed poll)
+        <p className="text-sm text-destructive" data-testid="whitelist-error">
+          Could not read the whitelist: {whitelist.error.message}
+          {whitelist.data ? ' Showing the last list read.' : ''}
+        </p>
+      )}
+
       {whitelist.isLoading ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
-      ) : whitelist.error ? (
-        <p className="text-sm text-destructive" role="alert" data-testid="whitelist-error">
-          Could not read the whitelist: {whitelist.error.message}
-        </p>
-      ) : entries.length === 0 ? (
+      ) : !whitelist.data ? null : entries.length === 0 ? (
         <p className="text-sm text-muted-foreground" data-testid="whitelist-empty">
           No players are whitelisted.
         </p>

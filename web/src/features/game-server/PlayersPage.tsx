@@ -23,7 +23,7 @@ export function PlayersPage() {
   const running = serverState === 'running';
 
   return (
-    <div className="h-full overflow-auto" data-testid="players-page" aria-label="Players">
+    <div className="h-full overflow-auto" data-testid="players-page">
       <div className={`${PAGE_CONTENT_WIDTH} space-y-4`} data-testid="players-page-content">
         <div className="mb-6 flex items-center justify-between" data-testid="players-page-header">
           <h1 className="text-2xl font-bold">Players</h1>

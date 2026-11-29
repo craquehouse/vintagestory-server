@@ -76,6 +76,9 @@ describe('PlayersPage (Story 27.6)', () => {
 
     expect(await screen.findByText('CraqueHead')).toBeInTheDocument();
     expect(await screen.findByLabelText('Whitelist Mode')).toBeDisabled();
+    expect(
+      screen.getByText('Only an Admin key can change the whitelist mode.')
+    ).toBeInTheDocument();
     expect(screen.queryByTestId('whitelist-add-form')).not.toBeInTheDocument();
   });
 
