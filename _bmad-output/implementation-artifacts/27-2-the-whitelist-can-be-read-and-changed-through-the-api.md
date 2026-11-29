@@ -69,6 +69,18 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 ### Completion Notes List
 
+### Review
+
+Delegated review (opencode `zai-coding-plan/glm-5.3-flash`, variant high, read-only worktree, 2026-11-29): **changes requested**. Findings and what was done:
+
+- **H1** uvicorn's access log wrote `DELETE /players/whitelist/<name>` at INFO (FR379). Found on the throwaway container before the review came back and fixed in `dff3e635`: a filter on `uvicorn.access` writes the name segment of any `/players/<list>/<name>` path as `<name>` (it also covers 27.4's unban).
+- **M1** The file's time was read before the lock, so a concurrent change's rewrite could end another's wait. Fixed: the lock is held from reading the time until the answer; a test runs two adds at once.
+- **M2** A confirmed removal answered with the entry while the file lagged. Fixed: a removal the game confirmed has no entry.
+- **L1** `$` accepted a name ending in a newline. Fixed with `fullmatch`; `abc\n` added to the tests.
+- **L2** A file read mid-write gave 502 after a successful change. Fixed: read once more after 0.2 seconds.
+- **L3** ASCII-only names. Kept (ADR-4 decision 1); recorded there that other names are managed from the console only.
+- **L4** Test gaps. Added: invalid names in the DELETE path, `changed: false` through the route, concurrent changes.
+
 ### File List
 
 - `api/src/vintagestory_api/services/player_lists.py` (new)
@@ -80,3 +92,5 @@ Claude Opus 5.5 (claude-opus-5-5).
 - `api/tests/test_players_whitelist.py` (new)
 - `api/tests/test_player_access.py`
 - `README.md`
+- `api/src/vintagestory_api/access_log.py` (new)
+- `api/tests/test_access_log.py` (new)
