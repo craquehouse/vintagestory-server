@@ -1,6 +1,6 @@
 # Story 29.1: The File Manager Sorts Its Files
 
-Status: review
+Status: done
 
 <!-- Implements FR383 to FR386, Epic 29 ADR-1 and ADR-2. Bead: VSS-ak3j (UI-106), closes with this story after merge. Branch story/29-1-the-file-manager-sorts-its-files from main; the PR targets main. API and web. -->
 
