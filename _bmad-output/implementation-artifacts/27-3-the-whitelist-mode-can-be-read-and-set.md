@@ -1,6 +1,6 @@
 # Story 27.3: The Whitelist Mode Can Be Read and Set
 
-Status: in-progress
+Status: review
 
 <!-- Implements FR374, Epic 27 ADR-6. Bead: VSS-msrt.2 (API-104), closes with this story after merge. Branch story/27-3-the-whitelist-mode-can-be-read-and-set from main; the PR targets main. API and web. -->
 
@@ -65,6 +65,16 @@ Claude Opus 5.5 (claude-opus-5-5).
 ### Completion Notes List
 
 - Throwaway container `vss-273-mode` (image from this branch, the dev stack's 1.22.7 install copied into a fresh data dir, 2026-11-29; removed with its image): running, `off` answered `console_command` and the game wrote `1`; `bogus` 422; `/whitelist on` typed in the console read back as `on`; stopped, `default` wrote `0` (`file_update`). With `VS_CFG_WHITELIST_MODE=on` and an existing `serverconfig.json`, the setting was env-managed (400 on change) and the file kept its value: env vars apply when the file is first created (existing behaviour, `ConfigInitService.needs_initialization`); a unit test covers a first start.
+
+### Review
+
+Delegated review (opencode `zai-coding-plan/glm-5.3-flash`, variant high, read-only worktree, 2026-11-29): **approve**, low findings only. What was done:
+
+- **L1** With no value in the file the select shows Default, and picking Default again writes nothing. Kept: the game treats a missing value as default, so the shown state is what applies.
+- **L2** A change while the game is stopping is written to the file and can be lost to the game's exit save. Kept: the same window exists for every live setting (pre-existing); not filed, since stopping takes about a second and the Players page refreshes the value.
+- **L3** Untested reply branches. Added: the game stopping mid-wait (502), a send that fails (500), and the confirmed value differing from the one sent.
+- **L4** The update route's docstring named only Entity Spawning for 409 and 502. Fixed.
+- **L5** The settings description names the Players page, which Story 27.6 adds. Kept: the stories merge in a row, before the next release.
 
 ### File List
 

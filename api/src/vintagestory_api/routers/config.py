@@ -299,10 +299,12 @@ async def update_game_setting(
         HTTPException: 422 CONFIG_FILE_INVALID with parse_error if a file update finds
             serverconfig.json not valid JSON (Story 25.1); the file is untouched
         HTTPException: 409 SETTING_NEEDS_RUNNING_SERVER for a setting the game keeps
-            (EntitySpawning) while the game is stopped or not ready (Story 25.3)
+            (EntitySpawning) while the game is stopped or not ready (Story 25.3), and for
+            a setting whose change the game confirms (WhitelistMode) while the game runs
+            but is not ready yet (Story 27.3)
         HTTPException: 500 if update fails
         HTTPException: 502 SETTING_UPDATE_FAILED when the game does not confirm a change
-            of a setting it keeps (Story 25.3)
+            of a setting it keeps (Story 25.3) or of WhitelistMode (Story 27.3)
     """
     try:
         result = await service.update_setting(key, request.value)

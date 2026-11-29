@@ -21,6 +21,7 @@ from vintagestory_api.services.game_config import (
     SettingEnvManagedError,
     SettingNeedsRunningServerError,
     SettingNoReplyError,
+    SettingUpdateFailedError,
     SettingValueInvalidError,
 )
 
@@ -152,6 +153,51 @@ class TestSetting:
 
         with pytest.raises(SettingNoReplyError):
             await game.config_service().update_setting("WhitelistMode", "on")
+
+    async def test_the_value_is_the_one_the_game_confirmed(self, settings: Settings) -> None:
+        """Review L3: the result carries the game's word, not the one sent."""
+        game = Game(settings, running=True, ready=True, answers=False)
+        service = game.config_service()
+
+        async def answers_on(command: str) -> bool:
+            game.commands.append(command)
+            loop = asyncio.get_running_loop()
+            loop.call_soon(game.replies.observe, f"{NOTE}Handling Console Command {command}")
+            loop.call_soon(game.replies.observe, f"{NOTE}WhitelistMode set to On")
+            return True
+
+        game.service.send_command = answers_on
+
+        result = await service.update_setting("WhitelistMode", "off")
+
+        assert result.value == "on"
+
+    async def test_the_game_stopping_meanwhile_is_a_failure(self, settings: Settings) -> None:
+        """Review L3: a reset while waiting answers like no reply (502)."""
+        game = Game(settings, running=True, ready=True, answers=False)
+        service = game.config_service()
+
+        async def stops(command: str) -> bool:
+            asyncio.get_running_loop().call_soon(game.replies.reset)
+            return True
+
+        game.service.send_command = stops
+
+        with pytest.raises(SettingNoReplyError):
+            await service.update_setting("WhitelistMode", "on")
+
+    async def test_a_command_that_cannot_be_sent_is_a_failure(self, settings: Settings) -> None:
+        """Review L3: the game ended between the ready check and the send (500)."""
+        game = Game(settings, running=True, ready=True, answers=False)
+        service = game.config_service()
+
+        async def not_sent(command: str) -> bool:
+            return False
+
+        game.service.send_command = not_sent
+
+        with pytest.raises(SettingUpdateFailedError):
+            await service.update_setting("WhitelistMode", "on")
 
     async def test_a_game_still_starting_is_refused(self, settings: Settings) -> None:
         game = Game(settings, running=True, ready=False, answers=True)
