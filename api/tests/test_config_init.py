@@ -30,7 +30,7 @@ class TestEnvVarMap:
             assert len(mapping) == 2, f"Mapping for {env_var} doesn't have 2 elements"
             config_key, value_type = mapping
             assert isinstance(config_key, str), f"Config key for {env_var} is not a string"
-            assert value_type in ("string", "int", "bool", "float"), (
+            assert value_type in ("string", "int", "bool", "float", "whitelist_mode"), (
                 f"Type for {env_var} is not valid: {value_type}"
             )
 

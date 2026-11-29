@@ -1522,9 +1522,12 @@ class TestGameDefaults:
         setting = ServerSetting(key="TestSetting", value_type="bool")
         assert setting.default is None
 
-    def test_no_setting_has_a_default(self) -> None:
-        """Story 25.3: EntitySpawning, the only one, now comes from the game (ADR-6)."""
-        assert all(setting.default is None for setting in LIVE_SETTINGS.values())
+    def test_only_the_whitelist_mode_has_a_default(self) -> None:
+        """Story 25.3: EntitySpawning now comes from the game (ADR-6); Story 27.3: the
+        whitelist mode reads as the game's default when the file has no value."""
+        assert {k: s.default for k, s in LIVE_SETTINGS.items() if s.default is not None} == {
+            "WhitelistMode": "default"
+        }
 
     def test_no_secret_setting_has_a_default(self) -> None:
         assert all(setting.default is None for setting in LIVE_SETTINGS.values() if setting.secret)
@@ -1567,7 +1570,7 @@ class TestGameDefaults:
 
         assert settings["EntitySpawning"]["value"] is None
         assert settings["EntitySpawning"]["source"] == "unknown"
-        assert [key for key, s in settings.items() if "default" in s] == []
+        assert [key for key, s in settings.items() if "default" in s] == ["WhitelistMode"]
 
 
 # ==============================================================================

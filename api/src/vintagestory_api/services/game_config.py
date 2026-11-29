@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -32,6 +33,7 @@ from vintagestory_api.services.config_parse import (
     ParseErrorInfo,
     parse_config_text,
 )
+from vintagestory_api.services.console_replies import Reply, echo_of
 from vintagestory_api.services.mod_update_alerts import DISCORD_HOSTS
 
 if TYPE_CHECKING:
@@ -41,7 +43,7 @@ if TYPE_CHECKING:
 logger = structlog.get_logger()
 
 # Type alias for value types
-ValueType = Literal["string", "int", "bool", "float"]
+ValueType = Literal["string", "int", "bool", "float", "choice"]
 
 
 # Type alias for bool format
@@ -53,6 +55,16 @@ SettingLocation = Literal["file", "game"]
 
 # Where a game setting's value came from (ADR-5 decision 2)
 GameValueSource = Literal["game", "last_seen", "unknown"]
+
+
+@dataclass(frozen=True)
+class SettingChoice:
+    """One value of a choice setting (Story 27.3): the word the API and the console
+    use, the number serverconfig.json stores, and what it means."""
+
+    value: str
+    stored: int
+    description: str
 
 
 class ServerSetting:
@@ -67,8 +79,10 @@ class ServerSetting:
     nullable: bool
     clear_command: str | None
     secret: bool
-    default: bool | None
+    default: bool | str | None
     location: SettingLocation
+    choices: tuple[SettingChoice, ...]
+    reply: re.Pattern[str] | None
 
     def __init__(
         self,
@@ -81,8 +95,10 @@ class ServerSetting:
         nullable: bool = False,
         clear_command: str | None = None,
         secret: bool = False,
-        default: bool | None = None,
+        default: bool | str | None = None,
         location: SettingLocation = "file",
+        choices: tuple[SettingChoice, ...] = (),
+        reply: re.Pattern[str] | None = None,
     ) -> None:
         """Initialize a server setting definition.
 
@@ -106,6 +122,10 @@ class ServerSetting:
                 This table is the one place defaults live.
             location: "file" (serverconfig.json) or "game": the value lives in the world
                 save and is read and set through the console only (Story 25.3).
+            choices: For a "choice" setting, its values (Story 27.3).
+            reply: The game's confirmation of a console change, with a `value` group;
+                when set, a console change waits for it (Story 27.3). None: the
+                command is sent without waiting, as before.
         """
         self.key = key
         self.value_type = value_type
@@ -118,6 +138,38 @@ class ServerSetting:
         self.secret = secret
         self.default = default
         self.location = location
+        self.choices = choices
+        self.reply = reply
+
+    def choice_for_word(self, word: str) -> SettingChoice | None:
+        """The choice named `word`, in any letter case."""
+        folded = word.casefold()
+        return next((c for c in self.choices if c.value == folded), None)
+
+    def choice_for_stored(self, stored: object) -> SettingChoice | None:
+        """The choice serverconfig.json stores as `stored`; None for any other value."""
+        if isinstance(stored, bool) or not isinstance(stored, int):
+            return None
+        return next((c for c in self.choices if c.stored == stored), None)
+
+
+SETTING_REPLY_TIMEOUT_SECONDS = 5.0
+"""How long a setting with a `reply` waits for the game to confirm it (Epic 27 ADR-1)."""
+
+# Story 27.3 (Epic 27 ADR-6): the game's reply, recorded on 1.22.7 (ADR-2)
+WHITELIST_MODE_SET = re.compile(
+    r"^[^\[]*\[Server Notification\] WhitelistMode set to (?P<value>Default|Off|On)$"
+)
+
+WHITELIST_MODE_CHOICES = (
+    SettingChoice(
+        "default",
+        0,
+        "The game's default: on for a dedicated server, so only whitelisted players can join",
+    ),
+    SettingChoice("off", 1, "Anyone with the address (and the password, if set) can join"),
+    SettingChoice("on", 2, "Only whitelisted players can join"),
+)
 
 
 # Settings that support live updates via console commands
@@ -192,6 +244,15 @@ LIVE_SETTINGS: dict[str, ServerSetting] = {
         # Story 25.3: the game keeps it in the world save and never in serverconfig.json
         # (Epic 25 ADR-6); the value comes from the game's console replies
         location="game",
+    ),
+    "WhitelistMode": ServerSetting(
+        key="WhitelistMode",
+        value_type="choice",
+        console_command="/serverconfig whitelistmode {value}",
+        live_update=True,
+        default="default",
+        choices=WHITELIST_MODE_CHOICES,
+        reply=WHITELIST_MODE_SET,
     ),
     "PassTimeWhenEmpty": ServerSetting(
         key="PassTimeWhenEmpty",
@@ -365,9 +426,10 @@ class SettingInfo:
         env_var: str | None = None,
         secret: bool = False,
         configured: bool | None = None,
-        default: bool | None = None,
+        default: bool | str | None = None,
         source: GameValueSource | None = None,
         observed_at: datetime | None = None,
+        choices: tuple[SettingChoice, ...] = (),
     ) -> None:
         """Initialize setting info.
 
@@ -388,6 +450,7 @@ class SettingInfo:
             source: For a game setting, where `value` came from (Story 25.3): "game"
                 (reported since this start), "last_seen" or "unknown".
             observed_at: For a game setting, when the game reported `value`.
+            choices: For a choice setting, its values and their meaning (Story 27.3).
         """
         self.key = key
         self.value = value
@@ -401,6 +464,7 @@ class SettingInfo:
         self.default = default
         self.source = source
         self.observed_at = observed_at
+        self.choices = choices
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for API response."""
@@ -425,6 +489,10 @@ class SettingInfo:
             result["source"] = self.source
         if self.observed_at is not None:
             result["observed_at"] = self.observed_at.isoformat()
+        if self.choices:
+            result["choices"] = [
+                {"value": c.value, "description": c.description} for c in self.choices
+            ]
         return result
 
 
@@ -723,6 +791,10 @@ class GameConfigService:
                 settings_list.append(self._game_setting_info(key, setting_def))
                 continue
             value = loaded.model.value_of(key)
+            if setting_def.value_type == "choice":
+                # The file stores a number; an unknown one reads as no value (Story 27.3)
+                choice = setting_def.choice_for_stored(value)
+                value = None if choice is None else choice.value
             configured: bool | None = None
             if setting_def.secret and not reveal_secrets:
                 folded = key.casefold()
@@ -743,6 +815,7 @@ class GameConfigService:
                 secret=setting_def.secret,
                 configured=configured,
                 default=setting_def.default,
+                choices=setting_def.choices,
             )
             settings_list.append(setting_info)
 
@@ -835,6 +908,9 @@ class GameConfigService:
                 if isinstance(value, (int, float)) and not isinstance(value, bool):
                     return float(value)
 
+            if value_type == "choice":
+                # Choices are checked by _validate_choice before any coercion
+                raise ValueError("choice")
             # Try to coerce using parse_env_value
             str_value = str(value)
             return parse_env_value(str_value, value_type)
@@ -844,6 +920,14 @@ class GameConfigService:
                 key,
                 f"Expected {value_type}, got {type(value).__name__}: {value}",
             ) from e
+
+    def _validate_choice(self, key: str, value: Any, setting_def: ServerSetting) -> str:
+        """A listed word of a choice setting, in lower case (Story 27.3)."""
+        choice = setting_def.choice_for_word(value) if isinstance(value, str) else None
+        if choice is None:
+            words = ", ".join(c.value for c in setting_def.choices)
+            raise SettingValueInvalidError(key, f"Expected one of: {words}")
+        return choice.value
 
     def _sanitize_string_for_console(self, key: str, value: str) -> str:
         """Sanitize a string value for safe use in console commands.
@@ -912,9 +996,12 @@ class GameConfigService:
         setting_def = LIVE_SETTINGS[key]
 
         # Validate and coerce value type
-        validated_value = self._validate_value(
-            key, value, setting_def.value_type, setting_def.nullable
-        )
+        if setting_def.value_type == "choice":
+            validated_value = self._validate_choice(key, value, setting_def)
+        else:
+            validated_value = self._validate_value(
+                key, value, setting_def.value_type, setting_def.nullable
+            )
 
         # Sanitize string values for command injection prevention
         if setting_def.value_type == "string" and isinstance(validated_value, str):
@@ -1054,9 +1141,12 @@ class GameConfigService:
         else:
             logger.info("executing_console_command", key=key, value=formatted_value)
 
-        success = await self._server_service.send_command(command)
-
-        if not success:
+        if setting_def.reply is not None:
+            # Story 27.3: wait for the game's confirmation, which only a ready game sends
+            if not self._server_service.game_ready:
+                raise SettingNeedsRunningServerError(key)
+            value = await self._confirmed(key, command, setting_def.reply)
+        elif not await self._server_service.send_command(command):
             raise SettingUpdateFailedError(key, "Console command failed")
 
         logger.info(
@@ -1072,6 +1162,29 @@ class GameConfigService:
             method="console_command",
             pending_restart=False,
         )
+
+    async def _confirmed(self, key: str, command: str, reply: re.Pattern[str]) -> str:
+        """Send a command and return the value the game confirmed, in lower case.
+
+        Raises:
+            SettingNoReplyError: No confirmation in time, or the game stopped meanwhile.
+            SettingUpdateFailedError: The game is not running.
+        """
+        service = self._server_service
+        if service is None:
+            raise SettingUpdateFailedError(key, "ServerService not available")
+        answer = await service.console_replies.expect(
+            [reply],
+            lambda: service.send_command(command),
+            SETTING_REPLY_TIMEOUT_SECONDS,
+            after=echo_of(command),
+        )
+        if answer == "not_sent":
+            raise SettingUpdateFailedError(key, "Console command failed")
+        if not isinstance(answer, Reply):
+            logger.warning("setting_reply_timeout", key=key, outcome=answer)
+            raise SettingNoReplyError(key)
+        return answer.match.group("value").casefold()
 
     async def _update_config_file(
         self,
@@ -1099,7 +1212,9 @@ class GameConfigService:
         """
         try:
             config = self.read_config().raw
-            config[key] = value
+            choice = setting_def.choice_for_word(value) if isinstance(value, str) else None
+            # A choice setting stores its number (Story 27.3)
+            config[key] = choice.stored if setting_def.value_type == "choice" and choice else value
 
             # Atomic write using temp file + rename
             temp_path = self.config_path.with_suffix(".tmp")

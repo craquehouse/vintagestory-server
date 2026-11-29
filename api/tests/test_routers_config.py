@@ -2239,7 +2239,7 @@ class TestGameSettingsDefault:
         settings = _settings_by_key(response.json())
         assert settings["EntitySpawning"]["value"] is None
         assert settings["EntitySpawning"]["source"] == "unknown"
-        assert [key for key, s in settings.items() if "default" in s] == []
+        assert [key for key, s in settings.items() if "default" in s] == ["WhitelistMode"]
         assert settings["AllowPvP"]["value"] is True
         assert "default" not in settings["AllowPvP"]
 
