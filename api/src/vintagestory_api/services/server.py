@@ -262,6 +262,10 @@ class ServerService:
             playerdata_dir=self._settings.serverdata_dir / PLAYERDATA_DIRNAME,
             # The game answers commands once it is ready (Story 25.3's ready line)
             is_ready=lambda: self.game_ready,
+            # Story 27.5: only while a game process runs, as the player count
+            is_online=lambda name: (
+                self.game_server_pid is not None and self._player_tracker.is_online(name)
+            ),
         )
 
         # Entity Spawning as the game reports it (Story 25.3, Epic 25 ADR-4, ADR-5)

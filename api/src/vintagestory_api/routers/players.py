@@ -2,6 +2,7 @@
 
 Story 27.2: The Whitelist Can Be Read and Changed Through the API (FR367 to FR372)
 Story 27.4: Bans Can Be Read and Changed Through the API (FR375 to FR377)
+Story 27.5: The API Lists the Players Who Have Joined (FR378)
 
 Reading takes any role and works whether or not the game runs; a change takes Admin and
 a running, ready game (ADR-3). Player names and UIDs are returned to the caller and
@@ -112,6 +113,41 @@ def _change(
         "changed": change.changed,
         "entry": None if change.entry is None else shape(change.entry, file),
     }
+
+
+@router.get("", response_model=ApiResponse, summary="List the players who have joined")
+async def get_players(
+    _: RequireAuth,
+    access: PlayerAccessService = Depends(get_player_access),
+) -> ApiResponse:
+    """The players who have joined the server, newest first (any role, FR378).
+
+    Each has `name`, `uid`, `last_joined` (the game's local time, as it writes it),
+    `online`, `whitelisted` and `banned`. No `playerdata.json` is an empty list.
+
+    Raises:
+        HTTPException: 502 PLAYER_FILE_INVALID when a player file is not the game's format.
+    """
+    try:
+        players = access.known_players()
+    except PlayerFileInvalidError as e:
+        raise _file_invalid(e) from e
+    return ApiResponse(
+        status="ok",
+        data={
+            "players": [
+                {
+                    "name": p.name,
+                    "uid": p.uid,
+                    "last_joined": p.last_joined,
+                    "online": p.online,
+                    "whitelisted": p.whitelisted,
+                    "banned": p.banned,
+                }
+                for p in players
+            ]
+        },
+    )
 
 
 @router.get("/whitelist", response_model=ApiResponse, summary="List the whitelisted players")

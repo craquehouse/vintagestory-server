@@ -21,6 +21,7 @@ import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import TypeVar
 
 import structlog
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, field_validator
@@ -30,6 +31,7 @@ logger = structlog.get_logger()
 PLAYERDATA_DIRNAME = "Playerdata"
 WHITELIST_FILENAME = "playerswhitelisted.json"
 BANS_FILENAME = "playersbanned.json"
+PLAYERDATA_FILENAME = "playerdata.json"
 
 PERMANENT_AFTER = timedelta(days=36525)
 """An entry ending more than about 100 years ahead is shown as permanent."""
@@ -66,6 +68,25 @@ class PlayerListEntry(BaseModel):
 
 
 _ENTRIES = TypeAdapter(list[PlayerListEntry])
+
+T = TypeVar("T", bound=BaseModel)
+
+
+class PlayerDataEntry(BaseModel):
+    """One player the game knows, from `playerdata.json` (Story 27.5, ADR-8).
+
+    `LastJoinDate` is the game's local time as it writes it (`11/19/2026 17:32`), null
+    for a player who was only whitelisted or banned and never joined (ADR-2's findings).
+    """
+
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+    uid: str = Field(alias="PlayerUID")
+    name: str | None = Field(default=None, alias="LastKnownPlayername")
+    last_joined: str | None = Field(default=None, alias="LastJoinDate")
+
+
+_PLAYERDATA = TypeAdapter(list[PlayerDataEntry])
 
 
 class PlayerFileInvalidError(Exception):
@@ -110,6 +131,25 @@ class PlayerListFile:
         Raises:
             PlayerFileInvalidError: The file cannot be read or is not a list of entries.
         """
+        return self._validated(_ENTRIES)
+
+    def players(self) -> list[PlayerDataEntry]:
+        """`playerdata.json`'s players; none when the file does not exist (Story 27.5).
+
+        Raises:
+            PlayerFileInvalidError: The file cannot be read or is not a list of players.
+        """
+        return self._validated(_PLAYERDATA)
+
+    def _validated(self, adapter: TypeAdapter[list[T]]) -> list[T]:
+        try:
+            return adapter.validate_python(self._load())
+        except ValidationError as e:
+            logger.warning("player_file_invalid", file=self._filename, error_type=type(e).__name__)
+            raise PlayerFileInvalidError(self._filename) from e
+
+    def _load(self) -> object:
+        """The file's JSON; an empty list when there is no file."""
         try:
             text = self._path.read_text(encoding="utf-8-sig")
         except FileNotFoundError:
@@ -121,8 +161,8 @@ class PlayerListFile:
             )
             raise PlayerFileInvalidError(self._filename) from e
         try:
-            return _ENTRIES.validate_python(json.loads(text))
-        except (ValueError, ValidationError) as e:
+            return json.loads(text)
+        except ValueError as e:
             logger.warning("player_file_invalid", file=self._filename, error_type=type(e).__name__)
             raise PlayerFileInvalidError(self._filename) from e
 
