@@ -1,6 +1,6 @@
 # Story 27.5: The API Lists the Players Who Have Joined
 
-Status: review
+Status: done
 
 <!-- Implements FR378, FR379 (this route), Epic 27 ADR-8. Bead: VSS-msrt.4 (API-106), closes with this story after merge. Branch story/27-5-the-api-lists-the-players-who-have-joined from story/27-4; the PR targets main after 27.4 merges. API only. -->
 
