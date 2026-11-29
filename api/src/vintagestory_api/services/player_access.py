@@ -377,10 +377,16 @@ def _ban_days(days: int) -> int:
     return days
 
 
+_JOIN_FORMATS = ("%m/%d/%Y %H:%M", "%m/%d/%Y %H:%M:%S")
+"""The game's `MM/dd/yyyy HH:mm` (1.22.7), and the same with seconds, which its console
+replies carry, in case a later version writes them (Story 27.5 review L2)."""
+
+
 def _join_order(last_joined: str) -> tuple[int, str]:
-    """A sort key for the game's `MM/dd/yyyy HH:mm`; a date in another form sorts last."""
-    try:
-        joined = datetime.strptime(last_joined, "%m/%d/%Y %H:%M")
-    except ValueError:
-        return (0, last_joined)
-    return (1, joined.isoformat())
+    """A sort key for the game's join date; a date in another form sorts last."""
+    for form in _JOIN_FORMATS:
+        try:
+            return (1, datetime.strptime(last_joined, form).isoformat())
+        except ValueError:
+            continue
+    return (0, last_joined)

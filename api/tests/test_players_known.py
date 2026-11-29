@@ -164,6 +164,36 @@ class TestTracker:
         assert tracker.is_online("craquehead")
         assert not tracker.is_online("someone")
 
+    def test_the_server_says_who_is_online_while_the_game_runs(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Review L3: the shipped wiring, a running game and the tracker."""
+        server = ServerService(Settings(data_dir=tmp_path, api_key_admin="admin-key"))
+        playerdata = tmp_path / "serverdata" / "Playerdata"
+        playerdata.mkdir(parents=True)
+        write(
+            playerdata,
+            "playerdata.json",
+            [player("a", "Alice", "11/19/2026 17:32"), player("b", "Bob", "11/18/2026 17:32")],
+        )
+        monkeypatch.setattr(ServerService, "game_server_pid", property(lambda _self: 4242))
+        server._player_tracker.observe("29.11.2026 18:00:00 [Server Event] alice 1.2.3.4:5 joins.")
+
+        online = {p.name: p.online for p in server.player_access.known_players()}
+
+        assert online == {"Alice": True, "Bob": False}
+
+    def test_a_date_with_seconds_sorts_too(
+        self, access: PlayerAccessService, playerdata: Path
+    ) -> None:
+        write(
+            playerdata,
+            "playerdata.json",
+            [player("a", "Old", "11/18/2026 17:32:05"), player("b", "New", "11/19/2026 09:00:59")],
+        )
+
+        assert [p.name for p in access.known_players()] == ["New", "Old"]
+
     def test_the_server_says_no_one_is_online_without_a_game(self, tmp_path: Path) -> None:
         server = ServerService(Settings(data_dir=tmp_path, api_key_admin="admin-key"))
         playerdata = tmp_path / "serverdata" / "Playerdata"

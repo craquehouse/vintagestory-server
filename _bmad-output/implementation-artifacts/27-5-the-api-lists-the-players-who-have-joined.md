@@ -42,6 +42,15 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 ### Completion Notes List
 
+### Review
+
+Delegated review (opencode `zai-coding-plan/glm-5.3-flash`, variant high, read-only worktree, 2026-11-29): **approve**, low findings only. What was done:
+
+- **L1** A joined player without a name is left out. Kept: not seen on 1.22.7, and a player without a name cannot be picked.
+- **L2** A join date in another form sorts last, so a format change would put the newest last. Fixed for the likeliest change: a date with seconds sorts too.
+- **L3** The running-game branch of the `online` wiring was untested. Added a server test with a running game and a tracked player.
+- **I1 to I3** Blocking file reads, `online` as stale as the player count, expiry semantics: noted, no change (the same as the other player routes and Epic 22's count).
+
 ### File List
 
 - `api/src/vintagestory_api/services/player_access.py`
