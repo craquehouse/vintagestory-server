@@ -17,7 +17,19 @@ each start. Must match the `location="game"` settings in game_config.LIVE_SETTIN
 
 # Complete mapping of VS_CFG_* environment variables to serverconfig.json keys
 # Based on DarkMatterProductions reference implementation + VintageStory defaults
-ENV_VAR_MAP: dict[str, tuple[str, Literal["string", "int", "bool", "float"]]] = {
+WHITELIST_MODE_WORDS: dict[str, int] = {
+    "default": 0,
+    "off": 1,
+    "on": 2,
+    "0": 0,
+    "1": 1,
+    "2": 2,
+}
+"""VS_CFG_WHITELIST_MODE's values and the number serverconfig.json stores (Story 27.3)."""
+
+EnvValueType = Literal["string", "int", "bool", "float", "whitelist_mode"]
+
+ENV_VAR_MAP: dict[str, tuple[str, EnvValueType]] = {
     # Server identity
     "VS_CFG_SERVER_NAME": ("ServerName", "string"),
     "VS_CFG_SERVER_URL": ("ServerUrl", "string"),
@@ -44,7 +56,7 @@ ENV_VAR_MAP: dict[str, tuple[str, Literal["string", "int", "bool", "float"]]] = 
     "VS_CFG_ALLOW_CREATIVE_MODE": ("WorldConfig.AllowCreativeMode", "bool"),
     # Whitelist settings
     "VS_CFG_ONLY_WHITELISTED": ("OnlyWhitelisted", "bool"),
-    "VS_CFG_WHITELIST_MODE": ("WhitelistMode", "int"),
+    "VS_CFG_WHITELIST_MODE": ("WhitelistMode", "whitelist_mode"),
     # Performance settings
     "VS_CFG_TICK_TIME": ("TickTime", "float"),
     "VS_CFG_SPAWN_CAP_PLAYER_SCALING": ("SpawnCapPlayerScaling", "float"),
@@ -79,7 +91,7 @@ ENV_VAR_MAP: dict[str, tuple[str, Literal["string", "int", "bool", "float"]]] = 
 }
 
 
-def parse_env_value(value: str, value_type: Literal["string", "int", "bool", "float"]) -> Any:
+def parse_env_value(value: str, value_type: EnvValueType) -> Any:
     """Convert environment variable string to appropriate type.
 
     Args:
@@ -118,6 +130,16 @@ def parse_env_value(value: str, value_type: Literal["string", "int", "bool", "fl
 
     if value_type == "int":
         return int(value)
+
+    if value_type == "whitelist_mode":
+        # Story 27.3: the stored number, from the game's words or the number itself
+        stored = WHITELIST_MODE_WORDS.get(value.strip().lower())
+        if stored is None:
+            raise ValueError(
+                f"Cannot convert '{value}' to a whitelist mode. Use default, off or on "
+                "(or 0, 1, 2)."
+            )
+        return stored
 
     if value_type == "float":
         return float(value)

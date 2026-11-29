@@ -9,7 +9,7 @@ Story 6.1: ConfigInitService and Template
 import json
 import os
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 import structlog
 
@@ -17,12 +17,13 @@ from vintagestory_api.config import Settings
 from vintagestory_api.services.config_init import (
     ENV_VAR_MAP,
     GAME_KEPT_KEYS,
+    EnvValueType,
     get_config_key_path,
     parse_env_value,
 )
 
 # Type alias for value types
-ValueType = Literal["string", "int", "bool", "float"]
+ValueType = EnvValueType
 
 logger = structlog.get_logger()
 

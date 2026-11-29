@@ -19,8 +19,15 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { cn } from '@/lib/utils';
-import type { SettingType } from '@/api/types';
+import type { SettingChoice, SettingType } from '@/api/types';
 import { useSettingField, type Validator, coerceSettingValue } from '@/hooks/use-setting-field';
 
 /**
@@ -100,6 +107,16 @@ export interface SettingFieldProps {
   unsetLabel?: string;
 
   /**
+   * Story 27.3: for `type === 'choice'`, the values to pick from, with what each means.
+   */
+  choices?: SettingChoice[];
+
+  /**
+   * Story 27.3: for `type === 'choice'`, the value the game uses when `value` is null.
+   */
+  choiceDefault?: string;
+
+  /**
    * Additional CSS class names.
    */
   className?: string;
@@ -133,13 +150,21 @@ export function SettingField({
   masked = false,
   gameDefault,
   unsetLabel = 'Not set',
+  choices = [],
+  choiceDefault,
   className,
 }: SettingFieldProps) {
   // Coerce value to appropriate type and use as initial.
   // Story 16.8: no value (null) is an empty field, so it never shows or saves "null".
   // Story 17.6: a boolean with no value starts at the game's default when it is known.
   const initialValue =
-    type === 'bool' ? (value === null ? (gameDefault ?? false) : Boolean(value)) : (value ?? '');
+    type === 'bool'
+      ? value === null
+        ? (gameDefault ?? false)
+        : Boolean(value)
+      : type === 'choice'
+        ? (value ?? choiceDefault ?? '')
+        : (value ?? '');
   const [isRevealed, setIsRevealed] = useState(false);
 
   // Use the setting field hook for state management
@@ -152,7 +177,7 @@ export function SettingField({
     disabled: envManaged || disabled,
     // Story 17.6 review: a switch that failed to save goes back to the stored state
     // (for a setting with no value, the default or "Not set"); typed text is kept
-    revertOnError: type === 'bool',
+    revertOnError: type === 'bool' || type === 'choice',
   });
 
   const isDisabled = envManaged || disabled || field.isPending;
@@ -209,7 +234,44 @@ export function SettingField({
       </div>
 
       {/* Input field based on type */}
-      {type === 'bool' ? (
+      {type === 'choice' ? (
+        <div className="space-y-1">
+          <Select
+            value={String(field.value)}
+            onValueChange={(picked) => {
+              field.setValue(picked);
+              // Like a switch, a choice saves as soon as it changes
+              field.save(picked);
+            }}
+            disabled={isDisabled}
+          >
+            <SelectTrigger
+              id={settingKey}
+              className="min-h-11 w-full max-w-xs"
+              aria-describedby={withReason(
+                description ? `${settingKey}-state ${settingKey}-desc` : `${settingKey}-state`
+              )}
+              data-testid={`setting-choice-${settingKey}`}
+            >
+              <SelectValue placeholder={unsetLabel} />
+            </SelectTrigger>
+            <SelectContent>
+              {choices.map((choice) => (
+                <SelectItem key={choice.value} value={choice.value}>
+                  {choiceLabel(choice.value, choice.value === choiceDefault)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p
+            id={`${settingKey}-state`}
+            className="text-sm text-muted-foreground"
+            data-testid={`setting-state-${settingKey}`}
+          >
+            {choices.find((c) => c.value === field.value)?.description ?? unsetLabel}
+          </p>
+        </div>
+      ) : type === 'bool' ? (
         <div className="flex items-center gap-2">
           <Switch
             id={settingKey}
@@ -290,4 +352,10 @@ export function SettingField({
       )}
     </div>
   );
+}
+
+/** A choice's label: its value with a capital, marked when it is the game's default. */
+export function choiceLabel(value: string, isDefault: boolean): string {
+  const label = value.charAt(0).toUpperCase() + value.slice(1);
+  return isDefault && value !== 'default' ? `${label} (default)` : label;
 }

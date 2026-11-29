@@ -342,6 +342,46 @@ describe('GameConfigPanel', () => {
     });
   });
 
+  describe('whitelist mode (Story 27.3)', () => {
+    it('shows the mode as a choice in Player Settings, with its meaning', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            ...mockGameConfig,
+            data: {
+              ...mockGameConfig.data,
+              settings: [
+                ...mockGameConfig.data.settings,
+                {
+                  key: 'WhitelistMode',
+                  value: null,
+                  type: 'choice',
+                  live_update: true,
+                  env_managed: false,
+                  default: 'default',
+                  choices: [
+                    { value: 'default', description: 'On for a dedicated server' },
+                    { value: 'off', description: 'Anyone can join' },
+                    { value: 'on', description: 'Only whitelisted players can join' },
+                  ],
+                },
+              ],
+            },
+          }),
+      });
+
+      render(<GameConfigPanel />, { wrapper: createWrapper(createTestQueryClient()) });
+
+      const select = await screen.findByLabelText('Whitelist Mode');
+      expect(select).toHaveTextContent('Default');
+      expect(screen.getByTestId('setting-state-WhitelistMode')).toHaveTextContent(
+        'On for a dedicated server'
+      );
+      expect(screen.getByText('Who may join; manage the list on the Players page')).toBeVisible();
+    });
+  });
+
   describe('updating settings', () => {
     it('calls API on field blur with changed value', async () => {
       const mockFetch = vi.fn().mockImplementation(async (url: string) => {
