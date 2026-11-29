@@ -1,6 +1,6 @@
 # Story 27.1: The Manager Reads the Game's Replies to Player Commands
 
-Status: ready-for-dev
+Status: review
 
 <!-- Implements FR373, Epic 27 ADR-1 and ADR-2. Bead: VSS-msrt.1 (API-103), closes with this story after merge. Branch story/27-1-the-manager-reads-the-games-replies-to-player-commands from main; the PR targets main. API only. -->
 
@@ -48,12 +48,12 @@ so that **the whitelist and ban stories answer from what the game said**.
   - [x] 2.4: Tests: resolves on a later matching line only; a line before registration does not count; several waiters resolve in order; timeout gives `None`; `reset` ends every wait; a send that returns False gives `None` at once; a raising pattern consumer is logged and capture continues
   - [x] 2.5: Commit `refactor(story-27.1/task-2): share one console reply watcher`
 
-- [ ] Task 3: One player command at a time (AC: 4)
-  - [ ] 3.1: `services/player_access.py`: `PlayerAccessService.run(command, patterns)` holding one `asyncio.Lock` around `expect`, with a 10-second timeout (ADR-1 decisions 3 and 4). No routes yet; 27.2 adds them
-  - [ ] 3.2: Tests: a second call waits for the first's reply or timeout; a cancelled caller releases the lock
-  - [ ] 3.3: Commit `refactor(story-27.1/task-3): send player commands one at a time`
+- [x] Task 3: One player command at a time (AC: 4)
+  - [x] 3.1: `services/player_access.py`: `PlayerAccessService.run(command, patterns)` holding one `asyncio.Lock` around `expect`, with a 10-second timeout (ADR-1 decisions 3 and 4). No routes yet; 27.2 adds them
+  - [x] 3.2: Tests: a second call waits for the first's reply or timeout; a cancelled caller releases the lock
+  - [x] 3.3: Commit `refactor(story-27.1/task-3): send player commands one at a time`
 
-- [ ] Task 4: Validate and move the story to review (AC: 5)
+- [x] Task 4: Validate and move the story to review (AC: 5)
 
 ## Dev Notes
 
@@ -78,10 +78,37 @@ so that **the whitelist and ban stories answer from what the game said**.
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5).
+
 ### Debug Log References
+
+- Task 1 (2026-11-29): throwaway container `vss-271-players` from the dev image with the dev stack's 1.22.7 install copied into a fresh data dir; a second run with `--add-host auth3.vintagestory.at:127.0.0.1`. Commands sent through `POST /console/command`, lines read from `/console/history`. Container and data removed afterwards; the image is the dev stack's and was kept.
+- `just check` (2026-11-29): exit 0; API 4429 passed, web 4001 passed; Pyright 0/0; lints green.
 
 ### Implementation decisions
 
+- `expect` returns a `Reply` or a `NoReply` literal (`not_sent`, `timed_out`, `process_ended`) instead of raising, so a reset never leaves an exception unretrieved (the Story 25.3 review L1 case cannot arise).
+- Entity Spawning tells a console-typed value from a requested one by a count of its own pending requests per reply kind, instead of looking at waiters; a waiting request resumes only after `observe` returns, so the count is still set when the reply is recorded.
+- Entity Spawning built without a shared watcher (its unit tests) makes and feeds its own; the server passes its shared one and feeds and resets that itself, so each line is matched once.
+- The shared watcher is fed in its own `try` in `_read_stream`, before Entity Spawning, with the existing `console_reply_watcher_error` event.
+- Found in Task 1 and folded into the plan: replies came about a second before each file was written, so ADR-4 decision 3 waits up to 3 seconds for the file instead of keeping an overlay; the game requires a ban reason and singular units (ADR-7); whitelisting or banning a player who never joined adds them to `playerdata.json` without join dates (ADR-8); `whitelistmode` takes words only (ADR-6, agentdocs corrected).
+- Found while validating: `test_mod_upload.py` compared two builds of the same zip, which differ when built in different seconds; fixed with a fixed entry time (`239dff23`, a `test` commit; Epic 28's test, no bead).
+
 ### Completion Notes List
 
+- Every reply the later stories need exists; nothing had to be asked.
+- Not run: cases with a player online (no game client was available).
+
 ### File List
+
+- `_bmad-output/planning-artifacts/architecture/epic-27-player-whitelist.md` (ADR-2 recorded replies; ADR-4, 6, 7, 8 revised)
+- `_bmad-output/planning-artifacts/epics.md` (Stories 27.4, 27.5 criteria)
+- `agentdocs/server-commands.md`
+- `api/src/vintagestory_api/services/console_replies.py` (new)
+- `api/src/vintagestory_api/services/player_access.py` (new)
+- `api/src/vintagestory_api/services/entity_spawning.py`
+- `api/src/vintagestory_api/services/server.py`
+- `api/tests/test_console_replies.py` (new)
+- `api/tests/test_player_access.py` (new)
+- `api/tests/server/test_internal_methods.py`
+- `api/tests/test_mod_upload.py`
