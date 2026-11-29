@@ -1,6 +1,6 @@
 # Story 27.1: The Manager Reads the Game's Replies to Player Commands
 
-Status: review
+Status: done
 
 <!-- Implements FR373, Epic 27 ADR-1 and ADR-2. Bead: VSS-msrt.1 (API-103), closes with this story after merge. Branch story/27-1-the-manager-reads-the-games-replies-to-player-commands from main; the PR targets main. API only. -->
 
@@ -98,6 +98,18 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 - Every reply the later stories need exists; nothing had to be asked.
 - Not run: cases with a player online (no game client was available).
+
+### Review
+
+Delegated review (opencode `zai-coding-plan/glm-5.3-flash`, variant high, read-only worktree, 2026-11-29): **approve**; it fuzzed 500 concurrent waits with resets and cancellations (no errors, no leaked waiters). Findings and what was done:
+
+- **M1** A late reply to a timed-out player command could be credited to the next command. Fixed: `expect(..., after=echo_of(command))` counts only lines after the game's echo of the command, and `PlayerAccessService` always passes it; ADR-1 decision 3 records the rule and the residual risk. Tests: a late reply before the echo is not taken; another command's echo does not arm the wait.
+- **M2** Nothing pinned Entity Spawning to the server's shared watcher. Fixed: a server test runs a query through the shared watcher and the stream reader (it fails with the wiring removed).
+- **L1** The `NoReply` values are truthy strings. Noted on `NoReply`: test with `isinstance(result, Reply)`.
+- **L2** Online-player cases not run. Already recorded in ADR-2's findings; 27.4 confirms the ban behaviour on a container.
+- **L3** The shared watcher is public. Noted on the class: player commands go through `PlayerAccessService`.
+- **L4** A shared watcher is reset by its owner. Noted on `EntitySpawningWatcher`.
+- **L5** The zip-time fix is right. No change.
 
 ### File List
 
