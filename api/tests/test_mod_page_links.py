@@ -11,6 +11,7 @@ import zipfile
 from collections.abc import Generator
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 import respx
@@ -129,6 +130,8 @@ class TestParsing:
             "https://mods.vintagestory.at/show/mod/79152?tab=files",
             "mods.vintagestory.at/show/mod/79152",
             "  https://mods.vintagestory.at/show/mod/79152  ",
+            "HTTPS://Mods.VintageStory.at/show/mod/79152",
+            "Mods.VintageStory.at/show/mod/79152",
         ],
     )
     def test_a_mod_page_link_names_its_asset_id(self, text: str) -> None:
@@ -144,6 +147,10 @@ class TestParsing:
             "https://mods.vintagestory.at/show/mod/",
             "https://mods.vintagestory.at/show/mod/12ab",
             "show/mod/79152x",
+            " show/mod/79152 ",
+            "https://mods.vintagestory.at/show/mod/0",
+            "https://example.com/show/mod/79152",
+            "https://evilmods.vintagestory.at/show/mod/79152",
         ],
     )
     def test_other_references_are_not_mod_pages(self, text: str) -> None:
@@ -154,6 +161,7 @@ class TestParsing:
         assert extract_slug("https://mods.vintagestory.at/mod/smithingplus") == "smithingplus"
         assert extract_slug("mods.vintagestory.at/smithingplus?tab=files") == "smithingplus"
         assert extract_slug("smithingplus") == "smithingplus"
+        assert extract_slug("  smithingplus ") == "smithingplus"
 
 
 @pytest.mark.asyncio
@@ -273,3 +281,52 @@ class TestRoutes:
 
         assert response.status_code == 404
         assert response.json()["detail"]["code"] == "MOD_NOT_FOUND"
+
+    @respx.mock
+    def test_lookup_with_the_link_encoded_as_the_web_sends_it(self, client: TestClient) -> None:
+        respx.get(f"{API}/mods").mock(return_value=Response(200, json=LISTING))
+        respx.get(f"{API}/mod/13407").mock(
+            return_value=Response(200, json={"statuscode": "200", "mod": SICKLE})
+        )
+
+        response = client.get(
+            f"/api/v1alpha1/mods/lookup/{quote(LINK + '#tab-files', safe='')}", headers=ADMIN
+        )
+
+        assert response.status_code == 200, response.text
+        assert response.json()["data"]["name"] == "Sickle"
+
+    @pytest.mark.parametrize("route", ["lookup", "install"])
+    @respx.mock
+    def test_an_unreachable_mod_list_is_502_not_404(self, client: TestClient, route: str) -> None:
+        """Review M2: a mod database outage is never reported as "not found"."""
+        respx.get(f"{API}/mods").mock(return_value=Response(503))
+
+        response = (
+            client.get(f"/api/v1alpha1/mods/lookup/{LINK}", headers=ADMIN)
+            if route == "lookup"
+            else client.post("/api/v1alpha1/mods", headers=ADMIN, json={"slug": LINK})
+        )
+
+        assert response.status_code == 502, response.text
+        assert response.json()["detail"]["code"] == "EXTERNAL_API_ERROR"
+
+    @respx.mock
+    def test_installing_an_installed_mod_by_its_page_is_refused(
+        self, client: TestClient, mod_service: ModService
+    ) -> None:
+        respx.get(f"{API}/mods").mock(return_value=Response(200, json=LISTING))
+        respx.get(f"{API}/mod/13407").mock(
+            return_value=Response(200, json={"statuscode": "200", "mod": SICKLE})
+        )
+        respx.get("https://mods.vintagestory.at/download?fileid=1").mock(
+            return_value=Response(200, content=sickle_zip())
+        )
+        assert (
+            client.post("/api/v1alpha1/mods", headers=ADMIN, json={"slug": LINK}).status_code == 200
+        )
+
+        response = client.post("/api/v1alpha1/mods", headers=ADMIN, json={"slug": LINK})
+
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"]["code"] == "MOD_ALREADY_INSTALLED"

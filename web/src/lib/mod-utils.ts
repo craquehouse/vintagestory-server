@@ -77,7 +77,7 @@ export function detectSlugOrUrl(input: string): string | null {
  * The number is the asset ID, which the mod API does not look up; the manager's lookup
  * route resolves the whole link to the mod.
  */
-const MOD_PAGE_PATTERN = /mods\.vintagestory\.at\/show\/mod\/(\d+)\/?(?:[?#]|$)/;
+const MOD_PAGE_PATTERN = /^(?:https?:\/\/)?mods\.vintagestory\.at\/show\/mod\/(\d+)\/?(?:[?#]|$)/i;
 
 /**
  * Whether the input is a mod page link (`https://mods.vintagestory.at/show/mod/79152`,

@@ -1228,6 +1228,9 @@ describe('BrowseTab', () => {
       fireEvent.change(searchInput, { target: { value: ` ${LINK} ` } });
       fireEvent.keyDown(searchInput, { key: 'Enter' });
 
+      expect(await screen.findByTestId('browse-link-opening')).toHaveTextContent(
+        "Opening the mod's page…"
+      );
       await waitFor(() =>
         expect(mockNavigate).toHaveBeenCalledWith('/game-server/mods/browse/13407', {
           state: { browseSearch: '' },

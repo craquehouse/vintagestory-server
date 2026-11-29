@@ -373,6 +373,7 @@ describe('detectModPageLink (VSS-4ry8)', () => {
     'mods.vintagestory.at/show/mod/79152',
     'https://mods.vintagestory.at/show/mod/79152#tab-files',
     'https://mods.vintagestory.at/show/mod/79152?tab=files',
+    'HTTPS://Mods.VintageStory.at/show/mod/79152',
   ])('recognises %s', (link) => {
     expect(detectModPageLink(`  ${link} `)).toBe(link);
   });
@@ -383,6 +384,8 @@ describe('detectModPageLink (VSS-4ry8)', () => {
     'https://mods.vintagestory.at/show/mod/12ab',
     'sickle',
     'show mod 79152',
+    'https://evilmods.vintagestory.at/show/mod/79152',
+    'https://example.com/?next=mods.vintagestory.at/show/mod/79152',
   ])('ignores %s', (input) => {
     expect(detectModPageLink(input)).toBeNull();
   });

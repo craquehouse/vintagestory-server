@@ -1620,15 +1620,19 @@ class ModService:
         """
         # Extract slug from URL if needed; a mod page link gives its mod ID, from the
         # cached mod list (VSS-4ry8)
-        if mod_page_asset_id(slug_or_url) is None:
-            slug = extract_slug(slug_or_url)
-        else:
+        page_link = mod_page_asset_id(slug_or_url) is not None
+        if page_link:
             slug = await self._get_mod_api_client().resolve_reference(slug_or_url)
+        else:
+            slug = extract_slug(slug_or_url)
         logger.debug("install_mod_start", slug=slug, input=slug_or_url, version=version)
 
-        # 1-2. Fast paths for the requested slug, before any network request
-        self._refuse_if_busy(slug)
-        self._refuse_if_installed(slug)
+        # 1-2. Fast paths for the requested slug, before any network request. A page link
+        # gives a numeric mod ID, which no install or lock is kept under, so step 4 is
+        # where its mod is checked (VSS-4ry8 review M1)
+        if not page_link:
+            self._refuse_if_busy(slug)
+            self._refuse_if_installed(slug)
 
         # 3. Resolve the install mod ID; no lock is held and nothing is written yet
         api_client = self._get_mod_api_client()

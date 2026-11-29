@@ -305,6 +305,16 @@ export function BrowseTab() {
         </div>
       </div>
 
+      {resolvingLink && (
+        // VSS-4ry8 review L4: the first link can wait on the whole mod list
+        <p
+          className="text-sm text-muted-foreground"
+          role="status"
+          data-testid="browse-link-opening"
+        >
+          Opening the mod's page…
+        </p>
+      )}
       {linkError && (
         <p
           id="browse-link-error"

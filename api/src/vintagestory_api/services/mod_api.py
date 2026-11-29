@@ -186,9 +186,10 @@ def extract_slug(slug_or_url: str) -> str:
         `ModApiClient.resolve_reference` turns into the mod ID.
     """
     text = slug_or_url.strip()
-    if text.startswith(_MOD_DB_HOST + "/"):
+    # Host names have no letter case (review L2)
+    if text.casefold().startswith(_MOD_DB_HOST + "/"):
         text = "https://" + text
-    if text.startswith("http"):
+    if text.casefold().startswith("http"):
         parsed = urlparse(text)
         # Path is like /smithingplus or /mod/smithingplus
         path = parsed.path.strip("/")
@@ -196,14 +197,22 @@ def extract_slug(slug_or_url: str) -> str:
         if path.startswith("mod/"):
             path = path[4:]
         return path
-    return slug_or_url
+    # Stripped here too, as for a URL (review L5)
+    return text
 
 
 def mod_page_asset_id(slug_or_url: str) -> int | None:
     """The asset ID of a mod page link (`https://mods.vintagestory.at/show/mod/79152`);
-    None for any other reference."""
-    page = _MOD_PAGE.match(extract_slug(slug_or_url))
-    return None if page is None else int(page.group("asset_id"))
+    None for any other reference, a link to another host included (review L3)."""
+    text = slug_or_url.strip()
+    if not text.casefold().startswith(_MOD_DB_HOST + "/"):
+        host = urlparse(text).hostname if text.casefold().startswith("http") else None
+        if host != _MOD_DB_HOST:
+            return None
+    page = _MOD_PAGE.match(extract_slug(text))
+    asset_id = None if page is None else int(page.group("asset_id"))
+    # A mod without an asset ID is listed as 0, so 0 names no mod (review L1)
+    return asset_id if asset_id else None
 
 
 def validate_slug(slug: str) -> bool:
