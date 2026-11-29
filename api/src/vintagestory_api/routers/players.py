@@ -1,6 +1,7 @@
 """Player access: the whitelist, read from the game and changed through it (Epic 27).
 
 Story 27.2: The Whitelist Can Be Read and Changed Through the API (FR367 to FR372)
+Story 27.4: Bans Can Be Read and Changed Through the API (FR375 to FR377)
 
 Reading takes any role and works whether or not the game runs; a change takes Admin and
 a running, ready game (ADR-3). Player names and UIDs are returned to the caller and
@@ -9,10 +10,11 @@ never logged (ADR-4 decision 4, ADR-8 decision 3).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt, StrictStr
 
 from vintagestory_api.middleware.auth import get_current_user
 from vintagestory_api.middleware.permissions import RequireAdmin
@@ -21,6 +23,7 @@ from vintagestory_api.models.responses import ApiResponse
 from vintagestory_api.services.player_access import (
     PlayerAccessError,
     PlayerAccessService,
+    PlayerBanInvalidError,
     PlayerChange,
     PlayerCommandFailedError,
     PlayerCommandNeedsRunningServerError,
@@ -49,8 +52,21 @@ class PlayerNameRequest(BaseModel):
     name: str = Field(..., description="The player's name, as in the game (1 to 16 characters)")
 
 
+class BanRequest(BaseModel):
+    """A ban: the player, an optional reason and an optional number of days."""
+
+    name: str = Field(..., description="The player's name, as in the game (1 to 16 characters)")
+    reason: StrictStr | None = Field(
+        default=None, description="One line, at most 200 characters; 'No reason given' if empty"
+    )
+    days: StrictInt | None = Field(
+        default=None, description="1 to 3650; the ban is permanent without a number"
+    )
+
+
 _STATUS: dict[type[PlayerAccessError], int] = {
     PlayerNameInvalidError: 422,
+    PlayerBanInvalidError: 422,
     PlayerNotFoundError: 404,
     PlayerCommandNeedsRunningServerError: 409,
     PlayerCommandFailedError: 502,
@@ -75,11 +91,26 @@ def _whitelist_entry(entry: PlayerListEntry, file: PlayerListFile) -> dict[str, 
     return {"name": entry.name, "uid": entry.uid, "expired": entry.expired(file.now())}
 
 
-def _change(change: PlayerChange, file: PlayerListFile) -> dict[str, Any]:
+def _ban_entry(entry: PlayerListEntry, file: PlayerListFile) -> dict[str, Any]:
+    now = file.now()
+    return {
+        "name": entry.name,
+        "uid": entry.uid,
+        "until": None if entry.permanent(now) or entry.until is None else entry.until.isoformat(),
+        "reason": entry.reason,
+        "expired": entry.expired(now),
+    }
+
+
+def _change(
+    change: PlayerChange,
+    file: PlayerListFile,
+    shape: Callable[[PlayerListEntry, PlayerListFile], dict[str, Any]] = _whitelist_entry,
+) -> dict[str, Any]:
     return {
         "name": change.name,
         "changed": change.changed,
-        "entry": None if change.entry is None else _whitelist_entry(change.entry, file),
+        "entry": None if change.entry is None else shape(change.entry, file),
     }
 
 
@@ -151,3 +182,72 @@ async def remove_from_whitelist(
     except PlayerFileInvalidError as e:
         raise _file_invalid(e) from e
     return ApiResponse(status="ok", data=_change(change, access.whitelist))
+
+
+@router.get("/bans", response_model=ApiResponse, summary="List the banned players")
+async def get_bans(
+    _: RequireAuth,
+    access: PlayerAccessService = Depends(get_player_access),
+) -> ApiResponse:
+    """The game's bans, read from `playersbanned.json` (any role, FR375).
+
+    Each entry has `name`, `uid`, `until` (ISO 8601; null when permanent), `reason` and
+    `expired` (the ban no longer applies). No file is an empty list.
+
+    Raises:
+        HTTPException: 502 PLAYER_FILE_INVALID when the file is not the game's format.
+    """
+    file = access.bans
+    try:
+        entries = file.entries()
+    except PlayerFileInvalidError as e:
+        raise _file_invalid(e) from e
+    return ApiResponse(status="ok", data={"entries": [_ban_entry(e, file) for e in entries]})
+
+
+@router.post("/bans", response_model=ApiResponse, summary="Ban a player")
+async def ban_player(
+    _: RequireAdmin,
+    body: BanRequest,
+    access: PlayerAccessService = Depends(get_player_access),
+) -> ApiResponse:
+    """Ban a player through the running game (`/ban`, Admin, FR376).
+
+    Without `days` the ban is permanent. Banning a banned player replaces its until
+    date and reason. Returns `name`, `changed` and `entry`. An online player is
+    disconnected by the game.
+
+    Raises:
+        HTTPException: 422 PLAYER_NAME_INVALID or PLAYER_BAN_INVALID, 404
+            PLAYER_NOT_FOUND, 409 PLAYER_COMMAND_NEEDS_RUNNING_SERVER, 502
+            PLAYER_COMMAND_FAILED or PLAYER_FILE_INVALID.
+    """
+    try:
+        change = await access.ban(body.name, body.reason, body.days)
+    except PlayerAccessError as e:
+        raise _refused(e) from e
+    except PlayerFileInvalidError as e:
+        raise _file_invalid(e) from e
+    return ApiResponse(status="ok", data=_change(change, access.bans, _ban_entry))
+
+
+@router.delete("/bans/{name}", response_model=ApiResponse, summary="Unban a player")
+async def unban_player(
+    _: RequireAdmin,
+    name: str,
+    access: PlayerAccessService = Depends(get_player_access),
+) -> ApiResponse:
+    """Unban a player (`/unban`, Admin, FR377).
+
+    Returns `name`, `changed` (false when not banned) and `entry` (null once unbanned).
+
+    Raises:
+        HTTPException: as for banning.
+    """
+    try:
+        change = await access.unban(name)
+    except PlayerAccessError as e:
+        raise _refused(e) from e
+    except PlayerFileInvalidError as e:
+        raise _file_invalid(e) from e
+    return ApiResponse(status="ok", data=_change(change, access.bans, _ban_entry))
