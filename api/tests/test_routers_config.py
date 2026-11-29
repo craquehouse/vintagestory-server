@@ -1162,6 +1162,9 @@ class TestListConfigFiles:
         assert data["status"] == "ok"
         assert "files" in data["data"]
         assert "serverconfig.json" in data["data"]["files"]
+        # Story 29.1: each listed file has its modification time (ADR-1)
+        assert set(data["data"]["modified"]) == set(data["data"]["files"])
+        assert datetime.fromisoformat(data["data"]["modified"]["serverconfig.json"]).tzinfo
 
     def test_list_config_files_with_directory_param(
         self, temp_settings: Settings, mock_server_service: MagicMock

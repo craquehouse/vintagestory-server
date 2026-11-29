@@ -236,7 +236,8 @@ class TestListFiles:
 
         result = service.list_files(role="admin")
 
-        assert result == ["B.JSON", "a.json"]
+        # Story 29.1 (ADR-1): by name in any letter case
+        assert result == ["a.json", "B.JSON"]
         for name in result:
             assert service.read_file(name, "admin")["filename"] == name
 
