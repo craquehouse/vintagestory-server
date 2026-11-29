@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ from vintagestory_api.services.console_replies import ConsoleReplyWatcher, Reply
 from vintagestory_api.services.player_access import (
     PLAYER_COMMAND_TIMEOUT_SECONDS,
     PlayerAccessService,
+    PlayerCommandNeedsRunningServerError,
 )
 from vintagestory_api.services.server import ServerService
 
@@ -20,6 +22,19 @@ ADDED = re.compile(r"^[^\[]*\[Server Notification\] Player is now whitelisted un
 REMOVED = re.compile(r"^[^\[]*\[Server Notification\] Player is now removed from the whitelist$")
 ADDED_LINE = "29.11.2026 18:48:50 [Server Notification] Player is now whitelisted until 11/29/2076"
 REMOVED_LINE = "29.11.2026 18:49:07 [Server Notification] Player is now removed from the whitelist"
+
+
+def service_for(
+    replies: ConsoleReplyWatcher,
+    send: Callable[[str], Awaitable[bool]],
+    *,
+    timeout: float = PLAYER_COMMAND_TIMEOUT_SECONDS,
+) -> PlayerAccessService:
+    """`run` touches no file and checks no readiness (the whitelist tests are in
+    test_players_whitelist.py)."""
+    return PlayerAccessService(
+        replies, send, playerdata_dir=Path("/nonexistent"), is_ready=lambda: True, timeout=timeout
+    )
 
 
 def echo(command: str) -> str:
@@ -46,7 +61,7 @@ async def settle() -> None:
 async def test_a_second_command_waits_for_the_first_reply() -> None:
     replies = ConsoleReplyWatcher()
     game = Recorder()
-    service = PlayerAccessService(replies, game.send, timeout=5.0)
+    service = service_for(replies, game.send, timeout=5.0)
 
     first = asyncio.create_task(service.run("/whitelist add a", [ADDED]))
     second = asyncio.create_task(service.run("/whitelist remove b", [REMOVED]))
@@ -67,7 +82,7 @@ async def test_a_second_command_waits_for_the_first_reply() -> None:
 async def test_a_second_command_waits_for_the_first_timeout() -> None:
     replies = ConsoleReplyWatcher()
     game = Recorder()
-    service = PlayerAccessService(replies, game.send, timeout=0.05)
+    service = service_for(replies, game.send, timeout=0.05)
 
     first = asyncio.create_task(service.run("/whitelist add a", [ADDED]))
     second = asyncio.create_task(service.run("/whitelist remove b", [REMOVED]))
@@ -82,7 +97,7 @@ async def test_a_second_command_waits_for_the_first_timeout() -> None:
 async def test_a_cancelled_caller_releases_the_lock() -> None:
     replies = ConsoleReplyWatcher()
     game = Recorder()
-    service = PlayerAccessService(replies, game.send, timeout=5.0)
+    service = service_for(replies, game.send, timeout=5.0)
 
     first = asyncio.create_task(service.run("/whitelist add a", [ADDED]))
     await game.event.wait()
@@ -103,10 +118,10 @@ async def test_a_reply_before_the_echo_is_not_this_commands() -> None:
     next command's echo, is not taken for the next command's reply."""
     replies = ConsoleReplyWatcher()
     game = Recorder()
-    service = PlayerAccessService(replies, game.send, timeout=0.05)
+    service = service_for(replies, game.send, timeout=0.05)
     assert await service.run("/whitelist add a", [ADDED]) == "timed_out"
 
-    service = PlayerAccessService(replies, game.send, timeout=5.0)
+    service = service_for(replies, game.send, timeout=5.0)
     second = asyncio.create_task(service.run("/whitelist add b", [ADDED]))
     await settle()
     assert replies.observe(ADDED_LINE) is False  # the first command's late reply
@@ -121,7 +136,7 @@ async def test_a_reply_before_the_echo_is_not_this_commands() -> None:
 async def test_another_commands_echo_does_not_arm_the_wait() -> None:
     replies = ConsoleReplyWatcher()
     game = Recorder()
-    service = PlayerAccessService(replies, game.send, timeout=5.0)
+    service = service_for(replies, game.send, timeout=5.0)
     task = asyncio.create_task(service.run("/whitelist add b", [ADDED]))
     await settle()
 
@@ -138,7 +153,7 @@ async def test_a_stopped_game_answers_at_once() -> None:
     async def not_running(command: str) -> bool:
         return False
 
-    service = PlayerAccessService(replies, not_running)
+    service = service_for(replies, not_running)
 
     assert await service.run("/whitelist add a", [ADDED]) == "not_sent"
 
@@ -148,6 +163,13 @@ async def test_the_server_runs_player_commands(tmp_path: Path) -> None:
     server = ServerService(Settings(data_dir=tmp_path, api_key_admin="test-admin-key"))
     try:
         assert await server.player_access.run("/whitelist add a", [ADDED]) == "not_sent"
+        # Story 27.2: no game process, so no change is even tried
+        assert not server.game_ready
+        with pytest.raises(PlayerCommandNeedsRunningServerError):
+            await server.player_access.whitelist_add("a")
+        assert server.player_access.whitelist.path == (
+            tmp_path / "serverdata" / "Playerdata" / "playerswhitelisted.json"
+        )
     finally:
         await server.close()
     # Long enough for the game to ask the auth server first (ADR-1 decision 4)

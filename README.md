@@ -194,6 +194,12 @@ The manager imports only `.zip` mods. Source mods (`.cs` files) and unzipped mod
 
 **Unused files.** With an Admin key, the **Installed** tab shows a notice when the mods folder holds files the manager does not use: names ending in `.tmp` or `.bak` (for example an editor's backup or a copy left by an interrupted transfer), archives without a readable `modinfo.json`, and a second archive of a mod that is already installed under another file (as an interrupted version change can leave). Each can be deleted after confirming. Nothing is deleted without asking, since such a file may be the only copy of a mod. Deleting an archive while the game server runs asks for a restart; deleting a `.tmp` or `.bak` file does not. The API lists them at `GET /api/v1alpha1/mods/unused-files` and deletes one with `DELETE /api/v1alpha1/mods/unused-files/{name}`.
 
+### Whitelist
+
+Since game 1.20 a dedicated server lets only whitelisted players join. The manager reads the game's whitelist (`data/serverdata/Playerdata/playerswhitelisted.json`) at any time, whether or not the game server runs: `GET /api/v1alpha1/players/whitelist` (Admin or Monitor key) lists each entry's `name`, `uid` and `expired` (an expired entry no longer lets the player join).
+
+With an Admin key, `POST /api/v1alpha1/players/whitelist` with `{"name": "..."}` whitelists a player and `DELETE /api/v1alpha1/players/whitelist/{name}` removes one. The manager sends `/whitelist add` or `/whitelist remove` to the running game and answers from its reply: `changed` is false when the player was already listed (or not listed). A name has 1 to 16 letters, digits, underscores or hyphens. The game looks up a player who has never joined through the Vintage Story auth server; a name it cannot find answers 404 `PLAYER_NOT_FOUND`, which is also the answer when the auth server cannot be reached. While the game server is stopped or still starting, a change answers 409 `PLAYER_COMMAND_NEEDS_RUNNING_SERVER`: the game keeps the list in memory and rewrites the file itself, so the manager never edits it.
+
 ### Metrics
 
 `GET /metrics` serves the game server's metrics and the manager's own in the Prometheus text format. Values are read at each scrape, so it works with metrics collection turned off in API Settings.

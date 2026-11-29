@@ -1,0 +1,115 @@
+"""The game's player lists, read from its files (Epic 27 ADR-3, ADR-5).
+
+Story 27.2: The Whitelist Can Be Read and Changed Through the API
+
+The game keeps the whitelist and the bans in `serverdata/Playerdata/` as JSON arrays and
+overwrites them from memory about a second after each change (ADR-2's findings). The
+manager only reads them; changes go through the running game (`PlayerAccessService`).
+
+An entry, as game 1.22.7 writes it:
+
+    {"PlayerUID": "...", "PlayerName": "CraqueHead",
+     "UntilDate": "2076-11-29T18:49:19.6517611+00:00", "Reason": null,
+     "IssuedByPlayerName": "Console"}
+
+`PlayerName` keeps the case it was typed in; the game matches players by UID.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+
+import structlog
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+
+logger = structlog.get_logger()
+
+PLAYERDATA_DIRNAME = "Playerdata"
+WHITELIST_FILENAME = "playerswhitelisted.json"
+BANS_FILENAME = "playersbanned.json"
+
+
+class PlayerListEntry(BaseModel):
+    """One entry of the whitelist or the bans; fields the manager does not use are ignored."""
+
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+    uid: str = Field(alias="PlayerUID")
+    name: str = Field(alias="PlayerName")
+    until: datetime | None = Field(default=None, alias="UntilDate")
+    reason: str | None = Field(default=None, alias="Reason")
+
+    def expired(self, now: datetime) -> bool:
+        """Whether the entry no longer applies (the game refuses an expired whitelist
+        entry: "Your whitelist entry has expired")."""
+        return self.until is not None and self.until <= now
+
+
+_ENTRIES = TypeAdapter(list[PlayerListEntry])
+
+
+class PlayerFileInvalidError(Exception):
+    """A player list file could not be read or is not the game's format (502)."""
+
+    def __init__(self, filename: str) -> None:
+        super().__init__(f"The game's {filename} could not be read")
+        self.filename = filename
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+class PlayerListFile:
+    """One of the game's player list files."""
+
+    def __init__(
+        self, playerdata_dir: Path, filename: str, *, now: Callable[[], datetime] = _utc_now
+    ) -> None:
+        self._path = playerdata_dir / filename
+        self._filename = filename
+        self._now = now
+
+    @property
+    def path(self) -> Path:
+        return self._path
+
+    def now(self) -> datetime:
+        return self._now()
+
+    def modified(self) -> int | None:
+        """The file's modification time in nanoseconds; None when there is no file."""
+        try:
+            return self._path.stat().st_mtime_ns
+        except OSError:
+            return None
+
+    def entries(self) -> list[PlayerListEntry]:
+        """The entries; none when the file does not exist.
+
+        Raises:
+            PlayerFileInvalidError: The file cannot be read or is not a list of entries.
+        """
+        try:
+            text = self._path.read_text(encoding="utf-8-sig")
+        except FileNotFoundError:
+            return []
+        except (OSError, UnicodeDecodeError) as e:
+            # No str(e): it holds the absolute path (Story 22.4)
+            logger.warning(
+                "player_file_unreadable", file=self._filename, error_type=type(e).__name__
+            )
+            raise PlayerFileInvalidError(self._filename) from e
+        try:
+            return _ENTRIES.validate_python(json.loads(text))
+        except (ValueError, ValidationError) as e:
+            logger.warning("player_file_invalid", file=self._filename, error_type=type(e).__name__)
+            raise PlayerFileInvalidError(self._filename) from e
+
+    def find(self, name: str) -> PlayerListEntry | None:
+        """The entry with this name, in any letter case; None when not listed."""
+        folded = name.casefold()
+        return next((e for e in self.entries() if e.name.casefold() == folded), None)
