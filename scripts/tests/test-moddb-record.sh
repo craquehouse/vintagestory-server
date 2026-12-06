@@ -129,7 +129,7 @@ assert_eq "recorded dates are set" "['$today', '$today', '$today', '$today']" \
 
 assert_contains "requests carry the fixed User-Agent" "served GET /api/mods user_agent=moddb-fixture-recorder" \
     "$(cat "$REPLAY_LOG")"
-if grep -v 'user_agent=moddb-fixture-recorder$' "$REPLAY_LOG" | grep -q '^served'; then
+if grep -q '^served' < <(grep -v 'user_agent=moddb-fixture-recorder$' "$REPLAY_LOG"); then
     fail "every request carries the fixed User-Agent" "$(cat "$REPLAY_LOG")"
 else
     pass
