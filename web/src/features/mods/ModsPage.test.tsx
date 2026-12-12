@@ -718,8 +718,24 @@ describe('ModsPage routing', () => {
       render(<Router />);
 
       expect(screen.getByTestId('mods-page')).toBeInTheDocument();
-      expect(screen.getByText('Mods')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1, name: 'Mods' })).toBeInTheDocument();
       expect(screen.getByText('Manage installed mods or discover new ones')).toBeInTheDocument();
+    });
+
+    it('hides the Mods h1 heading on mod detail pages to avoid duplicate h1', async () => {
+      const queryClient = createTestQueryClient();
+      const Router = createTestRouterWithRedirects(
+        ['/game-server/mods/browse/testmod'],
+        queryClient
+      );
+
+      render(<Router />);
+
+      await screen.findByTestId('browse-tab');
+      expect(screen.queryByRole('heading', { level: 1, name: 'Mods' })).not.toBeInTheDocument();
+      expect(
+        screen.queryByText('Manage installed mods or discover new ones')
+      ).not.toBeInTheDocument();
     });
 
     it('renders both tab triggers', async () => {

@@ -8,9 +8,19 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, Navigate, Outlet } from 'react-router';
+import userEvent from '@testing-library/user-event';
+import {
+  MemoryRouter,
+  Routes,
+  Route,
+  Navigate,
+  Outlet,
+  useLocation,
+  type InitialEntry,
+} from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode } from 'react';
+import { ModsRedirect, NotFoundPage, PageLoading } from './App';
 
 // Create a fresh QueryClient for each test
 function createTestQueryClient() {
@@ -112,6 +122,79 @@ describe('App routing', () => {
       await waitFor(() => {
         expect(screen.getByTestId('console-page')).toBeInTheDocument();
       });
+    });
+  });
+
+  describe('404 fallback route', () => {
+    function renderFallback(initialEntry: InitialEntry) {
+      render(
+        <MemoryRouter initialEntries={[initialEntry]}>
+          <Routes>
+            <Route path="/" element={<div data-testid="dashboard-page">Dashboard</div>} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    }
+
+    it.each(['/unknown-page', '/game-server/unknown'])(
+      'renders NotFoundPage for unmatched route %s',
+      (path) => {
+        renderFallback(path);
+
+        expect(screen.getByTestId('not-found-page')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 1, name: 'Page Not Found' })).toBeVisible();
+        const link = screen.getByRole('link', { name: 'Back to Dashboard' });
+        expect(link).toHaveAttribute('href', '/');
+        expect(link.querySelector('button')).toBeNull();
+      }
+    );
+
+    it('navigates back to Dashboard from NotFoundPage', async () => {
+      const user = userEvent.setup();
+      renderFallback('/nonexistent');
+
+      await user.click(screen.getByRole('link', { name: 'Back to Dashboard' }));
+
+      expect(await screen.findByTestId('dashboard-page')).toBeInTheDocument();
+    });
+  });
+
+  describe('ModsRedirect', () => {
+    function LocationProbe() {
+      const location = useLocation();
+      return (
+        <div>
+          <span data-testid="probe-pathname">{location.pathname}</span>
+          <span data-testid="probe-search">{location.search}</span>
+          <span data-testid="probe-hash">{location.hash}</span>
+        </div>
+      );
+    }
+
+    it('preserves search and hash when redirecting /mods/* to /game-server/mods/*', async () => {
+      render(
+        <MemoryRouter initialEntries={['/mods/browse?q=farming&page=2#results']}>
+          <Routes>
+            <Route path="/game-server/mods/*" element={<LocationProbe />} />
+            <Route path="/mods/*" element={<ModsRedirect />} />
+          </Routes>
+        </MemoryRouter>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('probe-pathname')).toHaveTextContent('/game-server/mods/browse');
+      });
+      expect(screen.getByTestId('probe-search')).toHaveTextContent('?q=farming&page=2');
+      expect(screen.getByTestId('probe-hash')).toHaveTextContent('#results');
+    });
+  });
+
+  describe('PageLoading padding normalization', () => {
+    it('does not add duplicate outer p-4 padding', () => {
+      render(<PageLoading />);
+
+      expect(screen.getByTestId('page-loading')).not.toHaveClass('p-4');
     });
   });
 });

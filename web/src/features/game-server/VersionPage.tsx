@@ -95,7 +95,7 @@ export function VersionPage() {
 
   if (isLoading) {
     return (
-      <div className="p-4" data-testid="version-page-loading">
+      <div data-testid="version-page-loading">
         <h1 className="text-2xl font-bold mb-4">{pageTitle}</h1>
         <p className="text-muted-foreground">Loading server status...</p>
       </div>
@@ -104,7 +104,7 @@ export function VersionPage() {
 
   if (error) {
     return (
-      <div className="p-4" data-testid="version-page-error">
+      <div data-testid="version-page-error">
         <h1 className="text-2xl font-bold mb-4">{pageTitle}</h1>
         <p className="text-destructive">Error: {error.message}</p>
       </div>
@@ -114,7 +114,7 @@ export function VersionPage() {
   // Installing state: Show progress card only
   if (isInstalling) {
     return (
-      <div className="p-4" data-testid="version-page">
+      <div data-testid="version-page">
         <h1 className="text-2xl font-bold mb-4" data-testid="version-page-title">
           {pageTitle}
         </h1>
@@ -124,7 +124,7 @@ export function VersionPage() {
   }
 
   return (
-    <div className="p-4" data-testid="version-page">
+    <div data-testid="version-page">
       <h1 className="text-2xl font-bold mb-4" data-testid="version-page-title">
         {pageTitle}
       </h1>

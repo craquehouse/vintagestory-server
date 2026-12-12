@@ -379,7 +379,7 @@ describe('Dashboard', () => {
   });
 
   describe('loading state', () => {
-    it('shows loading message while fetching status', () => {
+    it('shows Dashboard heading and loading message while fetching status', () => {
       // Don't resolve the fetch immediately
       const mockFetch = vi.fn().mockImplementation(() => new Promise(() => {}));
       globalThis.fetch = mockFetch;
@@ -387,12 +387,13 @@ describe('Dashboard', () => {
       const queryClient = createTestQueryClient();
       render(<Dashboard />, { wrapper: createWrapper(queryClient) });
 
+      expect(screen.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument();
       expect(screen.getByText('Loading server status...')).toBeInTheDocument();
     });
   });
 
   describe('error state', () => {
-    it('shows error message when status fetch fails', async () => {
+    it('shows Dashboard heading and error message when status fetch fails', async () => {
       const mockFetch = vi.fn().mockRejectedValue(new Error('Network error'));
       globalThis.fetch = mockFetch;
 
@@ -402,6 +403,7 @@ describe('Dashboard', () => {
       await waitFor(() => {
         expect(screen.getByText('Error Loading Status')).toBeInTheDocument();
       });
+      expect(screen.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument();
     });
   });
 
