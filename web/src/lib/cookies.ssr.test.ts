@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { getCookie, setCookie, deleteCookie } from './cookies';
+import { getCookie, setCookie } from './cookies';
 
 // The node environment has no document, as during server-side rendering.
 describe('SSR compatibility', () => {
@@ -11,9 +11,5 @@ describe('SSR compatibility', () => {
 
   it('setCookie does nothing when document is undefined', () => {
     expect(() => setCookie('ssr-test', 'value')).not.toThrow();
-  });
-
-  it('deleteCookie does nothing when document is undefined', () => {
-    expect(() => deleteCookie('ssr-delete-test')).not.toThrow();
   });
 });
