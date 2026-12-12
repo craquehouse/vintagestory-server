@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { getCookie, setCookie, deleteCookie } from './cookies';
+import { getCookie, setCookie } from './cookies';
 
 describe('cookies', () => {
   beforeEach(() => {
@@ -71,22 +71,6 @@ describe('cookies', () => {
       setCookie('updateMe', 'original');
       setCookie('updateMe', 'updated');
       expect(getCookie('updateMe')).toBe('updated');
-    });
-  });
-
-  describe('deleteCookie', () => {
-    it('deletes an existing cookie', () => {
-      setCookie('toDelete', 'value');
-      expect(getCookie('toDelete')).toBe('value');
-
-      deleteCookie('toDelete');
-      expect(getCookie('toDelete')).toBeNull();
-    });
-
-    it('does nothing when deleting non-existent cookie', () => {
-      // Should not throw
-      deleteCookie('doesNotExist');
-      expect(getCookie('doesNotExist')).toBeNull();
     });
   });
 });

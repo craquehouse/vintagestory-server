@@ -44,7 +44,6 @@ export const JSON_CSS_CLASSES: Record<JsonTokenType, string> = {
 export function tokenizeLine(line: string): JsonToken[] {
   const tokens: JsonToken[] = [];
   let remaining = line;
-  let position = 0;
 
   while (remaining.length > 0) {
     // Match leading whitespace
@@ -52,7 +51,6 @@ export function tokenizeLine(line: string): JsonToken[] {
     if (whitespaceMatch) {
       tokens.push({ type: 'punctuation', value: whitespaceMatch[1] });
       remaining = remaining.slice(whitespaceMatch[1].length);
-      position += whitespaceMatch[1].length;
       continue;
     }
 
@@ -63,7 +61,6 @@ export function tokenizeLine(line: string): JsonToken[] {
       tokens.push({ type: 'key', value: keyMatch[1] });
       tokens.push({ type: 'punctuation', value: keyMatch[2] });
       remaining = remaining.slice(keyMatch[0].length);
-      position += keyMatch[0].length;
       continue;
     }
 
@@ -72,7 +69,6 @@ export function tokenizeLine(line: string): JsonToken[] {
     if (stringMatch) {
       tokens.push({ type: 'string', value: stringMatch[1] });
       remaining = remaining.slice(stringMatch[1].length);
-      position += stringMatch[1].length;
       continue;
     }
 
@@ -81,7 +77,6 @@ export function tokenizeLine(line: string): JsonToken[] {
     if (numberMatch) {
       tokens.push({ type: 'number', value: numberMatch[1] });
       remaining = remaining.slice(numberMatch[1].length);
-      position += numberMatch[1].length;
       continue;
     }
 
@@ -90,7 +85,6 @@ export function tokenizeLine(line: string): JsonToken[] {
     if (booleanMatch) {
       tokens.push({ type: 'boolean', value: booleanMatch[1] });
       remaining = remaining.slice(booleanMatch[1].length);
-      position += booleanMatch[1].length;
       continue;
     }
 
@@ -99,7 +93,6 @@ export function tokenizeLine(line: string): JsonToken[] {
     if (nullMatch) {
       tokens.push({ type: 'null', value: nullMatch[1] });
       remaining = remaining.slice(nullMatch[1].length);
-      position += nullMatch[1].length;
       continue;
     }
 
@@ -108,14 +101,12 @@ export function tokenizeLine(line: string): JsonToken[] {
     if (punctMatch) {
       tokens.push({ type: 'punctuation', value: punctMatch[1] });
       remaining = remaining.slice(1);
-      position += 1;
       continue;
     }
 
     // If nothing matches, consume one character as punctuation (fallback)
     tokens.push({ type: 'punctuation', value: remaining[0] });
     remaining = remaining.slice(1);
-    position += 1;
   }
 
   return tokens;
