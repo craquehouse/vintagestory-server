@@ -3,18 +3,16 @@ import { renderHook, act, waitFor } from '@testing-library/react';
 import { useLogStream, buildLogWebSocketUrl, LOG_WS_CLOSE_CODES } from './use-log-stream';
 import { setTestUrl } from '../../tests/location';
 
-// Mock the ws-token module
-vi.mock('../api/ws-token', () => ({
-  requestWebSocketToken: vi.fn(),
-  WebSocketTokenError: class WebSocketTokenError extends Error {
-    constructor(message: string) {
-      super(message);
-      this.name = 'WebSocketTokenError';
-    }
-  },
-}));
+// Mock the ws-token module while preserving real WebSocketTokenError (including statusCode)
+vi.mock('../api/ws-token', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/ws-token')>();
+  return {
+    ...actual,
+    requestWebSocketToken: vi.fn(),
+  };
+});
 
-import { requestWebSocketToken } from '../api/ws-token';
+import { requestWebSocketToken, WebSocketTokenError } from '../api/ws-token';
 
 const mockRequestWebSocketToken = vi.mocked(requestWebSocketToken);
 
@@ -1115,6 +1113,248 @@ describe('useLogStream', () => {
       expect(MockWebSocket.instances.length).toBe(2);
 
       vi.useRealTimers();
+    });
+  });
+
+  describe('async token race & stale handler immunity', () => {
+    beforeEach(() => {
+      setTestUrl('http://localhost:8080/');
+    });
+
+    it('does not construct WebSocket if unmounted while token request is pending', async () => {
+      let resolveToken!: (value: typeof MOCK_TOKEN_DATA) => void;
+      mockRequestWebSocketToken.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveToken = resolve;
+          })
+      );
+
+      const { unmount } = renderHook(() => useLogStream({ filename: 'test.log' }));
+      unmount();
+
+      await act(async () => {
+        resolveToken(MOCK_TOKEN_DATA);
+        await Promise.resolve();
+      });
+
+      expect(MockWebSocket.instances).toHaveLength(0);
+    });
+
+    it('does not construct WebSocket if disabled while token request is pending', async () => {
+      let resolveToken!: (value: typeof MOCK_TOKEN_DATA) => void;
+      mockRequestWebSocketToken.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveToken = resolve;
+          })
+      );
+
+      const { result, rerender } = renderHook(
+        ({ enabled }) => useLogStream({ filename: 'test.log', enabled }),
+        { initialProps: { enabled: true } }
+      );
+
+      rerender({ enabled: false });
+      expect(result.current.connectionState).toBe('disconnected');
+
+      await act(async () => {
+        resolveToken(MOCK_TOKEN_DATA);
+        await Promise.resolve();
+      });
+
+      expect(MockWebSocket.instances).toHaveLength(0);
+      expect(result.current.connectionState).toBe('disconnected');
+    });
+
+    it('ignores stale token resolution when filename changes mid-flight', async () => {
+      let resolveFirst!: (value: typeof MOCK_TOKEN_DATA) => void;
+      let resolveSecond!: (value: typeof MOCK_TOKEN_DATA) => void;
+
+      mockRequestWebSocketToken
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveFirst = resolve;
+            })
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveSecond = resolve;
+            })
+        );
+
+      const { rerender } = renderHook(({ filename }) => useLogStream({ filename }), {
+        initialProps: { filename: 'a.log' },
+      });
+
+      rerender({ filename: 'b.log' });
+
+      await act(async () => {
+        resolveFirst({ ...MOCK_TOKEN_DATA, token: 'token-a' });
+        await Promise.resolve();
+      });
+
+      expect(MockWebSocket.instances).toHaveLength(0);
+
+      await act(async () => {
+        resolveSecond({ ...MOCK_TOKEN_DATA, token: 'token-b' });
+        await Promise.resolve();
+      });
+
+      expect(MockWebSocket.instances).toHaveLength(1);
+      expect(MockWebSocket.instances[0]?.url).toContain('file=b.log');
+      expect(MockWebSocket.instances[0]?.url).toContain('token=token-b');
+    });
+
+    it('prevents delayed onclose from an old socket from clobbering the new socket state', async () => {
+      const onClose = vi.fn();
+      const { result, rerender } = renderHook(
+        ({ filename }) => useLogStream({ filename, onClose }),
+        { initialProps: { filename: 'a.log' } }
+      );
+
+      await waitFor(() => {
+        expect(MockWebSocket.instances).toHaveLength(1);
+      });
+
+      const oldSocket = MockWebSocket.instances[0]!;
+      const capturedOldOnClose = oldSocket.onclose;
+
+      act(() => {
+        oldSocket.simulateOpen();
+      });
+      expect(result.current.connectionState).toBe('connected');
+
+      // Switch to b.log
+      rerender({ filename: 'b.log' });
+
+      await waitFor(() => {
+        expect(MockWebSocket.instances).toHaveLength(2);
+      });
+
+      const newSocket = MockWebSocket.instances[1]!;
+      act(() => {
+        newSocket.simulateOpen();
+      });
+      expect(result.current.connectionState).toBe('connected');
+      expect(oldSocket.onclose).toBeNull();
+
+      // Delayed close from old socket must be ignored
+      act(() => {
+        capturedOldOnClose?.(new CloseEvent('close', { code: LOG_WS_CLOSE_CODES.NORMAL }));
+      });
+
+      expect(result.current.connectionState).toBe('connected');
+      expect(onClose).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('token_error retry behavior', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      setTestUrl('http://localhost:8080/');
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('retries transient token errors (network / 5xx) with exponential backoff and stops at maxRetries', async () => {
+      mockRequestWebSocketToken
+        .mockRejectedValueOnce(new WebSocketTokenError('Service Unavailable', 503))
+        .mockRejectedValueOnce(new Error('Network error'))
+        .mockResolvedValueOnce(MOCK_TOKEN_DATA);
+
+      const { result } = renderHook(() =>
+        useLogStream({ filename: 'test.log', baseDelayMs: 100, maxRetries: 3 })
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(result.current.connectionState).toBe('token_error');
+      expect(result.current.retryCount).toBe(1);
+      expect(result.current.isReconnecting).toBe(true);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1200);
+      });
+
+      expect(result.current.connectionState).toBe('token_error');
+      expect(result.current.retryCount).toBe(2);
+      expect(result.current.isReconnecting).toBe(true);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1300);
+      });
+
+      expect(MockWebSocket.instances).toHaveLength(1);
+      act(() => {
+        MockWebSocket.instances[0]?.simulateOpen();
+      });
+
+      expect(result.current.connectionState).toBe('connected');
+      expect(result.current.retryCount).toBe(0);
+      expect(result.current.isReconnecting).toBe(false);
+    });
+
+    it('stops retrying transient token errors once maxRetries is exhausted', async () => {
+      mockRequestWebSocketToken.mockRejectedValue(new WebSocketTokenError('Internal error', 500));
+
+      const { result } = renderHook(() =>
+        useLogStream({ filename: 'test.log', baseDelayMs: 100, maxRetries: 1 })
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(result.current.connectionState).toBe('token_error');
+      expect(result.current.isReconnecting).toBe(true);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1200);
+      });
+
+      expect(result.current.connectionState).toBe('token_error');
+      expect(result.current.isReconnecting).toBe(false);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+
+      expect(mockRequestWebSocketToken).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([401, 403])('does not retry %i auth token errors', async (statusCode) => {
+      mockRequestWebSocketToken.mockRejectedValueOnce(
+        new WebSocketTokenError('Auth failed', statusCode)
+      );
+
+      const { result } = renderHook(() =>
+        useLogStream({ filename: 'test.log', baseDelayMs: 100, maxRetries: 3 })
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(result.current.connectionState).toBe('token_error');
+      expect(result.current.retryCount).toBe(0);
+      expect(result.current.isReconnecting).toBe(false);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10000);
+      });
+
+      expect(mockRequestWebSocketToken).toHaveBeenCalledTimes(1);
+      expect(MockWebSocket.instances).toHaveLength(0);
     });
   });
 });

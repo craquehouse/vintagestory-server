@@ -1,8 +1,28 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
+
+const mockTerminalState = vi.hoisted(() => ({
+  lastInstance: null as {
+    clear: ReturnType<typeof vi.fn>;
+    reset: ReturnType<typeof vi.fn>;
+    writeln: ReturnType<typeof vi.fn>;
+    write: ReturnType<typeof vi.fn>;
+    scrollToBottom: ReturnType<typeof vi.fn>;
+    hasSelection: ReturnType<typeof vi.fn>;
+    getSelection: ReturnType<typeof vi.fn>;
+    rows: number;
+    buffer: {
+      active: {
+        viewportY: number;
+        length: number;
+        getLine: ReturnType<typeof vi.fn>;
+      };
+    };
+  } | null,
+}));
 
 // Mock xterm.js
 vi.mock('@xterm/xterm', () => {
@@ -13,9 +33,24 @@ vi.mock('@xterm/xterm', () => {
       open = vi.fn();
       dispose = vi.fn();
       clear = vi.fn();
+      reset = vi.fn();
       writeln = vi.fn();
       write = vi.fn();
+      scrollToBottom = vi.fn();
+      hasSelection = vi.fn(() => false);
+      getSelection = vi.fn(() => '');
+      rows = 24;
+      buffer = {
+        active: {
+          viewportY: 0,
+          length: 0,
+          getLine: vi.fn(),
+        },
+      };
       onData = vi.fn(() => ({ dispose: vi.fn() }));
+      constructor() {
+        mockTerminalState.lastInstance = this;
+      }
     },
   };
 });
@@ -45,10 +80,21 @@ class MockResizeObserver {
   unobserve = vi.fn();
 }
 
+// Mock sonner
+vi.mock('sonner', () => ({
+  toast: {
+    info: vi.fn(),
+    error: vi.fn(),
+    success: vi.fn(),
+  },
+}));
+
 // Create mock functions
 const mockSendCommand = vi.fn();
 const mockReconnect = vi.fn();
 const mockDisconnect = vi.fn();
+const mockLogReconnect = vi.fn();
+const mockLogDisconnect = vi.fn();
 
 // Type definitions for mock config
 type ConsoleWebSocketMock = {
@@ -75,9 +121,18 @@ type LogFilesMock = {
 };
 
 type LogStreamMock = {
-  connectionState: 'connecting' | 'connected' | 'disconnected' | 'not_found' | 'invalid';
-  isLoading: boolean;
-  error: null;
+  connectionState:
+    | 'connecting'
+    | 'connected'
+    | 'disconnected'
+    | 'forbidden'
+    | 'not_found'
+    | 'invalid'
+    | 'token_error';
+  retryCount: number;
+  isReconnecting: boolean;
+  reconnect: typeof mockLogReconnect;
+  disconnect: typeof mockLogDisconnect;
 };
 
 // Mutable config object that can be modified in tests
@@ -108,8 +163,10 @@ const mockConfig: {
   },
   logStream: {
     connectionState: 'disconnected',
-    isLoading: false,
-    error: null,
+    retryCount: 0,
+    isReconnecting: false,
+    reconnect: mockLogReconnect,
+    disconnect: mockLogDisconnect,
   },
 };
 
@@ -137,8 +194,11 @@ vi.mock('@/lib/cookies', () => ({
 }));
 
 // Import after mocks
-import { ConsolePanel } from './ConsolePanel';
+import { ConsolePanel, formatConsoleMessage, MAX_MESSAGE_QUEUE_SIZE } from './ConsolePanel';
 import { PreferencesProvider } from '@/contexts/PreferencesContext';
+import { useConsoleWebSocket } from '@/hooks/use-console-websocket';
+import { useLogStream } from '@/hooks/use-log-stream';
+import { toast } from 'sonner';
 
 // Create fresh QueryClient for each test
 function createTestQueryClient() {
@@ -185,20 +245,25 @@ function resetMockConfig() {
   };
   mockConfig.logStream = {
     connectionState: 'disconnected',
-    isLoading: false,
-    error: null,
+    retryCount: 0,
+    isReconnecting: false,
+    reconnect: mockLogReconnect,
+    disconnect: mockLogDisconnect,
   };
 }
 
 describe('ConsolePanel', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    mockTerminalState.lastInstance = null;
     global.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
     import.meta.env.VITE_API_KEY = 'test-api-key';
     import.meta.env.VITE_API_BASE_URL = 'http://localhost:8080';
     mockSendCommand.mockClear();
     mockReconnect.mockClear();
     mockDisconnect.mockClear();
+    mockLogReconnect.mockClear();
+    mockLogDisconnect.mockClear();
     resetMockConfig();
   });
 
@@ -1070,7 +1135,7 @@ describe('ConsolePanel', () => {
   });
 
   describe('log connection states', () => {
-    it('maps log not_found state to disconnected for ConnectionStatus', async () => {
+    it('displays "Log File Not Found" for log not_found state', async () => {
       const user = userEvent.setup();
       mockConfig.logFiles = {
         data: {
@@ -1083,8 +1148,10 @@ describe('ConsolePanel', () => {
       };
       mockConfig.logStream = {
         connectionState: 'not_found',
-        isLoading: false,
-        error: null,
+        retryCount: 0,
+        isReconnecting: false,
+        reconnect: mockLogReconnect,
+        disconnect: mockLogDisconnect,
       };
 
       const queryClient = createTestQueryClient();
@@ -1096,11 +1163,10 @@ describe('ConsolePanel', () => {
       await user.click(screen.getByTestId('source-selector'));
       await user.click(screen.getByText('test.log'));
 
-      // Should display as disconnected (not_found is mapped to disconnected)
-      expect(screen.getByText('Disconnected')).toBeInTheDocument();
+      expect(screen.getByText('Log File Not Found')).toBeInTheDocument();
     });
 
-    it('maps log invalid state to disconnected for ConnectionStatus', async () => {
+    it('displays "Invalid Log Request" for log invalid state', async () => {
       const user = userEvent.setup();
       mockConfig.logFiles = {
         data: {
@@ -1113,8 +1179,10 @@ describe('ConsolePanel', () => {
       };
       mockConfig.logStream = {
         connectionState: 'invalid',
-        isLoading: false,
-        error: null,
+        retryCount: 0,
+        isReconnecting: false,
+        reconnect: mockLogReconnect,
+        disconnect: mockLogDisconnect,
       };
 
       const queryClient = createTestQueryClient();
@@ -1126,8 +1194,355 @@ describe('ConsolePanel', () => {
       await user.click(screen.getByTestId('source-selector'));
       await user.click(screen.getByText('test.log'));
 
-      // Should display as disconnected (invalid is mapped to disconnected)
-      expect(screen.getByText('Disconnected')).toBeInTheDocument();
+      expect(screen.getByText('Invalid Log Request')).toBeInTheDocument();
+    });
+
+    it('does not show "Server not running" when viewing a connected log file on a stopped server', async () => {
+      const user = userEvent.setup();
+      mockConfig.logFiles = {
+        data: {
+          data: {
+            files: [
+              { name: 'server-main.log', sizeBytes: 100, modifiedAt: '2026-01-24T00:00:00Z' },
+            ],
+          },
+        },
+        isLoading: false,
+        error: null,
+      };
+      mockConfig.serverStatus = {
+        data: { data: { state: 'installed' } },
+        isLoading: false,
+        error: null,
+      };
+      mockConfig.logStream = {
+        connectionState: 'connected',
+        retryCount: 0,
+        isReconnecting: false,
+        reconnect: mockLogReconnect,
+        disconnect: mockLogDisconnect,
+      };
+
+      const queryClient = createTestQueryClient();
+      render(<ConsolePanel />, {
+        wrapper: createWrapper(queryClient),
+      });
+
+      await user.click(screen.getByTestId('source-selector'));
+      await user.click(screen.getByText('server-main.log'));
+
+      expect(screen.getByText('Connected')).toBeInTheDocument();
+      expect(screen.queryByText('Server not running')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('PR 8 reliability & ergonomics enhancements', () => {
+    it('omits CardTitle when hideTitle is true while keeping header controls', () => {
+      const queryClient = createTestQueryClient();
+      render(<ConsolePanel hideTitle />, {
+        wrapper: createWrapper(queryClient),
+      });
+
+      expect(screen.queryByText('Server Console')).not.toBeInTheDocument();
+      expect(screen.getByTestId('source-selector')).toBeInTheDocument();
+      expect(screen.getByTestId('console-toolbar')).toBeInTheDocument();
+    });
+
+    it('removes Card vertical gap/padding whitespace and tightens CardHeader border padding', () => {
+      const queryClient = createTestQueryClient();
+      const { container } = render(<ConsolePanel />, {
+        wrapper: createWrapper(queryClient),
+      });
+
+      const card = screen.getByTestId('console-panel');
+      expect(card).toHaveClass('gap-0', 'py-0');
+
+      const header = container.querySelector('[data-slot="card-header"]');
+      expect(header).toHaveClass('py-3', '[.border-b]:pb-3');
+    });
+
+    it('toggles useConsoleWebSocket enabled flag and resets terminal on source switch', async () => {
+      const user = userEvent.setup();
+      mockConfig.logFiles = {
+        data: {
+          data: {
+            files: [
+              { name: 'server-main.log', sizeBytes: 100, modifiedAt: '2026-01-24T00:00:00Z' },
+            ],
+          },
+        },
+        isLoading: false,
+        error: null,
+      };
+
+      const queryClient = createTestQueryClient();
+      render(<ConsolePanel />, {
+        wrapper: createWrapper(queryClient),
+      });
+
+      expect(vi.mocked(useConsoleWebSocket)).toHaveBeenLastCalledWith(
+        expect.objectContaining({ enabled: true })
+      );
+      expect(vi.mocked(useLogStream)).toHaveBeenLastCalledWith(
+        expect.objectContaining({ enabled: false, filename: '' })
+      );
+
+      // Switch to log file
+      await user.click(screen.getByTestId('source-selector'));
+      await user.click(screen.getByText('server-main.log'));
+
+      expect(mockTerminalState.lastInstance?.reset).toHaveBeenCalledTimes(1);
+      expect(mockTerminalState.lastInstance?.clear).not.toHaveBeenCalled();
+      expect(vi.mocked(useConsoleWebSocket)).toHaveBeenLastCalledWith(
+        expect.objectContaining({ enabled: false })
+      );
+      expect(vi.mocked(useLogStream)).toHaveBeenLastCalledWith(
+        expect.objectContaining({ enabled: true, filename: 'server-main.log' })
+      );
+
+      // Switch back to Live Console
+      await user.click(screen.getByTestId('source-selector'));
+      await user.click(screen.getByText('Live Console'));
+
+      expect(mockTerminalState.lastInstance?.reset).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(useConsoleWebSocket)).toHaveBeenLastCalledWith(
+        expect.objectContaining({ enabled: true })
+      );
+    });
+
+    it('displays reconnecting status and manual Reconnect button for disconnected and token_error states', async () => {
+      const user = userEvent.setup();
+      mockConfig.consoleWebSocket = {
+        connectionState: 'disconnected',
+        sendCommand: mockSendCommand,
+        retryCount: 3,
+        isReconnecting: true,
+        wsRef: { current: null },
+        reconnect: mockReconnect,
+        disconnect: mockDisconnect,
+      };
+
+      const queryClient = createTestQueryClient();
+      const { rerender } = render(<ConsolePanel />, {
+        wrapper: createWrapper(queryClient),
+      });
+
+      expect(screen.getByText('Reconnecting (3/10)...')).toBeInTheDocument();
+      const reconnectBtn = screen.getByTestId('console-reconnect');
+      expect(reconnectBtn).toBeInTheDocument();
+
+      await user.click(reconnectBtn);
+      expect(mockReconnect).toHaveBeenCalledTimes(1);
+
+      // Max retries exhausted on token_error still offers manual Reconnect
+      mockConfig.consoleWebSocket = {
+        connectionState: 'token_error',
+        sendCommand: mockSendCommand,
+        retryCount: 10,
+        isReconnecting: false,
+        wsRef: { current: null },
+        reconnect: mockReconnect,
+        disconnect: mockDisconnect,
+      };
+      rerender(<ConsolePanel />);
+
+      expect(screen.getByText('Authentication Error')).toBeInTheDocument();
+      expect(screen.getByTestId('console-reconnect')).toBeInTheDocument();
+
+      // Connected state hides Reconnect button
+      mockConfig.consoleWebSocket = {
+        connectionState: 'connected',
+        sendCommand: mockSendCommand,
+        retryCount: 0,
+        isReconnecting: false,
+        wsRef: { current: null },
+        reconnect: mockReconnect,
+        disconnect: mockDisconnect,
+      };
+      rerender(<ConsolePanel />);
+
+      expect(screen.queryByTestId('console-reconnect')).not.toBeInTheDocument();
+    });
+
+    it('calls log stream reconnect when Reconnect is clicked in log file mode', async () => {
+      const user = userEvent.setup();
+      mockConfig.logFiles = {
+        data: {
+          data: {
+            files: [
+              { name: 'server-main.log', sizeBytes: 100, modifiedAt: '2026-01-24T00:00:00Z' },
+            ],
+          },
+        },
+        isLoading: false,
+        error: null,
+      };
+      mockConfig.logStream = {
+        connectionState: 'disconnected',
+        retryCount: 0,
+        isReconnecting: false,
+        reconnect: mockLogReconnect,
+        disconnect: mockLogDisconnect,
+      };
+
+      const queryClient = createTestQueryClient();
+      render(<ConsolePanel />, {
+        wrapper: createWrapper(queryClient),
+      });
+
+      await user.click(screen.getByTestId('source-selector'));
+      await user.click(screen.getByText('server-main.log'));
+
+      await user.click(screen.getByTestId('console-reconnect'));
+      expect(mockLogReconnect).toHaveBeenCalledTimes(1);
+    });
+
+    it('supports session command history via ArrowUp/ArrowDown and enforces maxLength={1000}', async () => {
+      const user = userEvent.setup();
+      mockConfig.consoleWebSocket = {
+        connectionState: 'connected',
+        sendCommand: mockSendCommand,
+        retryCount: 0,
+        isReconnecting: false,
+        wsRef: { current: null },
+        reconnect: mockReconnect,
+        disconnect: mockDisconnect,
+      };
+      mockConfig.serverStatus = {
+        data: { data: { state: 'running' } },
+        isLoading: false,
+        error: null,
+      };
+
+      const queryClient = createTestQueryClient();
+      render(<ConsolePanel />, {
+        wrapper: createWrapper(queryClient),
+      });
+
+      const input = screen.getByLabelText('Command input');
+      expect(input).toHaveAttribute('maxLength', '1000');
+
+      await user.type(input, '/help{enter}');
+      await user.type(input, '/list clients{enter}');
+      // Duplicate consecutive command should not create duplicate entry
+      await user.type(input, '/list clients{enter}');
+      await user.type(input, 'draft');
+
+      await user.keyboard('{ArrowUp}');
+      expect(input).toHaveValue('/list clients');
+
+      await user.keyboard('{ArrowUp}');
+      expect(input).toHaveValue('/help');
+
+      await user.keyboard('{ArrowDown}');
+      expect(input).toHaveValue('/list clients');
+
+      await user.keyboard('{ArrowDown}');
+      expect(input).toHaveValue('draft');
+    });
+
+    it('provides Clear, Copy (selection and buffer fallback), and Jump to bottom toolbar controls', async () => {
+      const user = userEvent.setup();
+      const writeTextSpy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+
+      const queryClient = createTestQueryClient();
+      render(<ConsolePanel />, {
+        wrapper: createWrapper(queryClient),
+      });
+
+      const terminal = mockTerminalState.lastInstance!;
+
+      // Clear button
+      await user.click(screen.getByTestId('console-clear'));
+      expect(terminal.clear).toHaveBeenCalledTimes(1);
+
+      // Jump to bottom button
+      await user.click(screen.getByTestId('console-scroll-bottom'));
+      expect(terminal.scrollToBottom).toHaveBeenCalledTimes(1);
+
+      // Copy with selection
+      terminal.hasSelection.mockReturnValue(true);
+      terminal.getSelection.mockReturnValue('selected line');
+      await user.click(screen.getByTestId('console-copy'));
+      expect(writeTextSpy).toHaveBeenCalledWith('selected line');
+
+      // Copy with visible buffer fallback when nothing is selected
+      terminal.hasSelection.mockReturnValue(false);
+      terminal.getSelection.mockReturnValue('');
+      terminal.buffer.active = {
+        viewportY: 0,
+        length: 2,
+        getLine: vi.fn((row: number) => ({
+          isWrapped: false,
+          translateToString: () => (row === 0 ? 'line one' : 'line two'),
+        })),
+      };
+      await user.click(screen.getByTestId('console-copy'));
+      expect(writeTextSpy).toHaveBeenLastCalledWith('line one\nline two');
+
+      // Copy when buffer is empty shows info toast
+      terminal.buffer.active = {
+        viewportY: 0,
+        length: 0,
+        getLine: vi.fn(),
+      };
+      await user.click(screen.getByTestId('console-copy'));
+      expect(toast.info).toHaveBeenCalledWith('Nothing to copy');
+    });
+
+    it('caps queued pre-ready messages at MAX_MESSAGE_QUEUE_SIZE', () => {
+      let seeded = false;
+      vi.mocked(useConsoleWebSocket).mockImplementation((opts) => {
+        if (!seeded) {
+          seeded = true;
+          for (let i = 0; i < MAX_MESSAGE_QUEUE_SIZE + 100; i++) {
+            opts?.onMessage?.(`queued-${i}`);
+          }
+        }
+        return mockConfig.consoleWebSocket;
+      });
+
+      const queryClient = createTestQueryClient();
+      render(<ConsolePanel />, {
+        wrapper: createWrapper(queryClient),
+      });
+
+      const terminal = mockTerminalState.lastInstance!;
+      expect(terminal.writeln).toHaveBeenCalledTimes(MAX_MESSAGE_QUEUE_SIZE);
+      expect(terminal.writeln).toHaveBeenNthCalledWith(1, 'queued-100');
+      expect(terminal.writeln).toHaveBeenNthCalledWith(
+        MAX_MESSAGE_QUEUE_SIZE,
+        `queued-${MAX_MESSAGE_QUEUE_SIZE + 99}`
+      );
+    });
+
+    it('parses backend WS JSON error frames cleanly instead of dumping raw JSON', () => {
+      expect(formatConsoleMessage('{"type":"error","content":"Server is not running"}')).toBe(
+        '\x1b[31mError: Server is not running\x1b[0m'
+      );
+      expect(formatConsoleMessage('Plain server log line')).toBe('Plain server log line');
+      expect(formatConsoleMessage('{"type":"info","content":"ok"}')).toBe(
+        '{"type":"info","content":"ok"}'
+      );
+
+      let capturedOnMessage: ((data: string) => void) | undefined;
+      vi.mocked(useConsoleWebSocket).mockImplementation((opts) => {
+        capturedOnMessage = opts?.onMessage;
+        return mockConfig.consoleWebSocket;
+      });
+
+      const queryClient = createTestQueryClient();
+      render(<ConsolePanel />, {
+        wrapper: createWrapper(queryClient),
+      });
+
+      act(() => {
+        capturedOnMessage?.('{"type": "error", "content": "Empty command"}');
+      });
+
+      expect(mockTerminalState.lastInstance?.writeln).toHaveBeenCalledWith(
+        '\x1b[31mError: Empty command\x1b[0m'
+      );
     });
   });
 });

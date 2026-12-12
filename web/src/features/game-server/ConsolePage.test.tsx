@@ -44,8 +44,12 @@ vi.mock('@/hooks/use-server-status', () => ({
 
 // Mock ConsolePanel to isolate ConsolePage tests
 vi.mock('@/components/ConsolePanel', () => ({
-  ConsolePanel: ({ className }: { className?: string }) => (
-    <div data-testid="console-panel" className={className}>
+  ConsolePanel: ({ className, hideTitle }: { className?: string; hideTitle?: boolean }) => (
+    <div
+      data-testid="console-panel"
+      data-hide-title={String(Boolean(hideTitle))}
+      className={className}
+    >
       ConsolePanel Mock
     </div>
   ),
@@ -359,6 +363,15 @@ describe('ConsolePage', () => {
       const panel = screen.getByTestId('console-panel');
       expect(panel).toHaveClass('flex-1');
       expect(panel).toHaveClass('min-h-0');
+    });
+
+    it('passes hideTitle to ConsolePanel to avoid duplicate heading', () => {
+      vi.mocked(serverStatusHook.useServerStatus).mockReturnValue(mockServerStatus('running'));
+
+      renderWithProviders(<ConsolePage />);
+
+      expect(screen.getByTestId('console-panel')).toHaveAttribute('data-hide-title', 'true');
+      expect(screen.getAllByText('Server Console')).toHaveLength(1);
     });
   });
 
