@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useState } from 'react';
 import { renderHook, waitFor, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useBrowseMods, filterModsBySearch } from './use-browse-mods';
+import { useBrowseMods } from './use-browse-mods';
 import type { ModBrowseItem, ApiResponse, ModBrowseData, BrowseParams } from '@/api/types';
 
 /**
@@ -103,83 +103,6 @@ const mockBrowseResponse: ApiResponse<ModBrowseData> = {
     gameVersion: null,
   },
 };
-
-describe('filterModsBySearch', () => {
-  it('returns all mods when search is empty', () => {
-    const result = filterModsBySearch(mockMods, '');
-    expect(result).toHaveLength(3);
-    expect(result).toEqual(mockMods);
-  });
-
-  it('returns all mods when search is undefined', () => {
-    const result = filterModsBySearch(mockMods, undefined);
-    expect(result).toHaveLength(3);
-  });
-
-  it('returns all mods when search is only whitespace', () => {
-    const result = filterModsBySearch(mockMods, '   ');
-    expect(result).toHaveLength(3);
-  });
-
-  it('filters by mod name (case-insensitive)', () => {
-    const result = filterModsBySearch(mockMods, 'carry');
-    expect(result).toHaveLength(1);
-    expect(result[0].slug).toBe('carrycapacity');
-  });
-
-  it('filters by mod name with different case', () => {
-    const result = filterModsBySearch(mockMods, 'PRIMITIVE');
-    expect(result).toHaveLength(1);
-    expect(result[0].slug).toBe('primitivesurvival');
-  });
-
-  it('filters by author name', () => {
-    const result = filterModsBySearch(mockMods, 'gabb');
-    expect(result).toHaveLength(1);
-    expect(result[0].slug).toBe('wildcraft');
-  });
-
-  it('filters by summary content', () => {
-    const result = filterModsBySearch(mockMods, 'fishing');
-    expect(result).toHaveLength(1);
-    expect(result[0].slug).toBe('primitivesurvival');
-  });
-
-  it('handles mods with null summary', () => {
-    const result = filterModsBySearch(mockMods, 'plants');
-    expect(result).toHaveLength(1);
-    expect(result[0].slug).toBe('wildcraft');
-  });
-
-  it('filters by tag', () => {
-    const result = filterModsBySearch(mockMods, 'qol');
-    expect(result).toHaveLength(1);
-    expect(result[0].slug).toBe('carrycapacity');
-  });
-
-  it('returns multiple matches', () => {
-    // Both 'primitivesurvival' and 'wildcraft' have survival-related content
-    const result = filterModsBySearch(mockMods, 'survival');
-    expect(result).toHaveLength(1);
-    expect(result[0].slug).toBe('primitivesurvival');
-  });
-
-  it('returns empty array when no matches', () => {
-    const result = filterModsBySearch(mockMods, 'nonexistent');
-    expect(result).toHaveLength(0);
-  });
-
-  it('handles empty mods array', () => {
-    const result = filterModsBySearch([], 'test');
-    expect(result).toHaveLength(0);
-  });
-
-  it('matches partial strings', () => {
-    const result = filterModsBySearch(mockMods, 'prim');
-    expect(result).toHaveLength(1);
-    expect(result[0].slug).toBe('primitivesurvival');
-  });
-});
 
 describe('useBrowseMods', () => {
   const originalFetch = globalThis.fetch;
