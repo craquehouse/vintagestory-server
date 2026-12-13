@@ -1,7 +1,9 @@
 /**
  * Player access API (Epic 27): the game's whitelist, bans and the players who have joined.
+ * Player records API (Epic 30): the recorded sessions and the private notes.
  *
- * Any role reads; changes take an Admin key and a running, ready game server.
+ * Any role reads; changes take an Admin key and a running, ready game server. The notes
+ * are for Admin keys only, for reading too, and work whether or not the game runs.
  */
 
 import { apiClient } from './client';
@@ -10,7 +12,10 @@ import type {
   BanEntry,
   KnownPlayersData,
   PlayerChangeData,
+  PlayerHistoryData,
   PlayerListData,
+  PlayerNoteData,
+  PlayerNotesData,
   WhitelistEntry,
 } from './types';
 
@@ -69,4 +74,26 @@ export async function unbanPlayer(name: string): Promise<ApiResponse<PlayerChang
     `${API_PREFIX}/bans/${encodeURIComponent(name)}`,
     { method: 'DELETE' }
   );
+}
+
+/** Story 30.1: who played, when and for how long. */
+export async function fetchPlayerHistory(): Promise<ApiResponse<PlayerHistoryData>> {
+  return apiClient<ApiResponse<PlayerHistoryData>>(`${API_PREFIX}/history`);
+}
+
+/** Story 30.2: the private notes (Admin). */
+export async function fetchPlayerNotes(): Promise<ApiResponse<PlayerNotesData>> {
+  return apiClient<ApiResponse<PlayerNotesData>>(`${API_PREFIX}/notes`);
+}
+
+/** Story 30.2: save a player's note (Admin); a blank text removes it. */
+export async function savePlayerNote(note: {
+  uid: string;
+  name: string;
+  text: string;
+}): Promise<ApiResponse<PlayerNoteData>> {
+  return apiClient<ApiResponse<PlayerNoteData>>(`${API_PREFIX}/notes`, {
+    method: 'PUT',
+    body: note,
+  });
 }

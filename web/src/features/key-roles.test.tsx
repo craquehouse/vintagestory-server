@@ -34,7 +34,8 @@ vi.mock('@/components/ConsolePanel', () => ({
 
 type Role = 'admin' | 'monitor' | 'loading';
 
-const ADMIN_ONLY = /\/metrics\/|\/config\/api|\/console\/|\/mods\/unused-files|\/jobs|\/debug/;
+const ADMIN_ONLY =
+  /\/metrics\/|\/config\/api|\/console\/|\/mods\/unused-files|\/jobs|\/debug|\/players\/notes/;
 
 const RELEASE = {
   filename: 'a.zip',
@@ -138,6 +139,27 @@ function answer(url: string, mods: unknown[], state: string): unknown {
   if (url.includes('/metrics/history')) return { metrics: [], count: 0 };
   if (url.includes('/config/api')) return { settings: { metrics_collection_interval: 10 } };
   if (url.includes('/config/game')) return { settings: [] };
+  if (url.includes('/players/history'))
+    return {
+      recording_since: '2026-12-01T10:00:00Z',
+      players: [
+        {
+          uid: 'u',
+          name: 'Ann',
+          online: false,
+          online_since: null,
+          first_seen: '2026-12-01T10:00:00Z',
+          last_seen: '2026-12-01T11:00:00Z',
+          session_count: 1,
+          total_seconds: 3600,
+          sessions: [],
+        },
+      ],
+    };
+  if (url.includes('/players/notes'))
+    return {
+      notes: [{ uid: 'u', name: 'Ann', text: 'a secret', updated_at: '2026-12-01T10:00:00Z' }],
+    };
   if (url.includes('/players/')) return { entries: [{ uid: 'u', name: 'Ann', until: null }] };
   if (url.includes('/players')) return { players: [] };
   throw new Error(`unexpected ${url}`);
@@ -437,6 +459,29 @@ describe('pages by key role', () => {
   });
 
   describe('PlayersPage', () => {
+    it('reads the notes for an Admin and shows them in each list', async () => {
+      const urls = await visit(<PlayersPage />, 'admin');
+
+      expect(adminOnly(urls).length).toBeGreaterThan(0);
+      expect(screen.getAllByText('a secret')).toHaveLength(3);
+      expect(screen.getAllByRole('button', { name: 'Edit note on Ann' })).toHaveLength(3);
+      expect(screen.getByTestId('player-time-played')).toHaveTextContent('Played 1h');
+    });
+
+    it.each<Role>(['monitor', 'loading'])(
+      'shows the history but asks for no note and offers none: %s',
+      async (role) => {
+        const urls = await visit(<PlayersPage />, role);
+
+        expect(urls.some((url) => url.includes('/players/history'))).toBe(true);
+        expect(screen.getByTestId('player-time-played')).toHaveTextContent('Played 1h');
+        expect(adminOnly(urls)).toEqual([]);
+        expect(screen.queryByText('a secret')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('player-note-edit')).not.toBeInTheDocument();
+        expect(screen.queryByText(/private note/i)).not.toBeInTheDocument();
+      }
+    );
+
     it('tells a Monitor each section is read-only', async () => {
       await visit(<PlayersPage />, 'monitor');
 

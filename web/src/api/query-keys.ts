@@ -80,6 +80,12 @@ export const queryKeys = {
     whitelist: ['players', 'whitelist'] as const,
     bans: ['players', 'bans'] as const,
   },
+  // Epic 30: the manager's own records. Not under `players`: a whitelist or ban change
+  // waits for what it invalidates, and it changes neither of these
+  playerRecords: {
+    history: ['player-records', 'history'] as const,
+    notes: ['player-records', 'notes'] as const,
+  },
   jobs: {
     all: ['jobs'] as const,
   },
