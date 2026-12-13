@@ -13,7 +13,7 @@
  * Story 25.4: `unsetLabel` replaces "Not set" ("Not known yet" for Entity Spawning).
  */
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -83,7 +83,7 @@ export interface SettingFieldProps {
   /**
    * Optional description/help text.
    */
-  description?: string;
+  description?: ReactNode;
 
   /**
    * Mutation function to save the value.

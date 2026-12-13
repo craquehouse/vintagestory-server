@@ -5,6 +5,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router';
 import { type ReactNode } from 'react';
 import { queryKeys } from '@/api/query-keys';
 import type { ServerConfigPathCheck, ServerConfigPathEntry } from '@/api/types';
@@ -63,7 +64,11 @@ function renderWarning(role: string | null = 'admin') {
     queryClient.setQueryData(queryKeys.auth.me, { status: 'ok', data: { role } });
   }
   function Wrapper({ children }: { children: ReactNode }) {
-    return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+    return (
+      <MemoryRouter>
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      </MemoryRouter>
+    );
   }
   render(<ServerConfigPathsWarning />, { wrapper: Wrapper });
   return queryClient;
@@ -196,6 +201,10 @@ describe('ServerConfigPathsWarning', () => {
     expect(warning).toHaveTextContent('ModPaths does not include /data/serverdata/Mods');
     expect(screen.getByTestId('server-config-paths-fix')).toHaveTextContent(
       'Game Server → Config Files'
+    );
+    expect(screen.getByRole('link', { name: 'Config Files' })).toHaveAttribute(
+      'href',
+      '/game-server/files?file=serverconfig.json'
     );
   });
 

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, useLocation } from 'react-router';
 import { type ReactNode } from 'react';
 import { SettingsPage } from './SettingsPage';
 import { PreferencesProvider } from '@/contexts/PreferencesContext';
@@ -37,13 +38,21 @@ function createTestQueryClient() {
   });
 }
 
+/** Shows the URL's query string. */
+function Search() {
+  return <output data-testid="url-search">{useLocation().search}</output>;
+}
+
 // Wrapper component for rendering with QueryClientProvider and PreferencesProvider
-function createWrapper(queryClient: QueryClient) {
+function createWrapper(queryClient: QueryClient, url = '/config') {
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
-      <QueryClientProvider client={queryClient}>
-        <PreferencesProvider>{children}</PreferencesProvider>
-      </QueryClientProvider>
+      <MemoryRouter initialEntries={[url]}>
+        <QueryClientProvider client={queryClient}>
+          <PreferencesProvider>{children}</PreferencesProvider>
+        </QueryClientProvider>
+        <Search />
+      </MemoryRouter>
     );
   };
 }
@@ -287,11 +296,10 @@ describe('SettingsPage', () => {
 
       expect(screen.queryByTestId('api-settings-tab')).not.toBeInTheDocument();
       expect(screen.queryByTestId('scheduled-jobs-tab')).not.toBeInTheDocument();
-      const tabs = screen.getAllByRole('tab');
-      // Story 29.2: the File Manager tab is now the Config Files page
-      expect(tabs).toHaveLength(1);
-      expect(tabs[0]).toHaveTextContent('UI Preferences');
-      expect(screen.getByTestId('ui-preferences-tab')).toHaveAttribute('data-state', 'active');
+      // One panel needs no tab list
+      expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+      expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument();
+      expect(screen.getByTestId('ui-preferences-panel')).toBeInTheDocument();
     });
 
     it('a Monitor never gets the API Settings panel or its request', async () => {
@@ -340,6 +348,55 @@ describe('SettingsPage', () => {
       });
       expect(screen.queryByTestId('api-settings-tab')).not.toBeInTheDocument();
       expect(screen.getAllByRole('tab')).toHaveLength(1);
+    });
+  });
+
+  describe('the tab in the URL', () => {
+    it.each([
+      ['api-settings', 'API Settings'],
+      ['scheduled-jobs', 'Scheduled Jobs'],
+    ])('opens ?tab=%s once the role is known', async (tab, name) => {
+      render(<SettingsPage />, {
+        wrapper: createWrapper(createTestQueryClient(), `/config?tab=${tab}`),
+      });
+
+      expect(await screen.findByRole('tab', { name })).toHaveAttribute('data-state', 'active');
+      expect(screen.getByTestId('url-search')).toHaveTextContent(`?tab=${tab}`);
+    });
+
+    it('follows the chosen tab and keeps other params', async () => {
+      const user = userEvent.setup();
+      render(<SettingsPage />, {
+        wrapper: createWrapper(createTestQueryClient(), '/config?x=1'),
+      });
+
+      await user.click(await screen.findByTestId('api-settings-tab'));
+      expect(screen.getByTestId('url-search')).toHaveTextContent('?x=1&tab=api-settings');
+
+      await user.click(screen.getByTestId('ui-preferences-tab'));
+      expect(screen.getByTestId('url-search').textContent).toBe('?x=1');
+      expect(screen.getByTestId('ui-preferences-panel')).toBeInTheDocument();
+    });
+
+    it('shows UI Preferences for an unknown tab', async () => {
+      render(<SettingsPage />, {
+        wrapper: createWrapper(createTestQueryClient(), '/config?tab=nope'),
+      });
+
+      expect(await screen.findByTestId('api-settings-tab')).toBeInTheDocument();
+      expect(screen.getByTestId('ui-preferences-tab')).toHaveAttribute('data-state', 'active');
+    });
+
+    it('shows a Monitor UI Preferences for an Admin tab, without its request', async () => {
+      role = 'monitor';
+      render(<SettingsPage />, {
+        wrapper: createWrapper(createTestQueryClient(), '/config?tab=api-settings'),
+      });
+
+      await waitFor(() => expect(screen.queryByRole('tablist')).not.toBeInTheDocument());
+      expect(screen.getByTestId('ui-preferences-panel')).toBeInTheDocument();
+      const urls = vi.mocked(globalThis.fetch).mock.calls.map((call) => String(call[0]));
+      expect(urls.filter((url) => url.includes('/config/api'))).toHaveLength(0);
     });
   });
 

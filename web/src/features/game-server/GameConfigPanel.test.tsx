@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router';
 import { type ReactNode } from 'react';
 import { GameConfigPanel, gameKeptDescription } from './GameConfigPanel';
 import { PAGE_CONTENT_WIDTH } from '@/components/layout/content-width';
@@ -41,7 +42,11 @@ function createTestQueryClient(role = 'admin') {
 // Wrapper component for rendering with QueryClientProvider
 function createWrapper(queryClient: QueryClient) {
   return function Wrapper({ children }: { children: ReactNode }) {
-    return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+    return (
+      <MemoryRouter>
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      </MemoryRouter>
+    );
   };
 }
 
@@ -378,7 +383,10 @@ describe('GameConfigPanel', () => {
       expect(screen.getByTestId('setting-state-WhitelistMode')).toHaveTextContent(
         'On for a dedicated server'
       );
-      expect(screen.getByText('Who may join; manage the list on the Players page')).toBeVisible();
+      expect(screen.getByRole('link', { name: 'Players page' })).toHaveAttribute(
+        'href',
+        '/game-server/players'
+      );
     });
   });
 
