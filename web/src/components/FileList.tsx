@@ -21,6 +21,8 @@ export interface FileListItem {
   type: 'file' | 'directory';
   /** Story 29.1: modification time (ISO 8601), shown for a file */
   modified?: string;
+  /** The file has an unsaved edit kept in this browser tab */
+  hasDraft?: boolean;
 }
 
 /**
@@ -144,9 +146,14 @@ export function FileList({
                 aria-label={
                   isDirectory
                     ? `${item.name} folder, press Enter to open`
-                    : modified
-                      ? `${item.name} file, changed ${new Date(modified).toLocaleString()}, press Enter to view`
-                      : `${item.name} file, press Enter to view`
+                    : [
+                        `${item.name} file`,
+                        modified && `changed ${new Date(modified).toLocaleString()}`,
+                        item.hasDraft && 'unsaved changes',
+                        'press Enter to view',
+                      ]
+                        .filter(Boolean)
+                        .join(', ')
                 }
                 data-testid={`file-item-${item.name}`}
                 className={cn(
@@ -179,6 +186,13 @@ export function FileList({
                     </time>
                   )}
                 </span>
+                {!isDirectory && item.hasDraft && (
+                  <span
+                    className="ml-auto h-2 w-2 shrink-0 rounded-full bg-warning"
+                    title="Unsaved changes"
+                    data-testid={`file-draft-${item.name}`}
+                  />
+                )}
               </button>
             </li>
           );

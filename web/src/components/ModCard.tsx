@@ -17,6 +17,8 @@
  * The name is a link to the detail page whose hit area covers the card, so middle-click,
  * Cmd/Ctrl+click and the keyboard work as on any link. Controls that do something else
  * are raised above it (`relative z-10`).
+ *
+ * The Install button is for Admin keys only; every key sees what is installed.
  */
 
 import { useState, useEffect } from 'react';
@@ -27,6 +29,7 @@ import { Card, CardContent, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { InstallConfirmDialog } from '@/components/InstallConfirmDialog';
+import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { useModDetail } from '@/hooks/use-mod-detail';
 import { formatNumber } from '@/lib/utils';
 import { SideBadge } from '@/components/SideBadge';
@@ -97,8 +100,11 @@ function GameVersionIndicator({
  * <ModCard mod={modBrowseItem} />
  */
 export function ModCard({ mod, onOpen, linkState, installedMods, gameVersion }: ModCardProps) {
+  const { isAdmin } = useIsAdmin();
   const [isInstallDialogOpen, setIsInstallDialogOpen] = useState(false);
   const [shouldFetchDetails, setShouldFetchDetails] = useState(false);
+  // The logo that failed to load; another URL is tried again
+  const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
 
   // Check if this mod is already installed, under any of its mod IDs (Story 17.4)
   const isInstalled = findInstalledModByIds(installedMods, [mod.slug, ...mod.modIds]) !== undefined;
@@ -166,10 +172,12 @@ export function ModCard({ mod, onOpen, linkState, installedMods, gameVersion }: 
           className="relative aspect-video overflow-hidden rounded-t-lg bg-muted"
           data-testid={`mod-card-thumbnail-${mod.slug}`}
         >
-          {mod.logoUrl ? (
+          {mod.logoUrl && mod.logoUrl !== failedLogoUrl ? (
             <img
               src={mod.logoUrl}
+              loading="lazy"
               referrerPolicy="no-referrer"
+              onError={() => setFailedLogoUrl(mod.logoUrl)}
               alt={`${mod.name} thumbnail`}
               className="h-full w-full object-cover"
               data-testid={`mod-card-logo-${mod.slug}`}
@@ -263,7 +271,7 @@ export function ModCard({ mod, onOpen, linkState, installedMods, gameVersion }: 
           />
 
           {/* Install button or Installed indicator (Story 10.8) */}
-          {installedMods !== undefined && (
+          {installedMods !== undefined && (isInstalled || isAdmin) && (
             // Raised as a whole, so a click on the disabled button does not open the mod
             <div className="relative z-10 mt-auto border-t pt-3">
               {isInstalled ? (

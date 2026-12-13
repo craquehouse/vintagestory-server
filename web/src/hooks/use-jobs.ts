@@ -9,6 +9,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '@/api/client';
+import { pollUnlessDenied } from '@/api/polling';
 import { queryKeys } from '@/api/query-keys';
 
 /**
@@ -70,7 +71,7 @@ export function useJobs() {
     queryFn: async () => {
       return apiClient<JobsResponse>('/api/v1alpha1/jobs');
     },
-    refetchInterval: JOBS_POLL_INTERVAL,
+    refetchInterval: pollUnlessDenied(JOBS_POLL_INTERVAL),
     refetchIntervalInBackground: false,
   });
 }

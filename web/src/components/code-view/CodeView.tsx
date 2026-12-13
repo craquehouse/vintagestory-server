@@ -18,7 +18,9 @@ import {
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { syntaxHighlighting } from '@codemirror/language';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
+import { useTheme } from '@/hooks/use-theme';
 import { cn } from '@/lib/utils';
+import { codeTheme, darkMode } from './code-theme';
 import { json5HighlightStyle, json5Language } from './json5-language';
 
 export interface CodeViewProps {
@@ -30,6 +32,8 @@ export interface CodeViewProps {
   wordWrap?: boolean;
   /** Called with the whole text after each change. */
   onChange?: (text: string) => void;
+  /** Called on Cmd/Ctrl+S; without it the shortcut is the browser's. Set it from the first render. */
+  onSave?: () => void;
   /** Accessible name of the text area. */
   ariaLabel: string;
   className?: string;
@@ -42,36 +46,33 @@ export interface CodeViewHandle {
   focus(): void;
 }
 
-const theme = EditorView.theme({
-  '&': { height: '100%', fontSize: '0.875rem', backgroundColor: 'transparent' },
-  '.cm-scroller': { fontFamily: 'var(--font-mono, ui-monospace, monospace)' },
-  '.cm-gutters': {
-    backgroundColor: 'transparent',
-    color: 'var(--muted-foreground)',
-    borderRight: '1px solid var(--border)',
-  },
-  '&.cm-focused': { outline: 'none' },
-  '.cm-content': { caretColor: 'var(--foreground)' },
-  '.cm-cursor': { borderLeftColor: 'var(--foreground)' },
-});
+const fullHeight = EditorView.theme({ '&': { height: '100%' } });
 
 function editableExtensions(readOnly: boolean) {
   return [EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)];
 }
 
 const CodeView = forwardRef<CodeViewHandle, CodeViewProps>(function CodeView(
-  { value, readOnly = false, wordWrap = false, onChange, ariaLabel, className, ...rest },
+  { value, readOnly = false, wordWrap = false, onChange, onSave, ariaLabel, className, ...rest },
   ref
 ) {
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === 'dark';
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
+  const onSaveRef = useRef(onSave);
   const editable = useRef(new Compartment());
   const wrapping = useRef(new Compartment());
+  const colorMode = useRef(new Compartment());
 
   useEffect(() => {
     onChangeRef.current = onChange;
   }, [onChange]);
+
+  useEffect(() => {
+    onSaveRef.current = onSave;
+  }, [onSave]);
 
   // One view per mount; later prop changes are dispatched into it
   useEffect(() => {
@@ -85,11 +86,25 @@ const CodeView = forwardRef<CodeViewHandle, CodeViewProps>(function CodeView(
           highlightActiveLineGutter(),
           history(),
           drawSelection(),
+          onSave
+            ? keymap.of([
+                {
+                  key: 'Mod-s',
+                  preventDefault: true,
+                  run: () => {
+                    onSaveRef.current?.();
+                    return true;
+                  },
+                },
+              ])
+            : [],
           keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
           highlightSelectionMatches(),
           json5Language,
           syntaxHighlighting(json5HighlightStyle),
-          theme,
+          codeTheme,
+          fullHeight,
+          colorMode.current.of(darkMode(isDark)),
           editable.current.of(editableExtensions(readOnly)),
           wrapping.current.of(wordWrap ? EditorView.lineWrapping : []),
           EditorView.contentAttributes.of({ 'aria-label': ariaLabel }),
@@ -104,8 +119,8 @@ const CodeView = forwardRef<CodeViewHandle, CodeViewProps>(function CodeView(
       created.destroy();
       view.current = null;
     };
-    // Created once per mount on purpose: value, readOnly and wordWrap changes are
-    // dispatched into it by the effects below, so it never loses its undo history
+    // Created once per mount on purpose: value, readOnly, wordWrap and theme changes
+    // are dispatched into it by the effects below, so it never loses its undo history
   }, []);
 
   useEffect(() => {
@@ -125,6 +140,10 @@ const CodeView = forwardRef<CodeViewHandle, CodeViewProps>(function CodeView(
       effects: wrapping.current.reconfigure(wordWrap ? EditorView.lineWrapping : []),
     });
   }, [wordWrap]);
+
+  useEffect(() => {
+    view.current?.dispatch({ effects: colorMode.current.reconfigure(darkMode(isDark)) });
+  }, [isDark]);
 
   useImperativeHandle(ref, () => ({
     goTo(line, column) {

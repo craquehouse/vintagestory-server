@@ -206,20 +206,89 @@ describe('Sidebar', () => {
 
   describe('Active Route Highlighting', () => {
     // Story 11.4: Updated to use /game-server/mods instead of /mods
-    it('highlights active route with bg-sidebar-accent class', () => {
+    it('highlights active sub-route without stringifying className function', () => {
       renderWithProviders(<Sidebar />, { initialRoute: '/game-server/mods' });
 
       // Find Mods link under Game Server (href="/game-server/mods")
       const modsLink = screen.getByRole('link', { name: /^mods$/i });
       expect(modsLink).toHaveAttribute('href', '/game-server/mods');
+      expect(modsLink).toHaveAttribute('aria-current', 'page');
+      expect(modsLink).toHaveClass(
+        'bg-sidebar-border/40',
+        'text-sidebar-foreground',
+        'font-medium'
+      );
+      expect(modsLink.className).not.toContain('=>');
+    });
+
+    it('highlights active top-level route in expanded mode', () => {
+      renderWithProviders(<Sidebar />, { initialRoute: '/' });
+
+      const dashboardLink = screen.getByRole('link', { name: /dashboard/i });
+      expect(dashboardLink).toHaveAttribute('aria-current', 'page');
+      expect(dashboardLink).toHaveClass(
+        'bg-sidebar-border/40',
+        'text-sidebar-foreground',
+        'font-medium'
+      );
+      expect(dashboardLink.className).not.toContain('=>');
+    });
+
+    it('highlights active top-level route in collapsed mode', () => {
+      mockedGetCookie.mockReturnValue(JSON.stringify({ sidebar: 'collapsed' }));
+      renderWithProviders(<Sidebar />, { initialRoute: '/config' });
+
+      const vsManagerLink = screen.getByRole('link', { name: 'VSManager' });
+      expect(vsManagerLink).toHaveAttribute('aria-current', 'page');
+      expect(vsManagerLink).toHaveClass(
+        'bg-sidebar-border/40',
+        'text-sidebar-foreground',
+        'font-medium'
+      );
+      expect(vsManagerLink.className).not.toContain('=>');
     });
 
     it('does not highlight inactive routes', () => {
       renderWithProviders(<Sidebar />, { initialRoute: '/game-server/mods' });
 
       const dashboardLink = screen.getByRole('link', { name: /dashboard/i });
+      expect(dashboardLink).not.toHaveAttribute('aria-current');
+      expect(dashboardLink).not.toHaveClass('bg-sidebar-border/40');
       expect(dashboardLink).not.toHaveClass('bg-sidebar-accent');
       expect(dashboardLink).not.toHaveClass('text-sidebar-primary');
+      expect(dashboardLink.className).not.toContain('=>');
+    });
+  });
+
+  describe('Landmark & Collapsed Accessibility', () => {
+    it('renders aside and named scrollable nav outside the mobile sheet', () => {
+      renderWithProviders(<Sidebar />);
+
+      expect(screen.getByRole('complementary')).toBeInTheDocument();
+      const nav = screen.getByRole('navigation', { name: 'Main navigation' });
+      expect(nav).toHaveClass('overflow-y-auto');
+    });
+
+    it('renders div instead of aside when inSheet is true', () => {
+      renderWithProviders(<Sidebar inSheet />);
+
+      expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+      expect(screen.getByRole('navigation', { name: 'Main navigation' })).toBeInTheDocument();
+    });
+
+    it('gives collapsed icon links accessible names at rest and 44px touch targets below lg', () => {
+      mockedGetCookie.mockReturnValue(JSON.stringify({ sidebar: 'collapsed' }));
+      renderWithProviders(<Sidebar />);
+
+      const dashboardLink = screen.getByRole('link', { name: 'Dashboard' });
+      const vsManagerLink = screen.getByRole('link', { name: 'VSManager' });
+      const gameServerTrigger = screen.getByRole('button', { name: 'Game Server' });
+      const collapseToggle = screen.getByRole('button', { name: 'Expand sidebar' });
+
+      expect(dashboardLink).toHaveClass('max-lg:size-11');
+      expect(vsManagerLink).toHaveClass('max-lg:size-11');
+      expect(gameServerTrigger).toHaveClass('max-lg:size-11');
+      expect(collapseToggle).toHaveClass('max-lg:size-11');
     });
   });
 

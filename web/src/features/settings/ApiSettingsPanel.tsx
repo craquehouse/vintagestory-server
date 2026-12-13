@@ -23,6 +23,7 @@ import {
   MAX_INTERVAL_SECONDS,
 } from '@/api/config';
 import { ApiError } from '@/api/errors';
+import { ConnectionLostBanner } from '@/components/ConnectionLostBanner';
 import { DurationSettingField } from '@/components/DurationSettingField';
 import { SettingField } from '@/components/SettingField';
 import { SettingGroup } from '@/components/SettingGroup';
@@ -56,7 +57,7 @@ export interface ApiSettingsPanelProps {
  * Fetches settings from API and provides auto-save on blur.
  */
 export function ApiSettingsPanel({ className }: ApiSettingsPanelProps) {
-  const { data, isLoading, error } = useApiSettings();
+  const { data, isLoading, error, refetch } = useApiSettings();
   const updateMutation = useUpdateApiSetting();
   const { data: debugData, isLoading: isDebugLoading, error: debugError } = useDebugStatus();
   const toggleDebug = useToggleDebug();
@@ -106,8 +107,8 @@ export function ApiSettingsPanel({ className }: ApiSettingsPanelProps) {
     );
   }
 
-  // Error state
-  if (error) {
+  // Error state, only with nothing to show: a failed poll keeps the fields mounted
+  if (error && !data) {
     return (
       <div className={className} data-testid="api-settings-error">
         <div className="flex items-center gap-2 rounded-lg border border-destructive/50 bg-destructive/10 p-4">
@@ -128,6 +129,7 @@ export function ApiSettingsPanel({ className }: ApiSettingsPanelProps) {
   return (
     <div className={className} data-testid="api-settings-panel">
       <div className="space-y-4">
+        {error && <ConnectionLostBanner error={error} onRetry={() => void refetch()} />}
         {/* Server Behavior Settings */}
         <SettingGroup
           title="Server Behavior"

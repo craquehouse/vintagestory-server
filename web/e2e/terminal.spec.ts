@@ -62,7 +62,9 @@ test.describe('Console page', () => {
     // The page is a flex column sized to the viewport, so the console panel takes the rest
     const consolePage = page.getByTestId('console-page');
     await expect(consolePage).toHaveClass(/\bflex-col\b/);
-    await expect(consolePage).toHaveClass(/\bh-\[calc\(100vh-80px\)\]/);
+    await expect(consolePage).toHaveClass(
+      /\bh-\[calc\(100dvh-80px-var\(--restart-bar-height,0px\)\)\]/
+    );
   });
 
   test('navigates to the console from the sidebar', async ({ page }) => {

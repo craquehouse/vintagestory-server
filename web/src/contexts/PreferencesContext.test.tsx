@@ -112,6 +112,28 @@ describe('PreferencesContext', () => {
       });
     });
 
+    it.each([true, false])('writes no cookie until a change (StrictMode: %s)', (strict) => {
+      mockedGetCookie.mockReturnValue(JSON.stringify({ theme: 'dark' }));
+
+      const { result } = renderHook(() => usePreferences(), {
+        wrapper: Wrapper,
+        reactStrictMode: strict,
+      });
+      expect(mockedSetCookie).not.toHaveBeenCalled();
+
+      act(() => result.current.setThemePreference('light'));
+      expect(mockedSetCookie).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the context value between renders that change nothing', () => {
+      const { result, rerender } = renderHook(() => usePreferences(), { wrapper: Wrapper });
+      const first = result.current;
+
+      rerender();
+
+      expect(result.current).toBe(first);
+    });
+
     it('syncs theme with next-themes on mount', () => {
       mockedGetCookie.mockReturnValue(JSON.stringify({ theme: 'dark' }));
 
@@ -219,8 +241,9 @@ describe('PreferencesContext', () => {
       return JSON.parse(call?.[1] ?? '{}');
     }
 
-    it('writes "sidebar":"auto" and no sidebarCollapsed on the first render with no cookie', () => {
-      renderHook(() => usePreferences(), { wrapper: Wrapper });
+    it('writes "sidebar":"auto" and no sidebarCollapsed on the first change with no cookie', () => {
+      const { result } = renderHook(() => usePreferences(), { wrapper: Wrapper });
+      act(() => result.current.setConsoleFontSize(16));
 
       const first = mockedSetCookie.mock.calls[0];
       expect(first?.[0]).toBe('vs_ui_prefs');
@@ -235,6 +258,7 @@ describe('PreferencesContext', () => {
       const { result } = renderHook(() => usePreferences(), { wrapper: Wrapper });
 
       expect(result.current.preferences.sidebar).toBe('collapsed');
+      act(() => result.current.setConsoleFontSize(16));
       const written = lastWrittenPrefs();
       expect(written.sidebar).toBe('collapsed');
       expect(written).not.toHaveProperty('sidebarCollapsed');
@@ -246,6 +270,7 @@ describe('PreferencesContext', () => {
       const { result } = renderHook(() => usePreferences(), { wrapper: Wrapper });
 
       expect(result.current.preferences.sidebar).toBe('auto');
+      act(() => result.current.setConsoleFontSize(16));
       expect(lastWrittenPrefs()).not.toHaveProperty('sidebarCollapsed');
     });
 

@@ -14,7 +14,7 @@ import type { CodeViewHandle, CodeViewProps } from '@/components/code-view/CodeV
 export const codeViewGoToCalls: [number, number][] = [];
 
 export const LazyCodeView = forwardRef<CodeViewHandle, CodeViewProps>(function LazyCodeView(
-  { value, readOnly = false, wordWrap = false, onChange, ariaLabel, ...rest },
+  { value, readOnly = false, wordWrap = false, onChange, onSave, ariaLabel, ...rest },
   ref
 ) {
   useImperativeHandle(ref, () => ({
@@ -31,6 +31,9 @@ export const LazyCodeView = forwardRef<CodeViewHandle, CodeViewProps>(function L
       data-wrap={wordWrap ? 'true' : 'false'}
       data-testid={rest['data-testid']}
       onChange={(event) => onChange?.(event.target.value)}
+      onKeyDown={(event) => {
+        if (onSave && (event.metaKey || event.ctrlKey) && event.key === 's') onSave();
+      }}
     />
   );
 });

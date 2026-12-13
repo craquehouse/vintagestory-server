@@ -1,7 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { act, render, screen, within } from '@testing-library/react';
 import { JobsTable } from './JobsTable';
 import type { JobInfo } from '@/hooks/use-jobs';
+import { relativeTime } from '@/lib/relative-time';
 import { setViewportWidth } from '../../tests/viewport';
 
 // Mock jobs data (camelCase as transformed by API client)
@@ -51,7 +52,7 @@ describe('JobsTable', () => {
       expect(screen.getByText('Job Name')).toBeInTheDocument();
       expect(screen.getByText('Schedule')).toBeInTheDocument();
       expect(screen.getByText('Next Run')).toBeInTheDocument();
-      expect(screen.getByText('Status')).toBeInTheDocument();
+      expect(screen.getByText('Trigger')).toBeInTheDocument();
     });
 
     it('renders a row for each job', () => {
@@ -78,9 +79,9 @@ describe('JobsTable', () => {
 
       // 3600 seconds = 1 hour
       expect(screen.getByTestId('job-schedule-mod_cache_refresh')).toHaveTextContent('every 1h');
-      // 86400 seconds = 24 hours
+      // 86400 seconds = 1 day
       expect(screen.getByTestId('job-schedule-server_versions_check')).toHaveTextContent(
-        'every 24h'
+        'every 1d'
       );
     });
 
@@ -156,18 +157,63 @@ describe('JobsTable', () => {
     });
   });
 
-  describe('status column (AC: 2)', () => {
-    it('displays status badge with trigger type', () => {
+  describe('labels and times', () => {
+    const restart: JobInfo = {
+      id: 'scheduled_restart_0400',
+      nextRunTime: new Date(Date.now() + 3 * 3600_000 + 5_000).toISOString(),
+      triggerType: 'cron',
+      triggerDetails: "cron[month='*', day='*', day_of_week='*', hour='3', minute='45']",
+    };
+
+    it('shows a readable name above the ID, and a readable schedule', () => {
+      render(<JobsTable jobs={[restart]} />);
+
+      const name = screen.getByTestId('job-name-scheduled_restart_0400');
+      expect(name).toHaveTextContent('Scheduled restart 04:00');
+      expect(name.querySelector('code')).toHaveTextContent('scheduled_restart_0400');
+      expect(screen.getByTestId('job-schedule-scheduled_restart_0400')).toHaveTextContent(
+        'Daily at 03:45'
+      );
+    });
+
+    it('shows the local time and the time left, which it keeps up to date', () => {
+      vi.useFakeTimers();
+      try {
+        render(<JobsTable jobs={[restart]} />);
+        const next = screen.getByTestId('job-next-run-scheduled_restart_0400');
+        expect(next).toHaveTextContent(new Date(restart.nextRunTime!).toLocaleString());
+        const countdown = screen.getByTestId('job-countdown-scheduled_restart_0400');
+        expect(countdown).toHaveTextContent(relativeTime(restart.nextRunTime!));
+
+        act(() => void vi.advanceTimersByTime(4 * 3600_000));
+        expect(countdown).toHaveTextContent('(due now)');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it.each([390, 1280])('says whose clock the times are in at %ipx', (width) => {
+      setViewportWidth(width);
+      render(<JobsTable jobs={[restart]} />);
+
+      const note = screen.getByTestId('jobs-time-zone-note');
+      expect(note).toHaveTextContent("Next Run is shown in your browser's local time");
+      expect(note).toHaveTextContent('Schedules are server time');
+    });
+  });
+
+  describe('trigger column (AC: 2)', () => {
+    it('displays a badge with the trigger type', () => {
       render(<JobsTable jobs={mockJobs} />);
 
-      expect(screen.getByTestId('job-status-mod_cache_refresh')).toBeInTheDocument();
-      expect(screen.getByTestId('job-status-mod_cache_refresh')).toHaveTextContent('interval');
+      expect(screen.getByTestId('job-trigger-mod_cache_refresh')).toBeInTheDocument();
+      expect(screen.getByTestId('job-trigger-mod_cache_refresh')).toHaveTextContent('interval');
     });
 
     it('displays badge with clock icon', () => {
       render(<JobsTable jobs={mockJobs} />);
 
-      const badge = screen.getByTestId('job-status-mod_cache_refresh');
+      const badge = screen.getByTestId('job-trigger-mod_cache_refresh');
       expect(badge.querySelector('svg')).toBeInTheDocument();
     });
 
@@ -183,7 +229,7 @@ describe('JobsTable', () => {
 
       render(<JobsTable jobs={jobs} />);
 
-      expect(screen.getByTestId('job-status-cron_job')).toHaveTextContent('cron');
+      expect(screen.getByTestId('job-trigger-cron_job')).toHaveTextContent('cron');
     });
   });
 
@@ -199,8 +245,8 @@ describe('JobsTable', () => {
 
   // Story 21.7 (AC 6): below lg (1024px) each job is a card; tests/setup.ts resets the width
   describe('cards below lg (Story 21.7)', () => {
-    const FIELDS = ['Job Name', 'Schedule', 'Next Run', 'Status'];
-    const VALUE_IDS = ['job-name', 'job-schedule', 'job-next-run', 'job-status'];
+    const FIELDS = ['Job Name', 'Schedule', 'Next Run', 'Trigger'];
+    const VALUE_IDS = ['job-name', 'job-schedule', 'job-next-run', 'job-trigger'];
 
     /** The four values' texts for a job, by test ID. */
     function valueTexts(id: string): string[] {

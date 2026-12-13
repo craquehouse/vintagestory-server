@@ -2,7 +2,7 @@
  * A small confirmation dialog (Story 23.5): discard unsaved changes, or reload a file.
  */
 
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -38,6 +38,12 @@ export function ConfirmDialog({
   // Radix closes the dialog (onOpenChange(false)) after the action too, so each callback
   // runs exactly once (Story 23.5 review L-5)
   const confirming = useRef(false);
+  // The caller often clears what the text names as it closes the dialog; the closing
+  // animation keeps the text the dialog was open with
+  const [shown, setShown] = useState({ title, description });
+  if (open && (shown.title !== title || shown.description !== description)) {
+    setShown({ title, description });
+  }
   return (
     <AlertDialog
       open={open}
@@ -49,8 +55,8 @@ export function ConfirmDialog({
     >
       <AlertDialogContent data-testid={rest['data-testid']}>
         <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
+          <AlertDialogTitle>{shown.title}</AlertDialogTitle>
+          <AlertDialogDescription>{shown.description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           {/* A 44px touch target (Story 27.6 review L2) */}

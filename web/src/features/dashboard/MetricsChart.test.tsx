@@ -9,21 +9,39 @@
  * - Data display with API and Game memory lines
  * - Null game memory handling (gaps in line - AC: 4)
  * - Legend display (AC: 2)
- * - Helper functions (formatAxisTime, formatTooltipTime, formatMemory)
+ * - Helper functions (formatAxisTime, formatTooltipTime, ticks)
  * - CustomTooltip behavior (AC: 5)
  * - ChartTypeToggle functionality
  *
  * Note: ResponsiveContainer doesn't render SVG in JSDOM because
- * getBoundingClientRect returns 0. Tests verify component structure
- * and empty state handling. Full visual testing via Playwright.
+ * getBoundingClientRect returns 0, so the mock below gives it a size.
  */
 
+import type { ComponentProps } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MetricsChart } from './MetricsChart';
 import type { MetricsSnapshot } from '@/api/types';
-import { formatAxisTime, formatTooltipTime, formatMemory, CustomTooltip } from './MetricsChart';
+import {
+  CustomTooltip,
+  formatAxisTime,
+  formatMemoryTick,
+  formatTooltipTime,
+  getMemoryTicks,
+  getTimeTicks,
+} from './MetricsChart';
+
+// JSDOM measures every element as 0x0, so give the charts a size
+vi.mock('recharts', async (importOriginal) => {
+  const recharts = await importOriginal<typeof import('recharts')>();
+  return {
+    ...recharts,
+    ResponsiveContainer: (props: ComponentProps<typeof recharts.ResponsiveContainer>) => (
+      <recharts.ResponsiveContainer {...props} width={800} height={300} />
+    ),
+  };
+});
 
 // Mock data with game server running
 const mockDataWithGame: MetricsSnapshot[] = [
@@ -137,12 +155,11 @@ describe('MetricsChart', () => {
       expect(chartWrapper).toHaveStyle({ height: '400px' });
     });
 
-    it('renders ResponsiveContainer wrapper', () => {
+    it('draws the chart', () => {
       render(<MetricsChart data={mockDataWithGame} />);
 
       const container = screen.getByTestId('metrics-chart');
-      // ResponsiveContainer creates a div with recharts-responsive-container class
-      expect(container.querySelector('.recharts-responsive-container')).toBeInTheDocument();
+      expect(container.querySelector('.recharts-wrapper svg')).toBeInTheDocument();
     });
   });
 
@@ -291,13 +308,19 @@ describe('formatAxisTime', () => {
     expect(result).toMatch(/\d{1,2}:\d{2}/);
   });
 
-  it('returns "Invalid Date" for invalid date strings', () => {
+  it('returns an empty label for invalid date strings', () => {
     const invalidInput = 'not-a-date';
-    expect(formatAxisTime(invalidInput)).toBe('Invalid Date');
+    expect(formatAxisTime(invalidInput)).toBe('');
   });
 
-  it('returns "Invalid Date" for empty string', () => {
-    expect(formatAxisTime('')).toBe('Invalid Date');
+  it('returns an empty label for empty string', () => {
+    expect(formatAxisTime('')).toBe('');
+  });
+
+  it('accepts epoch milliseconds and adds the date on request', () => {
+    const time = new Date(2026, 0, 17, 10, 30).getTime();
+    expect(formatAxisTime(time)).not.toContain('Jan');
+    expect(formatAxisTime(time, true)).toMatch(/Jan.*10:30/);
   });
 });
 
@@ -316,40 +339,137 @@ describe('formatTooltipTime', () => {
     expect(result).toMatch(/[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d{2}:\d{2}/);
   });
 
-  it('returns "Invalid Date" for invalid date strings', () => {
+  it('returns "Unknown time" for invalid date strings', () => {
     const invalidInput = 'invalid-timestamp';
-    expect(formatTooltipTime(invalidInput)).toBe('Invalid Date');
+    expect(formatTooltipTime(invalidInput)).toBe('Unknown time');
   });
 
-  it('returns "Invalid Date" for empty string', () => {
-    expect(formatTooltipTime('')).toBe('Invalid Date');
+  it('returns "Unknown time" for empty string', () => {
+    expect(formatTooltipTime('')).toBe('Unknown time');
   });
 });
 
-describe('formatMemory', () => {
-  it('formats valid number with 1 decimal place', () => {
-    expect(formatMemory(100.5)).toBe('100.5 MB');
-    expect(formatMemory(0.0)).toBe('0.0 MB');
-    // 512.25 rounds to 512.3 due to JavaScript floating point
-    expect(formatMemory(512.25)).toBe('512.3 MB');
+describe('getTimeTicks', () => {
+  const at = (hour: number, minute: number, second = 0) =>
+    new Date(2026, 0, 17, hour, minute, second).getTime();
+
+  it('puts ticks on round local times', () => {
+    expect(getTimeTicks(at(10, 3, 20), at(11, 3, 10))).toEqual([
+      at(10, 10),
+      at(10, 20),
+      at(10, 30),
+      at(10, 40),
+      at(10, 50),
+      at(11, 0),
+    ]);
+    expect(getTimeTicks(at(1, 5), at(22, 50))).toEqual([at(6, 0), at(12, 0), at(18, 0)]);
   });
 
-  it('returns N/A for null value', () => {
-    expect(formatMemory(null)).toBe('N/A');
+  it('falls back to the first time when no round time is in between', () => {
+    expect(getTimeTicks(at(10, 0, 10), at(10, 0, 50))).toEqual([at(10, 0, 10)]);
+    expect(getTimeTicks(at(10, 0, 10), at(10, 0, 10))).toEqual([at(10, 0, 10)]);
+  });
+});
+
+describe('getMemoryTicks', () => {
+  it('uses round MB values below 1 GB', () => {
+    expect(getMemoryTicks(510)).toEqual([0, 200, 400, 600]);
   });
 
-  it('returns N/A for undefined value', () => {
-    expect(formatMemory(undefined)).toBe('N/A');
+  it('uses round GB values from 1 GB up', () => {
+    expect(getMemoryTicks(4096)).toEqual([0, 1024, 2048, 3072, 4096]);
   });
 
-  it('handles zero correctly', () => {
-    expect(formatMemory(0)).toBe('0.0 MB');
-    expect(formatMemory(0.0)).toBe('0.0 MB');
+  it('gives a usable axis for zero', () => {
+    expect(getMemoryTicks(0)).toEqual([0, 0.25, 0.5, 0.75, 1]);
+  });
+});
+
+describe('formatMemoryTick', () => {
+  it('labels every tick in the unit of the axis', () => {
+    expect(formatMemoryTick(200, 600)).toBe('200 MB');
+    expect(formatMemoryTick(4096, 4096)).toBe('4 GB');
+    expect(formatMemoryTick(512, 2048)).toBe('0.5 GB');
+  });
+});
+
+describe('plotted chart', () => {
+  const point = (minute: number, apiMemoryMb: number, gameMemoryMb: number | null) => ({
+    ...mockDataWithGame[0],
+    timestamp: new Date(2026, 0, 17, 10, minute).toISOString(),
+    apiMemoryMb,
+    gameMemoryMb,
+  });
+  /** The x positions of the points of a straight-enough line's path */
+  const pathEnds = (path: Element | null) =>
+    (path?.getAttribute('d') ?? '')
+      .split(/(?=[MLC])/)
+      .map((segment) => Number(segment.slice(1).split(',').slice(-2)[0]));
+
+  it('plots points at their time, not evenly by index', () => {
+    const { container } = render(
+      <MetricsChart data={[point(0, 100, 500), point(10, 100, 500), point(60, 100, 500)]} />
+    );
+
+    const [first, second, third] = pathEnds(container.querySelector('.recharts-line-curve'));
+    expect((second - first) / (third - first)).toBeCloseTo(1 / 6, 2);
   });
 
-  it('handles large values', () => {
-    expect(formatMemory(2048.5)).toBe('2048.5 MB');
-    expect(formatMemory(4096.0)).toBe('4096.0 MB');
+  it('shows only isolated points as dots', () => {
+    render(
+      <MetricsChart
+        data={[
+          point(0, 100, 500),
+          point(10, 100, 500),
+          point(20, 100, null),
+          point(30, 100, 520),
+          point(40, 100, null),
+        ]}
+      />
+    );
+
+    expect(screen.getAllByTestId('gameMemoryMb-dot')).toHaveLength(1);
+    expect(screen.queryByTestId('apiMemoryMb-dot')).not.toBeInTheDocument();
+  });
+
+  it('shows a single snapshot as dots', () => {
+    render(<MetricsChart data={[point(0, 100, 500)]} />);
+
+    expect(screen.getByTestId('apiMemoryMb-dot')).toBeInTheDocument();
+    expect(screen.getByTestId('gameMemoryMb-dot')).toBeInTheDocument();
+  });
+
+  it('tells the lines apart by a dash, not only by color', () => {
+    const { container } = render(<MetricsChart data={mockDataWithGame} />);
+
+    const [api, game] = container.querySelectorAll('.recharts-line-curve');
+    expect(api).not.toHaveAttribute('stroke-dasharray');
+    expect(game).toHaveAttribute('stroke-dasharray', '5 3');
+  });
+
+  it('describes the latest, lowest and highest values in both chart types', async () => {
+    const user = userEvent.setup();
+    render(<MetricsChart data={mockDataWithGame} />);
+    const summary =
+      /API: latest 102\.0 MB, minimum 100\.0 MB, maximum 105\.0 MB\. Game: latest 505\.0 MB, minimum 500\.0 MB, maximum 510\.0 MB\./;
+
+    expect(screen.getByRole('img', { name: summary })).toBeInTheDocument();
+    await user.click(screen.getByTestId('chart-type-stacked'));
+    expect(screen.getByRole('img', { name: summary })).toBeInTheDocument();
+  });
+
+  it('describes a game that is not running', () => {
+    const { rerender } = render(<MetricsChart data={[point(0, 1, 500), point(10, 1, null)]} />);
+    expect(screen.getByRole('img', { name: /Game: latest not running/ })).toBeInTheDocument();
+
+    rerender(<MetricsChart data={[point(0, 1, null)]} />);
+    expect(screen.getByRole('img', { name: /Game: no data\./ })).toBeInTheDocument();
+  });
+
+  it('skips snapshots with an invalid time', () => {
+    render(<MetricsChart data={[{ ...mockDataWithGame[0], timestamp: 'broken' }]} />);
+
+    expect(screen.getByTestId('metrics-chart-empty')).toBeInTheDocument();
   });
 });
 
@@ -540,11 +660,11 @@ describe('ChartTypeToggle', () => {
 });
 
 describe('chart rendering with data', () => {
-  it('renders chart with ResponsiveContainer', () => {
+  it('draws the chart', () => {
     render(<MetricsChart data={mockDataWithGame} />);
 
     const chart = screen.getByTestId('metrics-chart');
-    expect(chart.querySelector('.recharts-responsive-container')).toBeInTheDocument();
+    expect(chart.querySelector('.recharts-wrapper svg')).toBeInTheDocument();
   });
 
   it('applies custom height prop correctly', () => {

@@ -10,8 +10,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Routes, Route, Navigate, Link } from 'react-router';
-import { ServerOff, Loader2 } from 'lucide-react';
+import { MemoryRouter, Routes, Route, Navigate } from 'react-router';
 
 // Mock next-themes before importing components that use PreferencesContext
 vi.mock('next-themes', () => ({
@@ -32,7 +31,7 @@ vi.mock('@/lib/cookies', () => ({
 import { ModsPage } from './ModsPage';
 import { InstalledTab } from './InstalledTab';
 import { BrowseTab } from './BrowseTab';
-import { Button } from '@/components/ui/button';
+import { EmptyServerState } from '@/components/EmptyServerState';
 import { PreferencesProvider } from '@/contexts/PreferencesContext';
 import type { ServerState } from '@/api/types';
 
@@ -72,7 +71,7 @@ function GameServerModsPage() {
 
   if (isLoading) {
     return (
-      <div className="p-4" data-testid="mods-page-loading">
+      <div data-testid="mods-page-loading">
         <h1 className="text-2xl font-bold">Mods</h1>
         <p className="text-muted-foreground mt-4">Loading server status...</p>
       </div>
@@ -81,34 +80,13 @@ function GameServerModsPage() {
 
   if (!isInstalled) {
     return (
-      <div className="p-4" data-testid="mods-page-empty">
+      <div data-testid="mods-page-empty">
         <h1 className="text-2xl font-bold mb-6">Mods</h1>
-        <div className="flex flex-col items-center justify-center h-64 text-center">
-          {isInstalling ? (
-            <>
-              <Loader2 className="h-12 w-12 text-muted-foreground mb-4 animate-spin" />
-              <p className="text-lg font-medium">Installation in Progress</p>
-              <p className="text-muted-foreground mb-4">
-                Mod management will be available once installation completes.
-              </p>
-              <Link to="/game-server/version">
-                <Button variant="outline">View Installation Progress</Button>
-              </Link>
-            </>
-          ) : (
-            <>
-              <ServerOff className="h-12 w-12 text-muted-foreground mb-4" />
-              <p className="text-lg font-medium">Server Not Installed</p>
-              <p className="text-muted-foreground mb-4">
-                Install a VintageStory server to manage mods. Compatibility checking requires a
-                server version to compare against.
-              </p>
-              <Link to="/game-server/version">
-                <Button variant="default">Go to Installation</Button>
-              </Link>
-            </>
-          )}
-        </div>
+        <EmptyServerState
+          isInstalling={isInstalling}
+          notInstalledMessage="Install a VintageStory server to manage mods. Compatibility checking requires a server version to compare against."
+          installingMessage="Mod management will be available once installation completes."
+        />
       </div>
     );
   }

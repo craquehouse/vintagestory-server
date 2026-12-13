@@ -1,6 +1,7 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
+import { toast } from 'sonner';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Layout } from './Layout';
 import { SidebarProvider } from '@/contexts/SidebarContext';
@@ -47,8 +48,11 @@ function createTestQueryClient() {
 }
 
 // Helper to render Layout with all providers, at `route` (default `/`)
-function renderLayout(children: ReactNode, route = '/') {
-  const queryClient = createTestQueryClient();
+function renderLayout(
+  children: ReactNode,
+  route = '/',
+  queryClient: QueryClient = createTestQueryClient()
+) {
   return render(
     <QueryClientProvider client={queryClient}>
       <PreferencesProvider>
@@ -181,6 +185,21 @@ describe('Layout', () => {
 
     // Close by clicking outside or triggering close
     // For now, we verify the Sheet component exists and can be opened
+  });
+
+  it('closes mobile Sheet on route change and avoids nested aside landmark', async () => {
+    const user = userEvent.setup();
+    renderLayout(<div>Test</div>, '/');
+
+    await user.click(await screen.findByRole('button', { name: /open menu/i }));
+    const dialog = await screen.findByRole('dialog', { name: 'Navigation menu' });
+    expect(within(dialog).queryByRole('complementary')).not.toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('link', { name: 'VSManager' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Navigation menu' })).not.toBeInTheDocument();
+    });
   });
 
   it('applies main content padding correctly', () => {
@@ -345,4 +364,89 @@ describe('Layout', () => {
 
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['mods'] }));
   });
+
+  describe('restart banner', () => {
+    beforeEach(() => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve({ status: 'ok', data: { mods: [], pendingRestart: true } }),
+      });
+    });
+
+    it('has a bar of its own under the header on phones', async () => {
+      setViewportWidth(375);
+      renderLayout(<div>Test</div>);
+
+      const banner = await screen.findByTestId('pending-restart-banner');
+      expect(screen.getByTestId('pending-restart-bar')).toContainElement(banner);
+      expect(screen.getByRole('banner')).not.toContainElement(banner);
+      // What ConsolePage subtracts from its height
+      const root = document.querySelector('[style*="--sidebar-width"]');
+      expect(root?.getAttribute('style')).toContain('--restart-bar-height: 48px');
+    });
+
+    it('is in the header from 768px', async () => {
+      setViewportWidth(768);
+      renderLayout(<div>Test</div>);
+
+      const banner = await screen.findByTestId('pending-restart-banner');
+      expect(screen.getByRole('banner')).toContainElement(banner);
+      expect(screen.queryByTestId('pending-restart-bar')).not.toBeInTheDocument();
+      const root = document.querySelector('[style*="--sidebar-width"]');
+      expect(root?.getAttribute('style')).toContain('--restart-bar-height: 0px');
+    });
+  });
+
+  it('starts with a skip link to the main content', async () => {
+    const user = userEvent.setup();
+    renderLayout(<div>Test</div>);
+
+    await user.tab();
+
+    const link = screen.getByRole('link', { name: 'Skip to main content' });
+    expect(link).toHaveFocus();
+    expect(link).toHaveAttribute('href', '#main-content');
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main-content');
+    // Focusable, so following the link moves keyboard focus and not only the scroll position
+    expect(screen.getByRole('main')).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('names the page in the document title', () => {
+    renderLayout(<div>Test</div>, '/game-server/console');
+
+    expect(document.title).toBe('Console — VintageStory Server Manager');
+  });
+
+  it.each(['/', '/game-server/version', '/game-server/console'])(
+    'reports a failed installation on %s',
+    async (route) => {
+      const error = vi.spyOn(toast, 'error').mockReturnValue('id');
+      let state = 'installing';
+      globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+        const data = url.endsWith('/server/status')
+          ? { state, version: null }
+          : url.endsWith('/install/status')
+            ? { state: 'error', version: '1.21.6', error: 'Connection reset' }
+            : { mods: [], pending_restart: false };
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ status: 'ok', data }) });
+      });
+      const queryClient = createTestQueryClient();
+      renderLayout(<div>Test</div>, route, queryClient);
+      await waitFor(() =>
+        expect(queryClient.getQueryData(queryKeys.server.status)).toMatchObject({
+          data: { state: 'installing' },
+        })
+      );
+
+      state = 'error';
+      await act(() => queryClient.refetchQueries({ queryKey: queryKeys.server.status }));
+
+      await waitFor(() =>
+        expect(error).toHaveBeenCalledWith('Installation failed', {
+          description: 'Connection reset',
+        })
+      );
+      error.mockRestore();
+    }
+  );
 });

@@ -14,7 +14,7 @@
  * read-only code view; the header takes actions (the Edit button)
  */
 
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { AlertCircle, AlertTriangle, FileText, WrapText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -79,6 +79,36 @@ function parseErrorText(parseError: ConfigParseError): string {
   return `This file could not be parsed: ${parseError.message}${position}`;
 }
 
+/** The word-wrap button of a file's header, in the viewer and the editor. */
+export function WordWrapToggle({
+  wordWrap,
+  onWordWrapChange,
+  'data-testid': testId,
+}: {
+  wordWrap: boolean;
+  onWordWrapChange: (enabled: boolean) => void;
+  'data-testid': string;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      onClick={() => onWordWrapChange(!wordWrap)}
+      className={cn(
+        'h-7 w-7 p-0 max-lg:h-11 max-lg:w-11',
+        wordWrap && 'bg-accent text-accent-foreground'
+      )}
+      title={wordWrap ? 'Disable word wrap' : 'Enable word wrap'}
+      aria-label="Word wrap"
+      aria-pressed={wordWrap}
+      data-testid={testId}
+    >
+      <WrapText className="h-4 w-4" aria-hidden="true" />
+    </Button>
+  );
+}
+
 /**
  * Component for displaying JSON configuration file contents.
  *
@@ -100,6 +130,22 @@ export function FileViewer({
   actions,
   className,
 }: FileViewerProps) {
+  // Highlighting a large file is slow, so a render that changes neither the content nor how
+  // it is shown (word wrap, the actions) reuses it. Not needed while the text is shown instead.
+  const isJson = filename !== null && isJsonFile(filename);
+  const showsContent = !isLoading && !error && !parseError && typeof text !== 'string';
+  const renderedContent = useMemo<ReactNode>(() => {
+    if (!showsContent) return null;
+    // Safely serialize content - handles non-serializable data gracefully
+    try {
+      // Apply JSON syntax highlighting for .json files, plain text otherwise
+      return isJson ? highlightJson(content) : JSON.stringify(content, null, 2);
+    } catch {
+      // Fallback for non-serializable content (circular refs, functions, etc.)
+      return String(content);
+    }
+  }, [content, isJson, showsContent]);
+
   // Loading state
   if (isLoading) {
     return (
@@ -182,17 +228,6 @@ export function FileViewer({
       />
     );
   } else {
-    // Apply JSON syntax highlighting for .json files, plain text otherwise
-    const isJson = isJsonFile(filename);
-
-    // Safely serialize content - handles non-serializable data gracefully
-    let renderedContent: ReactNode;
-    try {
-      renderedContent = isJson ? highlightJson(content) : JSON.stringify(content, null, 2);
-    } catch {
-      // Fallback for non-serializable content (circular refs, functions, etc.)
-      renderedContent = String(content);
-    }
     body = (
       <pre className={preClass} data-testid="file-viewer-content">
         {renderedContent}
@@ -209,16 +244,11 @@ export function FileViewer({
         <div className="flex shrink-0 items-center gap-2">
           {actions}
           {onWordWrapChange && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => onWordWrapChange(!wordWrap)}
-              className={cn('h-7 w-7 p-0', wordWrap && 'bg-accent text-accent-foreground')}
-              title={wordWrap ? 'Disable word wrap' : 'Enable word wrap'}
+            <WordWrapToggle
+              wordWrap={wordWrap}
+              onWordWrapChange={onWordWrapChange}
               data-testid="file-viewer-wrap-toggle"
-            >
-              <WrapText className="h-4 w-4" />
-            </Button>
+            />
           )}
         </div>
       </div>

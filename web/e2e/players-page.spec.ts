@@ -50,7 +50,7 @@ test('the mode, the whitelist and the stopped-server note', async ({ page }) => 
   await expect(page.getByTestId('whitelist-empty')).toHaveText('No players are whitelisted.');
   await expect(page.getByLabel('Player name')).toBeDisabled();
   await expect(page.getByTestId('whitelist-add')).toBeDisabled();
-  await expect(page.getByTestId('whitelist-needs-running')).toHaveText(
+  await expect(page.getByTestId('whitelist-needs-running')).toContainText(
     'Changes need the server to be running.'
   );
   // The mode can still be changed: it is written to serverconfig.json
@@ -58,7 +58,7 @@ test('the mode, the whitelist and the stopped-server note', async ({ page }) => 
   // Story 27.7: the bans, read the same way
   await expect(page.getByTestId('bans-empty')).toHaveText('No players are banned.');
   await expect(page.getByTestId('ban-open')).toBeDisabled();
-  await expect(page.getByTestId('bans-needs-running')).toHaveText(
+  await expect(page.getByTestId('bans-needs-running')).toContainText(
     'Changes need the server to be running.'
   );
 });

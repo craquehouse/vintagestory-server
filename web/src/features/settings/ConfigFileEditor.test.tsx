@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router';
 import { type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { ConfigFileEditor } from './ConfigFileEditor';
-import { clearAllDrafts, getDraft } from './config-drafts';
+import { clearAllDrafts, getDraft, setDraft } from './config-drafts';
 import { codeViewGoToCalls } from '@/test/mocks/lazy-code-view';
 
 vi.mock('@/components/code-view/LazyCodeView', () => import('@/test/mocks/lazy-code-view'));
@@ -53,6 +53,7 @@ function setup(props: Partial<Parameters<typeof ConfigFileEditor>[0]> = {}) {
     onDirtyChange: vi.fn(),
     onRequestCancel: vi.fn(),
     onReload: vi.fn(),
+    onWordWrapChange: vi.fn(),
   };
   function Wrapper({ children }: { children: ReactNode }) {
     return (
@@ -68,6 +69,7 @@ function setup(props: Partial<Parameters<typeof ConfigFileEditor>[0]> = {}) {
       initialText={TEXT}
       version="v1"
       serverStopped
+      wordWrap={false}
       {...handlers}
       {...props}
     />,
@@ -329,5 +331,127 @@ describe('ConfigFileEditor (Story 23.5)', () => {
       expect(screen.getByTestId('config-editor-status')).toHaveTextContent('Valid')
     );
     expect(screen.getByTestId('config-editor-save')).toBeEnabled();
+  });
+
+  describe('Cmd/Ctrl+S', () => {
+    const pressSave = () =>
+      fireEvent.keyDown(screen.getByTestId('config-editor-text'), { key: 's', ctrlKey: true });
+    const saved = () => ({ body: { status: 'ok', data: { version: 'v2' } } });
+
+    it('saves a valid change', async () => {
+      const calls = stubApi({ validate: valid, save: saved });
+      const handlers = setup({ draft: '{"a": 2}' });
+      await waitFor(() => expect(screen.getByTestId('config-editor-save')).toBeEnabled());
+
+      pressSave();
+
+      await waitFor(() => expect(handlers.onDone).toHaveBeenCalledWith(true));
+      expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
+    });
+
+    it('waits for the check of text just typed, then saves once', async () => {
+      const calls = stubApi({ validate: valid, save: saved });
+      const handlers = setup();
+
+      type('{"a": 2}');
+      pressSave();
+      expect(screen.getByTestId('config-editor-status')).toHaveTextContent(
+        'Checking, then saving...'
+      );
+      expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(0);
+
+      await waitFor(() => expect(handlers.onDone).toHaveBeenCalledWith(true), { timeout: 3000 });
+      const puts = calls.filter((c) => c.method === 'PUT');
+      expect(puts).toHaveLength(1);
+      expect(puts[0].body).toMatchObject({ text: '{"a": 2}' });
+    });
+
+    it('does not save text the check refuses', async () => {
+      const calls = stubApi({
+        validate: () => ({
+          body: {
+            status: 'ok',
+            data: { valid: false, parse_error: { message: 'Expected comma', line: 1, column: 2 } },
+          },
+        }),
+        save: saved,
+      });
+      setup({ draft: '{"a" 2}' });
+
+      pressSave();
+
+      await waitFor(() =>
+        expect(screen.getByTestId('config-editor-status')).toHaveTextContent('Expected comma')
+      );
+      expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(0);
+    });
+
+    it.each([
+      ['unchanged text', {}],
+      ['a running server', { draft: '{"a": 2}', serverStopped: false }],
+    ])('does nothing for %s', async (_name, props) => {
+      const calls = stubApi({ validate: valid, save: saved });
+      setup(props);
+
+      pressSave();
+
+      await waitFor(() =>
+        expect(screen.getByTestId('config-editor-status')).toHaveTextContent('Valid')
+      );
+      pressSave();
+      expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(0);
+    });
+  });
+
+  it('wraps lines as asked and passes the toggle on', () => {
+    stubApi({ validate: valid });
+    const handlers = setup({ wordWrap: true });
+
+    expect(screen.getByTestId('config-editor-text')).toHaveAttribute('data-wrap', 'true');
+    const toggle = screen.getByRole('button', { name: 'Word wrap' });
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(toggle);
+    expect(handlers.onWordWrapChange).toHaveBeenCalledWith(false);
+  });
+
+  describe('a draft of an earlier version', () => {
+    const STALE = '{"earlier": 1}';
+
+    beforeEach(() => {
+      stubApi({ validate: valid });
+      setDraft('ModConfig/x.json', { version: 'v0', text: STALE });
+      setup({ staleDraft: STALE });
+    });
+
+    it('is offered and kept while the text is unchanged', () => {
+      expect(screen.getByTestId('stale-draft-notice')).toHaveTextContent(
+        'This file changed on disk since you left unsaved changes to it.'
+      );
+      expect(screen.getByTestId('config-editor-text')).toHaveValue(TEXT);
+      expect(getDraft('ModConfig/x.json', 'v0')?.text).toBe(STALE);
+    });
+
+    it('loads as an edit of the file as it is now', () => {
+      fireEvent.click(screen.getByTestId('stale-draft-load'));
+
+      expect(screen.getByTestId('config-editor-text')).toHaveValue(STALE);
+      expect(getDraft('ModConfig/x.json', 'v1')?.text).toBe(STALE);
+      expect(screen.queryByTestId('stale-draft-notice')).not.toBeInTheDocument();
+    });
+
+    it('can still be loaded after a new edit', () => {
+      type('{"a": 2}');
+      fireEvent.click(screen.getByTestId('stale-draft-load'));
+
+      expect(screen.getByTestId('config-editor-text')).toHaveValue(STALE);
+    });
+
+    it('is forgotten on Discard, without touching a new edit', () => {
+      type('{"a": 2}');
+      fireEvent.click(screen.getByTestId('stale-draft-discard'));
+
+      expect(screen.queryByTestId('stale-draft-notice')).not.toBeInTheDocument();
+      expect(getDraft('ModConfig/x.json', 'v1')?.text).toBe('{"a": 2}');
+    });
   });
 });

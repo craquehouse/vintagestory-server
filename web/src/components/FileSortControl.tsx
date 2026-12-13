@@ -58,7 +58,7 @@ export function FileSortControl({ value, onChange }: FileSortControlProps) {
         <SelectTrigger
           aria-labelledby={labelId}
           size="sm"
-          className="min-h-11"
+          className="max-lg:min-h-11"
           data-testid="file-sort-column"
         >
           <SelectValue />
@@ -75,7 +75,7 @@ export function FileSortControl({ value, onChange }: FileSortControlProps) {
         type="button"
         variant="outline"
         size="sm"
-        className="min-h-11"
+        className="max-lg:min-h-11"
         onClick={() => onChange({ column: value.column, direction: ascending ? 'desc' : 'asc' })}
         aria-label={`Order: ${directionLabel}. Change the order`}
         data-testid="file-sort-direction"

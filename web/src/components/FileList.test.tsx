@@ -242,4 +242,23 @@ describe('FileList', () => {
       expect(screen.getByTestId('file-item-serverconfig.json')).not.toHaveClass('font-medium');
     });
   });
+
+  it('marks a file with unsaved changes, and only that file', () => {
+    render(
+      <FileList
+        items={[
+          { name: 'x.json', type: 'file', hasDraft: true },
+          { name: 'y.json', type: 'file', hasDraft: false },
+        ]}
+        selectedFile={null}
+        onSelectFile={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('file-draft-x.json')).toBeInTheDocument();
+    expect(screen.queryByTestId('file-draft-y.json')).not.toBeInTheDocument();
+    expect(screen.getByTestId('file-item-x.json')).toHaveAccessibleName(
+      'x.json file, unsaved changes, press Enter to view'
+    );
+  });
 });

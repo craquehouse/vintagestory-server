@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { FileViewer } from './FileViewer';
+import * as highlighter from '@/lib/json-highlighter';
 import '@testing-library/jest-dom';
 
 vi.mock('@/components/code-view/LazyCodeView', () => import('@/test/mocks/lazy-code-view'));
@@ -14,6 +15,20 @@ describe('FileViewer', () => {
     Password: '',
     Advertising: false,
   };
+
+  it('highlights again only when the content changes', () => {
+    const highlight = vi.spyOn(highlighter, 'highlightJson');
+    const { rerender } = render(<FileViewer filename="a.json" content={mockContent} />);
+    expect(highlight).toHaveBeenCalledTimes(1);
+
+    rerender(<FileViewer filename="a.json" content={mockContent} wordWrap />);
+    expect(highlight).toHaveBeenCalledTimes(1);
+
+    rerender(<FileViewer filename="a.json" content={{ Port: 1 }} wordWrap />);
+    expect(highlight).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('file-viewer-content')).toHaveTextContent('"Port": 1');
+    highlight.mockRestore();
+  });
 
   describe('loading state', () => {
     it('shows loading skeletons when isLoading is true', () => {
@@ -329,6 +344,21 @@ describe('FileViewer', () => {
       await user.click(screen.getByTestId('file-viewer-wrap-toggle'));
 
       expect(handleChange).toHaveBeenCalledWith(false);
+    });
+
+    it.each([true, false])('toggle button has a name and its state (%s)', (wordWrap) => {
+      render(
+        <FileViewer
+          filename="serverconfig.json"
+          content={mockContent}
+          wordWrap={wordWrap}
+          onWordWrapChange={vi.fn()}
+        />
+      );
+
+      const toggle = screen.getByRole('button', { name: 'Word wrap' });
+      expect(toggle).toHaveAttribute('aria-pressed', String(wordWrap));
+      expect(toggle).toHaveClass('max-lg:h-11', 'max-lg:w-11');
     });
 
     it('toggle button shows active state when wordWrap is true', () => {

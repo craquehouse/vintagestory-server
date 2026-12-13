@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { UptimeCard } from './UptimeCard';
 
@@ -188,59 +188,40 @@ describe('UptimeCard', () => {
     });
   });
 
-  describe('getUptimeDescription utility function', () => {
-    // Note: getUptimeDescription is not exported, so we test it indirectly through the component
-
-    it('shows "Just started" for < 60 seconds', () => {
-      render(<UptimeCard uptimeSeconds={30} isRunning={true} />);
-      expect(screen.getByTestId('uptime-card-subtitle')).toHaveTextContent('Just started');
+  describe('started-at subtitle', () => {
+    // Local time, so the expected text does not depend on the time zone
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 5, 15, 14, 30));
     });
 
-    it('shows "Running for minutes" for < 3600 seconds', () => {
-      render(<UptimeCard uptimeSeconds={1800} isRunning={true} />);
-      expect(screen.getByTestId('uptime-card-subtitle')).toHaveTextContent('Running for minutes');
+    afterEach(() => {
+      vi.useRealTimers();
     });
 
-    it('shows "Running for hours" for < 86400 seconds', () => {
-      render(<UptimeCard uptimeSeconds={43200} isRunning={true} />);
-      expect(screen.getByTestId('uptime-card-subtitle')).toHaveTextContent('Running for hours');
+    function subtitleFor(uptimeSeconds: number) {
+      render(<UptimeCard uptimeSeconds={uptimeSeconds} isRunning={true} />);
+      return screen.getByTestId('uptime-card-subtitle').textContent;
+    }
+
+    it.each([0, 30, 59])('shows "Just started" at %i seconds', (seconds) => {
+      expect(subtitleFor(seconds)).toBe('Just started');
     });
 
-    it('shows "Running for days" for >= 86400 seconds', () => {
-      render(<UptimeCard uptimeSeconds={172800} isRunning={true} />);
-      expect(screen.getByTestId('uptime-card-subtitle')).toHaveTextContent('Running for days');
+    it('shows only the time when the server started today', () => {
+      expect(subtitleFor(2 * 3600)).toMatch(/^Started at 12:30/);
     });
 
-    describe('boundary conditions', () => {
-      it('shows "Just started" at 59 seconds', () => {
-        render(<UptimeCard uptimeSeconds={59} isRunning={true} />);
-        expect(screen.getByTestId('uptime-card-subtitle')).toHaveTextContent('Just started');
-      });
+    it('adds the date when the server started on an earlier day', () => {
+      expect(subtitleFor(24 * 3600)).toMatch(/^Started (Jun 14|14 Jun), /);
+    });
 
-      it('shows "Running for minutes" at 60 seconds', () => {
-        render(<UptimeCard uptimeSeconds={60} isRunning={true} />);
-        expect(screen.getByTestId('uptime-card-subtitle')).toHaveTextContent('Running for minutes');
-      });
+    it('adds the year when the server started in an earlier year', () => {
+      expect(subtitleFor(365 * 24 * 3600)).toContain('2025');
+    });
 
-      it('shows "Running for minutes" at 3599 seconds', () => {
-        render(<UptimeCard uptimeSeconds={3599} isRunning={true} />);
-        expect(screen.getByTestId('uptime-card-subtitle')).toHaveTextContent('Running for minutes');
-      });
-
-      it('shows "Running for hours" at 3600 seconds', () => {
-        render(<UptimeCard uptimeSeconds={3600} isRunning={true} />);
-        expect(screen.getByTestId('uptime-card-subtitle')).toHaveTextContent('Running for hours');
-      });
-
-      it('shows "Running for hours" at 86399 seconds', () => {
-        render(<UptimeCard uptimeSeconds={86399} isRunning={true} />);
-        expect(screen.getByTestId('uptime-card-subtitle')).toHaveTextContent('Running for hours');
-      });
-
-      it('shows "Running for days" at 86400 seconds', () => {
-        render(<UptimeCard uptimeSeconds={86400} isRunning={true} />);
-        expect(screen.getByTestId('uptime-card-subtitle')).toHaveTextContent('Running for days');
-      });
+    it('does not show an invalid date for an uptime too large for one', () => {
+      expect(subtitleFor(1e300)).toBe('Running');
     });
   });
 
@@ -250,15 +231,14 @@ describe('UptimeCard', () => {
         render(<UptimeCard uptimeSeconds={null} isRunning={false} isLoading={true} />);
 
         expect(screen.getByTestId('uptime-card')).toBeInTheDocument();
-        expect(screen.getByTestId('uptime-card-title')).toHaveTextContent('Uptime');
-        expect(screen.getByTestId('uptime-card-value')).toHaveTextContent('Loading...');
-        expect(screen.queryByTestId('uptime-card-subtitle')).not.toBeInTheDocument();
+        expect(screen.getByTestId('uptime-card')).toHaveAttribute('aria-busy', 'true');
+        expect(screen.queryByTestId('uptime-card-value')).not.toBeInTheDocument();
       });
 
       it('prioritizes loading state over other states', () => {
         render(<UptimeCard uptimeSeconds={3600} isRunning={true} isLoading={true} />);
 
-        expect(screen.getByTestId('uptime-card-value')).toHaveTextContent('Loading...');
+        expect(screen.getByTestId('uptime-card')).toHaveAttribute('aria-busy', 'true');
       });
     });
 
@@ -300,7 +280,7 @@ describe('UptimeCard', () => {
         render(<UptimeCard uptimeSeconds={7200} isRunning={true} />);
 
         expect(screen.getByTestId('uptime-card-value')).toHaveTextContent('2h');
-        expect(screen.getByTestId('uptime-card-subtitle')).toHaveTextContent('Running for hours');
+        expect(screen.getByTestId('uptime-card-subtitle')).toHaveTextContent(/^Started /);
       });
 
       it('handles zero uptime when server is running', () => {
@@ -319,13 +299,6 @@ describe('UptimeCard', () => {
     });
 
     it('has consistent title in all states', () => {
-      // Loading
-      const { unmount: unmount1 } = render(
-        <UptimeCard uptimeSeconds={null} isRunning={false} isLoading={true} />
-      );
-      expect(screen.getByTestId('uptime-card-title')).toHaveTextContent('Uptime');
-      unmount1();
-
       // Stopped
       const { unmount: unmount2 } = render(<UptimeCard uptimeSeconds={null} isRunning={false} />);
       expect(screen.getByTestId('uptime-card-title')).toHaveTextContent('Uptime');

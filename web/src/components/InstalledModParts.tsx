@@ -153,16 +153,27 @@ interface ModEnableToggleProps {
   mod: ModInfo;
   isToggling: boolean;
   onToggle: () => void;
+  /** False for a key that may not change mods: the switch only shows the state */
+  canChange: boolean;
+  /** The element saying why the switch cannot be used */
+  readOnlyNoteId?: string;
 }
 
 /** Enable/disable switch with a spinner while the change is running. */
-export function ModEnableToggle({ mod, isToggling, onToggle }: ModEnableToggleProps) {
+export function ModEnableToggle({
+  mod,
+  isToggling,
+  onToggle,
+  canChange,
+  readOnlyNoteId,
+}: ModEnableToggleProps) {
   return (
     <div className="flex items-center gap-2">
       <Switch
         checked={mod.enabled}
         onCheckedChange={onToggle}
-        disabled={isToggling}
+        disabled={isToggling || !canChange}
+        aria-describedby={readOnlyNoteId}
         data-testid={`mod-toggle-${mod.slug}`}
         aria-label={`${mod.enabled ? 'Disable' : 'Enable'} ${mod.name || mod.slug}`}
       />

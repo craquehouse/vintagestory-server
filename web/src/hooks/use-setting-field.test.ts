@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
-import { useSettingField, validators, coerceSettingValue } from './use-setting-field';
+import { useSettingField, validators, parseNumberText } from './use-setting-field';
 import * as durationUtils from '@/lib/duration-utils';
 
 describe('useSettingField', () => {
@@ -263,7 +263,17 @@ describe('useSettingField', () => {
       rerender({ initialValue: 7 });
 
       expect(result.current.error).toBe('Refused');
-      expect(result.current.value).toBe(7);
+      expect(result.current.value).toBe(5);
+      expect(result.current.isDirty).toBe(true);
+
+      // Leaving the field again tries again, rather than dropping the typed value
+      await act(async () => {
+        result.current.onBlur();
+      });
+      expect(onSave).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        rejectSave(new Error('Refused'));
+      });
 
       // A later change of the saved value clears it
       rerender({ initialValue: 9 });
@@ -295,6 +305,67 @@ describe('useSettingField', () => {
       rerender({ initialValue: 8 });
 
       expect(result.current.error).toBeNull();
+    });
+
+    it('puts a switch back when its failed save rolls back', async () => {
+      let rejectSave: (err: Error) => void = () => {};
+      const onSave = vi.fn().mockImplementation(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            rejectSave = reject;
+          })
+      );
+      const { result, rerender } = renderHook(
+        ({ initialValue }: { initialValue: boolean }) =>
+          useSettingField({
+            initialValue,
+            settingKey: 'AllowPvP',
+            settingType: 'bool',
+            onSave,
+            revertOnError: true,
+          }),
+        { initialProps: { initialValue: false } }
+      );
+
+      act(() => {
+        result.current.setValue(true);
+        void result.current.save(true);
+      });
+      rerender({ initialValue: true });
+      await act(async () => {
+        rejectSave(new Error('Refused'));
+      });
+      rerender({ initialValue: false });
+
+      expect(result.current.value).toBe(false);
+      expect(result.current.error).toBe('Refused');
+    });
+
+    it('does not let a background update replace text being typed', async () => {
+      const onSave = vi.fn().mockResolvedValue({});
+      const { result, rerender } = renderHook(
+        ({ initialValue }: { initialValue: string }) =>
+          useSettingField<string>({
+            initialValue,
+            settingKey: 'ServerName',
+            settingType: 'string',
+            onSave,
+          }),
+        { initialProps: { initialValue: 'Old' } }
+      );
+
+      act(() => result.current.setValue('Typ'));
+      rerender({ initialValue: 'Changed elsewhere' });
+      expect(result.current.value).toBe('Typ');
+
+      await act(async () => {
+        result.current.onBlur();
+      });
+      expect(onSave).toHaveBeenCalledWith({ key: 'ServerName', value: 'Typ' });
+
+      // Saved: a later change is followed again
+      rerender({ initialValue: 'Later' });
+      expect(result.current.value).toBe('Later');
     });
 
     it('does not save when disabled', async () => {
@@ -885,38 +956,27 @@ describe('validators', () => {
   });
 });
 
-describe('coerceSettingValue', () => {
-  it('coerces string to int', () => {
-    expect(coerceSettingValue('42', 'int')).toBe(42);
+describe('parseNumberText', () => {
+  it('parses numbers', () => {
+    expect(parseNumberText('42', 'int')).toEqual({ value: 42, error: null });
+    expect(parseNumberText('3.14', 'float')).toEqual({ value: 3.14, error: null });
+    expect(parseNumberText('0', 'int')).toEqual({ value: 0, error: null });
   });
 
-  it('returns 0 for invalid int', () => {
-    expect(coerceSettingValue('abc', 'int')).toBe(0);
+  it('refuses empty and half-typed text instead of reading it as 0', () => {
+    for (const text of ['', ' ', '-', 'abc', '12abc']) {
+      expect(parseNumberText(text, 'int')).toEqual({ value: null, error: 'Enter a number' });
+      expect(parseNumberText(text, 'float')).toEqual({ value: null, error: 'Enter a number' });
+    }
   });
 
-  it('coerces string to float', () => {
-    expect(coerceSettingValue('3.14', 'float')).toBe(3.14);
+  it('refuses a fraction for an int', () => {
+    expect(parseNumberText('1.5', 'int')).toEqual({ value: null, error: 'Enter a whole number' });
   });
 
-  it('returns 0 for invalid float', () => {
-    expect(coerceSettingValue('abc', 'float')).toBe(0);
-  });
-
-  it('coerces "true" to boolean true', () => {
-    expect(coerceSettingValue('true', 'bool')).toBe(true);
-  });
-
-  it('coerces "1" to boolean true', () => {
-    expect(coerceSettingValue('1', 'bool')).toBe(true);
-  });
-
-  it('coerces other strings to boolean false', () => {
-    expect(coerceSettingValue('false', 'bool')).toBe(false);
-    expect(coerceSettingValue('0', 'bool')).toBe(false);
-    expect(coerceSettingValue('anything', 'bool')).toBe(false);
-  });
-
-  it('returns string as-is for string type', () => {
-    expect(coerceSettingValue('hello', 'string')).toBe('hello');
+  it('leaves other types and numbers as they are', () => {
+    expect(parseNumberText('', 'string')).toEqual({ value: '', error: null });
+    expect(parseNumberText(7, 'int')).toEqual({ value: 7, error: null });
+    expect(parseNumberText(false, 'bool')).toEqual({ value: false, error: null });
   });
 });

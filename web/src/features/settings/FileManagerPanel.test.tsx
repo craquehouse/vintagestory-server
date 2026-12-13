@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router';
 import { type ReactNode } from 'react';
 import { queryKeys } from '@/api/query-keys';
 import { FileManagerPanel } from './FileManagerPanel';
@@ -20,7 +21,11 @@ function createTestQueryClient() {
 // Wrapper component for rendering with QueryClientProvider
 function createWrapper(queryClient: QueryClient) {
   return function Wrapper({ children }: { children: ReactNode }) {
-    return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+    return (
+      <MemoryRouter>
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      </MemoryRouter>
+    );
   };
 }
 
@@ -2091,5 +2096,30 @@ describe('FileManagerPanel', () => {
       await waitFor(() => expect(screen.getByTestId('file-viewer')).toBeInTheDocument());
       expect(screen.getAllByText('ModConfig/x.json')).toHaveLength(1);
     });
+  });
+
+  it('shows the list or the file on phones, and both from md', async () => {
+    globalThis.fetch = vi.fn().mockImplementation(async (url: string) => ({
+      ok: true,
+      json: () =>
+        Promise.resolve(
+          url.includes('/files/serverconfig.json') ? mockFileContentResponse : mockFilesResponse
+        ),
+    }));
+    render(<FileManagerPanel />, { wrapper: createWrapper(createTestQueryClient()) });
+
+    const list = screen.getByTestId('file-manager-list-pane');
+    const viewer = screen.getByTestId('file-manager-viewer-pane');
+    expect(list).toHaveClass('flex', 'w-full', 'md:flex', 'md:w-56');
+    expect(viewer).toHaveClass('hidden', 'md:flex');
+
+    fireEvent.click(await screen.findByTestId('file-item-serverconfig.json'));
+    expect(await screen.findByTestId('file-viewer')).toBeInTheDocument();
+    expect(list).toHaveClass('hidden', 'md:flex');
+    expect(viewer).not.toHaveClass('hidden');
+
+    fireEvent.click(screen.getByRole('button', { name: 'All files' }));
+    expect(list).not.toHaveClass('hidden');
+    expect(viewer).toHaveClass('hidden');
   });
 });

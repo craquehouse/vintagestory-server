@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode } from 'react';
 import { toast } from 'sonner';
+import { queryKeys } from '@/api/query-keys';
 import { ApiSettingsPanel } from './ApiSettingsPanel';
 import { forgetRememberedDurations } from '@/components/DurationSettingField';
 
@@ -2105,6 +2106,34 @@ describe('ApiSettingsPanel', () => {
 
       await waitFor(() => expect(screen.getByText(message)).toBeInTheDocument());
       expect(postCalls(mockFetch)).toHaveLength(0);
+    });
+  });
+
+  describe('a failed poll', () => {
+    it('keeps the form with its edits, and Retry clears the warning', async () => {
+      serveSettings(mockApiSettingsCamelCase.data.settings);
+      const working = globalThis.fetch;
+      const queryClient = createTestQueryClient();
+      render(<ApiSettingsPanel />, { wrapper: createWrapper(queryClient) });
+      const input = await screen.findByLabelText('Backups kept');
+      fireEvent.change(input, { target: { value: '7' } });
+
+      globalThis.fetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+      await act(() => queryClient.refetchQueries({ queryKey: queryKeys.config.api }));
+
+      expect(await screen.findByTestId('connection-lost-banner')).toHaveTextContent(
+        'Failed to fetch'
+      );
+      expect(screen.queryByTestId('api-settings-error')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Backups kept')).toBe(input);
+      expect(input).toHaveValue(7);
+
+      globalThis.fetch = working;
+      fireEvent.click(screen.getByTestId('connection-lost-retry'));
+      await waitFor(() =>
+        expect(screen.queryByTestId('connection-lost-banner')).not.toBeInTheDocument()
+      );
+      expect(input).toHaveValue(7);
     });
   });
 });

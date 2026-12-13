@@ -423,7 +423,9 @@ test.describe('API Settings tab for each role (Story 22.5)', () => {
       const role: { data: { role: string } } = await (await authMe).json();
       expect(role.data.role, 'the Monitor key').toBe('monitor');
 
-      await expect(page.getByTestId('ui-preferences-tab')).toHaveAttribute('aria-selected', 'true');
+      // One panel only, so no tab list
+      await expect(page.getByTestId('ui-preferences-panel')).toBeVisible();
+      await expect(page.getByRole('tablist')).toHaveCount(0);
       // Story 29.2: the file manager is the Config Files page, not a tab
       await expect(page.getByTestId('file-manager-tab')).toHaveCount(0);
       await expect(page.getByTestId('api-settings-tab')).toHaveCount(0);

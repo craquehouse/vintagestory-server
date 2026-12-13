@@ -9,7 +9,7 @@
  * Story 10.2: Mods Tab Restructure - AC2
  */
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { Loader2, RefreshCw, ArrowUpCircle, FolderSearch, Upload } from 'lucide-react';
@@ -27,6 +27,7 @@ import {
   type InstalledModsFilters,
 } from '@/lib/installed-mods-filters';
 import { useIsAdmin } from '@/api/hooks/use-auth-me';
+import { useDebounce } from '@/hooks/use-debounce';
 import { useServerStatus } from '@/hooks/use-server-status';
 import { useCheckModUpdates, useModUpdates, useMods, useRescanMods } from '@/hooks/use-mods';
 
@@ -37,6 +38,7 @@ import { useCheckModUpdates, useModUpdates, useMods, useRescanMods } from '@/hoo
  * - Enable/disable installed mods
  * - Remove installed mods
  * - Check for and apply updates (Story 14.3), or all compatible updates (Story 14.4)
+ * - Every change is Admin only: another key sees the list, its versions and its updates
  * - Rescan the mods folder and see files it does not use, Admin only (Story 24.6)
  * - Filter by name, compatibility and available update, kept in the URL (Story 24.7)
  * - Add a mod from a file or a link, Admin only (Story 28.4)
@@ -69,6 +71,55 @@ export function InstalledTab() {
     },
     [setSearchParams]
   );
+
+  // The search box keeps its own text; the URL, and with it the list, gets it once typing
+  // pauses. Like the Browse tab (Story 16.1), except that clearing applies at once.
+  const [queryInput, setQueryInput] = useState(filters.query);
+  // The text last sent to the URL, until the URL shows it
+  const [sentQuery, setSentQuery] = useState<string | null>(null);
+  const [syncedQuery, setSyncedQuery] = useState(filters.query);
+  if (filters.query !== syncedQuery) {
+    setSyncedQuery(filters.query);
+    setSentQuery(null);
+    // A change from outside (browser back/forward) is shown in the box; the echo of our own
+    // write is not, since more may have been typed meanwhile
+    if (filters.query.trim() !== sentQuery?.trim()) {
+      setQueryInput(filters.query);
+    }
+  }
+
+  const applyQuery = useCallback(
+    (query: string) => {
+      setSentQuery(query);
+      setFilters({ query }, true);
+    },
+    [setFilters]
+  );
+
+  const debouncedQuery = useDebounce(queryInput, 300);
+  // Write only when the debounced text itself changes, so Back is not undone by older text
+  const lastDebouncedRef = useRef(debouncedQuery);
+  useEffect(() => {
+    if (lastDebouncedRef.current === debouncedQuery) return;
+    lastDebouncedRef.current = debouncedQuery;
+    if (debouncedQuery.trim() === filters.query.trim()) return;
+    applyQuery(debouncedQuery);
+  }, [debouncedQuery, filters.query, applyQuery]);
+
+  const handleQueryChange = useCallback(
+    (query: string) => {
+      setQueryInput(query);
+      if (query === '') applyQuery('');
+    },
+    [applyQuery]
+  );
+
+  const handleClearFilters = useCallback(() => {
+    setQueryInput('');
+    setSentQuery('');
+    setFilters(EMPTY_FILTERS, false);
+  }, [setFilters]);
+
   const lastChecked = updatesData?.data?.checkedAt;
   const [updateAllOpen, setUpdateAllOpen] = useState(false);
   // Story 28.4: install a mod from a file or a link
@@ -119,21 +170,27 @@ export function InstalledTab() {
     });
   };
 
-  const handleToggled = (slug: string, enabled: boolean) => {
-    toast.success(`${slug} ${enabled ? 'enabled' : 'disabled'}`, {
-      description: isServerRunning
-        ? 'A server restart is required for changes to take effect.'
-        : undefined,
-    });
-  };
+  const handleToggled = useCallback(
+    (slug: string, enabled: boolean) => {
+      toast.success(`${slug} ${enabled ? 'enabled' : 'disabled'}`, {
+        description: isServerRunning
+          ? 'A server restart is required for changes to take effect.'
+          : undefined,
+      });
+    },
+    [isServerRunning]
+  );
 
-  const handleRemoved = (slug: string) => {
-    toast.success(`Removed ${slug}`, {
-      description: isServerRunning
-        ? 'A server restart may be required for changes to take effect.'
-        : undefined,
-    });
-  };
+  const handleRemoved = useCallback(
+    (slug: string) => {
+      toast.success(`Removed ${slug}`, {
+        description: isServerRunning
+          ? 'A server restart may be required for changes to take effect.'
+          : undefined,
+      });
+    },
+    [isServerRunning]
+  );
 
   return (
     <div className="space-y-4" data-testid="installed-tab-content">
@@ -147,7 +204,7 @@ export function InstalledTab() {
               ? `Last checked ${new Date(lastChecked).toLocaleString()}`
               : 'Not checked yet'}
           </span>
-          {compatibleCount > 0 && (
+          {isAdmin && compatibleCount > 0 && (
             <Button
               size="sm"
               className="max-lg:h-11"
@@ -158,21 +215,23 @@ export function InstalledTab() {
               Update all ({compatibleCount})
             </Button>
           )}
-          <Button
-            variant="outline"
-            size="sm"
-            className="max-lg:h-11"
-            onClick={handleCheck}
-            disabled={isChecking}
-            data-testid="mod-updates-check"
-          >
-            {isChecking ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <RefreshCw className="mr-2 h-4 w-4" />
-            )}
-            Check for updates
-          </Button>
+          {isAdmin && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="max-lg:h-11"
+              onClick={handleCheck}
+              disabled={isChecking}
+              data-testid="mod-updates-check"
+            >
+              {isChecking ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCw className="mr-2 h-4 w-4" />
+              )}
+              Check for updates
+            </Button>
+          )}
           {isAdmin && (
             <Button
               variant="outline"
@@ -208,8 +267,8 @@ export function InstalledTab() {
       <UnusedFilesNotice />
       {(installedCount > 0 || hasFilters(filters)) && (
         <InstalledModsFilterBar
-          value={filters}
-          onQueryChange={(query) => setFilters({ query }, true)}
+          value={{ ...filters, query: queryInput }}
+          onQueryChange={handleQueryChange}
           onCompatChange={(compat) => setFilters({ compat }, false)}
           onUpdatesChange={(updates) => setFilters({ updates }, false)}
         />
@@ -218,16 +277,18 @@ export function InstalledTab() {
         onToggled={handleToggled}
         onRemoved={handleRemoved}
         filters={filters}
-        onClearFilters={() => setFilters(EMPTY_FILTERS, false)}
+        onClearFilters={handleClearFilters}
         onAddMod={isAdmin ? () => setAddOpen(true) : undefined}
       />
       {isAdmin && <AddModDialog open={addOpen} onOpenChange={setAddOpen} />}
-      <UpdateAllDialog
-        open={updateAllOpen}
-        onOpenChange={setUpdateAllOpen}
-        updates={offeredUpdates}
-        gameVersion={updatesData?.data?.gameVersion ?? null}
-      />
+      {isAdmin && (
+        <UpdateAllDialog
+          open={updateAllOpen}
+          onOpenChange={setUpdateAllOpen}
+          updates={offeredUpdates}
+          gameVersion={updatesData?.data?.gameVersion ?? null}
+        />
+      )}
     </div>
   );
 }

@@ -7,16 +7,15 @@
  * Features:
  * - Shows version info and action type (install/upgrade/reinstall/downgrade)
  * - Displays version comparison (current → new) when server is installed
- * - Shows server-running warning when server is running
+ * - Asks to stop the server first, and cannot be confirmed, while the server is active
  * - Shows downgrade warning with confirmation checkbox
  * - Displays installation progress when installing
  */
 
 import { useState, useEffect, useRef } from 'react';
-import { AlertTriangle, Download, ArrowRight } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Download, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Progress } from '@/components/ui/progress';
 import {
   Dialog,
   DialogContent,
@@ -25,8 +24,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { InstallProgress } from '@/components/InstallProgress';
+import { ServerActiveNotice } from '@/components/ServerActiveNotice';
 import { useInstallServer, useInstallStatus } from '@/hooks/use-server-status';
-import type { VersionInfo, ServerState, InstallStatus } from '@/api/types';
+import type { VersionInfo, ServerState } from '@/api/types';
+import { isServerActive } from '@/lib/server-utils';
 import { compareVersionPrecedence } from '@/lib/version-compare';
 
 /**
@@ -76,6 +78,8 @@ export function getActionType(targetVersion: string, installedVersion: string | 
 function getActionDisplay(actionType: ActionType): {
   title: string;
   buttonText: string;
+  /** Start of the toast shown when the installation starts; the version follows */
+  startedText: string;
   buttonVariant: 'default' | 'outline' | 'destructive';
 } {
   switch (actionType) {
@@ -83,48 +87,31 @@ function getActionDisplay(actionType: ActionType): {
       return {
         title: 'Install Server Version',
         buttonText: 'Install',
+        startedText: 'Installing version',
         buttonVariant: 'default',
       };
     case 'upgrade':
       return {
         title: 'Upgrade Server Version',
         buttonText: 'Upgrade',
+        startedText: 'Upgrading to version',
         buttonVariant: 'default',
       };
     case 'reinstall':
       return {
         title: 'Reinstall Server Version',
         buttonText: 'Reinstall',
+        startedText: 'Reinstalling version',
         buttonVariant: 'outline',
       };
     case 'downgrade':
       return {
         title: 'Downgrade Server Version',
         buttonText: 'Downgrade',
+        startedText: 'Downgrading to version',
         buttonVariant: 'destructive',
       };
   }
-}
-
-/**
- * Installation progress display component.
- */
-function InstallProgress({ status }: { status: InstallStatus }) {
-  return (
-    <div
-      className="space-y-3"
-      role="status"
-      aria-label="Installation progress"
-      data-testid="install-progress"
-    >
-      <div className="flex items-center justify-between text-sm">
-        <span className="capitalize text-muted-foreground">{status.state.replace(/_/g, ' ')}</span>
-        <span className="font-medium">{status.progress}%</span>
-      </div>
-      <Progress value={status.progress} />
-      {status.message && <p className="text-xs text-muted-foreground">{status.message}</p>}
-    </div>
-  );
 }
 
 /**
@@ -158,18 +145,18 @@ export function InstallVersionDialog({
   const installStatus = installStatusResponse?.data;
 
   const actionType = getActionType(version.version, installedVersion);
-  const { title, buttonText, buttonVariant } = getActionDisplay(actionType);
+  const { title, buttonText, startedText, buttonVariant } = getActionDisplay(actionType);
 
-  const isServerRunning = serverState === 'running';
+  const isActive = isServerActive(serverState);
   const isDowngrade = actionType === 'downgrade';
 
   // Track previous server state to detect installation completion
   const prevServerStateRef = useRef<ServerState | undefined>(undefined);
 
-  // Auto-close dialog when installation completes (installing → installed)
+  // Auto-close dialog when the installation ends, also when it failed
   useEffect(() => {
     const prevState = prevServerStateRef.current;
-    if (prevState === 'installing' && serverState === 'installed' && open) {
+    if (prevState === 'installing' && serverState !== 'installing' && open) {
       onOpenChange(false);
     }
     prevServerStateRef.current = serverState;
@@ -178,9 +165,10 @@ export function InstallVersionDialog({
   // Button disabled if:
   // - Mutation is pending
   // - Installation is in progress
+  // - The server is active: the API refuses with 409 SERVER_RUNNING
   // - Downgrade not confirmed
   const isInstallDisabled =
-    installMutation.isPending || isInstalling || (isDowngrade && !downgradeConfirmed);
+    installMutation.isPending || isInstalling || isActive || (isDowngrade && !downgradeConfirmed);
 
   const handleInstall = () => {
     const needsForce = actionType !== 'install';
@@ -188,14 +176,9 @@ export function InstallVersionDialog({
       { version: version.version, force: needsForce },
       {
         onSuccess: () => {
-          toast.success(
-            actionType === 'install'
-              ? `Installing version ${version.version}`
-              : `Updating to version ${version.version}`,
-            {
-              description: 'Server installation started.',
-            }
-          );
+          toast.success(`${startedText} ${version.version}`, {
+            description: 'Server installation started.',
+          });
           // Don't close dialog immediately - show progress
           // Dialog will be closed when user dismisses or installation completes
           onSuccess?.();
@@ -230,7 +213,7 @@ export function InstallVersionDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {isInstalling && installStatus ? (
+        {isInstalling ? (
           <InstallProgress status={installStatus} />
         ) : (
           <>
@@ -276,18 +259,7 @@ export function InstallVersionDialog({
               </div>
             </div>
 
-            {/* Server Running Warning */}
-            {isServerRunning && (
-              <div
-                className="flex items-start gap-2 rounded-md bg-warning/10 border border-warning/20 p-3"
-                data-testid="server-running-warning"
-              >
-                <AlertTriangle className="h-5 w-5 text-warning flex-shrink-0 mt-0.5" />
-                <p className="text-sm text-warning">
-                  The server is currently running and will be stopped during installation.
-                </p>
-              </div>
-            )}
+            <ServerActiveNotice serverState={serverState} purpose="change the version" />
 
             {/* Downgrade Warning */}
             {isDowngrade && (
@@ -301,7 +273,7 @@ export function InstallVersionDialog({
                     <p className="text-sm font-medium text-destructive">
                       Warning: Downgrading Server Version
                     </p>
-                    <p className="text-sm text-destructive/80">
+                    <p className="text-sm text-destructive">
                       Downgrading may cause world corruption or data loss. Make sure you have
                       backups before proceeding.
                     </p>
@@ -341,7 +313,11 @@ export function InstallVersionDialog({
               className="gap-2"
               data-testid="confirm-button"
             >
-              <Download className={`h-4 w-4 ${installMutation.isPending ? 'animate-spin' : ''}`} />
+              {installMutation.isPending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Download className="h-4 w-4" />
+              )}
               {installMutation.isPending ? 'Starting...' : buttonText}
             </Button>
           )}

@@ -11,19 +11,22 @@ vi.mock('sonner', () => ({
 import { toast } from 'sonner';
 import { PendingRestartBanner } from './PendingRestartBanner';
 import { handleApiError } from '@/api/error-handler';
+import { seedRole } from '../../tests/role';
 
 // Create a fresh QueryClient for each test
 function createTestQueryClient() {
-  return new QueryClient({
-    defaultOptions: {
-      queries: {
-        retry: false,
+  return seedRole(
+    new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: false,
+        },
+        mutations: {
+          retry: false,
+        },
       },
-      mutations: {
-        retry: false,
-      },
-    },
-  });
+    })
+  );
 }
 
 // Wrapper component for rendering with QueryClientProvider
@@ -330,6 +333,21 @@ describe('PendingRestartBanner', () => {
       });
     });
 
+    it('is a status region with a 44px button on phones', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve(mockModsWithPendingRestart),
+      });
+
+      const queryClient = createTestQueryClient();
+      render(<PendingRestartBanner className="h-full" />, { wrapper: createWrapper(queryClient) });
+
+      const banner = await screen.findByRole('status');
+      expect(banner).toHaveTextContent('Restart required');
+      expect(banner).toHaveClass('h-full');
+      expect(screen.getByTestId('restart-button')).toHaveClass('h-11', 'md:h-6');
+    });
+
     it('button is keyboard accessible', async () => {
       globalThis.fetch = vi.fn().mockResolvedValue({
         ok: true,
@@ -483,12 +501,14 @@ describe('PendingRestartBanner', () => {
         });
       });
       // Built like the app's query client: its default mutation onError shows a toast
-      const queryClient = new QueryClient({
-        defaultOptions: {
-          queries: { retry: false },
-          mutations: { retry: false, onError: (error) => handleApiError(error) },
-        },
-      });
+      const queryClient = seedRole(
+        new QueryClient({
+          defaultOptions: {
+            queries: { retry: false },
+            mutations: { retry: false, onError: (error) => handleApiError(error) },
+          },
+        })
+      );
       const onRestart = vi.fn();
       render(<PendingRestartBanner onRestart={onRestart} />, {
         wrapper: createWrapper(queryClient),

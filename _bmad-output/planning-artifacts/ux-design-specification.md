@@ -452,7 +452,7 @@ themes/
 |------|-----|-------|
 | Base | `#1e1e2e` | Primary background |
 | Surface | `#313244` | Cards, elevated surfaces |
-| Overlay | `#45475a` | Dropdowns, modals |
+| Overlay | `#313244` | Dropdowns, popovers |
 | Text | `#cdd6f4` | Primary text |
 | Subtext | `#a6adc8` | Secondary text, labels |
 
@@ -470,6 +470,20 @@ themes/
 
 **Light Mode (Catppuccin Latte):** Complementary values from Latte palette with same semantic mappings.
 
+Latte's accents are too pale to be text on light surfaces (green is 3.4:1 on white, yellow 2.7:1), and a 20% tint behind them lowers the ratio further. Fills, tints, borders and status dots keep the Latte colour; text and icons use a darker shade of the same hue:
+
+| Role | Latte colour (fills, borders) | Light text token | Lowest ratio on page, card, sidebar and their 20% tints |
+|------|-------------------------------|------------------|------|
+| Success | `#40a02b` | `--success-text` `#23651a` | 4.8:1 |
+| Warning | `#df8e1d` | `--warning-text` `#7d4a00` | 5.2:1 |
+| Error | `#d20f39` | `--destructive-text` `#a30c2c` | 4.7:1 |
+| Accent | `#8839ef` | `--primary-text` `#6a1fd0` | 4.8:1 |
+| Subtext | | `--muted-foreground` `#555870` | 5.7:1 |
+
+In dark mode the text tokens equal the Mocha colours, which already pass. In the web UI, Tailwind's `text-success`, `text-warning`, `text-destructive` and `text-primary` resolve to the text tokens, while `bg-*` and `border-*` use the palette colours. JSON highlighting, chart series and the light terminal's ANSI colours are darkened the same way.
+
+**Hover and selected surfaces** (`--accent`, `--sidebar-accent`) are neutral surface colours with normal text, not a palette accent. **Control outlines** (`--input`) are at least 3:1 on pages and cards; `--border` only separates content and is lighter.
+
 ### Server State Indicators
 
 | State | Color | Icon | Description |
@@ -483,8 +497,9 @@ themes/
 
 **Font Stack:**
 
-- UI: `-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`
-- Terminal/Code: `"JetBrains Mono", "Fira Code", Consolas, monospace`
+- UI: `-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif` (no `system-ui`: on Linux it can be a much wider font, and narrow layouts then overflow)
+- Code: `ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace`
+- Only fonts installed on the device: the Content Security Policy allows no font CDN, and the app ships no font files
 
 **Type Scale (Tailwind):**
 
@@ -524,7 +539,7 @@ themes/
 
 ### Accessibility Considerations
 
-- **Contrast:** Catppuccin palettes meet WCAG AA standards
+- **Contrast:** Text meets WCAG AA (4.5:1) in both themes. Mocha's colours pass as they are; raw Latte accents do not, so light mode uses the darker text tokens above. Unit tests check the token pairs
 - **Focus:** Visible focus rings via Radix UI primitives
 - **Keyboard:** Full navigation support from shadcn/ui components
 - **Icons:** Status indicators include icons + color (not color-only)
@@ -1266,7 +1281,8 @@ Industry standard for good UX and legal compliance. VintageStory Server Manager 
 
 - Text on backgrounds: Minimum 4.5:1 ratio
 - Large text (18px+): Minimum 3:1 ratio
-- Catppuccin palettes designed with contrast in mind
+- Control outlines and focus rings: Minimum 3:1 ratio
+- Light mode uses darkened Latte shades for semantic text (see Color System), because raw Latte accents fall below 4.5:1
 - Status colors include icons (not color-only)
 
 **Keyboard Navigation:**

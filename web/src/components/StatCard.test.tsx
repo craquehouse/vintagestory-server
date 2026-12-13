@@ -188,13 +188,13 @@ describe('StatCard', () => {
       expect(icon).toBeInTheDocument();
     });
 
-    it('has aria-live="polite" on value for live updates', () => {
+    it('does not announce every polled value', () => {
       render(
         <StatCard icon={MemoryStick} title="Memory Usage" value="128.5 MB" testId="memory-card" />
       );
 
       const value = screen.getByTestId('memory-card-value');
-      expect(value).toHaveAttribute('aria-live', 'polite');
+      expect(value).not.toHaveAttribute('aria-live');
     });
 
     it('title element has id for programmatic association', () => {
@@ -204,5 +204,14 @@ describe('StatCard', () => {
       expect(title).toBeInTheDocument();
       expect(title).toHaveTextContent('Server Status');
     });
+  });
+
+  it('uses tabular figures, so polled values do not shift sideways', () => {
+    render(
+      <StatCard icon={MemoryStick} title="Memory" value="1 MB" subtitle="of 2 MB" testId="t" />
+    );
+
+    expect(screen.getByTestId('t-value')).toHaveClass('tabular-nums');
+    expect(screen.getByTestId('t-subtitle')).toHaveClass('tabular-nums');
   });
 });

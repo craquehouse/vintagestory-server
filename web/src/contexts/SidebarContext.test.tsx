@@ -63,6 +63,15 @@ describe('SidebarContext', () => {
     expect(result.current.isCollapsed).toBe(true);
   });
 
+  it('keeps the context value between renders that change nothing', () => {
+    const { result, rerender } = renderHook(() => useSidebar(), { wrapper: Wrapper });
+    const first = result.current;
+
+    rerender();
+
+    expect(result.current).toBe(first);
+  });
+
   describe('the width rule (Story 21.8)', () => {
     it.each<[SidebarPreference, number, boolean]>([
       ['auto', 767, true],
@@ -95,14 +104,13 @@ describe('SidebarContext', () => {
       const { result } = renderHook(() => useSidebar(), { wrapper: Wrapper });
 
       expect(result.current.isCollapsed).toBe(true);
-      expect(storedSidebar()).toBe('auto');
+      expect(mockedSetCookie).not.toHaveBeenCalled();
     });
 
     it('follows a resize with auto and writes no new cookie value', () => {
       setViewportWidth(1440);
       const { result } = renderHook(() => useSidebar(), { wrapper: Wrapper });
       expect(result.current.isCollapsed).toBe(false);
-      const writes = mockedSetCookie.mock.calls.length;
 
       act(() => setViewportWidth(900));
       expect(result.current.isCollapsed).toBe(true);
@@ -110,8 +118,7 @@ describe('SidebarContext', () => {
       act(() => setViewportWidth(1440));
       expect(result.current.isCollapsed).toBe(false);
 
-      expect(mockedSetCookie.mock.calls.length).toBe(writes);
-      expect(storedSidebar()).toBe('auto');
+      expect(mockedSetCookie).not.toHaveBeenCalled();
     });
 
     // The table in the story's Dev Notes, "Decision: what an explicit choice is"

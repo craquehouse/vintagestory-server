@@ -90,7 +90,10 @@ export function UpdateAllDialog({
                 {summary.updated} updated, {summary.skipped} skipped, {summary.failed} failed
               </DialogDescription>
             </DialogHeader>
-            <ul className="space-y-2 text-sm" data-testid="update-all-results">
+            <ul
+              className="max-h-[50vh] space-y-2 overflow-y-auto text-sm"
+              data-testid="update-all-results"
+            >
               {summary.results.map((item) => (
                 <li key={item.slug} data-outcome={item.outcome}>
                   <span className="font-medium">{item.name || item.slug}</span>{' '}
@@ -126,7 +129,10 @@ export function UpdateAllDialog({
                 Mods update one at a time. A mod that fails does not stop the others.
               </DialogDescription>
             </DialogHeader>
-            <div className="space-y-4 text-sm">
+            <div
+              className="max-h-[50vh] space-y-4 overflow-y-auto text-sm"
+              data-testid="update-all-lists"
+            >
               <section>
                 <h3 className="font-medium">Will update</h3>
                 <ul className="mt-1 space-y-1" data-testid="update-all-planned">
@@ -174,8 +180,14 @@ export function UpdateAllDialog({
                 disabled={isPending || toUpdate.length === 0}
                 data-testid="update-all-confirm"
               >
-                {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Update {toUpdate.length} {toUpdate.length === 1 ? 'mod' : 'mods'}
+                {isPending ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                    Updating…
+                  </>
+                ) : (
+                  `Update ${toUpdate.length} ${toUpdate.length === 1 ? 'mod' : 'mods'}`
+                )}
               </Button>
             </DialogFooter>
           </>

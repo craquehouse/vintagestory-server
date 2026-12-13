@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isServerInstalled } from './server-utils';
+import { isServerActive, isServerInstalled } from './server-utils';
 import type { ServerState } from '@/api/types';
 
 describe('server-utils', () => {
@@ -11,6 +11,10 @@ describe('server-utils', () => {
 
       it('returns false for "installing" state', () => {
         expect(isServerInstalled('installing')).toBe(false);
+      });
+
+      it('returns false for "error" state (a fresh installation failed)', () => {
+        expect(isServerInstalled('error')).toBe(false);
       });
     });
 
@@ -29,10 +33,6 @@ describe('server-utils', () => {
 
       it('returns true for "stopping" state', () => {
         expect(isServerInstalled('stopping')).toBe(true);
-      });
-
-      it('returns true for "error" state', () => {
-        expect(isServerInstalled('error')).toBe(true);
       });
     });
 
@@ -53,14 +53,27 @@ describe('server-utils', () => {
           isInstalled: isServerInstalled(state),
         }));
 
-        // Should have exactly 2 false values (not_installed, installing)
+        // Should have exactly 3 false values (not_installed, installing, error)
         const falseCount = results.filter((r) => !r.isInstalled).length;
-        expect(falseCount).toBe(2);
+        expect(falseCount).toBe(3);
 
-        // Should have exactly 5 true values (all other states)
+        // Should have exactly 4 true values (all other states)
         const trueCount = results.filter((r) => r.isInstalled).length;
-        expect(trueCount).toBe(5);
+        expect(trueCount).toBe(4);
       });
     });
+  });
+
+  describe('isServerActive', () => {
+    it.each(['starting', 'running', 'stopping'] as const)('returns true for "%s"', (state) => {
+      expect(isServerActive(state)).toBe(true);
+    });
+
+    it.each(['not_installed', 'installing', 'installed', 'error', undefined] as const)(
+      'returns false for "%s"',
+      (state) => {
+        expect(isServerActive(state)).toBe(false);
+      }
+    );
   });
 });

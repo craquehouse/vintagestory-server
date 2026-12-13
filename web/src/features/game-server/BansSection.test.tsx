@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router';
 import type { ReactNode } from 'react';
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -48,7 +49,11 @@ function wrapper({ children }: { children: ReactNode }) {
       mutations: { retry: false, onError: (error) => handleApiError(error) },
     },
   });
-  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+  return (
+    <MemoryRouter>
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    </MemoryRouter>
+  );
 }
 
 describe('BansSection (Story 27.7)', () => {
@@ -250,5 +255,86 @@ describe('BansSection (Story 27.7)', () => {
   it('labels the end of a ban', () => {
     expect(banUntilLabel({ until: null })).toBe('Permanent');
     expect(banUntilLabel({ until: '2026-12-01T18:50:29+00:00' })).toMatch(/^Until /);
+  });
+
+  it('shows which player is being unbanned', async () => {
+    const user = userEvent.setup();
+    let answer: (value: unknown) => void = () => {};
+    change = () => new Promise((resolve) => (answer = resolve));
+    render(<BansSection canChange running />, { wrapper });
+
+    await user.click(await screen.findByRole('button', { name: 'Unban Griefer' }));
+    await user.click(
+      within(await screen.findByTestId('ban-unban-confirm')).getByRole('button', { name: 'Unban' })
+    );
+
+    const [first, second] = screen.getAllByTestId('ban-unban');
+    const [pending, other] = [first, second];
+    expect(pending).toHaveTextContent('Unbanning…');
+    expect(pending).toHaveAccessibleName('Unbanning Griefer…');
+    expect(pending.querySelector('.animate-spin')).toBeInTheDocument();
+    expect(other).toHaveTextContent(/^Unban$/);
+    expect(other).toBeDisabled();
+
+    answer(ok({ name: 'Griefer', changed: true, entry: null }));
+    await waitFor(() => expect(pending).toHaveTextContent(/^Unban$/));
+  });
+
+  it('counts the bans and filters them by player or reason', async () => {
+    const user = userEvent.setup();
+    render(<BansSection canChange={false} running />, { wrapper });
+
+    expect(await screen.findByTestId('bans-count')).toHaveTextContent('2 bans');
+    const filter = screen.getByLabelText('Filter bans by player or reason');
+    await user.type(filter, 'short');
+    expect(screen.getByTestId('ban-entry')).toHaveTextContent('Shortie');
+
+    await user.clear(filter);
+    await user.type(filter, 'the SPAWN');
+    expect(screen.getByTestId('ban-entry')).toHaveTextContent('Griefer');
+    expect(screen.getByTestId('bans-count')).toHaveTextContent('1 of 2 bans');
+  });
+
+  it('links to the server controls while the server is not running', async () => {
+    render(<BansSection canChange running={false} />, { wrapper });
+
+    expect(await screen.findByRole('link', { name: 'Go to the server controls' })).toHaveAttribute(
+      'href',
+      '/'
+    );
+  });
+
+  it('offers common lengths and shows when the ban ends', async () => {
+    const user = userEvent.setup();
+    render(<BansSection canChange running />, { wrapper });
+    await user.click(await screen.findByTestId('ban-open'));
+    await user.type(screen.getByTestId('ban-name'), 'Newcomer');
+    const preset = (name: string) =>
+      within(screen.getByRole('group', { name: 'Ban length' })).getByRole('button', { name });
+
+    expect(preset('Permanent')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('ban-ends')).toHaveTextContent('The ban does not end.');
+
+    await user.click(preset('7 days'));
+    expect(screen.getByTestId('ban-days')).toHaveValue('7');
+    expect(preset('7 days')).toHaveAttribute('aria-pressed', 'true');
+    expect(preset('Permanent')).toHaveAttribute('aria-pressed', 'false');
+    const end = new Date(Date.now() + 7 * 24 * 3600_000).toLocaleDateString();
+    expect(screen.getByTestId('ban-ends')).toHaveTextContent(`Ends ${end}`);
+    expect(screen.getByTestId('ban-confirm')).toHaveTextContent('Ban Newcomer for 7 days');
+
+    await user.click(preset('Permanent'));
+    expect(screen.getByTestId('ban-days')).toHaveValue('');
+    expect(screen.getByTestId('ban-confirm')).toHaveTextContent('Ban Newcomer permanently');
+  });
+
+  it('counts the characters left for the reason', async () => {
+    const user = userEvent.setup();
+    render(<BansSection canChange running />, { wrapper });
+    await user.click(await screen.findByTestId('ban-open'));
+
+    expect(screen.getByTestId('ban-reason-left')).toHaveTextContent('200 of 200 characters left');
+    await user.type(screen.getByTestId('ban-reason-input'), 'spam');
+    expect(screen.getByTestId('ban-reason-left')).toHaveTextContent('196 of 200 characters left');
   });
 });
