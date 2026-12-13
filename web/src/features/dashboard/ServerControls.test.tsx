@@ -6,6 +6,7 @@ import { type ReactNode } from 'react';
 import { ServerControls } from './ServerControls';
 import type { ServerState } from '@/api/types';
 import { toast } from 'sonner';
+import { seedRole } from '../../../tests/role';
 
 vi.mock('sonner', () => ({
   toast: {
@@ -16,16 +17,18 @@ vi.mock('sonner', () => ({
 
 // Create a fresh QueryClient for each test
 function createTestQueryClient() {
-  return new QueryClient({
-    defaultOptions: {
-      queries: {
-        retry: false,
+  return seedRole(
+    new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: false,
+        },
+        mutations: {
+          retry: false,
+        },
       },
-      mutations: {
-        retry: false,
-      },
-    },
-  });
+    })
+  );
 }
 
 // Wrapper component for rendering with providers

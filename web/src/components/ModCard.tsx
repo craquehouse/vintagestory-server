@@ -13,6 +13,7 @@
  * matched without case, with the same helper as the detail page.
  * Story 18.3: the card says whether the entry has a release tagged for the installed
  * game version (Epic 18 ADR-3); not a compatibility verdict.
+ * The Install button is for Admin keys only; every key sees what is installed.
  */
 
 import { useState, useEffect } from 'react';
@@ -21,6 +22,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { InstallConfirmDialog } from '@/components/InstallConfirmDialog';
+import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { useModDetail } from '@/hooks/use-mod-detail';
 import { formatNumber } from '@/lib/utils';
 import { SideBadge } from '@/components/SideBadge';
@@ -88,6 +90,7 @@ function GameVersionIndicator({
  * <ModCard mod={modBrowseItem} />
  */
 export function ModCard({ mod, onClick, installedMods, gameVersion }: ModCardProps) {
+  const { isAdmin } = useIsAdmin();
   const [isInstallDialogOpen, setIsInstallDialogOpen] = useState(false);
   const [shouldFetchDetails, setShouldFetchDetails] = useState(false);
 
@@ -241,7 +244,7 @@ export function ModCard({ mod, onClick, installedMods, gameVersion }: ModCardPro
           />
 
           {/* Install button or Installed indicator (Story 10.8) */}
-          {installedMods !== undefined && (
+          {installedMods !== undefined && (isInstalled || isAdmin) && (
             <div className="mt-auto pt-3 border-t">
               {isInstalled ? (
                 <div

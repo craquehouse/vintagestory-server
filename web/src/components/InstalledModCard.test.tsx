@@ -47,6 +47,7 @@ function renderCard(mod: ModTableRow) {
         gameVersion="1.22.7"
         isToggling={false}
         isUpdating={false}
+        canChange
         onToggle={vi.fn()}
         onUpdate={vi.fn()}
         onRemove={vi.fn()}

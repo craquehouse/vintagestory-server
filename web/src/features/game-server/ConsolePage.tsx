@@ -6,14 +6,18 @@
  * Displays the game server console in a full-height layout with:
  * - Page header with title, server controls (Start/Stop/Restart), and status badge
  * - Empty state when server is not installed
+ * - A note for a key that is not Admin: the API refuses it every console endpoint
  * - ConsolePanel with maximum vertical space for terminal output
  */
 
+import { Lock } from 'lucide-react';
 import { ServerStatusBadge } from '@/components/ServerStatusBadge';
 import { EmptyServerState } from '@/components/EmptyServerState';
+import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { useServerStatus } from '@/hooks/use-server-status';
 import { ConsolePanel } from '@/components/ConsolePanel';
 import { ServerControls } from '@/features/dashboard/ServerControls';
+import { adminOnlyNote } from '@/lib/admin-only-note';
 import { isServerInstalled } from '@/lib/server-utils';
 
 /**
@@ -24,6 +28,8 @@ import { isServerInstalled } from '@/lib/server-utils';
  */
 export function ConsolePage() {
   const { data: statusResponse, isLoading, error } = useServerStatus();
+  const role = useIsAdmin();
+  const adminNote = adminOnlyNote(role, 'use the server console');
   const serverStatus = statusResponse?.data;
   const serverState = serverStatus?.state ?? 'not_installed';
 
@@ -72,8 +78,24 @@ export function ConsolePage() {
       </div>
 
       {/* Content area */}
-      {isInstalled ? (
-        <ConsolePanel className="flex-1 min-h-0" />
+      {adminNote ? (
+        <div
+          role="note"
+          className="flex flex-col items-center justify-center h-64 text-center"
+          data-testid="console-page-admin-only"
+        >
+          <Lock className="h-12 w-12 text-muted-foreground mb-4" aria-hidden="true" />
+          <p className="text-muted-foreground">{adminNote}</p>
+        </div>
+      ) : isInstalled ? (
+        // The panel connects and fetches as soon as it mounts, so the role comes first
+        role.isAdmin ? (
+          <ConsolePanel className="flex-1 min-h-0" />
+        ) : (
+          <p className="text-muted-foreground" data-testid="console-page-role-loading">
+            Loading console...
+          </p>
+        )
       ) : (
         <EmptyServerState
           isInstalling={isInstalling}

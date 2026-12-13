@@ -33,6 +33,8 @@ export const BAN_DAYS_MAX = 3650;
 
 interface BansSectionProps {
   canChange: boolean;
+  /** Why nothing can be changed here; null for an Admin key and while the role loads */
+  readOnlyNote?: string | null;
   running: boolean;
 }
 
@@ -42,7 +44,7 @@ export function banUntilLabel(ban: Pick<BanEntry, 'until'>): string {
   return `Until ${new Date(ban.until).toLocaleString()}`;
 }
 
-export function BansSection({ canChange, running }: BansSectionProps) {
+export function BansSection({ canChange, readOnlyNote, running }: BansSectionProps) {
   const bans = useBans();
   const known = useKnownPlayers();
   const unban = useUnbanPlayer();
@@ -70,6 +72,11 @@ export function BansSection({ canChange, running }: BansSectionProps) {
 
   return (
     <SettingGroup title="Bans" description="Players who may not join, whatever the whitelist says">
+      {readOnlyNote && (
+        <p role="note" className="text-sm text-muted-foreground" data-testid="bans-read-only">
+          {readOnlyNote}
+        </p>
+      )}
       {canChange && (
         <div className="space-y-2">
           <Button

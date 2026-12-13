@@ -60,19 +60,22 @@ import { PreferencesProvider } from '@/contexts/PreferencesContext';
 import { toast } from 'sonner';
 import { queryKeys } from '@/api/query-keys';
 import { setViewportWidth } from '../../../tests/viewport';
+import { seedRole } from '../../../tests/role';
 
 // Create a fresh QueryClient for each test
 function createTestQueryClient() {
-  return new QueryClient({
-    defaultOptions: {
-      queries: {
-        retry: false,
+  return seedRole(
+    new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: false,
+        },
+        mutations: {
+          retry: false,
+        },
       },
-      mutations: {
-        retry: false,
-      },
-    },
-  });
+    })
+  );
 }
 
 // Wrapper component for rendering with QueryClientProvider and PreferencesProvider
@@ -862,7 +865,7 @@ describe('InstalledTab', () => {
       globalThis.fetch = rescanFetch(() => Promise.reject(new Error('not called')));
       renderAs('monitor');
 
-      await screen.findByTestId('mod-updates-check');
+      await screen.findByTestId('mod-table-empty');
       expect(screen.queryByTestId('mods-rescan')).not.toBeInTheDocument();
     });
 
@@ -889,7 +892,7 @@ describe('InstalledTab', () => {
       globalThis.fetch = rescanFetch(() => Promise.reject(new Error('not called')));
       renderAs('monitor');
 
-      await screen.findByTestId('mod-updates-check');
+      await screen.findByTestId('mod-table-empty');
       expect(screen.queryByTestId('mods-add-from-file-or-link')).not.toBeInTheDocument();
     });
   });

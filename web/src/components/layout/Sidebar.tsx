@@ -19,6 +19,7 @@ import { Separator } from '@/components/ui/separator';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useSidebar } from '@/contexts/SidebarContext';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { useServerStatus } from '@/hooks/use-server-status';
 import { useModUpdates } from '@/hooks/use-mods';
 import { NewTabLink } from '@/components/NewTabLink';
@@ -58,6 +59,10 @@ export function Sidebar({ className, inSheet = false }: SidebarProps) {
   const { data: updatesResponse } = useModUpdates();
   const updateCount = updatesResponse?.data?.updateCount ?? 0;
 
+  // The console is Admin-only in the API; the link stays while the role is loading
+  const { isAdmin, isKnown } = useIsAdmin();
+  const showConsole = isAdmin || !isKnown;
+
   // Derive dynamic label for Version/Installation based on server state
   const serverState = statusResponse?.data?.state;
   const versionLabel = serverState === 'not_installed' ? 'Installation' : 'Version';
@@ -77,7 +82,7 @@ export function Sidebar({ className, inSheet = false }: SidebarProps) {
     },
     // Story 27.6: the whitelist and its mode (Epic 27 ADR-9 decision 1)
     { to: '/game-server/players', icon: Users, label: 'Players' },
-    { to: '/game-server/console', icon: Terminal, label: 'Console' },
+    ...(showConsole ? [{ to: '/game-server/console', icon: Terminal, label: 'Console' }] : []),
   ];
 
   // Render a standard nav item (non-expandable)

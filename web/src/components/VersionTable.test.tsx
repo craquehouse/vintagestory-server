@@ -169,11 +169,15 @@ describe('VersionTable', () => {
     expect(handleSelect).toHaveBeenCalledWith('1.20.0');
   });
 
-  it('disables Select button when no handler provided', () => {
-    render(<VersionTable versions={mockVersions} />);
+  it('has no Actions column when no handler is provided (a read-only table)', () => {
+    const { rerender } = render(<VersionTable versions={mockVersions} />);
 
-    const selectButton = screen.getByTestId('version-table-select-1.20.0');
-    expect(selectButton).toBeDisabled();
+    expect(screen.getByTestId('version-table-version-1.20.0')).toBeInTheDocument();
+    expect(screen.queryByTestId('version-table-select-1.20.0')).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Actions' })).not.toBeInTheDocument();
+
+    rerender(<VersionTable versions={[]} isLoading />);
+    expect(screen.queryByRole('columnheader', { name: 'Actions' })).not.toBeInTheDocument();
   });
 
   describe('sorting', () => {
@@ -474,7 +478,7 @@ describe('VersionTable', () => {
       }
 
       it('marks Version descending by default, Channel and Size none, the rest nothing', () => {
-        render(<VersionTable versions={mockVersions} />);
+        render(<VersionTable versions={mockVersions} onVersionSelect={vi.fn()} />);
 
         expect(header('Version')).toHaveAttribute('aria-sort', 'descending');
         expect(header('Channel')).toHaveAttribute('aria-sort', 'none');
@@ -602,7 +606,9 @@ describe('VersionTable', () => {
     });
 
     it('hides the Channel and Status columns below sm, and not Version or Actions', () => {
-      render(<VersionTable versions={mockVersions} installedVersion="1.20.0" />);
+      render(
+        <VersionTable versions={mockVersions} installedVersion="1.20.0" onVersionSelect={vi.fn()} />
+      );
 
       for (const id of ['channel', 'status']) {
         expect(screen.getByTestId(`version-table-header-${id}`)).toHaveClass(
@@ -630,7 +636,7 @@ describe('VersionTable', () => {
     });
 
     it('hides the same two columns in the loading skeleton', () => {
-      render(<VersionTable versions={[]} isLoading />);
+      render(<VersionTable versions={[]} isLoading onVersionSelect={vi.fn()} />);
 
       const headers = within(screen.getByTestId('version-table-loading')).getAllByRole(
         'columnheader'

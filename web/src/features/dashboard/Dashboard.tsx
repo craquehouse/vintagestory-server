@@ -14,6 +14,8 @@
  * Also displays time-series chart (Story 12.5):
  * - Memory usage over time with selectable time ranges
  *
+ * The metrics are Admin-only in the API: another key sees a note in place of the chart.
+ *
  * Layout (responsive breakpoints):
  * - Mobile (<sm): Single column, stacked (AC: 5)
  * - Tablet/small laptop (sm-lg): 2-column grid
@@ -27,8 +29,10 @@ import { DiskSpaceWarningBanner } from '@/components/DiskSpaceWarningBanner';
 import { ModUpdatesNotice } from '@/components/ModUpdatesNotice';
 import { EmptyServerState } from '@/components/EmptyServerState';
 import { StatCardErrorBoundary } from '@/components/StatCardErrorBoundary';
+import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { useServerStatus, useServerStateToasts } from '@/hooks/use-server-status';
 import { useMetricsHistory } from '@/hooks/use-metrics';
+import { adminOnlyNote } from '@/lib/admin-only-note';
 import { isServerInstalled } from '@/lib/server-utils';
 import { ServerStatusCard } from './ServerStatusCard';
 import { MemoryCard } from './MemoryCard';
@@ -49,6 +53,11 @@ import { TimeRangeSelector, DEFAULT_TIME_RANGE } from './TimeRangeSelector';
 export function Dashboard() {
   const { data: statusResponse, isLoading, error } = useServerStatus();
   const serverStatus = statusResponse?.data;
+  const state = serverStatus?.state ?? 'not_installed';
+  const isInstalled = isServerInstalled(state);
+
+  const role = useIsAdmin();
+  const metricsNote = adminOnlyNote(role, 'see the memory history');
 
   // Time range state for metrics chart (Story 12.5: AC 3)
   const [timeRange, setTimeRange] = useState(DEFAULT_TIME_RANGE);
@@ -56,7 +65,7 @@ export function Dashboard() {
     data: historyData,
     isLoading: isHistoryLoading,
     error: historyError,
-  } = useMetricsHistory(timeRange);
+  } = useMetricsHistory(timeRange, { enabled: role.isAdmin && isInstalled });
 
   // Show toasts when server state transitions complete
   useServerStateToasts(serverStatus?.state);
@@ -83,8 +92,6 @@ export function Dashboard() {
     );
   }
 
-  const state = serverStatus?.state ?? 'not_installed';
-  const isInstalled = isServerInstalled(state);
   const isInstalling = state === 'installing';
   const isRunning = state === 'running';
 
@@ -149,14 +156,22 @@ export function Dashboard() {
         <CardHeader className="pb-2">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <CardTitle className="text-lg">Memory Usage Over Time</CardTitle>
-            <TimeRangeSelector value={timeRange} onChange={setTimeRange} />
+            {!metricsNote && <TimeRangeSelector value={timeRange} onChange={setTimeRange} />}
           </div>
           {historyError && (
             <CardDescription className="text-destructive">Error loading chart data</CardDescription>
           )}
         </CardHeader>
         <CardContent>
-          {isHistoryLoading ? (
+          {metricsNote ? (
+            <p
+              role="note"
+              className="text-sm text-muted-foreground"
+              data-testid="metrics-chart-admin-only"
+            >
+              {metricsNote}
+            </p>
+          ) : !role.isAdmin || isHistoryLoading ? (
             <div
               className="flex h-[300px] items-center justify-center text-muted-foreground"
               data-testid="metrics-chart-loading"

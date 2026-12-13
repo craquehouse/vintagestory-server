@@ -11,6 +11,9 @@
  * - not_installed: Shows version browser with available versions
  * - installing: Shows ServerInstallCard with installation progress
  * - installed/running/etc: Shows current version with status + Available Versions list
+ *
+ * Installing, updating and removing the server is Admin-only: another key sees the versions
+ * with a note in place of the controls.
  */
 
 import { useState } from 'react';
@@ -24,8 +27,10 @@ import { VersionTable } from '@/components/VersionTable';
 import { InstallVersionDialog } from '@/components/InstallVersionDialog';
 import { UninstallConfirmDialog } from '@/components/UninstallConfirmDialog';
 import { QuickInstallButton } from '@/components/QuickInstallButton';
+import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { useServerStatus, useInstallStatus, useUninstallServer } from '@/hooks/use-server-status';
 import { useVersions } from '@/hooks/use-versions';
+import { adminOnlyNote } from '@/lib/admin-only-note';
 import { isServerInstalled } from '@/lib/server-utils';
 import { compareVersions } from '@/lib/version-compare';
 import type { ServerState, VersionInfo } from '@/api/types';
@@ -38,6 +43,9 @@ import type { ServerState, VersionInfo } from '@/api/types';
  */
 export function VersionPage() {
   const { data: statusResponse, isLoading, error } = useServerStatus();
+  const role = useIsAdmin();
+  const { isAdmin } = role;
+  const readOnlyNote = adminOnlyNote(role, 'install, update or remove the server');
   const serverStatus = statusResponse?.data;
   const serverState = serverStatus?.state ?? 'not_installed';
 
@@ -129,25 +137,38 @@ export function VersionPage() {
         {pageTitle}
       </h1>
 
+      {readOnlyNote && (
+        <p
+          role="note"
+          className="mb-4 text-sm text-muted-foreground"
+          data-testid="version-read-only-note"
+        >
+          {readOnlyNote}
+        </p>
+      )}
+
       {/* Installed state: Show current version info */}
       {isInstalled && (
         <InstalledVersionCard
           version={installedVersion ?? 'Unknown'}
           state={serverState}
           availableStableVersion={serverStatus?.availableStableVersion ?? null}
+          canRemove={isAdmin}
           onRemoveClick={() => setIsUninstallDialogOpen(true)}
           isRemovePending={uninstallMutation.isPending}
         />
       )}
 
       {/* Quick install/update button */}
-      <QuickInstallButton
-        versions={versions}
-        installedVersion={installedVersion}
-        isLoadingVersions={isLoadingVersions}
-        serverState={serverState}
-        className={isInstalled ? 'mt-6' : undefined}
-      />
+      {isAdmin && (
+        <QuickInstallButton
+          versions={versions}
+          installedVersion={installedVersion}
+          isLoadingVersions={isLoadingVersions}
+          serverState={serverState}
+          className={isInstalled ? 'mt-6' : undefined}
+        />
+      )}
 
       {/* Available Versions Section */}
       <div className={isInstalled ? 'mt-8' : undefined} data-testid="available-versions-section">
@@ -159,7 +180,7 @@ export function VersionPage() {
           versions={versions}
           isLoading={isLoadingVersions}
           installedVersion={installedVersion}
-          onVersionSelect={handleVersionClick}
+          onVersionSelect={isAdmin ? handleVersionClick : undefined}
         />
       </div>
 
@@ -190,6 +211,8 @@ interface InstalledVersionCardProps {
   version: string;
   state: ServerState;
   availableStableVersion: string | null;
+  /** Whether the key may remove the server (Admin); hides the button otherwise */
+  canRemove: boolean;
   /** Story 13.7: Callback when Remove Server button clicked */
   onRemoveClick: () => void;
   /** Story 13.7: Whether uninstall is in progress */
@@ -209,6 +232,7 @@ function InstalledVersionCard({
   version,
   state,
   availableStableVersion,
+  canRemove,
   onRemoveClick,
   isRemovePending = false,
 }: InstalledVersionCardProps) {
@@ -236,18 +260,20 @@ function InstalledVersionCard({
       </div>
 
       {/* Story 13.7: Remove Server Button */}
-      <div>
-        <Button
-          variant="destructive"
-          size="sm"
-          disabled={isTransitional || isRemovePending}
-          onClick={onRemoveClick}
-          data-testid="remove-server-button"
-        >
-          <Trash2 className="h-4 w-4 mr-2" />
-          Remove Server
-        </Button>
-      </div>
+      {canRemove && (
+        <div>
+          <Button
+            variant="destructive"
+            size="sm"
+            disabled={isTransitional || isRemovePending}
+            onClick={onRemoveClick}
+            data-testid="remove-server-button"
+          >
+            <Trash2 className="h-4 w-4 mr-2" />
+            Remove Server
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

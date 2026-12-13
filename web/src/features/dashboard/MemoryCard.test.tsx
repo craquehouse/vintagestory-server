@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryCard } from './MemoryCard';
 import type { ApiResponse } from '@/api/types';
@@ -6,7 +6,14 @@ import type { ApiResponse } from '@/api/types';
 // Mock the useCurrentMetrics hook
 const mockUseCurrentMetrics = vi.fn();
 vi.mock('@/hooks/use-metrics', () => ({
-  useCurrentMetrics: () => mockUseCurrentMetrics(),
+  useCurrentMetrics: (options: unknown) => mockUseCurrentMetrics(options),
+}));
+
+// Mock the key's role: Admin unless a test changes it
+const ADMIN = { isAdmin: true, isKnown: true, isError: false };
+const mockUseIsAdmin = vi.fn();
+vi.mock('@/api/hooks/use-auth-me', () => ({
+  useIsAdmin: () => mockUseIsAdmin(),
 }));
 
 // Mock the StatCard component
@@ -47,6 +54,49 @@ interface MetricsData {
 }
 
 describe('MemoryCard', () => {
+  beforeEach(() => {
+    mockUseIsAdmin.mockReturnValue(ADMIN);
+  });
+
+  // GET /metrics/current is Admin-only in the API
+  describe('key roles', () => {
+    const idle = { data: undefined, isLoading: false, error: null };
+
+    it('fetches the metrics with an Admin key', () => {
+      mockUseCurrentMetrics.mockReturnValue(idle);
+      render(<MemoryCard />);
+      expect(mockUseCurrentMetrics).toHaveBeenLastCalledWith({ enabled: true });
+    });
+
+    it('shows "Admin only" and fetches nothing with a Monitor key', () => {
+      mockUseIsAdmin.mockReturnValue({ isAdmin: false, isKnown: true, isError: false });
+      mockUseCurrentMetrics.mockReturnValue(idle);
+      render(<MemoryCard />);
+      expect(mockUseCurrentMetrics).toHaveBeenLastCalledWith({ enabled: false });
+      expect(screen.getByTestId('memory-card-value')).toHaveTextContent('Admin only');
+      expect(screen.getByTestId('memory-card-subtitle')).toHaveTextContent(
+        'Only an Admin key can see the memory usage.'
+      );
+    });
+
+    it('shows Loading, not the note, while the role loads', () => {
+      mockUseIsAdmin.mockReturnValue({ isAdmin: false, isKnown: false, isError: false });
+      mockUseCurrentMetrics.mockReturnValue(idle);
+      render(<MemoryCard />);
+      expect(screen.getByTestId('memory-card-value')).toHaveTextContent('Loading...');
+      expect(screen.queryByText(/Only an Admin key/)).not.toBeInTheDocument();
+    });
+
+    it('says the role could not be checked when it failed to load', () => {
+      mockUseIsAdmin.mockReturnValue({ isAdmin: false, isKnown: false, isError: true });
+      mockUseCurrentMetrics.mockReturnValue(idle);
+      render(<MemoryCard />);
+      expect(screen.getByTestId('memory-card-subtitle')).toHaveTextContent(
+        "Could not check this key's role"
+      );
+    });
+  });
+
   describe('loading state', () => {
     it('renders loading state when isLoading is true', () => {
       mockUseCurrentMetrics.mockReturnValue({

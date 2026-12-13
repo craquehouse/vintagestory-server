@@ -1,6 +1,7 @@
 import { Play, Square, RotateCcw, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { useStartServer, useStopServer, useRestartServer } from '@/hooks/use-server-status';
 import type { ServerState } from '@/api/types';
 
@@ -17,8 +18,12 @@ interface ServerControlsProps {
  * - Restart: Enabled when server is running
  *
  * All buttons disabled during transitional states (starting, stopping, installing).
+ *
+ * Admin only: nothing is rendered for another key. While the role is loading the buttons
+ * are disabled, so an Admin does not see them appear.
  */
 export function ServerControls({ serverState }: ServerControlsProps) {
+  const { isAdmin, isKnown } = useIsAdmin();
   const startMutation = useStartServer();
   const stopMutation = useStopServer();
   const restartMutation = useRestartServer();
@@ -26,15 +31,18 @@ export function ServerControls({ serverState }: ServerControlsProps) {
   const isTransitional =
     serverState === 'starting' || serverState === 'stopping' || serverState === 'installing';
 
-  const canStart = serverState === 'installed' && !startMutation.isPending && !isTransitional;
+  const canStart =
+    isAdmin && serverState === 'installed' && !startMutation.isPending && !isTransitional;
 
   const canStop =
+    isAdmin &&
     serverState === 'running' &&
     !stopMutation.isPending &&
     !restartMutation.isPending &&
     !isTransitional;
 
   const canRestart =
+    isAdmin &&
     serverState === 'running' &&
     !restartMutation.isPending &&
     !stopMutation.isPending &&
@@ -84,6 +92,10 @@ export function ServerControls({ serverState }: ServerControlsProps) {
       },
     });
   };
+
+  if (isKnown && !isAdmin) {
+    return null;
+  }
 
   return (
     <div className="flex items-center gap-2">
