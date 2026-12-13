@@ -79,6 +79,10 @@ export function TerminalView({
 
   // Fit terminal to container - memoized for use in effects
   const fit = useCallback(() => {
+    const container = containerRef.current;
+    if (!container || container.clientWidth <= 0 || container.clientHeight <= 0) {
+      return;
+    }
     if (fitAddonRef.current) {
       try {
         fitAddonRef.current.fit();
@@ -93,7 +97,9 @@ export function TerminalView({
     if (!containerRef.current || isInitializedRef.current) return;
 
     const terminal = new Terminal({
-      cursorBlink: true,
+      disableStdin: true,
+      cursorBlink: false,
+      cursorInactiveStyle: 'none',
       fontSize,
       fontFamily: 'JetBrains Mono, Menlo, Monaco, Consolas, monospace',
       convertEol: true,
@@ -127,19 +133,28 @@ export function TerminalView({
 
   // Handle resize with ResizeObserver
   useEffect(() => {
-    if (!containerRef.current) return;
-
     const container = containerRef.current;
+    if (!container) return;
+
+    let rafId: number | null = null;
 
     const resizeObserver = new ResizeObserver(() => {
-      // Use requestAnimationFrame to debounce and ensure DOM is ready
-      requestAnimationFrame(fit);
+      // Coalesce resize callbacks to one animation frame
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        fit();
+      });
     });
 
     resizeObserver.observe(container);
 
     return () => {
       resizeObserver.disconnect();
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
     };
   }, [fit]);
 

@@ -1,7 +1,8 @@
+import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useNavigate } from 'react-router';
 import { Home, Settings, Terminal, Package } from 'lucide-react';
 import { ExpandableNavItem, type SubNavItem } from './ExpandableNavItem';
 
@@ -184,6 +185,24 @@ describe('ExpandableNavItem', () => {
       expect(container.firstElementChild).toHaveClass('min-h-0', 'overflow-hidden');
     });
 
+    it('marks collapsed sub-items container as inert when closed and interactive when open', () => {
+      const { rerender } = render(
+        <MemoryRouter initialEntries={['/']}>
+          <ExpandableNavItem {...defaultProps} isExpanded={false} onExpandedChange={vi.fn()} />
+        </MemoryRouter>
+      );
+
+      expect(screen.getByTestId('sub-items-container')).toHaveAttribute('inert');
+
+      rerender(
+        <MemoryRouter initialEntries={['/']}>
+          <ExpandableNavItem {...defaultProps} isExpanded={true} onExpandedChange={vi.fn()} />
+        </MemoryRouter>
+      );
+
+      expect(screen.getByTestId('sub-items-container')).not.toHaveAttribute('inert');
+    });
+
     it('fits any number of sub-items when open', () => {
       // Story 27.6 added a fifth Game Server item; a fixed max-h-40 cut it off
       renderWithRouter({ isExpanded: true });
@@ -194,7 +213,42 @@ describe('ExpandableNavItem', () => {
     });
   });
 
-  describe('Auto-expand on route match', () => {
+  describe('Auto-expand on route match and manual collapse', () => {
+    function StatefulExpandableNav({
+      initialExpanded,
+      onExpandedChangeSpy,
+    }: {
+      initialExpanded: boolean;
+      onExpandedChangeSpy: (expanded: boolean) => void;
+    }) {
+      const [isExpanded, setIsExpanded] = useState(initialExpanded);
+      const navigate = useNavigate();
+
+      const handleExpandedChange = (expanded: boolean) => {
+        setIsExpanded(expanded);
+        onExpandedChangeSpy(expanded);
+      };
+
+      return (
+        <div>
+          <button type="button" onClick={() => navigate('/other')}>
+            Go Other
+          </button>
+          <button type="button" onClick={() => navigate('/parent/settings')}>
+            Go Parent Settings
+          </button>
+          <button type="button" onClick={() => navigate('/parent/mods')}>
+            Go Parent Mods
+          </button>
+          <ExpandableNavItem
+            {...defaultProps}
+            isExpanded={isExpanded}
+            onExpandedChange={handleExpandedChange}
+          />
+        </div>
+      );
+    }
+
     it('auto-expands when navigating to a matching route', async () => {
       const onExpandedChange = vi.fn();
       renderWithRouter({
@@ -229,6 +283,59 @@ describe('ExpandableNavItem', () => {
 
       expect(onExpandedChange).not.toHaveBeenCalled();
     });
+
+    it('stays collapsed when user manually collapses while on a matching route', async () => {
+      const user = userEvent.setup();
+      const onExpandedChangeSpy = vi.fn();
+      render(
+        <MemoryRouter initialEntries={['/parent/settings']}>
+          <StatefulExpandableNav initialExpanded={true} onExpandedChangeSpy={onExpandedChangeSpy} />
+        </MemoryRouter>
+      );
+
+      const toggle = screen.getByTestId('expandable-nav-toggle');
+      expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByTestId('sub-items-container')).not.toHaveAttribute('inert');
+
+      await user.click(toggle);
+
+      expect(onExpandedChangeSpy).toHaveBeenCalledTimes(1);
+      expect(onExpandedChangeSpy).toHaveBeenCalledWith(false);
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.getByTestId('sub-items-container')).toHaveAttribute('inert');
+
+      // Navigating between sub-routes inside the same prefix keeps it collapsed
+      await user.click(screen.getByRole('button', { name: 'Go Parent Mods' }));
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.getByTestId('sub-items-container')).toHaveAttribute('inert');
+    });
+
+    it('auto-expands when entering routePrefix from outside, then allows manual collapse', async () => {
+      const user = userEvent.setup();
+      const onExpandedChangeSpy = vi.fn();
+      render(
+        <MemoryRouter initialEntries={['/other']}>
+          <StatefulExpandableNav
+            initialExpanded={false}
+            onExpandedChangeSpy={onExpandedChangeSpy}
+          />
+        </MemoryRouter>
+      );
+
+      const toggle = screen.getByTestId('expandable-nav-toggle');
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+      await user.click(screen.getByRole('button', { name: 'Go Parent Settings' }));
+
+      await waitFor(() => {
+        expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      });
+      expect(onExpandedChangeSpy).toHaveBeenCalledWith(true);
+
+      await user.click(toggle);
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(onExpandedChangeSpy).toHaveBeenLastCalledWith(false);
+    });
   });
 
   describe('Active state highlighting', () => {
@@ -240,6 +347,28 @@ describe('ExpandableNavItem', () => {
 
       const toggle = screen.getByTestId('expandable-nav-toggle');
       expect(toggle).toHaveClass('bg-sidebar-accent/50');
+    });
+
+    it('highlights active sub-item link in expanded mode without stringifying className', () => {
+      renderWithRouter({
+        initialRoute: '/parent/settings',
+        isExpanded: true,
+      });
+
+      const settingsLink = screen.getByRole('link', { name: /settings/i });
+      const versionLink = screen.getByRole('link', { name: /version/i });
+
+      expect(settingsLink).toHaveAttribute('aria-current', 'page');
+      expect(settingsLink).toHaveClass(
+        'bg-sidebar-border/40',
+        'text-sidebar-foreground',
+        'font-medium'
+      );
+      expect(settingsLink.className).not.toContain('=>');
+
+      expect(versionLink).not.toHaveAttribute('aria-current');
+      expect(versionLink).not.toHaveClass('bg-sidebar-border/40');
+      expect(versionLink.className).not.toContain('=>');
     });
 
     it('does not highlight parent when no sub-item is active', () => {
@@ -254,17 +383,72 @@ describe('ExpandableNavItem', () => {
   });
 
   describe('Collapsed Sidebar Mode', () => {
-    it('renders only icon button when collapsed', () => {
+    it('renders only icon button with accessible name when collapsed', () => {
       renderWithRouter({ isCollapsed: true });
 
       // Should not show the expanded nav toggle
       expect(screen.queryByTestId('expandable-nav-toggle')).not.toBeInTheDocument();
-      // Should show collapsed nav trigger instead
-      expect(screen.getByTestId('collapsed-nav-trigger')).toBeInTheDocument();
+      // Should show collapsed nav trigger instead with accessible name and touch target
+      const trigger = screen.getByRole('button', { name: 'Parent Item' });
+      expect(trigger).toBe(screen.getByTestId('collapsed-nav-trigger'));
+      expect(trigger).toHaveClass('max-lg:size-11');
       // Should not show expanded mode sub-items container
       expect(screen.queryByTestId('sub-items-container')).not.toBeInTheDocument();
       // Should show collapsed mode sub-items container
       expect(screen.getByTestId('collapsed-sub-items-container')).toBeInTheDocument();
+    });
+
+    it('marks collapsed-mode sub-items container as inert when closed and interactive when open', () => {
+      const { rerender } = render(
+        <MemoryRouter initialEntries={['/']}>
+          <ExpandableNavItem
+            {...defaultProps}
+            isCollapsed={true}
+            isExpanded={false}
+            onExpandedChange={vi.fn()}
+          />
+        </MemoryRouter>
+      );
+
+      expect(screen.getByTestId('collapsed-sub-items-container')).toHaveAttribute('inert');
+
+      rerender(
+        <MemoryRouter initialEntries={['/']}>
+          <ExpandableNavItem
+            {...defaultProps}
+            isCollapsed={true}
+            isExpanded={true}
+            onExpandedChange={vi.fn()}
+          />
+        </MemoryRouter>
+      );
+
+      expect(screen.getByTestId('collapsed-sub-items-container')).not.toHaveAttribute('inert');
+    });
+
+    it('gives collapsed sub-item links accessible names and active highlight without stringifying className', () => {
+      renderWithRouter({
+        initialRoute: '/parent/settings',
+        isCollapsed: true,
+        isExpanded: true,
+      });
+
+      const settingsLink = screen.getByRole('link', { name: 'Settings' });
+      const versionLink = screen.getByRole('link', { name: 'Version' });
+
+      expect(settingsLink).toHaveClass(
+        'bg-sidebar-border/40',
+        'text-sidebar-foreground',
+        'font-medium',
+        'max-lg:size-11'
+      );
+      expect(settingsLink).toHaveAttribute('aria-current', 'page');
+      expect(settingsLink.className).not.toContain('=>');
+
+      expect(versionLink).toHaveClass('max-lg:size-11');
+      expect(versionLink).not.toHaveClass('bg-sidebar-border/40');
+      expect(versionLink).not.toHaveAttribute('aria-current');
+      expect(versionLink.className).not.toContain('=>');
     });
 
     it('applies active styling when on sub-route in collapsed mode', () => {

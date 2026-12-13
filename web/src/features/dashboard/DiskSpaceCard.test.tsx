@@ -11,20 +11,25 @@ vi.mock('@/components/StatCard', () => ({
     value,
     subtitle,
     testId,
+    className,
+    children,
   }: {
     icon: React.ComponentType;
     title: string;
     value: string | number;
     subtitle?: string;
     testId?: string;
+    className?: string;
+    children?: React.ReactNode;
   }) => (
-    <div data-testid={testId}>
+    <div data-testid={testId} className={className}>
       <div data-testid={`${testId}-icon`}>
         <Icon />
       </div>
       <div data-testid={`${testId}-title`}>{title}</div>
       <div data-testid={`${testId}-value`}>{value}</div>
       {subtitle && <div data-testid={`${testId}-subtitle`}>{subtitle}</div>}
+      {children}
     </div>
   ),
 }));
@@ -35,9 +40,8 @@ describe('DiskSpaceCard', () => {
       render(<DiskSpaceCard diskSpace={null} isLoading={true} />);
 
       expect(screen.getByTestId('disk-card')).toBeInTheDocument();
-      expect(screen.getByTestId('disk-card-title')).toHaveTextContent('Disk Space');
-      expect(screen.getByTestId('disk-card-value')).toHaveTextContent('Loading...');
-      expect(screen.queryByTestId('disk-card-subtitle')).not.toBeInTheDocument();
+      expect(screen.getByTestId('disk-card')).toHaveAttribute('aria-busy', 'true');
+      expect(screen.queryByTestId('disk-card-value')).not.toBeInTheDocument();
     });
 
     it('prioritizes loading state over data', () => {
@@ -51,7 +55,43 @@ describe('DiskSpaceCard', () => {
 
       render(<DiskSpaceCard diskSpace={diskSpace} isLoading={true} />);
 
-      expect(screen.getByTestId('disk-card-value')).toHaveTextContent('Loading...');
+      expect(screen.getByTestId('disk-card')).toHaveAttribute('aria-busy', 'true');
+    });
+  });
+
+  describe('invalid numbers', () => {
+    const disk = (overrides: Partial<DiskSpaceData>): DiskSpaceData => ({
+      totalGb: 100,
+      usedGb: 50,
+      availableGb: 50,
+      usagePercent: 50,
+      warning: false,
+      ...overrides,
+    });
+
+    it.each([NaN, Infinity, -1])('shows N/A when the free space is %s', (availableGb) => {
+      render(<DiskSpaceCard diskSpace={disk({ availableGb })} />);
+
+      expect(screen.getByTestId('disk-card-value')).toHaveTextContent('N/A');
+      expect(screen.getByTestId('disk-card-subtitle')).toHaveTextContent('Disk data unavailable');
+    });
+
+    it('leaves out a total or usage that is not a valid number', () => {
+      const { rerender } = render(<DiskSpaceCard diskSpace={disk({ totalGb: NaN })} />);
+      expect(screen.getByTestId('disk-card-subtitle').textContent).toBe('Free (50% used)');
+
+      rerender(<DiskSpaceCard diskSpace={disk({ usagePercent: NaN })} />);
+      expect(screen.getByTestId('disk-card-subtitle').textContent).toBe('Free of 100.0 GB');
+    });
+
+    it('marks the card only when the API warns of low disk space', () => {
+      const { rerender } = render(<DiskSpaceCard diskSpace={disk({ warning: true })} />);
+      expect(screen.getByTestId('disk-card-warning')).toHaveTextContent('Low disk space');
+      expect(screen.getByTestId('disk-card')).toHaveClass('border-warning');
+
+      rerender(<DiskSpaceCard diskSpace={disk({ warning: false })} />);
+      expect(screen.queryByTestId('disk-card-warning')).not.toBeInTheDocument();
+      expect(screen.getByTestId('disk-card')).not.toHaveClass('border-warning');
     });
   });
 
@@ -253,11 +293,6 @@ describe('DiskSpaceCard', () => {
         usagePercent: 50.0,
         warning: false,
       };
-
-      // Loading state
-      const { unmount: unmount1 } = render(<DiskSpaceCard diskSpace={null} isLoading={true} />);
-      expect(screen.getByTestId('disk-card-title')).toHaveTextContent('Disk Space');
-      unmount1();
 
       // No data state
       const { unmount: unmount2 } = render(<DiskSpaceCard diskSpace={null} isLoading={false} />);

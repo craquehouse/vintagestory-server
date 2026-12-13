@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.types import Scope
 
 from vintagestory_api import __version__
@@ -283,6 +284,10 @@ FILE_SECURITY_HEADERS: dict[str, str] = {
 
 The policy and X-Frame-Options apply to documents, so only pages add them."""
 
+ASSET_CACHE_CONTROL = "public, max-age=31536000, immutable"
+"""Cache-Control of the files under /assets: the build puts a content hash in their names,
+so a changed file has another URL."""
+
 WEB_ROUTE_PREFIXES: tuple[str, ...] = ("game-server", "config", "mods")
 """First path segments of the web UI's own routes (web/src/App.tsx).
 
@@ -354,6 +359,9 @@ def _asks_for_a_missing_file(requested: str) -> bool:
 class _StaticFilesWithHeaders(StaticFiles):
     """StaticFiles that adds fixed headers to every response, errors included.
 
+    A file that was found (200, or 304 when the browser has it) may also be cached
+    forever. An error never is: a chunk missing during a deploy may exist a moment later.
+
     StaticFiles raises HTTPException for a missing file (404) or another method (405);
     that would escape the mount and be rendered without the headers, so it is rendered
     here (Story 24.2 review).
@@ -373,6 +381,11 @@ class _StaticFilesWithHeaders(StaticFiles):
                 headers={**(exc.headers or {}), **self._headers},
             )
         response.headers.update(self._headers)
+        if response.status_code in (200, 304):
+            response.headers["Cache-Control"] = ASSET_CACHE_CONTROL
+        if response.status_code == 304:
+            # GZipMiddleware adds Vary to a compressed 200 but not to an empty body
+            response.headers["Vary"] = "Accept-Encoding"
         return response
 
 
@@ -385,12 +398,17 @@ def register_frontend(target: FastAPI, static_dir: Path, settings: Settings) -> 
     static_root = static_dir.resolve()
 
     # Mount assets directory for JS, CSS, and other static files, with the headers that
-    # apply to files (Epic 24 ADR-2 decision 3)
+    # apply to files (Epic 24 ADR-2 decision 3). Only this mount is compressed: API
+    # responses can hold secrets beside reflected input (BREACH). The middleware leaves
+    # images, fonts and other compressed types alone.
     assets_dir = static_dir / "assets"
     if assets_dir.exists():
         target.mount(
             "/assets",
-            _StaticFilesWithHeaders(directory=assets_dir, headers=FILE_SECURITY_HEADERS),
+            GZipMiddleware(
+                _StaticFilesWithHeaders(directory=assets_dir, headers=FILE_SECURITY_HEADERS),
+                compresslevel=6,
+            ),
             name="assets",
         )
 

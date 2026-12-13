@@ -34,6 +34,7 @@ import { SettingField } from '@/components/SettingField';
 import { SettingGroup } from '@/components/SettingGroup';
 import { SecretSettingStatus } from '@/components/SecretSettingStatus';
 import { ServerConfigPathsWarning } from '@/components/ServerConfigPathsWarning';
+import { ConnectionLostBanner } from '@/components/ConnectionLostBanner';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useGameConfig, useUpdateGameSetting } from '@/hooks/use-game-config';
 import { useServerStatus } from '@/hooks/use-server-status';
@@ -152,13 +153,13 @@ const NETWORK_SETTINGS: SettingDefinition[] = [
   {
     key: 'Port',
     label: 'Port',
-    description: 'Server port (requires restart)',
+    description: 'Server port',
     validate: validators.port('Port must be between 1 and 65535'),
   },
   {
     key: 'Ip',
     label: 'IP Address',
-    description: 'IP to bind to (requires restart)',
+    description: 'IP to bind to',
   },
   {
     key: 'AdvertiseServer',
@@ -212,7 +213,7 @@ export interface GameConfigPanelProps {
  * and provides auto-save on blur with validation.
  */
 export function GameConfigPanel({ className }: GameConfigPanelProps) {
-  const { data, isLoading, error } = useGameConfig();
+  const { data, isLoading, error, refetch } = useGameConfig();
   const updateMutation = useUpdateGameSetting();
   // Story 23.3 (Epic 23 ADR-6): saving is Admin-only in the API, so the fields are too
   const { isAdmin, isKnown, isError: roleError } = useIsAdmin();
@@ -253,8 +254,9 @@ export function GameConfigPanel({ className }: GameConfigPanelProps) {
       const result = await updateMutation.mutateAsync(params);
       // Show success toast
       toast.success(`${params.key} updated`, {
-        description:
-          result.data.method === 'console_command'
+        description: result.data.pendingRestart
+          ? 'A server restart is required for the change to take effect.'
+          : result.data.method === 'console_command'
             ? 'Applied via console command'
             : 'Saved to config file',
       });
@@ -280,8 +282,8 @@ export function GameConfigPanel({ className }: GameConfigPanelProps) {
     );
   }
 
-  // Error state
-  if (error) {
+  // Error state, only with nothing to show: a failed poll keeps the fields mounted
+  if (error && !data) {
     return (
       <div className={className} data-testid="game-config-error">
         <div
@@ -340,6 +342,7 @@ export function GameConfigPanel({ className }: GameConfigPanelProps) {
         validate={def.validate}
         envManaged={setting.envManaged}
         envVar={setting.envVar}
+        requiresRestart={setting.requiresRestart === true || setting.liveUpdate === false}
         description={gameKept ? gameKeptDescription(def.description, setting) : def.description}
         masked={def.masked}
         gameDefault={typeof setting.default === 'boolean' ? setting.default : undefined}
@@ -384,6 +387,7 @@ export function GameConfigPanel({ className }: GameConfigPanelProps) {
   return (
     <div className={className} data-testid="game-config-panel">
       <div className={`${PAGE_CONTENT_WIDTH} space-y-4`} data-testid="game-config-layout">
+        {error && <ConnectionLostBanner error={error} onRetry={() => void refetch()} />}
         {readOnlyNote && (
           <p
             id={READ_ONLY_NOTE_ID}

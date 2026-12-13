@@ -40,7 +40,7 @@ class Boundary extends Component<BoundaryProps, BoundaryState> {
     }
 
     return (
-      <div className="flex flex-col items-start gap-3 p-4" role="alert" data-testid="page-error">
+      <div className="flex flex-col items-start gap-3" role="alert" data-testid="page-error">
         <div className="flex items-center gap-2">
           <AlertTriangle className="size-5 text-destructive" aria-hidden="true" />
           <h1 className="text-lg font-semibold">This page couldn't be loaded</h1>

@@ -1,12 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { ConnectionStatus } from './ConnectionStatus';
-import type { ConnectionState } from '@/hooks/use-console-websocket';
+import { ConnectionStatus, type DisplayConnectionState } from './ConnectionStatus';
 
 describe('ConnectionStatus', () => {
   describe('state rendering (AC: 4)', () => {
     const stateTestCases: Array<{
-      state: ConnectionState;
+      state: DisplayConnectionState;
       expectedLabel: string;
       expectedAriaLabel: string;
     }> = [
@@ -34,6 +33,16 @@ describe('ConnectionStatus', () => {
         state: 'token_error',
         expectedLabel: 'Authentication Error',
         expectedAriaLabel: 'Connection status: Authentication Error',
+      },
+      {
+        state: 'not_found',
+        expectedLabel: 'Log File Not Found',
+        expectedAriaLabel: 'Connection status: Log File Not Found',
+      },
+      {
+        state: 'invalid',
+        expectedLabel: 'Invalid Log Request',
+        expectedAriaLabel: 'Connection status: Invalid Log Request',
       },
     ];
 
@@ -122,6 +131,50 @@ describe('ConnectionStatus', () => {
 
       const indicator = container.querySelector('[aria-hidden="true"]');
       expect(indicator).toBeInTheDocument();
+    });
+  });
+
+  describe('reconnection and serverState behavior', () => {
+    it('renders "Reconnecting (N/10)..." when isReconnecting is true', () => {
+      const { container } = render(
+        <ConnectionStatus state="disconnected" isReconnecting retryCount={3} />
+      );
+
+      expect(screen.getByText('Reconnecting (3/10)...')).toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveAttribute(
+        'aria-label',
+        'Connection status: Reconnecting (3/10)...'
+      );
+      expect(container.querySelector('.bg-warning')).toBeInTheDocument();
+      expect(container.querySelector('.animate-pulse')).toBeInTheDocument();
+    });
+
+    it('supports custom maxRetries when reconnecting', () => {
+      render(<ConnectionStatus state="token_error" isReconnecting retryCount={2} maxRetries={5} />);
+
+      expect(screen.getByText('Reconnecting (2/5)...')).toBeInTheDocument();
+    });
+
+    it('renders "Server not running" when connected with stopped serverState', () => {
+      const { container } = render(<ConnectionStatus state="connected" serverState="installed" />);
+
+      expect(screen.getByText('Server not running')).toBeInTheDocument();
+      expect(container.querySelector('.bg-warning')).toBeInTheDocument();
+    });
+
+    it('renders "Connected" when connected without serverState', () => {
+      const { container } = render(<ConnectionStatus state="connected" />);
+
+      expect(screen.getByText('Connected')).toBeInTheDocument();
+      expect(container.querySelector('.bg-success')).toBeInTheDocument();
+    });
+
+    it('applies destructive indicator for not_found and invalid log states', () => {
+      const { container, rerender } = render(<ConnectionStatus state="not_found" />);
+      expect(container.querySelector('.bg-destructive')).toBeInTheDocument();
+
+      rerender(<ConnectionStatus state="invalid" />);
+      expect(container.querySelector('.bg-destructive')).toBeInTheDocument();
     });
   });
 

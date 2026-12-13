@@ -12,16 +12,19 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Routes, Route, useLocation, type InitialEntry } from 'react-router';
 import { ModDetailPage } from './ModDetailPage';
+import { seedRole } from '../../../tests/role';
 
 // Create a fresh QueryClient for each test
 function createTestQueryClient() {
-  return new QueryClient({
-    defaultOptions: {
-      queries: {
-        retry: false,
+  return seedRole(
+    new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: false,
+        },
       },
-    },
-  });
+    })
+  );
 }
 
 /** Story 16.1: Shows where a link back into the browser landed, and with which state. */
@@ -2260,6 +2263,19 @@ describe('ModDetailPage', () => {
         );
 
         expect(screen.getByTestId('mod-detail-name')).toHaveTextContent('Another Mod');
+      });
+
+      it('normalizes duplicate outer padding while preserving centered max-w-4xl width', async () => {
+        globalThis.fetch = vi.fn().mockResolvedValue({
+          ok: true,
+          json: () => Promise.resolve(mockModDetailResponse),
+        });
+
+        renderWithProviders(<ModDetailPage />, { route: '/game-server/mods/browse/smithingplus' });
+
+        const page = await screen.findByTestId('mod-detail-page');
+        expect(page).toHaveClass('mx-auto', 'w-full', 'max-w-4xl');
+        expect(page).not.toHaveClass('container', 'py-6');
       });
     });
   });

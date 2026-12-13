@@ -3,8 +3,8 @@ import { Download, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Progress } from '@/components/ui/progress';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { InstallProgress } from '@/components/InstallProgress';
 import { useInstallServer } from '@/hooks/use-server-status';
 import type { InstallStatus } from '@/api/types';
 
@@ -47,7 +47,7 @@ export function ServerInstallCard({ isInstalling, installStatus }: ServerInstall
     });
   };
 
-  const isButtonDisabled = isInstalling || installMutation.isPending || !version.trim();
+  const isButtonDisabled = installMutation.isPending || !version.trim();
 
   return (
     <Card className="w-full max-w-md">
@@ -63,7 +63,7 @@ export function ServerInstallCard({ isInstalling, installStatus }: ServerInstall
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        {isInstalling && installStatus ? (
+        {isInstalling ? (
           <InstallProgress status={installStatus} />
         ) : (
           <div className="flex gap-2">
@@ -72,12 +72,12 @@ export function ServerInstallCard({ isInstalling, installStatus }: ServerInstall
               placeholder="e.g., stable, unstable, 1.21.6"
               value={version}
               onChange={(e) => setVersion(e.target.value)}
-              disabled={isInstalling || installMutation.isPending}
+              disabled={installMutation.isPending}
               aria-label="Server version"
               className="flex-1"
             />
             <Button onClick={handleInstall} disabled={isButtonDisabled} aria-label="Install server">
-              {isInstalling || installMutation.isPending ? (
+              {installMutation.isPending ? (
                 <>
                   <Loader2 className="animate-spin" />
                   Installing...
@@ -93,25 +93,5 @@ export function ServerInstallCard({ isInstalling, installStatus }: ServerInstall
         )}
       </CardContent>
     </Card>
-  );
-}
-
-interface InstallProgressProps {
-  status: InstallStatus;
-}
-
-/**
- * Progress indicator shown during installation.
- */
-function InstallProgress({ status }: InstallProgressProps) {
-  return (
-    <div className="space-y-3" role="status" aria-label="Installation progress">
-      <div className="flex items-center justify-between text-sm">
-        <span className="capitalize text-muted-foreground">{status.state.replace(/_/g, ' ')}</span>
-        <span className="font-medium">{status.progress}%</span>
-      </div>
-      <Progress value={status.progress} />
-      {status.message && <p className="text-xs text-muted-foreground">{status.message}</p>}
-    </div>
   );
 }

@@ -12,7 +12,13 @@ import { SettingField } from '@/components/SettingField';
 import { SettingGroup } from '@/components/SettingGroup';
 import { useGameConfig, useUpdateGameSetting } from '@/hooks/use-game-config';
 
-export function WhitelistModeSection({ canChange }: { canChange: boolean }) {
+interface WhitelistModeSectionProps {
+  canChange: boolean;
+  /** Why nothing can be changed here; null for an Admin key and while the role loads */
+  readOnlyNote?: string | null;
+}
+
+export function WhitelistModeSection({ canChange, readOnlyNote }: WhitelistModeSectionProps) {
   const noteId = useId();
   const { data, isLoading, error } = useGameConfig();
   const update = useUpdateGameSetting();
@@ -38,10 +44,10 @@ export function WhitelistModeSection({ canChange }: { canChange: boolean }) {
 
   return (
     <SettingGroup title="Whitelist mode" description="Whether the whitelist decides who can join">
-      {!canChange && (
+      {readOnlyNote && (
         // Story 27.6 review L3: a disabled control names why, as on Game Settings
         <p id={noteId} role="note" className="text-sm text-muted-foreground">
-          Only an Admin key can change the whitelist mode.
+          {readOnlyNote}
         </p>
       )}
       {isLoading ? (
@@ -61,7 +67,7 @@ export function WhitelistModeSection({ canChange }: { canChange: boolean }) {
           envManaged={setting.envManaged}
           envVar={setting.envVar}
           disabled={!canChange}
-          disabledReasonId={canChange ? undefined : noteId}
+          disabledReasonId={readOnlyNote ? noteId : undefined}
           onSave={save}
         />
       ) : (

@@ -8,6 +8,7 @@
  * share the data, the mutations and the dialogs. Controls are at least 44x44px.
  */
 
+import { cn } from '@/lib/utils';
 import { SideBadge } from '@/components/SideBadge';
 import { ModUpdateCell } from '@/components/ModUpdateCell';
 import {
@@ -25,6 +26,10 @@ interface InstalledModCardProps {
   gameVersion: string | null;
   isToggling: boolean;
   isUpdating: boolean;
+  /** Whether the key may change mods (Admin); without it the card has no actions */
+  canChange: boolean;
+  /** The element saying why the mods cannot be changed */
+  readOnlyNoteId?: string;
   onToggle: () => void;
   onUpdate: () => void;
   onRemove: () => void;
@@ -35,6 +40,8 @@ export function InstalledModCard({
   gameVersion,
   isToggling,
   isUpdating,
+  canChange,
+  readOnlyNoteId,
   onToggle,
   onUpdate,
   onRemove,
@@ -50,9 +57,20 @@ export function InstalledModCard({
           <ModNameLink mod={mod} local={isLocalMod(mod)} />
         </div>
         {/* The label makes the whole 44px area toggle the switch */}
-        <label className="flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-end gap-2 text-sm text-muted-foreground">
+        <label
+          className={cn(
+            'flex min-h-11 min-w-11 shrink-0 items-center justify-end gap-2 text-sm text-muted-foreground',
+            canChange && 'cursor-pointer'
+          )}
+        >
           <span>{mod.enabled ? 'Enabled' : 'Disabled'}</span>
-          <ModEnableToggle mod={mod} isToggling={isToggling} onToggle={onToggle} />
+          <ModEnableToggle
+            mod={mod}
+            isToggling={isToggling}
+            onToggle={onToggle}
+            canChange={canChange}
+            readOnlyNoteId={readOnlyNoteId}
+          />
         </label>
       </div>
 
@@ -76,12 +94,14 @@ export function InstalledModCard({
             source={mod.source}
             sourceUrl={mod.sourceUrl}
             gameVersion={gameVersion}
-            onUpdate={onUpdate}
+            onUpdate={canChange ? onUpdate : undefined}
             isUpdating={isUpdating}
             buttonClassName="min-h-11 min-w-11"
           />
         </div>
-        <ModRemoveButton mod={mod} onRemove={onRemove} className="size-11 shrink-0" />
+        {canChange && (
+          <ModRemoveButton mod={mod} onRemove={onRemove} className="size-11 shrink-0" />
+        )}
       </div>
     </li>
   );

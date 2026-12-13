@@ -9,6 +9,7 @@
  */
 
 import { apiClient } from './client';
+import { ApiError } from './errors';
 
 /**
  * Response data from the WebSocket token endpoint.
@@ -68,7 +69,8 @@ export async function requestWebSocketToken(): Promise<WebSocketTokenData> {
   } catch (error) {
     // Re-wrap errors for consistent handling
     if (error instanceof Error) {
-      throw new WebSocketTokenError(error.message);
+      const statusCode = error instanceof ApiError ? error.status : undefined;
+      throw new WebSocketTokenError(error.message, statusCode);
     }
     throw new WebSocketTokenError('Failed to request WebSocket token');
   }

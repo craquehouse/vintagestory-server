@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode } from 'react';
+import { toast } from 'sonner';
 import { GameConfigPanel, gameKeptDescription } from './GameConfigPanel';
 import { PAGE_CONTENT_WIDTH } from '@/components/layout/content-width';
 import { queryKeys } from '@/api/query-keys';
@@ -577,7 +578,8 @@ describe('GameConfigPanel', () => {
         'My Test Server'
       );
       expect(screen.getByRole('alert')).toHaveTextContent(refused);
-      expect(input).toHaveValue('My Test Server');
+      // The typed text stays, to correct or retry
+      expect(input).toHaveValue('New Server Name');
     });
   });
 
@@ -1409,6 +1411,88 @@ describe('GameConfigPanel', () => {
         )
       );
       expect(screen.getByLabelText('Server Name')).toBeDisabled();
+    });
+  });
+
+  describe('restart required', () => {
+    it('marks only the settings that need a restart', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve(mockGameConfig),
+      });
+      render(<GameConfigPanel />, { wrapper: createWrapper(createTestQueryClient()) });
+
+      expect(await screen.findByTestId('setting-restart-Port')).toHaveTextContent(
+        'Requires restart'
+      );
+      expect(screen.getAllByText('Requires restart')).toHaveLength(1);
+    });
+
+    it.each([
+      [true, 'A server restart is required for the change to take effect.'],
+      [false, 'Saved to config file'],
+    ])('with pendingRestart %s the toast says "%s"', async (pending, description) => {
+      globalThis.fetch = vi.fn().mockImplementation(async (url: string) => ({
+        ok: true,
+        json: () =>
+          Promise.resolve(
+            url.includes('/settings/')
+              ? {
+                  status: 'ok',
+                  data: {
+                    key: 'Port',
+                    value: 42421,
+                    method: 'file_update',
+                    pending_restart: pending,
+                  },
+                }
+              : mockGameConfig
+          ),
+      }));
+      render(<GameConfigPanel />, { wrapper: createWrapper(createTestQueryClient()) });
+
+      const input = await screen.findByLabelText('Port');
+      fireEvent.change(input, { target: { value: '42421' } });
+      fireEvent.blur(input);
+
+      await waitFor(() =>
+        expect(toast.success).toHaveBeenCalledWith('Port updated', { description })
+      );
+    });
+  });
+
+  describe('a failed poll', () => {
+    it('keeps the fields and text being typed, with a warning until Retry succeeds', async () => {
+      let down = false;
+      globalThis.fetch = vi.fn().mockImplementation(async () =>
+        down
+          ? {
+              ok: false,
+              status: 503,
+              statusText: 'Service Unavailable',
+              json: () => Promise.resolve({ detail: 'Down' }),
+            }
+          : { ok: true, json: () => Promise.resolve(mockGameConfig) }
+      );
+      const queryClient = createTestQueryClient();
+      render(<GameConfigPanel />, { wrapper: createWrapper(queryClient) });
+
+      const input = await screen.findByLabelText('Server Name');
+      fireEvent.change(input, { target: { value: 'Half typ' } });
+      down = true;
+      await act(() => queryClient.refetchQueries({ queryKey: queryKeys.config.game, exact: true }));
+
+      expect(await screen.findByTestId('connection-lost-banner')).toBeInTheDocument();
+      expect(screen.queryByTestId('game-config-error')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Server Name')).toBe(input);
+      expect(input).toHaveValue('Half typ');
+
+      down = false;
+      fireEvent.click(screen.getByTestId('connection-lost-retry'));
+      await waitFor(() =>
+        expect(screen.queryByTestId('connection-lost-banner')).not.toBeInTheDocument()
+      );
+      expect(input).toHaveValue('Half typ');
     });
   });
 });

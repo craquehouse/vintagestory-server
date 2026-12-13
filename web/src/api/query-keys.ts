@@ -55,6 +55,13 @@ export const queryKeys = {
     files: (directory?: string) =>
       directory ? (['config', 'files', directory] as const) : (['config', 'files'] as const),
     file: (name: string) => ['config', 'files', 'content', name] as const,
+    // Check of an edited text against the file's parser rule (Story 23.5)
+    check: (name: string, text: string) => ['config', 'files', 'check', name, text] as const,
+    // Earlier versions of a file (Story 23.7). A revision never changes and its key is under
+    // the history's, so invalidate the history with `exact: true`
+    history: (name: string) => ['config', 'history', name] as const,
+    revision: (name: string, revision: string) =>
+      ['config', 'history', name, 'revision', revision] as const,
     // Game settings (Story 6.4)
     game: ['config', 'game'] as const,
     // serverconfig.json path check (Story 25.2); under `game`, so invalidating the game

@@ -49,9 +49,12 @@
  * controls are 44px tall below `lg`, and its Version label names the select. The
  * description is typeset by the `.mod-description` rules in `styles/index.css` from the
  * theme tokens, not by `prose` classes.
+ *
+ * Installing and changing versions is Admin-only: another key sees the installed version
+ * and any offered update, with a note in place of the controls.
  */
 
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useParams, useNavigate, useLocation, Link } from 'react-router';
 import {
   ArrowLeft,
@@ -87,9 +90,11 @@ import { InstallConfirmDialog } from '@/components/InstallConfirmDialog';
 import { VersionChangeConfirmDialog } from '@/components/VersionChangeConfirmDialog';
 import { ModScreenshotGallery } from '@/components/ModScreenshotGallery';
 import { NewTabLink } from '@/components/NewTabLink';
+import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { useModDetail } from '@/hooks/use-mod-detail';
 import { useMods, useModUpdates } from '@/hooks/use-mods';
 import { useVersionChangeFlow } from '@/hooks/use-version-change-flow';
+import { adminOnlyNote } from '@/lib/admin-only-note';
 import { formatNumber } from '@/lib/utils';
 import { findInstalledModForEntry, versionChoices } from '@/lib/mod-ids';
 import { sanitizeModDescription } from '@/lib/mod-description';
@@ -195,6 +200,15 @@ function ModDetailError({ message, onBack }: { message: string; onBack: () => vo
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+/** Why the install or version controls are not shown to this key. */
+function AdminOnlyNote({ note }: { note: string }) {
+  return (
+    <p role="note" className="text-sm text-muted-foreground" data-testid="mod-detail-admin-only">
+      {note}
+    </p>
   );
 }
 
@@ -323,6 +337,10 @@ interface InstalledVersionSectionProps {
   installedVersion: string;
   /** All releases of the mod database entry, newest first */
   releases: ModRelease[];
+  /** Whether the key may change the version (Admin) */
+  canChange: boolean;
+  /** Why the version cannot be changed; null for an Admin key and while the role loads */
+  readOnlyNote: string | null;
 }
 
 /**
@@ -340,6 +358,8 @@ function InstalledVersionSection({
   name,
   installedVersion,
   releases,
+  canChange,
+  readOnlyNote,
 }: InstalledVersionSectionProps) {
   const { data: updatesData } = useModUpdates();
   const versionChange = useVersionChangeFlow();
@@ -440,6 +460,15 @@ function InstalledVersionSection({
             <p className="text-sm text-muted-foreground" data-testid="mod-detail-no-own-releases">
               The mod database lists no releases for mod ID {slug}.
             </p>
+          ) : !canChange ? (
+            <>
+              {offeredVersion && (
+                <p className="text-sm" data-testid="mod-detail-update-available">
+                  Update available: v{offeredVersion}
+                </p>
+              )}
+              {readOnlyNote && <AdminOnlyNote note={readOnlyNote} />}
+            </>
           ) : (
             <>
               <div className="space-y-2">
@@ -537,6 +566,8 @@ export function ModDetailPage() {
   const navigate = useNavigate();
   const { data, isLoading, error } = useModDetail(slug ?? '');
   const { data: modsData } = useMods();
+  const role = useIsAdmin();
+  const installNote = adminOnlyNote(role, 'install mods');
 
   // Story 16.1: Return to the browse state this page was opened from (default when opened directly)
   const location = useLocation();
@@ -548,9 +579,16 @@ export function ModDetailPage() {
     navigate(browseTarget, { state: MOD_DETAIL_RETURN_STATE });
   };
 
+  // Sanitize HTML description for safe rendering (shared sanitizer, Story 16.4)
+  const description = data?.data?.description;
+  const sanitizedDescription = useMemo(
+    () => (description ? sanitizeModDescription(description) : null),
+    [description]
+  );
+
   if (isLoading) {
     return (
-      <div className="container mx-auto py-6 max-w-4xl">
+      <div className="mx-auto w-full max-w-4xl">
         <ModDetailSkeleton />
       </div>
     );
@@ -558,7 +596,7 @@ export function ModDetailPage() {
 
   if (error) {
     return (
-      <div className="container mx-auto py-6 max-w-4xl">
+      <div className="mx-auto w-full max-w-4xl">
         <ModDetailError message={error.message} onBack={handleBack} />
       </div>
     );
@@ -567,7 +605,7 @@ export function ModDetailPage() {
   const mod = data?.data;
   if (!mod) {
     return (
-      <div className="container mx-auto py-6 max-w-4xl">
+      <div className="mx-auto w-full max-w-4xl">
         <ModDetailError message="Mod not found" onBack={handleBack} />
       </div>
     );
@@ -576,7 +614,7 @@ export function ModDetailPage() {
   // The API contract guarantees these fields, but a malformed response must not crash the page
   if (!mod.compatibility || !Array.isArray(mod.tags) || !Array.isArray(mod.releases)) {
     return (
-      <div className="container mx-auto py-6 max-w-4xl">
+      <div className="mx-auto w-full max-w-4xl">
         <ModDetailError message="The server returned incomplete mod details" onBack={handleBack} />
       </div>
     );
@@ -593,15 +631,12 @@ export function ModDetailPage() {
     (release) => release.modidstr === mod.installModId && release.version === mod.latestVersion
   );
 
-  // Sanitize HTML description for safe rendering (shared sanitizer, Story 16.4)
-  const sanitizedDescription = mod.description ? sanitizeModDescription(mod.description) : null;
-
   // Story 18.1: media are optional; a response without the list shows no gallery
   // instead of failing the page (the guard above covers only the required fields)
   const screenshots = Array.isArray(mod.screenshots) ? mod.screenshots : [];
 
   return (
-    <div className="container mx-auto py-6 max-w-4xl space-y-6" data-testid="mod-detail-page">
+    <div className="mx-auto w-full max-w-4xl space-y-6" data-testid="mod-detail-page">
       {/* Navigation: Back button and Breadcrumbs */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <BackToBrowseButton onClick={handleBack} />
@@ -789,8 +824,10 @@ export function ModDetailPage() {
               name={mod.name}
               installedVersion={installedMod.version}
               releases={mod.releases}
+              canChange={role.isAdmin}
+              readOnlyNote={adminOnlyNote(role, 'change the version')}
             />
-          ) : (
+          ) : role.isAdmin ? (
             <InstallSection
               slug={mod.installModId}
               name={mod.name}
@@ -801,6 +838,14 @@ export function ModDetailPage() {
               compatibilityStatus={mod.compatibility?.status ?? 'not_verified'}
               compatibilityMessage={mod.compatibility?.message}
             />
+          ) : (
+            installNote && (
+              <Card className="w-full md:w-64 md:shrink-0" data-testid="mod-detail-install-section">
+                <CardContent className="pt-4">
+                  <AdminOnlyNote note={installNote} />
+                </CardContent>
+              </Card>
+            )
           ))}
       </div>
 

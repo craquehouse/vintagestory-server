@@ -525,17 +525,64 @@ describe('DurationSettingField', () => {
       expect(input.className).toContain('border-destructive');
     });
 
-    it('hides description when error is shown', async () => {
+    it('keeps the description visible beside the error', async () => {
       const user = userEvent.setup();
       render(<DurationSettingField {...defaultProps} description="Help text" />);
-
-      expect(screen.getByText('Help text')).toBeInTheDocument();
 
       const input = screen.getByRole('textbox');
       await user.clear(input);
       await user.type(input, 'invalid');
 
-      expect(screen.queryByText('Help text')).not.toBeInTheDocument();
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+      expect(screen.getByText('Help text')).toBeInTheDocument();
+      expect(input).toHaveAttribute('aria-describedby', 'test_setting-error test_setting-desc');
+    });
+
+    it('limits the input to a narrow width', () => {
+      render(<DurationSettingField {...defaultProps} />);
+
+      expect(screen.getByRole('textbox')).toHaveClass('max-w-xs');
+    });
+  });
+
+  describe('keeping unsaved text', () => {
+    it('keeps mistyped text and its error when the input is focused again', async () => {
+      const user = userEvent.setup();
+      render(<DurationSettingField {...defaultProps} />);
+
+      const input = screen.getByRole('textbox');
+      await user.clear(input);
+      await user.type(input, '4hh');
+      await user.tab();
+      await user.click(input);
+
+      expect(input).toHaveValue('4hh');
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+    });
+
+    it('keeps the typed text of a failed save through the rollback', async () => {
+      let rejectSave: (err: Error) => void = () => {};
+      const onSave = vi.fn().mockReturnValue(
+        new Promise<void>((_resolve, reject) => {
+          rejectSave = reject;
+        })
+      );
+      const user = userEvent.setup();
+      const { rerender } = render(<DurationSettingField {...defaultProps} onSave={onSave} />);
+
+      const input = screen.getByRole('textbox');
+      await user.clear(input);
+      await user.type(input, '90m');
+      await user.tab();
+      // The parent's optimistic write, the failure, then the parent's rollback
+      rerender(<DurationSettingField {...defaultProps} value={5400} onSave={onSave} />);
+      await act(async () => {
+        rejectSave(new Error('Save failed'));
+      });
+      rerender(<DurationSettingField {...defaultProps} value={3600} onSave={onSave} />);
+
+      expect(input).toHaveValue('90m');
+      expect(screen.getByRole('alert')).toHaveTextContent('Save failed');
     });
   });
 
@@ -737,6 +784,9 @@ describe('DurationSettingField', () => {
         'false'
       );
       expect(screen.getByTestId('test_setting-off')).toHaveTextContent('Off');
+      expect(screen.getByTestId('test_setting-switch-target')).toHaveTextContent(/^Off$/);
+      expect(screen.getAllByText('Off')).toHaveLength(1);
+      expect(screen.queryByText('On')).not.toBeInTheDocument();
       expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     });
 

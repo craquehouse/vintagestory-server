@@ -9,15 +9,18 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode } from 'react';
 import { PlayersCard } from './PlayersCard';
+import { seedRole } from '../../../tests/role';
 
 function createTestQueryClient() {
-  return new QueryClient({
-    defaultOptions: {
-      queries: {
-        retry: false,
+  return seedRole(
+    new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: false,
+        },
       },
-    },
-  });
+    })
+  );
 }
 
 function createWrapper(queryClient: QueryClient) {
@@ -66,7 +69,7 @@ describe('PlayersCard', () => {
     vi.unstubAllGlobals();
   });
 
-  it('shows Loading... while the metrics load', () => {
+  it('shows a skeleton while the metrics load', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockImplementation(() => new Promise(() => {}))
@@ -74,12 +77,22 @@ describe('PlayersCard', () => {
 
     renderCard(true);
 
-    expect(screen.getByTestId('players-card')).toBeInTheDocument();
-    expect(screen.getByTestId('players-card-value')).toHaveTextContent('Loading...');
-    expect(screen.queryByTestId('players-card-subtitle')).not.toBeInTheDocument();
+    expect(screen.getByTestId('players-card')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByTestId('players-card-value')).not.toBeInTheDocument();
   });
 
-  it('shows Stopped with "Server stopped" when the game is not running', async () => {
+  it('shows Stopped at once, without waiting for the metrics, when the game is not running', () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(() => new Promise(() => {}))
+    );
+
+    renderCard(false);
+
+    expect(screen.getByTestId('players-card-value')).toHaveTextContent('Stopped');
+  });
+
+  it('shows Stopped with "No players can join" when the game is not running', async () => {
     const mockFetch = stubFetchWith(metricsResponse(null));
 
     renderCard(false);
@@ -87,7 +100,7 @@ describe('PlayersCard', () => {
     await waitFor(() => {
       expect(screen.getByTestId('players-card-value')).toHaveTextContent('Stopped');
     });
-    expect(screen.getByTestId('players-card-subtitle')).toHaveTextContent('Server stopped');
+    expect(screen.getByTestId('players-card-subtitle')).toHaveTextContent('No players can join');
     expect(mockFetch).toHaveBeenCalled();
   });
 
@@ -99,7 +112,7 @@ describe('PlayersCard', () => {
     await waitFor(() => {
       expect(screen.getByTestId('players-card-value')).toHaveTextContent('Stopped');
     });
-    expect(screen.getByTestId('players-card-subtitle')).toHaveTextContent('Server stopped');
+    expect(screen.getByTestId('players-card-subtitle')).toHaveTextContent('No players can join');
   });
 
   it('shows Error with the error message when the metrics request fails', async () => {
