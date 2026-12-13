@@ -1497,3 +1497,92 @@ test.describe('Players card at every width (Story 22.1, AC 8)', () => {
     }
   }
 });
+
+test.describe('Phone header, restart bar and file manager', () => {
+  const SERVER_NAME = 'A Very Long Server Name That Cannot Fit In The Header Of A Phone';
+
+  async function openOnPhone(page: Page, width: number, url: string) {
+    await page.setViewportSize({ width, height: 667 });
+    await readOnly(page);
+    await page.route(/\/api\/v1alpha1\/mods$/, (route) =>
+      route.fulfill({ json: { status: 'ok', data: { mods: [], pending_restart: true } } })
+    );
+    await page.route('**/api/v1alpha1/config/game', async (route) => {
+      const response = await fetchOnNewConnection(route);
+      const body: { data?: { settings?: { key: string; value: unknown }[] } } =
+        await response.json();
+      for (const setting of body.data?.settings ?? []) {
+        if (setting.key === 'ServerName') setting.value = SERVER_NAME;
+      }
+      await route.fulfill({ response, json: body });
+    });
+    await page.goto(url);
+    await expect(page.locator('header').getByText(SERVER_NAME)).toBeVisible({ timeout: 30_000 });
+  }
+
+  for (const width of [320, 375]) {
+    test(`a long name, the status and the restart bar fit at ${width}px`, async ({ page }) => {
+      await openOnPhone(page, width, '/game-server/console');
+      const header = page.locator('header');
+
+      const menu = await boxOf(header.getByRole('button', { name: 'Open menu' }), 'menu');
+      const name = await boxOf(header.getByText(SERVER_NAME), 'name');
+      const badge = await boxOf(header.getByRole('status'), 'badge');
+      const theme = await boxOf(header.getByRole('button', { name: /theme/ }), 'theme');
+      expect(menu.x).toBeGreaterThanOrEqual(0);
+      expect(name.x).toBeGreaterThanOrEqual(menu.x + menu.width);
+      expect(name.width).toBeGreaterThan(60);
+      expect(badge.x).toBeGreaterThanOrEqual(name.x + name.width);
+      expect(theme.x).toBeGreaterThanOrEqual(badge.x + badge.width);
+      expect(theme.x + theme.width).toBeLessThanOrEqual(width);
+      for (const button of [menu, theme]) {
+        expect(button.width).toBeGreaterThanOrEqual(44);
+        expect(button.height).toBeGreaterThanOrEqual(44);
+      }
+
+      const bar = await boxOf(page.getByTestId('pending-restart-bar'), 'restart bar');
+      expect(bar).toMatchObject({ x: 0, y: 48, width, height: 48 });
+      const restart = await boxOf(page.getByTestId('restart-button'), 'restart button');
+      expect(restart.height).toBeGreaterThanOrEqual(44);
+
+      // The console ends above the bottom padding, with the bar taken into account
+      const panel = await boxOf(page.getByTestId('console-panel'), 'console panel');
+      expect(panel.y + panel.height).toBeLessThanOrEqual(667 - 16);
+      const overflow = await page.evaluate(() => {
+        const root = document.documentElement;
+        return [root.scrollWidth - root.clientWidth, root.scrollHeight - root.clientHeight];
+      });
+      expect(overflow).toEqual([0, 0]);
+    });
+  }
+
+  test('the file list and the file each use the full width at 375px', async ({ page }) => {
+    await openOnPhone(page, 375, '/game-server/files');
+    const panel = await boxOf(page.getByTestId('file-manager-panel'), 'panel');
+    const list = page.getByTestId('file-manager-list-pane');
+    const viewer = page.getByTestId('file-manager-viewer-pane');
+    expect((await boxOf(list, 'list')).width).toBeGreaterThanOrEqual(panel.width - 2);
+    await expect(viewer).toBeHidden();
+
+    await page.getByTestId('file-item-serverconfig.json').click();
+    await expect(page.getByTestId('file-viewer')).toBeVisible();
+    await expect(list).toBeHidden();
+    expect((await boxOf(viewer, 'viewer')).width).toBeGreaterThanOrEqual(panel.width - 2);
+    expect(await documentOverflow(page)).toBe(0);
+
+    await page.getByRole('button', { name: 'All files' }).click();
+    await expect(list).toBeVisible();
+  });
+
+  test('the skip link shows on focus and moves focus to the page', async ({ page }) => {
+    await openOnPhone(page, 375, '/');
+    await page.keyboard.press('Tab');
+    const link = page.getByRole('link', { name: 'Skip to main content' });
+    await expect(link).toBeFocused();
+    const box = await boxOf(link, 'skip link');
+    expect(box.height).toBeGreaterThan(30);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#main-content')).toBeFocused();
+    await expect(link).toHaveCSS('position', 'absolute');
+  });
+});

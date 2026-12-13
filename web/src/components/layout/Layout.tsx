@@ -4,7 +4,10 @@ import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { useSidebar } from '@/contexts/SidebarContext';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet';
+import { PendingRestartBanner } from '@/components/PendingRestartBanner';
 import { useDocumentTitle } from '@/hooks/use-document-title';
+import { MD_UP_QUERY, useMediaQuery } from '@/hooks/use-media-query';
+import { useModsPendingRestart } from '@/hooks/use-mods';
 import { useRefreshModDataOnGameVersionChange } from '@/hooks/use-server-status';
 import { FULL_WIDTH_ROUTES, PAGE_CONTENT_WIDTH } from './content-width';
 
@@ -20,6 +23,10 @@ export function Layout({ children }: LayoutProps) {
   const { pathname } = useLocation();
   const fullWidth = FULL_WIDTH_ROUTES.some((path) => matchPath(path, pathname) !== null);
   useDocumentTitle(pathname);
+  // Below md the header has no room for the restart banner, so it gets a bar of its own
+  const mdUp = useMediaQuery(MD_UP_QUERY);
+  const pendingRestart = useModsPendingRestart();
+  const showRestartBar = pendingRestart && !mdUp;
 
   return (
     <div
@@ -27,6 +34,8 @@ export function Layout({ children }: LayoutProps) {
       style={
         {
           '--sidebar-width': isCollapsed ? '64px' : '160px',
+          // Subtracted by pages that fill the viewport (ConsolePage)
+          '--restart-bar-height': showRestartBar ? '48px' : '0px',
         } as React.CSSProperties
       }
     >
@@ -67,6 +76,14 @@ export function Layout({ children }: LayoutProps) {
         tabIndex={-1}
         className="pt-12 transition-all duration-300 outline-none md:ml-[var(--sidebar-width)]"
       >
+        {showRestartBar && (
+          <div
+            className="sticky top-12 z-30 h-[var(--restart-bar-height)] border-b border-border bg-background"
+            data-testid="pending-restart-bar"
+          >
+            <PendingRestartBanner className="h-full rounded-none py-0" />
+          </div>
+        )}
         <div className="p-4 md:p-6">
           <div className={fullWidth ? undefined : PAGE_CONTENT_WIDTH} data-testid="page-content">
             {children}

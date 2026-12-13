@@ -51,11 +51,12 @@ export function ConsolePage() {
     );
   }
 
-  // Height calculation: viewport - header (48px) - layout padding (32px mobile, 48px desktop)
-  // Mobile: 100vh - 80px, Desktop (md+): 100vh - 96px
+  // Height: viewport - header (48px) - layout padding (32px on phones, 48px from md), and on
+  // phones the restart bar when it shows (Layout sets its height). dvh, not vh: a phone
+  // browser's own bars would otherwise push the command input off the screen.
   return (
     <div
-      className="h-[calc(100vh-80px)] md:h-[calc(100vh-96px)] flex flex-col"
+      className="h-[calc(100dvh-80px-var(--restart-bar-height,0px))] md:h-[calc(100dvh-96px)] flex flex-col"
       data-testid="console-page"
       aria-label="Server Console"
     >

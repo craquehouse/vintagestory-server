@@ -346,6 +346,38 @@ describe('Layout', () => {
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['mods'] }));
   });
 
+  describe('restart banner', () => {
+    beforeEach(() => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve({ status: 'ok', data: { mods: [], pendingRestart: true } }),
+      });
+    });
+
+    it('has a bar of its own under the header on phones', async () => {
+      setViewportWidth(375);
+      renderLayout(<div>Test</div>);
+
+      const banner = await screen.findByTestId('pending-restart-banner');
+      expect(screen.getByTestId('pending-restart-bar')).toContainElement(banner);
+      expect(screen.getByRole('banner')).not.toContainElement(banner);
+      // What ConsolePage subtracts from its height
+      const root = document.querySelector('[style*="--sidebar-width"]');
+      expect(root?.getAttribute('style')).toContain('--restart-bar-height: 48px');
+    });
+
+    it('is in the header from 768px', async () => {
+      setViewportWidth(768);
+      renderLayout(<div>Test</div>);
+
+      const banner = await screen.findByTestId('pending-restart-banner');
+      expect(screen.getByRole('banner')).toContainElement(banner);
+      expect(screen.queryByTestId('pending-restart-bar')).not.toBeInTheDocument();
+      const root = document.querySelector('[style*="--sidebar-width"]');
+      expect(root?.getAttribute('style')).toContain('--restart-bar-height: 0px');
+    });
+  });
+
   it('starts with a skip link to the main content', async () => {
     const user = userEvent.setup();
     renderLayout(<div>Test</div>);
