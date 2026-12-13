@@ -10,6 +10,7 @@
 import type { KeyboardEvent } from 'react';
 import { useState, useCallback, useRef, useEffect } from 'react';
 import type { SettingType } from '@/api/types';
+import { ApiError } from '@/api/errors';
 import { parseDuration } from '@/lib/duration-utils';
 
 /**
@@ -125,7 +126,7 @@ export interface UseSettingFieldOptions<T> {
   settingKey: string;
 
   /**
-   * Setting type for value coercion.
+   * Setting type: an `int` or `float` field's text is parsed to a number when it is saved.
    */
   settingType: SettingType;
 
@@ -157,7 +158,8 @@ export interface UseSettingFieldOptions<T> {
  */
 export interface UseSettingFieldReturn<T> {
   /**
-   * Current value of the field.
+   * Current value of the field. For a number field being edited this is the raw text, so
+   * an empty or half-typed number stays as typed; it becomes a number when saved.
    */
   value: T;
 
@@ -237,37 +239,61 @@ export interface UseSettingFieldReturn<T> {
 export function useSettingField<T extends string | number | boolean>(
   options: UseSettingFieldOptions<T>
 ): UseSettingFieldReturn<T> {
-  const { initialValue, settingKey, validate, onSave, disabled, revertOnError = false } = options;
+  const {
+    initialValue,
+    settingKey,
+    settingType,
+    validate,
+    onSave,
+    disabled,
+    revertOnError = false,
+  } = options;
 
-  // Track the initial value so we can detect changes
+  // The saved value, to detect changes: a ref for a save in flight, and state so that the
+  // field renders again (and `isDirty` is right) when only the saved value changes
   const initialRef = useRef(initialValue);
-
-  // Update initial ref when initialValue changes (e.g., after server sync)
-  useEffect(() => {
-    initialRef.current = initialValue;
-  }, [initialValue]);
+  const [savedValue, setSavedValueState] = useState<T>(initialValue);
+  const setSavedValue = useCallback((newValue: T) => {
+    initialRef.current = newValue;
+    setSavedValueState(newValue);
+  }, []);
 
   const [value, setValueState] = useState<T>(initialValue);
   const [error, setError] = useState<string | null>(null);
   const [isPending, setIsPending] = useState(false);
 
+  // True from the first keystroke until the field is left or saved
+  const editingRef = useRef(false);
+  // True while a save runs: the value prop then moves with the optimistic update
+  const savingRef = useRef(false);
   // The saved value before a save that failed: a value prop that then returns to it is the
   // optimistic update's rollback, which arrives after the error is caught (Story 22.6)
   const rollbackValueRef = useRef<{ value: T } | null>(null);
 
-  // Keep value in sync with initial when it changes externally
+  // Keep value in sync with initial when it changes externally (e.g. a background poll)
   useEffect(() => {
-    setValueState(initialValue);
+    if (initialRef.current === initialValue) return;
+    setSavedValue(initialValue);
+    // The save decides what the field shows once it settles
+    if (savingRef.current) return;
+
     const rollback = rollbackValueRef.current;
     rollbackValueRef.current = null;
-    // Keep the failed save's message through its rollback; any other change clears it
-    if (rollback && rollback.value === initialValue) return;
+    if (rollback && rollback.value === initialValue) {
+      // A failed save's rollback keeps its message and the typed text; a switch goes back
+      if (revertOnError) setValueState(initialValue);
+      return;
+    }
+    // Text being typed is never replaced; the blur compares it with the new saved value
+    if (editingRef.current) return;
+    setValueState(initialValue);
     setError(null);
-  }, [initialValue]);
+  }, [initialValue, revertOnError, setSavedValue]);
 
-  const isDirty = value !== initialRef.current;
+  const isDirty = !isSameValue(value, savedValue, settingType);
 
   const setValue = useCallback((newValue: T) => {
+    editingRef.current = true;
     setValueState(newValue);
     // Clear error when user starts typing
     setError(null);
@@ -275,10 +301,20 @@ export function useSettingField<T extends string | number | boolean>(
 
   const save = useCallback(
     async (valueOverride?: T) => {
-      if (disabled) return;
+      if (disabled || savingRef.current) return;
+
+      editingRef.current = false;
 
       // Use override if provided (for immediate saves like boolean toggles)
-      const valueToSave = valueOverride !== undefined ? valueOverride : value;
+      const rawValue = valueOverride !== undefined ? valueOverride : value;
+
+      // A number field holds text until here, so an empty field is an error and never 0
+      const parsed = parseNumberText(rawValue, settingType);
+      if (parsed.error !== null) {
+        setError(parsed.error);
+        return;
+      }
+      const valueToSave = parsed.value as T;
 
       // Validate before saving
       if (validate) {
@@ -291,18 +327,22 @@ export function useSettingField<T extends string | number | boolean>(
 
       setError(null);
       setIsPending(true);
+      savingRef.current = true;
       rollbackValueRef.current = null;
       const savedBefore = initialRef.current;
 
       try {
         await onSave({ key: settingKey, value: valueToSave });
-        // Update the initial ref after successful save
-        initialRef.current = valueToSave;
+        setSavedValue(valueToSave);
+        // Show the saved number, not the text it was typed as ("007")
+        if (rawValue !== valueToSave) setValueState(valueToSave);
       } catch (err) {
         // Extract error message from API error
         const message = err instanceof Error ? err.message : 'Failed to save setting';
         setError(message);
-        if (initialRef.current !== savedBefore) {
+        // A value that was saved but not applied is kept, so no rollback follows
+        const isSaved = err instanceof ApiError && err.code === 'API_SETTING_NOT_APPLIED';
+        if (initialRef.current !== savedBefore && !isSaved) {
           // The value prop moved to the optimistic value; its rollback keeps the message
           rollbackValueRef.current = { value: savedBefore };
         }
@@ -310,21 +350,27 @@ export function useSettingField<T extends string | number | boolean>(
           setValueState(initialRef.current);
         }
       } finally {
+        savingRef.current = false;
         setIsPending(false);
       }
     },
-    [disabled, validate, value, onSave, settingKey, revertOnError]
+    [disabled, validate, value, onSave, settingKey, settingType, revertOnError, setSavedValue]
   );
 
   const reset = useCallback(() => {
+    editingRef.current = false;
     setValueState(initialRef.current);
     setError(null);
   }, []);
 
   const onBlur = useCallback(() => {
+    editingRef.current = false;
     // Only save if dirty, not disabled, and not already pending
     if (isDirty && !disabled && !isPending) {
       save();
+    } else if (!isDirty) {
+      // Unchanged, perhaps written another way ("007" for 7)
+      setValueState(initialRef.current);
     }
   }, [isDirty, disabled, isPending, save]);
 
@@ -353,18 +399,29 @@ export function useSettingField<T extends string | number | boolean>(
 }
 
 /**
- * Coerce a value to the appropriate type based on setting type.
+ * Parse a number field's text. Other types, and values that are already numbers, are
+ * returned as they are.
  */
-export function coerceSettingValue(value: string, type: SettingType): string | number | boolean {
-  switch (type) {
-    case 'int':
-      return parseInt(value, 10) || 0;
-    case 'float':
-      return parseFloat(value) || 0;
-    case 'bool':
-      return value === 'true' || value === '1';
-    case 'string':
-    default:
-      return value;
+export function parseNumberText(
+  value: SettingValue,
+  type: SettingType
+): { value: SettingValue; error: null } | { value: null; error: string } {
+  if ((type !== 'int' && type !== 'float') || typeof value !== 'string') {
+    return { value, error: null };
   }
+  const number = value.trim() === '' ? NaN : Number(value);
+  if (!Number.isFinite(number)) {
+    return { value: null, error: 'Enter a number' };
+  }
+  if (type === 'int' && !Number.isInteger(number)) {
+    return { value: null, error: 'Enter a whole number' };
+  }
+  return { value: number, error: null };
+}
+
+/** Whether a field's value, perhaps still text, is the saved value. */
+function isSameValue(value: SettingValue, saved: SettingValue, type: SettingType): boolean {
+  if (value === saved) return true;
+  const parsed = parseNumberText(value, type);
+  return parsed.error === null && parsed.value === saved;
 }

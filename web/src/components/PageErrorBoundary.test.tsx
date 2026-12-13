@@ -68,4 +68,10 @@ describe('PageErrorBoundary', () => {
     expect(await screen.findByText('Working page')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
+
+  it('does not add duplicate outer p-4 padding', () => {
+    renderAt('/broken');
+
+    expect(screen.getByTestId('page-error')).not.toHaveClass('p-4');
+  });
 });

@@ -35,11 +35,8 @@ export function SettingsPage() {
   const { isAdmin } = useIsAdmin();
 
   return (
-    <div
-      className="flex h-full flex-col gap-4"
-      data-testid="settings-page"
-      aria-label="Settings page"
-    >
+    <div className="flex h-full flex-col gap-4" data-testid="settings-page">
+      <h1 className="text-2xl font-bold">VSManager Settings</h1>
       <Tabs defaultValue="ui-preferences" className="flex-1 flex flex-col">
         {/* Story 17.8: never wider than the content; a second row stays inside the background */}
         <TabsList className="h-auto max-w-full flex-wrap">

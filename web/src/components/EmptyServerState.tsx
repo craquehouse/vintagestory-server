@@ -36,30 +36,30 @@ export function EmptyServerState({
   if (isInstalling) {
     return (
       <div
-        className="flex flex-col items-center justify-center h-64 text-center"
+        className="flex flex-col items-center justify-center min-h-64 px-4 py-8 text-center"
         data-testid={testId}
       >
-        <Loader2 className="h-12 w-12 text-muted-foreground mb-4 animate-spin" />
+        <Loader2 className="h-12 w-12 text-muted-foreground mb-4 animate-spin" aria-hidden="true" />
         <p className="text-lg font-medium">Installation in Progress</p>
         <p className="text-muted-foreground mb-4">{installingMessage}</p>
-        <Link to="/game-server/version">
-          <Button variant="outline">View Installation Progress</Button>
-        </Link>
+        <Button asChild variant="outline">
+          <Link to="/game-server/version">View Installation Progress</Link>
+        </Button>
       </div>
     );
   }
 
   return (
     <div
-      className="flex flex-col items-center justify-center h-64 text-center"
+      className="flex flex-col items-center justify-center min-h-64 px-4 py-8 text-center"
       data-testid={testId}
     >
-      <ServerOff className="h-12 w-12 text-muted-foreground mb-4" />
+      <ServerOff className="h-12 w-12 text-muted-foreground mb-4" aria-hidden="true" />
       <p className="text-lg font-medium">Server Not Installed</p>
       <p className="text-muted-foreground mb-4">{notInstalledMessage}</p>
-      <Link to="/game-server/version">
-        <Button variant="default">Go to Installation</Button>
-      </Link>
+      <Button asChild variant="default">
+        <Link to="/game-server/version">Go to Installation</Link>
+      </Button>
     </div>
   );
 }

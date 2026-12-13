@@ -11,6 +11,8 @@
  * Story 17.6: a boolean with no value shows the game's default ("Enabled (default)")
  * when it is known, otherwise "Not set", never a plain "Disabled".
  * Story 25.4: `unsetLabel` replaces "Not set" ("Not known yet" for Entity Spawning).
+ * A number field keeps its text while it is edited (an emptied field is never 0), and the
+ * description stays visible beside an error.
  */
 
 import { useState } from 'react';
@@ -28,7 +30,7 @@ import {
 } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import type { SettingChoice, SettingType } from '@/api/types';
-import { useSettingField, type Validator, coerceSettingValue } from '@/hooks/use-setting-field';
+import { useSettingField, type Validator } from '@/hooks/use-setting-field';
 
 /**
  * Props for the SettingField component.
@@ -79,6 +81,11 @@ export interface SettingFieldProps {
    * Environment variable name (shown in badge).
    */
   envVar?: string;
+
+  /**
+   * A change takes effect only after a server restart (shown as a badge).
+   */
+  requiresRestart?: boolean;
 
   /**
    * Optional description/help text.
@@ -145,6 +152,7 @@ export function SettingField({
   disabled = false,
   disabledReasonId,
   envVar,
+  requiresRestart = false,
   description,
   onSave,
   masked = false,
@@ -204,11 +212,16 @@ export function SettingField({
   const sharedInputProps = {
     id: settingKey,
     value: String(field.value),
-    onBlur: field.onBlur,
     onKeyDown: field.onKeyDown,
     disabled: isDisabled,
     'aria-describedby': withReason(
-      field.error ? `${settingKey}-error` : description ? `${settingKey}-desc` : undefined
+      [
+        field.error && `${settingKey}-error`,
+        requiresRestart && `${settingKey}-restart`,
+        description && `${settingKey}-desc`,
+      ]
+        .filter(Boolean)
+        .join(' ') || undefined
     ),
     'aria-invalid': !!field.error,
   };
@@ -226,6 +239,18 @@ export function SettingField({
         {envManaged && (
           <Badge variant="outline" className="text-xs bg-warning/10 text-warning border-warning/30">
             Env: {envVar || `VS_CFG_${settingKey.toUpperCase()}`}
+          </Badge>
+        )}
+
+        {/* Restart-required badge */}
+        {requiresRestart && (
+          <Badge
+            id={`${settingKey}-restart`}
+            variant="outline"
+            className="text-xs text-muted-foreground"
+            data-testid={`setting-restart-${settingKey}`}
+          >
+            Requires restart
           </Badge>
         )}
 
@@ -298,20 +323,29 @@ export function SettingField({
           </span>
         </div>
       ) : masked ? (
-        <div className="relative">
+        // The field is left, and saved, only when the focus leaves both the input and the
+        // show/hide button; blur events bubble to this wrapper
+        <div
+          className="relative"
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) field.onBlur();
+          }}
+        >
           <Input
             {...sharedInputProps}
             type={isRevealed ? 'text' : 'password'}
             // Keep browsers from filling a saved login in, which would then be saved on blur
             autoComplete="new-password"
             onChange={(e) => field.setValue(e.target.value)}
-            className={cn('pr-9', errorInputClass)}
+            className={cn('pr-9 max-lg:h-11 max-lg:pr-13', errorInputClass)}
           />
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2 p-0"
+            className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2 p-0 max-lg:h-11 max-lg:w-11"
+            // Safari gives a clicked button no focus, so the input would blur to nothing
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => setIsRevealed((revealed) => !revealed)}
             disabled={isDisabled}
             aria-label={isRevealed ? 'Hide password' : 'Show password'}
@@ -325,10 +359,8 @@ export function SettingField({
         <Input
           {...sharedInputProps}
           type={isNumber ? 'number' : 'text'}
-          onChange={(e) => {
-            const newValue = isNumber ? coerceSettingValue(e.target.value, type) : e.target.value;
-            field.setValue(newValue as string | number);
-          }}
+          onBlur={field.onBlur}
+          onChange={(e) => field.setValue(e.target.value)}
           className={cn(
             // Numbers (ports, counts) keep a narrow box at every width (Epic 16 ADR-3)
             isNumber && 'max-w-xs',
@@ -338,7 +370,7 @@ export function SettingField({
       )}
 
       {/* Description text */}
-      {description && !field.error && (
+      {description && (
         <p id={`${settingKey}-desc`} className="text-xs text-muted-foreground">
           {description}
         </p>

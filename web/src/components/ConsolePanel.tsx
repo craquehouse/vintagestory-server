@@ -12,7 +12,19 @@
 import { useRef, useState, useCallback, useEffect } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import type { Terminal as XTerminal } from '@xterm/xterm';
-import { ChevronDown, FileText, Minus, Plus, Terminal } from 'lucide-react';
+import {
+  ArrowDownToLine,
+  Check,
+  ChevronDown,
+  Copy,
+  FileText,
+  Minus,
+  Plus,
+  RefreshCw,
+  Terminal,
+  Trash2,
+} from 'lucide-react';
+import { toast } from 'sonner';
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -34,6 +46,75 @@ import { useServerStatus } from '@/hooks/use-server-status';
 import { usePreferences, FONT_SIZE_MIN, FONT_SIZE_MAX } from '@/contexts/PreferencesContext';
 import { cn } from '@/lib/utils';
 
+export const MAX_COMMAND_LENGTH = 1000;
+export const MAX_MESSAGE_QUEUE_SIZE = 500;
+const MAX_COMMAND_HISTORY = 100;
+
+/**
+ * Parse backend WebSocket JSON error frames (`{"type": "error", "content": "..."}`)
+ * cleanly for terminal display instead of dumping raw JSON.
+ */
+export function formatConsoleMessage(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (
+        parsed !== null &&
+        typeof parsed === 'object' &&
+        'type' in parsed &&
+        'content' in parsed &&
+        (parsed as { type: unknown }).type === 'error' &&
+        typeof (parsed as { content: unknown }).content === 'string'
+      ) {
+        return `\x1b[31mError: ${(parsed as { content: string }).content}\x1b[0m`;
+      }
+    } catch {
+      // Not valid JSON - pass through raw console line
+    }
+  }
+  return raw;
+}
+
+/**
+ * Extract text to copy from the terminal: active selection if present,
+ * otherwise the visible viewport buffer lines.
+ */
+export function getTerminalCopyText(terminal: XTerminal): string {
+  if (terminal.hasSelection()) {
+    const selected = terminal.getSelection();
+    if (selected) {
+      return selected;
+    }
+  }
+
+  const buffer = terminal.buffer?.active;
+  if (!buffer) {
+    return '';
+  }
+
+  const startRow = buffer.viewportY;
+  const endRow = Math.min(startRow + terminal.rows, buffer.length);
+  const lines: string[] = [];
+
+  for (let row = startRow; row < endRow; row++) {
+    const line = buffer.getLine(row);
+    if (!line) continue;
+    const text = line.translateToString(true);
+    if (line.isWrapped && lines.length > 0) {
+      lines[lines.length - 1] += text;
+    } else {
+      lines.push(text);
+    }
+  }
+
+  while (lines.length > 0 && lines[lines.length - 1] === '') {
+    lines.pop();
+  }
+
+  return lines.join('\n');
+}
+
 /**
  * Output source type - either the live console or a log file.
  */
@@ -48,6 +129,12 @@ export interface ConsolePanelProps {
    * @default "Server Console"
    */
   title?: string;
+
+  /**
+   * Whether to omit the card title (e.g. when rendered inside a page with its own h1).
+   * @default false
+   */
+  hideTitle?: boolean;
 
   /**
    * Whether to show the header.
@@ -82,15 +169,29 @@ export interface ConsolePanelProps {
  */
 export function ConsolePanel({
   title = 'Server Console',
+  hideTitle = false,
   showHeader = true,
   className,
 }: ConsolePanelProps) {
   const terminalRef = useRef<XTerminal | null>(null);
   const messageQueueRef = useRef<string[]>([]);
   const [command, setCommand] = useState('');
+  const [copied, setCopied] = useState(false);
+  const copyTimeoutRef = useRef<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const commandHistoryRef = useRef<string[]>([]);
+  const historyIndexRef = useRef<number>(-1);
+  const draftCommandRef = useRef<string>('');
   const [source, setSource] = useState<OutputSource>({ type: 'console' });
   const prevSourceRef = useRef<OutputSource>(source);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimeoutRef.current !== null) {
+        window.clearTimeout(copyTimeoutRef.current);
+      }
+    };
+  }, []);
 
   // Fetch available log files
   const { data: logFilesResponse } = useLogFiles();
@@ -103,32 +204,59 @@ export function ConsolePanel({
   // Get font size preferences
   const { preferences, setConsoleFontSize } = usePreferences();
 
-  // Write a message to terminal, or queue if terminal not ready
+  // Write a message to terminal, or queue if terminal not ready (bounded to avoid unbounded growth)
   const writeToTerminal = useCallback((data: string) => {
     if (terminalRef.current) {
       terminalRef.current.writeln(data);
     } else {
-      // Queue messages that arrive before terminal is ready
-      messageQueueRef.current.push(data);
+      const queue = messageQueueRef.current;
+      if (queue.length >= MAX_MESSAGE_QUEUE_SIZE) {
+        queue.splice(0, queue.length - MAX_MESSAGE_QUEUE_SIZE + 1);
+      }
+      queue.push(data);
     }
   }, []);
 
+  // Format backend JSON error frames before writing console output
+  const handleConsoleMessage = useCallback(
+    (data: string) => {
+      writeToTerminal(formatConsoleMessage(data));
+    },
+    [writeToTerminal]
+  );
+
   // Console WebSocket - only active when source is console
-  const { connectionState: consoleConnectionState, sendCommand } = useConsoleWebSocket({
-    onMessage: source.type === 'console' ? writeToTerminal : undefined,
+  const {
+    connectionState: consoleConnectionState,
+    sendCommand,
+    reconnect: reconnectConsole,
+    retryCount: consoleRetryCount,
+    isReconnecting: isConsoleReconnecting,
+  } = useConsoleWebSocket({
+    enabled: source.type === 'console',
+    onMessage: source.type === 'console' ? handleConsoleMessage : undefined,
   });
 
   // Log file WebSocket - only active when source is a log file
-  const { connectionState: logConnectionState } = useLogStream({
+  const {
+    connectionState: logConnectionState,
+    reconnect: reconnectLog,
+    retryCount: logRetryCount,
+    isReconnecting: isLogReconnecting,
+  } = useLogStream({
     filename: source.type === 'logfile' ? source.filename : '',
     enabled: source.type === 'logfile',
     onMessage: writeToTerminal,
   });
 
-  // Get the effective connection state based on current source
-  const connectionState = source.type === 'console' ? consoleConnectionState : logConnectionState;
+  const isConsoleMode = source.type === 'console';
+  const connectionState = isConsoleMode ? consoleConnectionState : logConnectionState;
+  const retryCount = isConsoleMode ? consoleRetryCount : logRetryCount;
+  const isReconnecting = isConsoleMode ? isConsoleReconnecting : isLogReconnecting;
+  const reconnect = isConsoleMode ? reconnectConsole : reconnectLog;
+  const canReconnect = connectionState === 'disconnected' || connectionState === 'token_error';
 
-  // Clear terminal when source changes
+  // Reset terminal when source changes so cursor/scroll state starts fresh
   useEffect(() => {
     if (
       prevSourceRef.current.type !== source.type ||
@@ -137,7 +265,7 @@ export function ConsolePanel({
         prevSourceRef.current.filename !== source.filename)
     ) {
       if (terminalRef.current) {
-        terminalRef.current.clear();
+        terminalRef.current.reset();
       }
       messageQueueRef.current = [];
       prevSourceRef.current = source;
@@ -173,19 +301,89 @@ export function ConsolePanel({
       serverState === 'running'
     ) {
       sendCommand(trimmedCommand);
+      const history = commandHistoryRef.current;
+      if (history[history.length - 1] !== trimmedCommand) {
+        history.push(trimmedCommand);
+        if (history.length > MAX_COMMAND_HISTORY) {
+          history.shift();
+        }
+      }
+      historyIndexRef.current = -1;
+      draftCommandRef.current = '';
       setCommand('');
     }
   };
 
-  // Handle Enter key in input
+  // Handle Enter and session command history navigation (ArrowUp / ArrowDown)
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSubmit(e);
+      return;
+    }
+
+    const history = commandHistoryRef.current;
+    if (e.key === 'ArrowUp') {
+      if (history.length === 0) return;
+      e.preventDefault();
+      if (historyIndexRef.current === -1) {
+        draftCommandRef.current = command;
+        historyIndexRef.current = history.length - 1;
+      } else if (historyIndexRef.current > 0) {
+        historyIndexRef.current -= 1;
+      }
+      setCommand(history[historyIndexRef.current]);
+    } else if (e.key === 'ArrowDown') {
+      if (historyIndexRef.current === -1) return;
+      e.preventDefault();
+      if (historyIndexRef.current < history.length - 1) {
+        historyIndexRef.current += 1;
+        setCommand(history[historyIndexRef.current]);
+      } else {
+        historyIndexRef.current = -1;
+        setCommand(draftCommandRef.current);
+      }
     }
   };
 
-  const isConsoleMode = source.type === 'console';
+  // Toolbar actions
+  const handleClear = useCallback(() => {
+    terminalRef.current?.clear();
+    messageQueueRef.current = [];
+  }, []);
+
+  const handleCopy = useCallback(async () => {
+    const terminal = terminalRef.current;
+    if (!terminal) return;
+
+    const text = getTerminalCopyText(terminal);
+    if (!text) {
+      toast.info('Nothing to copy');
+      return;
+    }
+
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard API unavailable');
+      }
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      if (copyTimeoutRef.current !== null) {
+        window.clearTimeout(copyTimeoutRef.current);
+      }
+      copyTimeoutRef.current = window.setTimeout(() => {
+        copyTimeoutRef.current = null;
+        setCopied(false);
+      }, 2000);
+    } catch {
+      toast.error('Failed to copy output');
+    }
+  }, []);
+
+  const handleScrollToBottom = useCallback(() => {
+    terminalRef.current?.scrollToBottom();
+  }, []);
+
   const isConnected = connectionState === 'connected';
   const isServerRunning = serverState === 'running';
   const canSendCommands = isConsoleMode && isConnected && isServerRunning;
@@ -204,24 +402,17 @@ export function ConsolePanel({
     return source.filename;
   };
 
-  // Map log connection state to console connection state for ConnectionStatus
-  const getDisplayConnectionState = ():
-    'connecting' | 'connected' | 'disconnected' | 'forbidden' | 'token_error' => {
-    if (source.type === 'console') return consoleConnectionState;
-    // Map log-specific states to compatible states
-    const state = logConnectionState;
-    if (state === 'not_found' || state === 'invalid') return 'disconnected';
-    return state;
-  };
-
   return (
-    <Card className={cn('flex flex-col overflow-hidden', className)} data-testid="console-panel">
+    <Card
+      className={cn('flex flex-col gap-0 overflow-hidden py-0', className)}
+      data-testid="console-panel"
+    >
       {showHeader && (
-        <CardHeader className="flex-shrink-0 border-b py-3">
+        <CardHeader className="flex-shrink-0 border-b py-3 [.border-b]:pb-3">
           {/* Story 21.7: on phones the font size and connection status wrap under the title */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <CardTitle className="text-lg">{title}</CardTitle>
+            <div className="flex flex-wrap items-center gap-2">
+              {!hideTitle && <CardTitle className="text-lg">{title}</CardTitle>}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
@@ -279,10 +470,56 @@ export function ConsolePanel({
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Terminal toolbar controls */}
+              <div className="flex items-center gap-1" data-testid="console-toolbar">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={handleClear}
+                  aria-label="Clear console output"
+                  title="Clear output"
+                  data-testid="console-clear"
+                  className="h-7 w-7"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={() => {
+                    void handleCopy();
+                  }}
+                  aria-label="Copy console output"
+                  title={copied ? 'Copied' : 'Copy output'}
+                  data-testid="console-copy"
+                  className="h-7 w-7"
+                >
+                  {copied ? (
+                    <Check className="h-3.5 w-3.5 text-success" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={handleScrollToBottom}
+                  aria-label="Jump to bottom"
+                  title="Jump to bottom"
+                  data-testid="console-scroll-bottom"
+                  className="h-7 w-7"
+                >
+                  <ArrowDownToLine className="h-3.5 w-3.5" />
+                </Button>
+              </div>
               {/* Font size controls */}
               <div className="flex items-center gap-1" data-testid="font-size-controls">
                 <Button
+                  type="button"
                   variant="ghost"
                   size="icon-sm"
                   onClick={() => setConsoleFontSize(preferences.consoleFontSize - 1)}
@@ -300,6 +537,7 @@ export function ConsolePanel({
                   {preferences.consoleFontSize}
                 </span>
                 <Button
+                  type="button"
                   variant="ghost"
                   size="icon-sm"
                   onClick={() => setConsoleFontSize(preferences.consoleFontSize + 1)}
@@ -311,7 +549,25 @@ export function ConsolePanel({
                   <Plus className="h-3 w-3" />
                 </Button>
               </div>
-              <ConnectionStatus state={getDisplayConnectionState()} serverState={serverState} />
+              <ConnectionStatus
+                state={connectionState}
+                serverState={isConsoleMode ? serverState : undefined}
+                isReconnecting={isReconnecting}
+                retryCount={retryCount}
+              />
+              {canReconnect && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={reconnect}
+                  className="h-7 gap-1 px-2 text-xs"
+                  data-testid="console-reconnect"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  Reconnect
+                </Button>
+              )}
             </div>
           </div>
         </CardHeader>
@@ -329,8 +585,12 @@ export function ConsolePanel({
             ref={inputRef}
             type="text"
             value={command}
-            onChange={(e) => setCommand(e.target.value)}
+            onChange={(e) => {
+              setCommand(e.target.value);
+              historyIndexRef.current = -1;
+            }}
             onKeyDown={handleKeyDown}
+            maxLength={MAX_COMMAND_LENGTH}
             placeholder={getPlaceholder()}
             disabled={!canSendCommands}
             className="flex-1 font-mono"

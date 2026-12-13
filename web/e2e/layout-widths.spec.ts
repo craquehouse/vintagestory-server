@@ -1284,8 +1284,9 @@ test.describe('Sidebar default and choice (Story 21.8)', () => {
       await expect(sheet.getByRole('link', { name: 'VSManager' })).toContainText('VSManager');
       // The sheet is 256px wide; the sidebar fills it but for the sheet's 1px border
       await expect.poll(async () => (await boxOf(sheet, 'sheet')).width).toBe(256);
-      const aside = await boxOf(sheet.locator('aside'), 'sheet sidebar');
-      expect(aside.width).toBeGreaterThanOrEqual(255);
+      await expect(sheet.locator('aside')).toHaveCount(0);
+      const sidebar = await boxOf(sheet.getByTestId('sidebar-root'), 'sheet sidebar');
+      expect(sidebar.width).toBeGreaterThanOrEqual(255);
       await expect(sheet.getByTestId('sidebar-toggle')).toHaveCount(0);
     });
   }
