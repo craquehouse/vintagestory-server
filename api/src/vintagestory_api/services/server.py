@@ -40,6 +40,11 @@ from vintagestory_api.services.pending_config_edits import (
     reapply_edits,
 )
 from vintagestory_api.services.player_access import PlayerAccessService
+from vintagestory_api.services.player_history import (
+    PLAYER_RECORDS_DIRNAME,
+    PlayerHistory,
+    PlayerHistoryStore,
+)
 from vintagestory_api.services.player_lists import PLAYERDATA_DIRNAME
 from vintagestory_api.services.players import PlayerTracker
 
@@ -251,9 +256,6 @@ class ServerService:
         # Console buffer for capturing server output
         self._console_buffer = ConsoleBuffer()
 
-        # Players online, counted from the game's output (Epic 22 ADR-1)
-        self._player_tracker = PlayerTracker()
-
         # Commands waiting for the game's reply (Story 27.1, Epic 27 ADR-1)
         self._console_replies = ConsoleReplyWatcher()
         # Whitelist and ban commands, one at a time (Story 27.1, Epic 27 ADR-1)
@@ -268,6 +270,16 @@ class ServerService:
                 self.game_server_pid is not None and self._player_tracker.is_online(name)
             ),
         )
+
+        # Who played and when (Story 30.1, Epic 30 ADR-2)
+        self._player_history = PlayerHistory(
+            PlayerHistoryStore(
+                self._settings.state_dir / PLAYER_RECORDS_DIRNAME, self._player_access.playerdata
+            ),
+            is_running=lambda: self.game_server_pid is not None,
+        )
+        # Players online, counted from the game's output (Epic 22 ADR-1)
+        self._player_tracker = PlayerTracker(self._player_history)
 
         # Entity Spawning as the game reports it (Story 25.3, Epic 25 ADR-4, ADR-5)
         self._entity_spawning = EntitySpawningWatcher(
@@ -329,6 +341,11 @@ class ServerService:
     def player_access(self) -> PlayerAccessService:
         """Whitelist and ban commands sent to the running game (Story 27.1)."""
         return self._player_access
+
+    @property
+    def player_history(self) -> PlayerHistory:
+        """Who played and when (Story 30.1)."""
+        return self._player_history
 
     @property
     def entity_spawning(self) -> EntitySpawningWatcher:
@@ -515,7 +532,8 @@ class ServerService:
         return self._http_client
 
     async def close(self) -> None:
-        """Close HTTP client connections."""
+        """Close HTTP client connections and write what is left of the player history."""
+        await self._player_history.close()
         if self._http_client is not None:
             await self._http_client.aclose()
             self._http_client = None
@@ -1595,27 +1613,34 @@ class ServerService:
 
         The game saves its world on SIGTERM; it is killed after `timeout` seconds. No start
         is allowed from here on. Never raises for a failed stop and never starts anything
-        (Epic 22 ADR-16 decisions 1 to 5).
+        (Epic 22 ADR-16 decisions 1 to 5). Then ends and writes the player sessions.
 
         Args:
             timeout: Seconds to wait for the game to exit before SIGKILL.
         """
         # Before the lock, so a restart that holds it is refused at its start
         self._shutting_down = True
-        async with self._lifecycle_lock:
-            if self.game_server_pid is None:
-                logger.debug("api_shutdown_game_not_running")
-                return
+        try:
+            async with self._lifecycle_lock:
+                if self.game_server_pid is None:
+                    logger.debug("api_shutdown_game_not_running")
+                    return
 
-            logger.info("api_shutdown_stopping_game", timeout=timeout)
-            started = time.monotonic()
-            try:
-                await self._stop_server_locked(timeout)
-            except RuntimeError as e:
-                # _stop_server_locked logged server_stop_failed and settled the state
-                logger.error("api_shutdown_game_stop_failed", error_code=str(e))
-                return
-            logger.info("api_shutdown_game_stopped", seconds=round(time.monotonic() - started, 2))
+                logger.info("api_shutdown_stopping_game", timeout=timeout)
+                started = time.monotonic()
+                try:
+                    await self._stop_server_locked(timeout)
+                except RuntimeError as e:
+                    # _stop_server_locked logged server_stop_failed and settled the state
+                    logger.error("api_shutdown_game_stop_failed", error_code=str(e))
+                    return
+                logger.info(
+                    "api_shutdown_game_stopped", seconds=round(time.monotonic() - started, 2)
+                )
+        finally:
+            # After the stop, whatever its outcome: no session stays open once the manager
+            # is gone (Story 30.1, Epic 30 ADR-2)
+            await self._player_history.close()
 
     async def _restart_server_locked(self, timeout: float) -> LifecycleResponse:
         """Internal restart logic (must be called with lock held)."""
