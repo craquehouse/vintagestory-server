@@ -17,7 +17,7 @@ from conftest import TEST_ADMIN_KEY, TEST_MONITOR_KEY
 from fastapi.testclient import TestClient
 from structlog.testing import capture_logs
 from test_players_bans import BANNED, UNBANNED, ban_entry, write_bans
-from test_players_whitelist import FakeGame
+from test_players_whitelist import REMOVED, FakeGame, entry, write_whitelist
 
 from vintagestory_api.config import Settings
 from vintagestory_api.main import app
@@ -525,6 +525,30 @@ class TestRoutes:
 
         assert client.get(URL, headers=ADMIN).json()["data"] == {"notes": [saved]}
         assert not any("Jo Doe" in command for command in game.sent)
+
+    def test_the_note_survives_a_removal_from_the_whitelist(
+        self, client: TestClient, tmp_path: Path
+    ) -> None:
+        playerdata = tmp_path / "serverdata" / "Playerdata"
+        write_whitelist(playerdata, [entry(NAME)])
+        game = FakeGame(ConsoleReplyWatcher(), playerdata / "playerswhitelisted.json")
+        access = PlayerAccessService(
+            game.replies,
+            game.send,
+            playerdata_dir=playerdata,
+            is_ready=lambda: True,
+            timeout=0.5,
+            file_wait=0.5,
+        )
+        app.dependency_overrides[get_player_access] = lambda: access
+        saved = client.put(URL, headers=ADMIN, json=body()).json()["data"]["note"]
+
+        game.reply, game.writes = REMOVED, []
+        whitelist = URL.replace("notes", "whitelist")
+        removed = client.delete(f"{whitelist}/{NAME}", headers=ADMIN)
+        assert removed.json()["data"]["changed"] is True
+
+        assert client.get(URL, headers=ADMIN).json()["data"] == {"notes": [saved]}
 
     def test_the_schema_describes_the_body(self) -> None:
         operation = app.openapi()["paths"][URL]["put"]

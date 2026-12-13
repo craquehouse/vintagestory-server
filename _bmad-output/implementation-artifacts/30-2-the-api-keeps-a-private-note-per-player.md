@@ -1,6 +1,6 @@
 # Story 30.2: The API Keeps a Private Note per Player
 
-Status: review
+Status: done
 
 <!-- Implements FR393 to FR395 (the notes' part), Epic 30 ADR-1 and ADR-4. Bead: VSS-l8q6 (API-111), API part; the bead closes with Story 30.3. Branch t3/player-private-notes-api from docs/epic-30-player-records; the PR targets main and holds the plan's commits until that PR merges. API only. -->
 
@@ -65,6 +65,12 @@ Nothing in ADR-1 or ADR-4 was changed or left out. Not in the plan, so added:
 - Notes are stored unencrypted; the README says so and says who can read them when the web UI uses the Admin key.
 
 ### Review
+
+Delegated review (opencode `zai-coding-plan/glm-5.3-flash`, variant high, read-only, 2026-12-13): **approved**.
+
+- **L-1** The whitelist half of AC 3 had no test. Added.
+- **L-2** The README did not name the 500 for a failed write. Added.
+- **Info** Bidirectional control characters are accepted, as ADR-4 refuses control characters only. Left: only an Admin writes notes.
 
 ### File List
 
