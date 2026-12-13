@@ -22,6 +22,8 @@ export interface ConfirmDialogProps {
   cancelLabel: string;
   onConfirm: () => void;
   onCancel: () => void;
+  /** Where the focus goes once closed; Radix knows no trigger here, so by default nowhere */
+  onCloseAutoFocus?: (event: Event) => void;
   'data-testid'?: string;
 }
 
@@ -33,6 +35,7 @@ export function ConfirmDialog({
   cancelLabel,
   onConfirm,
   onCancel,
+  onCloseAutoFocus,
   ...rest
 }: ConfirmDialogProps) {
   // Radix closes the dialog (onOpenChange(false)) after the action too, so each callback
@@ -53,7 +56,7 @@ export function ConfirmDialog({
         else onCancel();
       }}
     >
-      <AlertDialogContent data-testid={rest['data-testid']}>
+      <AlertDialogContent data-testid={rest['data-testid']} onCloseAutoFocus={onCloseAutoFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>{shown.title}</AlertDialogTitle>
           <AlertDialogDescription>{shown.description}</AlertDialogDescription>
