@@ -1254,6 +1254,9 @@ describe('useLogStream', () => {
   describe('token_error retry behavior', () => {
     beforeEach(() => {
       vi.useFakeTimers();
+      // Fix the backoff jitter at 500ms: with two small random values, both retries would fire
+      // inside the first timer advance
+      vi.spyOn(Math, 'random').mockReturnValue(0.5);
       setTestUrl('http://localhost:8080/');
     });
 
