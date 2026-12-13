@@ -3,7 +3,7 @@
  * (Story 23.7, FR324, Epic 23 ADR-8).
  *
  * Lists the versions kept by saves (newest first); a chosen version is compared with the
- * current text (side by side from `md`, unified below) or shown alone, and can be restored
+ * current text (side by side from 1280px, unified below) or shown alone, and can be restored
  * while the game server is stopped. Restoring goes through the API's save rules, and the
  * current text is kept as a new earlier version.
  */
@@ -70,7 +70,8 @@ export function ConfigHistoryPanel({
   const [restoreChanged, setRestoreChanged] = useState(false);
   const queryClient = useQueryClient();
   const serverNoteId = useId();
-  const wide = useMediaQuery('(min-width: 768px)');
+  // Side by side needs room beside the sidebar and the file list
+  const wide = useMediaQuery('(min-width: 1280px)');
   const history = useConfigHistory(path, true);
   const revision = useConfigRevision(path, chosen?.id ?? null);
   const restore = useRestoreConfigRevision();
@@ -169,7 +170,7 @@ export function ConfigHistoryPanel({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-sm">
             <span className="text-muted-foreground">
               Saved {localTime(chosen.savedAt)} ({relativeTime(chosen.savedAt)})
-              {showAlone ? '' : ' · left: this version, right: the file now'}
+              {wide && !showAlone ? ' · left: this version, right: the file now' : ''}
             </span>
             <div className="flex items-center gap-2">
               <Button

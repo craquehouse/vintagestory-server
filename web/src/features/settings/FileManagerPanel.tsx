@@ -19,7 +19,7 @@
 import { useCallback, useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, ArrowLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { FileList, type FileListItem } from '@/components/FileList';
 import { FileSortControl } from '@/components/FileSortControl';
@@ -93,7 +93,8 @@ export interface FileManagerPanelProps {
 /**
  * Panel for browsing and viewing configuration files.
  *
- * Displays a file list on the left and file viewer on the right.
+ * Displays a file list on the left and file viewer on the right; below `md` one at a time,
+ * full width: the list, then the chosen file with a button back to the list.
  * Manages file selection state and data fetching.
  * Supports directory navigation (Story 9.7) with a breadcrumb of the current path
  * across the top of the panel (Story 16.7).
@@ -345,8 +346,14 @@ export function FileManagerPanel({ className }: FileManagerPanelProps) {
       {staleDraftNotice}
 
       <div className="flex min-h-0 flex-1">
-        {/* File List - Left Side */}
-        <div className="w-56 shrink-0 border-r flex flex-col">
+        {/* File List - Left Side; on phones, hidden while a file is open */}
+        <div
+          className={cn(
+            'w-full flex-col md:flex md:w-56 md:shrink-0 md:border-r',
+            selectedFile ? 'hidden' : 'flex'
+          )}
+          data-testid="file-manager-list-pane"
+        >
           <div className="border-b px-2 py-2">
             <FileSortControl value={sort} onChange={changeSort} />
           </div>
@@ -380,56 +387,74 @@ export function FileManagerPanel({ className }: FileManagerPanelProps) {
         </div>
 
         {/* File Viewer - Right Side; the editor replaces it while editing (Story 23.5) */}
-        <div className="flex-1 min-w-0">
-          {editing && selectedFile && selectedPath ? (
-            <ConfigFileEditor
-              path={[...selectedFile.directory, selectedFile.name]}
-              displayPath={selectedPath}
-              initialText={editBase.text}
-              version={editBase.version}
-              draft={getDraft(selectedPath, editBase.version)?.text}
-              staleDraft={getStaleDraft(selectedPath, editBase.version)?.text}
-              serverStopped={serverStopped}
-              wordWrap={wordWrap}
-              onWordWrapChange={setWordWrap}
-              onDone={stopEditing}
-              onDirtyChange={handleDirtyChange}
-              onRequestCancel={() => setPendingAction(() => () => {})}
-              onReload={() => {
-                stopEditing();
-                void queryClient.invalidateQueries({
-                  queryKey: queryKeys.config.file(selectedPath),
-                });
-              }}
-            />
-          ) : showingHistory &&
-            selectedFile &&
-            selectedPath &&
-            typeof readText === 'string' &&
-            typeof readVersion === 'string' ? (
-            <ConfigHistoryPanel
-              path={[...selectedFile.directory, selectedFile.name]}
-              displayPath={selectedPath}
-              currentText={readText}
-              currentVersion={readVersion}
-              serverStopped={serverStopped}
-              wordWrap={wordWrap}
-              onClose={() => setShowingHistory(false)}
-            />
-          ) : (
-            <FileViewer
-              filename={selectedPath}
-              content={contentData?.data?.content ?? null}
-              isLoading={isLoadingContent}
-              error={contentError?.message ?? null}
-              wordWrap={wordWrap}
-              onWordWrapChange={setWordWrap}
-              parseError={contentData?.data?.parseError ?? null}
-              text={contentData?.data?.text}
-              actions={editAction}
-              className="h-full"
-            />
-          )}
+        <div
+          className={cn('min-w-0 flex-1 flex-col md:flex', selectedFile ? 'flex' : 'hidden')}
+          data-testid="file-manager-viewer-pane"
+        >
+          <div className="border-b px-2 md:hidden">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="min-h-11"
+              onClick={() => handleNavigate(currentDirectory)}
+              data-testid="file-manager-show-list"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              All files
+            </Button>
+          </div>
+          <div className="min-h-0 flex-1">
+            {editing && selectedFile && selectedPath ? (
+              <ConfigFileEditor
+                path={[...selectedFile.directory, selectedFile.name]}
+                displayPath={selectedPath}
+                initialText={editBase.text}
+                version={editBase.version}
+                draft={getDraft(selectedPath, editBase.version)?.text}
+                staleDraft={getStaleDraft(selectedPath, editBase.version)?.text}
+                serverStopped={serverStopped}
+                wordWrap={wordWrap}
+                onWordWrapChange={setWordWrap}
+                onDone={stopEditing}
+                onDirtyChange={handleDirtyChange}
+                onRequestCancel={() => setPendingAction(() => () => {})}
+                onReload={() => {
+                  stopEditing();
+                  void queryClient.invalidateQueries({
+                    queryKey: queryKeys.config.file(selectedPath),
+                  });
+                }}
+              />
+            ) : showingHistory &&
+              selectedFile &&
+              selectedPath &&
+              typeof readText === 'string' &&
+              typeof readVersion === 'string' ? (
+              <ConfigHistoryPanel
+                path={[...selectedFile.directory, selectedFile.name]}
+                displayPath={selectedPath}
+                currentText={readText}
+                currentVersion={readVersion}
+                serverStopped={serverStopped}
+                wordWrap={wordWrap}
+                onClose={() => setShowingHistory(false)}
+              />
+            ) : (
+              <FileViewer
+                filename={selectedPath}
+                content={contentData?.data?.content ?? null}
+                isLoading={isLoadingContent}
+                error={contentError?.message ?? null}
+                wordWrap={wordWrap}
+                onWordWrapChange={setWordWrap}
+                parseError={contentData?.data?.parseError ?? null}
+                text={contentData?.data?.text}
+                actions={editAction}
+                className="h-full"
+              />
+            )}
+          </div>
         </div>
       </div>
       <ConfirmDialog

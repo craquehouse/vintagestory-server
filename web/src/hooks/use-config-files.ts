@@ -126,7 +126,7 @@ export function isRootServerConfig(path: readonly string[]): boolean {
 }
 
 /**
- * Save a config file's text (Story 23.5); on success the file's read is refetched, and for
+ * Save a config file's text (Story 23.5); on success its read and history are refetched, and for
  * serverconfig.json the game settings and the path check too (Story 25.2).
  */
 export function useSaveConfigFile() {
@@ -138,6 +138,11 @@ export function useSaveConfigFile() {
     onError: () => {},
     onSuccess: async (_data, { path }) => {
       await Promise.all([
+        // A save adds a revision
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.config.history(path.join('/')),
+          exact: true,
+        }),
         queryClient.invalidateQueries({ queryKey: queryKeys.config.file(path.join('/')) }),
         isRootServerConfig(path)
           ? queryClient.invalidateQueries({ queryKey: queryKeys.config.game })
@@ -160,10 +165,12 @@ export function useConfigTextCheck(path: readonly string[] | null, text: string,
   const debounced = useDebounce(text, CONFIG_TEXT_CHECK_DELAY_MS);
   const key = path ? path.join('/') : '';
   const query = useQuery({
-    queryKey: ['config', 'files', 'check', key, debounced] as const,
+    queryKey: queryKeys.config.check(key, debounced),
     queryFn: () => checkConfigText(path ?? [], debounced),
     enabled: enabled && path !== null && path.length > 0,
     staleTime: Infinity,
+    // Each pause in typing is another key holding the whole text: drop it once unused
+    gcTime: 0,
     retry: false,
   });
   const lagging = debounced !== text;
@@ -178,15 +185,10 @@ export function useConfigTextCheck(path: readonly string[] | null, text: string,
   };
 }
 
-/** Query key of a config file's history (Story 23.7). */
-function historyKey(path: readonly string[]) {
-  return ['config', 'history', path.join('/')] as const;
-}
-
 /** A config file's earlier versions (Story 23.7); only when `enabled`. */
 export function useConfigHistory(path: readonly string[] | null, enabled: boolean) {
   return useQuery({
-    queryKey: historyKey(path ?? []),
+    queryKey: queryKeys.config.history((path ?? []).join('/')),
     queryFn: () => fetchConfigHistory(path ?? []),
     enabled: enabled && path !== null && path.length > 0,
   });
@@ -195,7 +197,7 @@ export function useConfigHistory(path: readonly string[] | null, enabled: boolea
 /** One earlier version's text (Story 23.7); revisions never change, so it is kept. */
 export function useConfigRevision(path: readonly string[] | null, revision: string | null) {
   return useQuery({
-    queryKey: [...historyKey(path ?? []), 'revision', revision ?? ''] as const,
+    queryKey: queryKeys.config.revision((path ?? []).join('/'), revision ?? ''),
     queryFn: () => fetchConfigRevision(path ?? [], revision ?? ''),
     enabled: path !== null && path.length > 0 && revision !== null,
     staleTime: Infinity,
@@ -222,7 +224,10 @@ export function useRestoreConfigRevision() {
     onError: () => {},
     onSuccess: async (_data, { path }) => {
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: historyKey(path) }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.config.history(path.join('/')),
+          exact: true,
+        }),
         queryClient.invalidateQueries({ queryKey: queryKeys.config.file(path.join('/')) }),
         isRootServerConfig(path)
           ? queryClient.invalidateQueries({ queryKey: queryKeys.config.game })

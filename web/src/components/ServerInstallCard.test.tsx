@@ -96,8 +96,12 @@ describe('ServerInstallCard', () => {
 
   describe('installing state (AC: 2)', () => {
     const mockInstallStatus: InstallStatus = {
-      state: 'downloading',
-      progress: 45,
+      state: 'installing',
+      stage: 'downloading',
+      percentage: 45,
+      version: '1.21.3',
+      error: null,
+      errorCode: null,
       message: 'Downloading VintageStory 1.21.3...',
     };
 
@@ -125,7 +129,7 @@ describe('ServerInstallCard', () => {
         wrapper: createWrapper(queryClient),
       });
 
-      expect(screen.getByText('downloading')).toBeInTheDocument();
+      expect(screen.getByText('Downloading...')).toBeInTheDocument();
     });
 
     it('displays progress message', () => {
@@ -147,30 +151,75 @@ describe('ServerInstallCard', () => {
       expect(screen.queryByRole('button', { name: /install server/i })).not.toBeInTheDocument();
     });
 
-    it('shows different stages correctly', () => {
-      const stages: Array<{ state: InstallStatus['state']; display: string }> = [
-        { state: 'downloading', display: 'downloading' },
-        { state: 'extracting', display: 'extracting' },
-        { state: 'configuring', display: 'configuring' },
-        { state: 'complete', display: 'complete' },
-      ];
+    it.each([
+      ['downloading', 'Downloading...'],
+      ['extracting', 'Extracting...'],
+      ['configuring', 'Configuring...'],
+      [null, 'Installing...'],
+    ] as const)('shows the stage %s as "%s"', (stage, display) => {
+      render(
+        <ServerInstallCard
+          isInstalling={true}
+          installStatus={{ ...mockInstallStatus, stage, message: null }}
+        />,
+        { wrapper: createWrapper(createTestQueryClient()) }
+      );
 
-      stages.forEach(({ state, display }) => {
-        const queryClient = createTestQueryClient();
-        const status: InstallStatus = {
-          state,
-          progress: 50,
-          message: 'Test message',
-        };
+      expect(screen.getByText(display)).toBeInTheDocument();
+    });
 
-        const { unmount } = render(
-          <ServerInstallCard isInstalling={true} installStatus={status} />,
-          { wrapper: createWrapper(queryClient) }
-        );
+    it('shows an indeterminate bar and no percent sign while the percentage is null', () => {
+      render(
+        <ServerInstallCard
+          isInstalling={true}
+          installStatus={{ ...mockInstallStatus, stage: 'extracting', percentage: null }}
+        />,
+        { wrapper: createWrapper(createTestQueryClient()) }
+      );
 
-        expect(screen.getByText(display)).toBeInTheDocument();
-        unmount();
+      expect(screen.getByTestId('install-progress')).not.toHaveTextContent('%');
+      expect(screen.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow');
+    });
+
+    it('shows 0% when the download has just started', () => {
+      render(
+        <ServerInstallCard
+          isInstalling={true}
+          installStatus={{ ...mockInstallStatus, percentage: 0 }}
+        />,
+        { wrapper: createWrapper(createTestQueryClient()) }
+      );
+
+      expect(screen.getByText('0%')).toBeInTheDocument();
+      expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0');
+    });
+
+    it('shows progress, not the version input, before the first install status', () => {
+      render(<ServerInstallCard isInstalling={true} />, {
+        wrapper: createWrapper(createTestQueryClient()),
       });
+
+      expect(screen.getByTestId('install-progress')).toHaveTextContent('Installing...');
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    });
+
+    it('ignores the result of an earlier installation', () => {
+      render(
+        <ServerInstallCard
+          isInstalling={true}
+          installStatus={{
+            ...mockInstallStatus,
+            state: 'error',
+            stage: null,
+            percentage: null,
+            error: 'boom',
+            message: 'boom',
+          }}
+        />,
+        { wrapper: createWrapper(createTestQueryClient()) }
+      );
+
+      expect(screen.getByTestId('install-progress')).toHaveTextContent(/^Installing\.\.\.$/);
     });
   });
 

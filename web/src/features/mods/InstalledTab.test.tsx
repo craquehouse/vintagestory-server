@@ -60,19 +60,22 @@ import { PreferencesProvider } from '@/contexts/PreferencesContext';
 import { toast } from 'sonner';
 import { queryKeys } from '@/api/query-keys';
 import { setViewportWidth } from '../../../tests/viewport';
+import { seedRole } from '../../../tests/role';
 
 // Create a fresh QueryClient for each test
 function createTestQueryClient() {
-  return new QueryClient({
-    defaultOptions: {
-      queries: {
-        retry: false,
+  return seedRole(
+    new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: false,
+        },
+        mutations: {
+          retry: false,
+        },
       },
-      mutations: {
-        retry: false,
-      },
-    },
-  });
+    })
+  );
 }
 
 // Wrapper component for rendering with QueryClientProvider and PreferencesProvider
@@ -862,7 +865,7 @@ describe('InstalledTab', () => {
       globalThis.fetch = rescanFetch(() => Promise.reject(new Error('not called')));
       renderAs('monitor');
 
-      await screen.findByTestId('mod-updates-check');
+      await screen.findByTestId('mod-table-empty');
       expect(screen.queryByTestId('mods-rescan')).not.toBeInTheDocument();
     });
 
@@ -889,7 +892,7 @@ describe('InstalledTab', () => {
       globalThis.fetch = rescanFetch(() => Promise.reject(new Error('not called')));
       renderAs('monitor');
 
-      await screen.findByTestId('mod-updates-check');
+      await screen.findByTestId('mod-table-empty');
       expect(screen.queryByTestId('mods-add-from-file-or-link')).not.toBeInTheDocument();
     });
   });
@@ -1005,10 +1008,90 @@ describe('InstalledTab', () => {
         target: { value: 'SMITH' },
       });
 
+      await waitFor(() => expect(screen.queryByTestId('mod-row-carryon')).not.toBeInTheDocument());
       expect(screen.getByTestId('mod-row-smithingplus')).toBeInTheDocument();
-      expect(screen.queryByTestId('mod-row-carryon')).not.toBeInTheDocument();
       expect(screen.getByTestId('mod-filter-status')).toHaveTextContent('Showing 1 of 2 mods');
       expect(screen.getByTestId('location-search')).toHaveTextContent('?q=SMITH');
+    });
+
+    describe('the search box', () => {
+      const box = () => screen.getByTestId('installed-mods-filter-query');
+      const search = () => screen.getByTestId('location-search');
+      const type = (value: string) => fireEvent.change(box(), { target: { value } });
+      const pause = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+      async function renderWithTimers(entry: string) {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        renderAt(entry);
+        await screen.findByTestId('installed-mods-filters');
+        await pause(0);
+      }
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('shows typed text at once and writes the URL after a pause', async () => {
+        await renderWithTimers('/game-server/mods/installed');
+
+        type('smi');
+        await pause(200);
+        type('smith');
+        await pause(200);
+        expect(box()).toHaveValue('smith');
+        expect(search()).toHaveTextContent('');
+
+        await pause(150);
+        expect(search()).toHaveTextContent('?q=smith');
+        expect(box()).toHaveValue('smith');
+      });
+
+      it('its X button clears the URL at once, and unsent text is never written', async () => {
+        await renderWithTimers('/game-server/mods/installed?q=carry');
+        type('carry on');
+
+        fireEvent.click(screen.getByTestId('installed-mods-filter-query-clear'));
+
+        expect(box()).toHaveValue('');
+        expect(search()).toHaveTextContent('');
+        await pause(400);
+        expect(search()).toHaveTextContent('');
+      });
+
+      it('Clear filters empties it at once, and unsent text is never written', async () => {
+        await renderWithTimers('/game-server/mods/installed?updates=1');
+        type('smith');
+
+        fireEvent.click(screen.getByTestId('mod-filter-clear'));
+
+        expect(box()).toHaveValue('');
+        expect(search()).toHaveTextContent('');
+        await pause(400);
+        expect(search()).toHaveTextContent('');
+      });
+
+      it('keeps unsent text when another filter changes the URL', async () => {
+        await renderWithTimers('/game-server/mods/installed');
+        type('smith');
+
+        fireEvent.click(screen.getByTestId('installed-mods-filter-updates'));
+
+        expect(box()).toHaveValue('smith');
+        await pause(400);
+        expect(search()).toHaveTextContent('?q=smith&updates=1');
+      });
+
+      it('shows the text of the URL after Back', async () => {
+        await renderWithTimers('/game-server/mods/installed?q=carry&updates=1');
+        fireEvent.click(screen.getByTestId('mod-filter-clear'));
+        await pause(400);
+        expect(box()).toHaveValue('');
+
+        act(() => navigation.navigate(-1));
+
+        await waitFor(() => expect(box()).toHaveValue('carry'));
+        await pause(400);
+        expect(search()).toHaveTextContent('?q=carry&updates=1');
+      });
     });
 
     it('matches the mod ID too', async () => {

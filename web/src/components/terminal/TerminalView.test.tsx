@@ -142,7 +142,9 @@ describe('TerminalView', () => {
       renderTerminal();
 
       expect(lastTerminalOptions).toMatchObject({
-        cursorBlink: true,
+        disableStdin: true,
+        cursorBlink: false,
+        cursorInactiveStyle: 'none',
         fontSize: 14, // Default from FONT_SIZE_DEFAULT
         convertEol: true,
       });
@@ -395,6 +397,10 @@ describe('TerminalView', () => {
 
       renderTerminal();
 
+      const container = screen.getByRole('application');
+      Object.defineProperty(container, 'clientWidth', { configurable: true, value: 800 });
+      Object.defineProperty(container, 'clientHeight', { configurable: true, value: 400 });
+
       // Clear the initial fit call from mount
       mockFit.mockClear();
 
@@ -421,6 +427,84 @@ describe('TerminalView', () => {
       }
 
       rafSpy.mockRestore();
+    });
+
+    it('coalesces multiple resize callbacks into a single requestAnimationFrame and skips 0px containers', () => {
+      let rafCallback = null as FrameRequestCallback | null;
+      const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+        rafCallback = cb;
+        return 42;
+      });
+      let resizeObserverCallback = null as ResizeObserverCallback | null;
+
+      class TestMockResizeObserver {
+        constructor(callback: ResizeObserverCallback) {
+          resizeObserverCallback = callback;
+        }
+        observe = mockObserve;
+        disconnect = mockDisconnect;
+        unobserve = vi.fn();
+      }
+
+      global.ResizeObserver = TestMockResizeObserver as unknown as typeof ResizeObserver;
+
+      renderTerminal();
+      mockFit.mockClear();
+      rafSpy.mockClear();
+
+      const container = screen.getByRole('application');
+
+      // Rapid multiple resize events before rAF fires -> only one rAF queued
+      expect(resizeObserverCallback).toBeDefined();
+      resizeObserverCallback?.([], {} as ResizeObserver);
+      resizeObserverCallback?.([], {} as ResizeObserver);
+      resizeObserverCallback?.([], {} as ResizeObserver);
+      expect(rafSpy).toHaveBeenCalledTimes(1);
+
+      // Container has 0px dimensions in jsdom -> fit is skipped
+      rafCallback?.(0);
+      expect(mockFit).not.toHaveBeenCalled();
+
+      // Give container positive dimensions -> next resize triggers fit
+      Object.defineProperty(container, 'clientWidth', { configurable: true, value: 640 });
+      Object.defineProperty(container, 'clientHeight', { configurable: true, value: 360 });
+      resizeObserverCallback?.([], {} as ResizeObserver);
+      expect(rafSpy).toHaveBeenCalledTimes(2);
+      rafCallback?.(0);
+      expect(mockFit).toHaveBeenCalledTimes(1);
+
+      rafSpy.mockRestore();
+    });
+
+    it('cancels pending requestAnimationFrame on unmount', () => {
+      const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(99);
+      const cancelSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+      let resizeObserverCallback = null as ResizeObserverCallback | null;
+
+      class TestMockResizeObserver {
+        constructor(callback: ResizeObserverCallback) {
+          resizeObserverCallback = callback;
+        }
+        observe = mockObserve;
+        disconnect = mockDisconnect;
+        unobserve = vi.fn();
+      }
+
+      global.ResizeObserver = TestMockResizeObserver as unknown as typeof ResizeObserver;
+
+      const { unmount } = renderTerminal();
+      mockFit.mockClear();
+
+      resizeObserverCallback?.([], {} as ResizeObserver);
+      expect(rafSpy).toHaveBeenCalledTimes(1);
+
+      unmount();
+
+      expect(cancelSpy).toHaveBeenCalledWith(99);
+      expect(mockFit).not.toHaveBeenCalled();
+
+      rafSpy.mockRestore();
+      cancelSpy.mockRestore();
     });
   });
 });

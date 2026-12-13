@@ -10,17 +10,17 @@
  *   version precedence, so an installed 1.22.0-rc.2 is not offered 1.21.9), or no
  *   versions are available
  *
- * When server is running, shows confirmation dialog before proceeding.
+ * While the server is active the API refuses an install, so a click opens a dialog that
+ * asks to stop it first; its confirm button works once the server has stopped.
  */
 
 import { useState } from 'react';
-import { Download, Loader2, AlertTriangle } from 'lucide-react';
+import { Download, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -28,7 +28,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { ServerActiveNotice } from '@/components/ServerActiveNotice';
 import { useInstallServer } from '@/hooks/use-server-status';
+import { isServerActive } from '@/lib/server-utils';
 import { compareVersions } from '@/lib/version-compare';
 import type { VersionInfo, ServerState } from '@/api/types';
 
@@ -39,7 +41,7 @@ interface QuickInstallButtonProps {
   installedVersion: string | null;
   /** Whether versions are still loading */
   isLoadingVersions: boolean;
-  /** Current server state (for running server warning) */
+  /** Current server state (an active server has to be stopped first) */
   serverState?: ServerState;
   /** Additional CSS classes */
   className?: string;
@@ -79,7 +81,7 @@ export function QuickInstallButton({
   }
 
   const targetVersion = latestStable.version;
-  const isServerRunning = serverState === 'running';
+  const isActive = isServerActive(serverState);
   const isInstalling = serverState === 'installing';
   const buttonText = installedVersion
     ? `Update to ${targetVersion}`
@@ -107,7 +109,7 @@ export function QuickInstallButton({
   }
 
   function handleClick(): void {
-    if (isServerRunning) {
+    if (isActive) {
       setShowConfirmDialog(true);
     } else {
       performInstall();
@@ -141,25 +143,29 @@ export function QuickInstallButton({
         )}
       </Button>
 
-      {/* Confirmation dialog when server is running */}
+      {/* Opened while the server is active */}
       <AlertDialog open={showConfirmDialog} onOpenChange={setShowConfirmDialog}>
         <AlertDialogContent data-testid="quick-install-confirm-dialog">
           <AlertDialogHeader>
-            <AlertDialogTitle className="flex items-center gap-2">
-              <AlertTriangle className="h-5 w-5 text-warning" />
-              Server Currently Running
-            </AlertDialogTitle>
+            <AlertDialogTitle>{buttonText}</AlertDialogTitle>
             <AlertDialogDescription>
-              The server is currently running and will be stopped to install version{' '}
-              <span className="font-semibold">{targetVersion}</span>. Any connected players will be
-              disconnected.
+              {isActive
+                ? 'The version can only be changed while the server is stopped.'
+                : 'The server is stopped and the version can be changed.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {serverState && (
+            <ServerActiveNotice serverState={serverState} purpose="change the version" />
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel data-testid="confirm-dialog-cancel">Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleConfirm} data-testid="confirm-dialog-proceed">
-              Stop Server &amp; Update
-            </AlertDialogAction>
+            <Button
+              onClick={handleConfirm}
+              disabled={isActive || isInstalling}
+              data-testid="confirm-dialog-proceed"
+            >
+              {buttonText}
+            </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

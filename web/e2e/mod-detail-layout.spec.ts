@@ -342,7 +342,7 @@ test.describe('Mod detail page layout, links and description (Story 21.6)', () =
             nested: pick('ul ul').listStyleType,
             ol: { type: pick('ol').listStyleType, padding: parseFloat(pick('ol').paddingLeft) },
             link: { decoration: link.textDecorationLine, color: link.color },
-            primary: token('color', 'var(--primary)'),
+            linkText: token('color', 'var(--primary-text)'),
             quote: {
               width: parseFloat(quote.borderLeftWidth),
               color: quote.borderLeftColor,
@@ -366,7 +366,7 @@ test.describe('Mod detail page layout, links and description (Story 21.6)', () =
         expect(styles.ul.padding).toBeGreaterThan(0);
         expect(styles.ol.padding).toBeGreaterThan(0);
         expect(styles.link.decoration).toBe('underline');
-        expect(styles.link.color).toBe(styles.primary);
+        expect(styles.link.color).toBe(styles.linkText);
         expect(styles.quote.width).toBeGreaterThan(0);
         expect(styles.quote.color).toBe(styles.border);
         expect(styles.code).toBe(styles.muted);

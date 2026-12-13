@@ -8,6 +8,7 @@
  */
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { pollUnlessDenied } from '@/api/polling';
 import { queryKeys } from '@/api/query-keys';
 import { fetchDebugStatus, enableDebug, disableDebug } from '@/api/debug';
 import type { ApiResponse, DebugStatusData } from '@/api/types';
@@ -40,7 +41,7 @@ export function useDebugStatus() {
     queryKey: queryKeys.debug.status,
     queryFn: fetchDebugStatus,
     staleTime: 30000, // Consider data fresh for 30s to prevent refetch on navigation
-    refetchInterval: DEBUG_STATUS_POLL_INTERVAL,
+    refetchInterval: pollUnlessDenied(DEBUG_STATUS_POLL_INTERVAL),
     refetchIntervalInBackground: false,
   });
 }

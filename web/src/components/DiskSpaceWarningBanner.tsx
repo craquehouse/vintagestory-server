@@ -32,10 +32,11 @@ export function DiskSpaceWarningBanner({ diskSpace }: DiskSpaceWarningBannerProp
   return (
     <div
       className="flex items-center gap-2 rounded-md bg-warning/20 px-3 py-1.5 text-sm"
+      role="alert"
       data-testid="disk-space-warning-banner"
     >
       <HardDrive
-        className="h-4 w-4 text-warning"
+        className="h-4 w-4 shrink-0 text-warning"
         aria-hidden="true"
         data-testid="disk-warning-icon"
       />

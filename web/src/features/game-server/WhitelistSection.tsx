@@ -26,11 +26,13 @@ import { NeedsRunningNote } from './players-notes';
 interface WhitelistSectionProps {
   /** An Admin key: the add form and the remove buttons are shown */
   canChange: boolean;
+  /** Why nothing can be changed here; null for an Admin key and while the role loads */
+  readOnlyNote?: string | null;
   /** The game server runs: the controls are enabled */
   running: boolean;
 }
 
-export function WhitelistSection({ canChange, running }: WhitelistSectionProps) {
+export function WhitelistSection({ canChange, readOnlyNote, running }: WhitelistSectionProps) {
   const whitelist = useWhitelist();
   const known = useKnownPlayers();
   const add = useAddToWhitelist();
@@ -87,6 +89,11 @@ export function WhitelistSection({ canChange, running }: WhitelistSectionProps) 
 
   return (
     <SettingGroup title="Whitelist" description="Players who may join while the whitelist applies">
+      {readOnlyNote && (
+        <p role="note" className="text-sm text-muted-foreground" data-testid="whitelist-read-only">
+          {readOnlyNote}
+        </p>
+      )}
       {canChange && (
         <form
           className="space-y-2"

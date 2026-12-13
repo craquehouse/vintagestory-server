@@ -59,11 +59,8 @@ export function SettingsPage() {
   const hasOneTab = !isAdmin && (isKnown || isError);
 
   return (
-    <div
-      className="flex h-full flex-col gap-4"
-      data-testid="settings-page"
-      aria-label="Settings page"
-    >
+    <div className="flex h-full flex-col gap-4" data-testid="settings-page">
+      <h1 className="text-2xl font-bold">VSManager Settings</h1>
       {hasOneTab ? (
         <UIPreferencesPanel />
       ) : (

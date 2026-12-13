@@ -1,10 +1,12 @@
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router';
+import { BrowserRouter, Routes, Route, Navigate, Outlet, Link, useLocation } from 'react-router';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { PreferencesProvider } from '@/contexts/PreferencesContext';
 import { SidebarProvider } from '@/contexts/SidebarContext';
 import { Layout } from '@/components/layout/Layout';
+import { Button } from '@/components/ui/button';
 import { Toaster } from '@/components/ui/sonner';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { EmptyServerState } from '@/components/EmptyServerState';
 import { PageErrorBoundary } from '@/components/PageErrorBoundary';
 import { useServerStatus } from '@/hooks/use-server-status';
@@ -41,9 +43,9 @@ const SettingsPage = lazy(() =>
   import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
 
-function PageLoading() {
+export function PageLoading() {
   return (
-    <p className="p-4 text-muted-foreground" role="status" data-testid="page-loading">
+    <p className="text-muted-foreground" role="status" data-testid="page-loading">
       Loading...
     </p>
   );
@@ -66,17 +68,37 @@ function GameServerLayout() {
  * Story 11.4: Redirects old /mods/* paths to /game-server/mods/*
  * Preserves the path portion after /mods (e.g., /mods/browse/slug → /game-server/mods/browse/slug)
  */
-function ModsRedirect() {
+export function ModsRedirect() {
   const location = useLocation();
   const newPath = location.pathname.replace(/^\/mods/, '/game-server/mods');
-  return <Navigate to={newPath} replace />;
+  return (
+    <Navigate to={{ pathname: newPath, search: location.search, hash: location.hash }} replace />
+  );
+}
+
+/**
+ * Fallback 404 page for unmatched routes.
+ */
+export function NotFoundPage() {
+  return (
+    <div
+      className="flex flex-col items-center justify-center min-h-64 px-4 py-8 text-center"
+      data-testid="not-found-page"
+    >
+      <h1 className="text-2xl font-bold mb-2">Page Not Found</h1>
+      <p className="text-muted-foreground mb-6">The page you are looking for does not exist.</p>
+      <Button asChild>
+        <Link to="/">Back to Dashboard</Link>
+      </Button>
+    </div>
+  );
 }
 
 /**
  * Wrapper for Mods page that shows empty state when server is not installed.
  * Story 11.4: AC4 - Show message when server not installed, disable compatibility checking.
  */
-function GameServerModsPage() {
+export function GameServerModsPage() {
   const { data: statusResponse, isLoading } = useServerStatus();
   const serverStatus = statusResponse?.data;
   const serverState = serverStatus?.state ?? 'not_installed';
@@ -85,7 +107,7 @@ function GameServerModsPage() {
 
   if (isLoading) {
     return (
-      <div className="p-4" data-testid="mods-page-loading">
+      <div data-testid="mods-page-loading">
         <h1 className="text-2xl font-bold">Mods</h1>
         <p className="text-muted-foreground mt-4">Loading server status...</p>
       </div>
@@ -94,7 +116,7 @@ function GameServerModsPage() {
 
   if (!isInstalled) {
     return (
-      <div className="p-4" data-testid="mods-page-empty">
+      <div data-testid="mods-page-empty">
         <h1 className="text-2xl font-bold mb-6">Mods</h1>
         <EmptyServerState
           isInstalling={isInstalling}
@@ -123,37 +145,40 @@ function App() {
       <PreferencesProvider>
         <SidebarProvider>
           <BrowserRouter>
-            <Layout>
-              <PageErrorBoundary>
-                <Suspense fallback={<PageLoading />}>
-                  <Routes>
-                    <Route path="/" element={<Dashboard />} />
-                    {/* Game Server nested routes - Story 11.6: Default to /version (Installation page) */}
-                    <Route path="/game-server" element={<GameServerLayout />}>
-                      <Route index element={<Navigate to="version" replace />} />
-                      <Route path="version" element={<VersionPage />} />
-                      <Route path="settings" element={<GameServerSettingsPage />} />
-                      {/* Story 29.2: the file manager, out of the VSManager tabs (Epic 29 ADR-3) */}
-                      <Route path="files" element={<FilesPage />} />
-                      {/* Mods routes - moved from top-level /mods (Story 11.4) */}
-                      {/* GameServerModsPage checks server status and shows empty state if not installed */}
-                      <Route path="mods" element={<GameServerModsPage />}>
-                        <Route index element={<Navigate to="installed" replace />} />
-                        <Route path="installed" element={<InstalledTab />} />
-                        <Route path="browse" element={<BrowseTab />} />
-                        <Route path="browse/:slug" element={<ModDetailPage />} />
+            <TooltipProvider delayDuration={300}>
+              <Layout>
+                <PageErrorBoundary>
+                  <Suspense fallback={<PageLoading />}>
+                    <Routes>
+                      <Route path="/" element={<Dashboard />} />
+                      {/* Game Server nested routes - Story 11.6: Default to /version (Installation page) */}
+                      <Route path="/game-server" element={<GameServerLayout />}>
+                        <Route index element={<Navigate to="version" replace />} />
+                        <Route path="version" element={<VersionPage />} />
+                        <Route path="settings" element={<GameServerSettingsPage />} />
+                        {/* Story 29.2: the file manager, out of the VSManager tabs (Epic 29 ADR-3) */}
+                        <Route path="files" element={<FilesPage />} />
+                        {/* Mods routes - moved from top-level /mods (Story 11.4) */}
+                        {/* GameServerModsPage checks server status and shows empty state if not installed */}
+                        <Route path="mods" element={<GameServerModsPage />}>
+                          <Route index element={<Navigate to="installed" replace />} />
+                          <Route path="installed" element={<InstalledTab />} />
+                          <Route path="browse" element={<BrowseTab />} />
+                          <Route path="browse/:slug" element={<ModDetailPage />} />
+                        </Route>
+                        {/* Story 27.6: the whitelist and its mode (Epic 27 ADR-9) */}
+                        <Route path="players" element={<PlayersPage />} />
+                        <Route path="console" element={<ConsolePage />} />
                       </Route>
-                      {/* Story 27.6: the whitelist and its mode (Epic 27 ADR-9) */}
-                      <Route path="players" element={<PlayersPage />} />
-                      <Route path="console" element={<ConsolePage />} />
-                    </Route>
-                    <Route path="/config" element={<SettingsPage />} />
-                    {/* Story 11.4: Redirect legacy /mods/* routes to /game-server/mods/* */}
-                    <Route path="/mods/*" element={<ModsRedirect />} />
-                  </Routes>
-                </Suspense>
-              </PageErrorBoundary>
-            </Layout>
+                      <Route path="/config" element={<SettingsPage />} />
+                      {/* Story 11.4: Redirect legacy /mods/* routes to /game-server/mods/* */}
+                      <Route path="/mods/*" element={<ModsRedirect />} />
+                      <Route path="*" element={<NotFoundPage />} />
+                    </Routes>
+                  </Suspense>
+                </PageErrorBoundary>
+              </Layout>
+            </TooltipProvider>
           </BrowserRouter>
           <Toaster />
         </SidebarProvider>

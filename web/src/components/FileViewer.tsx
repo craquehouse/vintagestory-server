@@ -14,7 +14,7 @@
  * read-only code view; the header takes actions (the Edit button)
  */
 
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { AlertCircle, AlertTriangle, FileText, WrapText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -130,6 +130,22 @@ export function FileViewer({
   actions,
   className,
 }: FileViewerProps) {
+  // Highlighting a large file is slow, so a render that changes neither the content nor how
+  // it is shown (word wrap, the actions) reuses it. Not needed while the text is shown instead.
+  const isJson = filename !== null && isJsonFile(filename);
+  const showsContent = !isLoading && !error && !parseError && typeof text !== 'string';
+  const renderedContent = useMemo<ReactNode>(() => {
+    if (!showsContent) return null;
+    // Safely serialize content - handles non-serializable data gracefully
+    try {
+      // Apply JSON syntax highlighting for .json files, plain text otherwise
+      return isJson ? highlightJson(content) : JSON.stringify(content, null, 2);
+    } catch {
+      // Fallback for non-serializable content (circular refs, functions, etc.)
+      return String(content);
+    }
+  }, [content, isJson, showsContent]);
+
   // Loading state
   if (isLoading) {
     return (
@@ -212,17 +228,6 @@ export function FileViewer({
       />
     );
   } else {
-    // Apply JSON syntax highlighting for .json files, plain text otherwise
-    const isJson = isJsonFile(filename);
-
-    // Safely serialize content - handles non-serializable data gracefully
-    let renderedContent: ReactNode;
-    try {
-      renderedContent = isJson ? highlightJson(content) : JSON.stringify(content, null, 2);
-    } catch {
-      // Fallback for non-serializable content (circular refs, functions, etc.)
-      renderedContent = String(content);
-    }
     body = (
       <pre className={preClass} data-testid="file-viewer-content">
         {renderedContent}

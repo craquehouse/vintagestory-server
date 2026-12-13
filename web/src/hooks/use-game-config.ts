@@ -8,6 +8,7 @@
  */
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { pollUnlessDenied } from '@/api/polling';
 import { queryKeys } from '@/api/query-keys';
 import { fetchGameConfig, fetchServerConfigPaths, updateGameSetting } from '@/api/config';
 import type { ApiResponse, GameConfigData, GameSetting } from '@/api/types';
@@ -44,7 +45,7 @@ export function useGameConfig() {
   return useQuery({
     queryKey: queryKeys.config.game,
     queryFn: fetchGameConfig,
-    refetchInterval: GAME_CONFIG_POLL_INTERVAL,
+    refetchInterval: pollUnlessDenied(GAME_CONFIG_POLL_INTERVAL),
     refetchIntervalInBackground: false,
   });
 }
@@ -59,7 +60,7 @@ export function useServerConfigPaths() {
   return useQuery({
     queryKey: queryKeys.config.gamePaths,
     queryFn: fetchServerConfigPaths,
-    refetchInterval: GAME_CONFIG_POLL_INTERVAL,
+    refetchInterval: pollUnlessDenied(GAME_CONFIG_POLL_INTERVAL),
     refetchIntervalInBackground: false,
     retry: false,
   });
@@ -138,8 +139,9 @@ export function useUpdateGameSetting() {
       // Immediate invalidation can return stale data if server hasn't
       // persisted yet, causing the UI to "revert" briefly.
       // Polling (30s) handles eventual consistency.
-      // Only invalidate mods list in case pending restart status changed.
-      queryClient.invalidateQueries({ queryKey: queryKeys.mods.all });
+      // Only invalidate mods list in case pending restart status changed (`exact`, so the
+      // mod database lookups under the same prefix are not repeated).
+      queryClient.invalidateQueries({ queryKey: queryKeys.mods.all, exact: true });
     },
   });
 }

@@ -7,12 +7,31 @@
  * Story: 11-1-sub-navigation-infrastructure
  */
 
-import { useState, useEffect, type ReactElement } from 'react';
+import { useState, useEffect, useRef, type ReactElement, type ComponentProps } from 'react';
 import { NavLink, useLocation } from 'react-router';
 import { ChevronDown, ChevronRight, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+
+/** Active styling for sidebar navigation links (readable in both light and dark tokens). */
+export const ACTIVE_NAV_LINK_CLASS = 'bg-sidebar-border/40 text-sidebar-foreground font-medium';
+
+export interface SidebarNavLinkProps extends Omit<ComponentProps<typeof NavLink>, 'className'> {
+  className?: string;
+  activeClassName?: string;
+}
+
+/**
+ * NavLink wrapper whose own `className` prop is a string so Radix `Slot`
+ * (e.g. `TooltipTrigger asChild`) can merge props without stringifying React Router's
+ * `({ isActive }) => ...` callback.
+ */
+export function SidebarNavLink({ className, activeClassName, ...props }: SidebarNavLinkProps) {
+  return (
+    <NavLink {...props} className={({ isActive }) => cn(className, isActive && activeClassName)} />
+  );
+}
 
 /** Sub-navigation item definition */
 export interface SubNavItem {
@@ -88,23 +107,46 @@ export function ExpandableNavItem({
 }: ExpandableNavItemProps) {
   const location = useLocation();
   const [isOpen, setIsOpen] = useState(isExpanded);
+  const isOpenRef = useRef(isOpen);
+  const onExpandedChangeRef = useRef(onExpandedChange);
+  const prevPathnameRef = useRef<string | null>(null);
 
   // Sync internal state with prop
   useEffect(() => {
     setIsOpen(isExpanded);
+    isOpenRef.current = isExpanded;
   }, [isExpanded]);
 
-  // Auto-expand when navigating to a matching route
   useEffect(() => {
-    const isOnSubRoute = location.pathname.startsWith(routePrefix);
-    if (isOnSubRoute && !isOpen) {
+    isOpenRef.current = isOpen;
+  }, [isOpen]);
+
+  useEffect(() => {
+    onExpandedChangeRef.current = onExpandedChange;
+  }, [onExpandedChange]);
+
+  // Auto-expand only when entering a matching route (not when manually collapsed on one)
+  useEffect(() => {
+    const matchesPrefix = (pathname: string) =>
+      routePrefix.endsWith('/')
+        ? pathname.startsWith(routePrefix)
+        : pathname === routePrefix || pathname.startsWith(`${routePrefix}/`);
+
+    const prevPathname = prevPathnameRef.current;
+    const wasOnSubRoute = prevPathname !== null && matchesPrefix(prevPathname);
+    const isOnSubRoute = matchesPrefix(location.pathname);
+    prevPathnameRef.current = location.pathname;
+
+    if (isOnSubRoute && !wasOnSubRoute && !isOpenRef.current) {
+      isOpenRef.current = true;
       setIsOpen(true);
-      onExpandedChange(true);
+      onExpandedChangeRef.current(true);
     }
-  }, [location.pathname, routePrefix, isOpen, onExpandedChange]);
+  }, [location.pathname, routePrefix]);
 
   const handleToggle = () => {
     const newState = !isOpen;
+    isOpenRef.current = newState;
     setIsOpen(newState);
     onExpandedChange(newState);
   };
@@ -143,21 +185,17 @@ export function ExpandableNavItem({
               variant="ghost"
               size="icon-sm"
               className={cn(
-                'relative w-full justify-center',
+                'relative flex mx-auto w-full justify-center max-lg:size-11',
                 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
                 isAnySubItemActive && 'bg-sidebar-accent/50'
               )}
               onClick={handleToggle}
               aria-expanded={isOpen}
+              aria-label={!isOpen && badgeTotal > 0 ? `${label}, ${parentBadgeLabel}` : label}
               data-testid="collapsed-nav-trigger"
             >
-              <Icon className="h-5 w-5 shrink-0" />
-              {!isOpen && badgeTotal > 0 && (
-                <>
-                  <CountDot testId="nav-parent-badge" />
-                  <span className="sr-only">{`${label}, ${parentBadgeLabel}`}</span>
-                </>
-              )}
+              <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+              {!isOpen && badgeTotal > 0 && <CountDot testId="nav-parent-badge" />}
             </Button>
           </TooltipTrigger>
           <TooltipContent side="right">
@@ -173,36 +211,27 @@ export function ExpandableNavItem({
             'grid transition-all duration-200 ease-in-out',
             isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
           )}
+          inert={!isOpen}
           data-testid="collapsed-sub-items-container"
         >
           <div className="min-h-0 space-y-1 overflow-hidden">
             {subItems.map((item) => (
               <Tooltip key={item.to}>
                 <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    asChild
-                    className="relative w-full justify-center"
+                  <SidebarNavLink
+                    to={item.to}
+                    aria-label={
+                      (item.badge ?? 0) > 0 ? `${item.label}, ${badgeText(item)}` : item.label
+                    }
+                    className={cn(
+                      buttonVariants({ variant: 'ghost', size: 'icon-sm' }),
+                      'relative flex mx-auto w-full justify-center max-lg:size-11 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
+                    )}
+                    activeClassName={ACTIVE_NAV_LINK_CLASS}
                   >
-                    <NavLink
-                      to={item.to}
-                      className={({ isActive }) =>
-                        cn(
-                          'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-                          isActive && 'bg-sidebar-accent text-sidebar-primary'
-                        )
-                      }
-                    >
-                      <item.icon className="h-4 w-4 shrink-0" />
-                      {(item.badge ?? 0) > 0 && (
-                        <>
-                          <CountDot testId={`nav-badge-${item.label}`} />
-                          <span className="sr-only">{`${item.label}, ${badgeText(item)}`}</span>
-                        </>
-                      )}
-                    </NavLink>
-                  </Button>
+                    <item.icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {(item.badge ?? 0) > 0 && <CountDot testId={`nav-badge-${item.label}`} />}
+                  </SidebarNavLink>
                 </TooltipTrigger>
                 <TooltipContent side="right">
                   {(item.badge ?? 0) > 0 ? `${item.label} (${item.badge})` : item.label}
@@ -234,7 +263,7 @@ export function ExpandableNavItem({
         >
           {/* A count pill does not fit beside the label and chevron; use a dot on the icon */}
           <span className="relative shrink-0">
-            <Icon className="h-5 w-5" />
+            <Icon className="h-5 w-5" aria-hidden="true" />
             {showParentBadge && (
               <CountDot testId="nav-parent-badge" className="-right-0.5 -top-0.5" />
             )}
@@ -244,9 +273,17 @@ export function ExpandableNavItem({
             {showParentBadge && <span className="sr-only">{`, ${parentBadgeLabel}`}</span>}
           </span>
           {isOpen ? (
-            <ChevronDown className="h-4 w-4 shrink-0" data-testid="chevron-down" />
+            <ChevronDown
+              className="h-4 w-4 shrink-0"
+              aria-hidden="true"
+              data-testid="chevron-down"
+            />
           ) : (
-            <ChevronRight className="h-4 w-4 shrink-0" data-testid="chevron-right" />
+            <ChevronRight
+              className="h-4 w-4 shrink-0"
+              aria-hidden="true"
+              data-testid="chevron-right"
+            />
           )}
         </Button>
       )}
@@ -257,37 +294,30 @@ export function ExpandableNavItem({
           'grid transition-all duration-200 ease-in-out',
           isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
         )}
+        inert={!isOpen}
         data-testid="sub-items-container"
       >
         <div className="ml-4 min-h-0 space-y-1 overflow-hidden border-l border-sidebar-border pl-2">
           {subItems.map((item) => (
-            <Button
+            <SidebarNavLink
               key={item.to}
-              variant="ghost"
-              size="sm"
-              asChild
-              className="w-full justify-start"
+              to={item.to}
+              className={cn(
+                buttonVariants({ variant: 'ghost', size: 'sm' }),
+                'w-full justify-start text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
+              )}
+              activeClassName={ACTIVE_NAV_LINK_CLASS}
             >
-              <NavLink
-                to={item.to}
-                className={({ isActive }) =>
-                  cn(
-                    'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-                    isActive && 'bg-sidebar-accent text-sidebar-primary'
-                  )
-                }
-              >
-                <item.icon className="h-4 w-4 shrink-0" />
-                <span>{item.label}</span>
-                {(item.badge ?? 0) > 0 && (
-                  <CountBadge
-                    count={item.badge ?? 0}
-                    label={badgeText(item)}
-                    testId={`nav-badge-${item.label}`}
-                  />
-                )}
-              </NavLink>
-            </Button>
+              <item.icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{item.label}</span>
+              {(item.badge ?? 0) > 0 && (
+                <CountBadge
+                  count={item.badge ?? 0}
+                  label={badgeText(item)}
+                  testId={`nav-badge-${item.label}`}
+                />
+              )}
+            </SidebarNavLink>
           ))}
         </div>
       </div>

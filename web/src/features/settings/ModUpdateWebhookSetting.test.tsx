@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode } from 'react';
 
@@ -100,15 +101,45 @@ describe('ModUpdateWebhookSetting', () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it('clears the webhook', async () => {
+  it('saves when Enter is pressed in the field', async () => {
+    const user = userEvent.setup();
+    const mockFetch = vi.fn().mockResolvedValue(okResponse(true));
+    globalThis.fetch = mockFetch;
+    render(<ModUpdateWebhookSetting configured />, { wrapper });
+
+    await user.type(screen.getByTestId('mod-update-webhook-input'), `${URL_VALUE}{Enter}`);
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Webhook saved'));
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({ value: URL_VALUE });
+    expect(screen.queryByTestId('mod-update-webhook-clear-dialog')).not.toBeInTheDocument();
+  });
+
+  it('asks before clearing, and Cancel sends nothing', async () => {
+    const user = userEvent.setup();
+    const mockFetch = vi.fn();
+    globalThis.fetch = mockFetch;
+    render(<ModUpdateWebhookSetting configured />, { wrapper });
+
+    await user.click(screen.getByTestId('mod-update-webhook-clear'));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Clear the webhook URL?');
+    await user.click(screen.getByTestId('mod-update-webhook-clear-cancel'));
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('clears the webhook once confirmed', async () => {
     const mockFetch = vi.fn().mockResolvedValue(okResponse(false));
     globalThis.fetch = mockFetch;
     render(<ModUpdateWebhookSetting configured />, { wrapper });
 
     fireEvent.click(screen.getByTestId('mod-update-webhook-clear'));
+    expect(mockFetch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('mod-update-webhook-clear-confirm'));
 
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Webhook removed'));
     expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({ value: null });
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
   it('shows the API error', async () => {

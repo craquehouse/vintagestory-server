@@ -73,15 +73,14 @@ export function StatCard({
       </CardHeader>
       <CardContent>
         <div
-          className="text-2xl font-bold"
+          className="text-2xl font-bold tabular-nums"
           data-testid={testId ? `${testId}-value` : undefined}
-          aria-live="polite"
         >
           {value}
         </div>
         {subtitle && (
           <div
-            className="mt-1 text-sm text-muted-foreground"
+            className="mt-1 text-sm text-muted-foreground tabular-nums"
             data-testid={testId ? `${testId}-subtitle` : undefined}
           >
             {subtitle}

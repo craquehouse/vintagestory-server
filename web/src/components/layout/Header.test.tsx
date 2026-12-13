@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -7,6 +7,7 @@ import { SidebarProvider } from '@/contexts/SidebarContext';
 import { PreferencesProvider } from '@/contexts/PreferencesContext';
 import { mockUseGameSetting } from '@/test/mocks/use-game-config';
 import * as cookies from '@/lib/cookies';
+import { setViewportWidth } from '../../../tests/viewport';
 
 // Mock cookies module
 vi.mock('@/lib/cookies', () => ({
@@ -40,6 +41,19 @@ function createTestQueryClient() {
         retry: false,
       },
     },
+  });
+}
+
+/** Answer the status and the mods requests; `state` null fails the status request. */
+function stubApi(state: string | null, pendingRestart = false) {
+  globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+    if (url.endsWith('/server/status')) {
+      if (state === null) return Promise.reject(new Error('unreachable'));
+      const data = { state, version: '1.22.7', uptime_seconds: null, last_exit_code: null };
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ status: 'ok', data }) });
+    }
+    const data = { mods: [], pendingRestart };
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({ status: 'ok', data }) });
   });
 }
 
@@ -128,7 +142,7 @@ describe('Header', () => {
   it('renders theme toggle button', () => {
     renderHeader();
 
-    const themeButton = screen.getByRole('button', { name: /toggle theme/i });
+    const themeButton = screen.getByRole('button', { name: /switch to light theme/i });
     expect(themeButton).toBeInTheDocument();
   });
 
@@ -136,7 +150,7 @@ describe('Header', () => {
     const user = userEvent.setup();
     renderHeader();
 
-    const themeButton = screen.getByRole('button', { name: /toggle theme/i });
+    const themeButton = screen.getByRole('button', { name: /switch to light theme/i });
     await user.click(themeButton);
 
     // Theme toggle goes through PreferencesContext, which syncs to next-themes
@@ -196,7 +210,7 @@ describe('Header', () => {
     renderHeader();
 
     expect(screen.getByRole('button', { name: /open menu/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /toggle theme/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /switch to light theme/i })).toBeInTheDocument();
   });
 
   it('has fixed position with z-40', () => {
@@ -234,23 +248,71 @@ describe('Header', () => {
     expect(pendingDiv).toBeInTheDocument();
   });
 
-  it('pending restart container is visible on all screen sizes', () => {
-    renderHeader();
-
-    // The center container for pending restart banner should be visible on all screen sizes
-    // It no longer has 'hidden' class (was 'hidden md:flex', now just 'flex')
-    const containers = document.querySelectorAll('.items-center');
-    const hasHiddenMdFlex = Array.from(containers).some(
-      (div) => div.classList.contains('hidden') && div.classList.contains('md:flex')
-    );
-    // No container should have hidden md:flex pattern anymore
-    expect(hasHiddenMdFlex).toBe(false);
-  });
-
   it('has correct left margin on desktop for sidebar', () => {
     renderHeader();
 
     const header = screen.getByRole('banner');
     expect(header).toHaveClass('md:left-[var(--sidebar-width)]');
+  });
+
+  it('moves with the sidebar', () => {
+    renderHeader();
+
+    expect(screen.getByRole('banner')).toHaveClass('transition-all', 'duration-300');
+  });
+
+  it('truncates a long server name and keeps the full name in its title', () => {
+    const name = 'A very long server name that does not fit beside the buttons on a phone';
+    mockUseGameSetting.mockReturnValue({ key: 'ServerName', value: name });
+    renderHeader();
+
+    const text = screen.getByText(name);
+    expect(text).toHaveClass('min-w-0', 'truncate');
+    expect(text.parentElement).toHaveClass('min-w-0');
+    expect(text).toHaveAttribute('title', name);
+  });
+
+  it('has 44px icon buttons on phones', () => {
+    renderHeader();
+
+    expect(screen.getByRole('button', { name: /open menu/i })).toHaveClass('size-11');
+    const theme = screen.getByRole('button', { name: 'Switch to light theme' });
+    expect(theme).toHaveClass('size-11', 'md:size-8');
+    for (const icon of theme.querySelectorAll('svg')) {
+      expect(icon).toHaveAttribute('aria-hidden', 'true');
+    }
+  });
+
+  it('shows the server status', async () => {
+    stubApi('running');
+    renderHeader();
+
+    const badge = await screen.findByRole('status', { name: 'Server status: Running' });
+    expect(badge).toHaveClass('shrink-0', 'text-xs');
+  });
+
+  it('shows no server status when it cannot be read', async () => {
+    stubApi(null);
+    renderHeader();
+
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('shows the restart banner from 768px', async () => {
+    stubApi('running', true);
+    setViewportWidth(768);
+    renderHeader();
+
+    expect(await screen.findByTestId('pending-restart-banner')).toBeInTheDocument();
+  });
+
+  it('leaves the restart banner to the layout below 768px', async () => {
+    stubApi('running', true);
+    setViewportWidth(375);
+    renderHeader();
+
+    await screen.findByRole('status', { name: 'Server status: Running' });
+    expect(screen.queryByTestId('pending-restart-banner')).not.toBeInTheDocument();
   });
 });

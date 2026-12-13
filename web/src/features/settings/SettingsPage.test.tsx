@@ -129,13 +129,16 @@ describe('SettingsPage', () => {
       expect(screen.getByTestId('settings-page')).toBeInTheDocument();
     });
 
-    it('has aria-label on container', async () => {
+    it('renders VSManager Settings h1 heading and omits aria-label on div container', async () => {
       const queryClient = createTestQueryClient();
       render(<SettingsPage />, {
         wrapper: createWrapper(queryClient),
       });
 
-      expect(screen.getByTestId('settings-page')).toHaveAttribute('aria-label', 'Settings page');
+      expect(
+        screen.getByRole('heading', { level: 1, name: 'VSManager Settings' })
+      ).toBeInTheDocument();
+      expect(screen.getByTestId('settings-page')).not.toHaveAttribute('aria-label');
     });
 
     it('renders tabs component', async () => {

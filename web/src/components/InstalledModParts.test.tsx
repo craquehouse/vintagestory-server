@@ -136,7 +136,7 @@ describe('InstalledModParts (Story 16.5)', () => {
   describe('ModEnableToggle', () => {
     it('reflects the enabled state and calls onToggle', () => {
       const onToggle = vi.fn();
-      render(<ModEnableToggle mod={mod()} isToggling={false} onToggle={onToggle} />);
+      render(<ModEnableToggle mod={mod()} isToggling={false} onToggle={onToggle} canChange />);
       const toggle = screen.getByRole('switch', { name: 'Disable mod' });
       expect(toggle).toBeChecked();
       fireEvent.click(toggle);
@@ -144,9 +144,35 @@ describe('InstalledModParts (Story 16.5)', () => {
     });
 
     it('is disabled with a spinner while toggling', () => {
-      render(<ModEnableToggle mod={mod({ enabled: false })} isToggling onToggle={vi.fn()} />);
+      render(
+        <ModEnableToggle mod={mod({ enabled: false })} isToggling onToggle={vi.fn()} canChange />
+      );
       expect(screen.getByRole('switch', { name: 'Enable mod' })).toBeDisabled();
       expect(screen.getByTestId('mod-toggle-spinner-playercorpse')).toBeInTheDocument();
+    });
+  });
+
+  describe('ModEnableToggle for a key that may not change mods', () => {
+    it('shows the state in a disabled switch described by the note', () => {
+      const onToggle = vi.fn();
+      render(
+        <>
+          <p id="why">Only an Admin key can change mods.</p>
+          <ModEnableToggle
+            mod={mod()}
+            isToggling={false}
+            onToggle={onToggle}
+            canChange={false}
+            readOnlyNoteId="why"
+          />
+        </>
+      );
+      const toggle = screen.getByRole('switch', { name: 'Disable mod' });
+      expect(toggle).toBeChecked();
+      expect(toggle).toBeDisabled();
+      expect(toggle).toHaveAccessibleDescription('Only an Admin key can change mods.');
+      fireEvent.click(toggle);
+      expect(onToggle).not.toHaveBeenCalled();
     });
   });
 
