@@ -11,7 +11,8 @@
  * - not_installed: Shows version browser with available versions
  * - installing: Shows ServerInstallCard with installation progress
  * - error: Shows why the installation failed, with a retry, and the version browser
- * - installed/running/etc: Shows current version with status + Available Versions list
+ * - installed/running/etc: Shows current version with status + Available Versions list,
+ *   and why the last update failed, if it did
  *
  * Installing, updating and removing the server is Admin-only: another key sees the versions
  * with a note in place of the controls.
@@ -21,7 +22,7 @@ import { useState, type ReactNode } from 'react';
 import { AlertCircle, Loader2, RefreshCw, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { InstallErrorCard } from '@/components/InstallErrorCard';
+import { InstallErrorCard, UpdateErrorCard } from '@/components/InstallErrorCard';
 import { ConnectionLostBanner } from '@/components/ConnectionLostBanner';
 import { ServerInstallCard } from '@/components/ServerInstallCard';
 import { ServerStatusBadge } from '@/components/ServerStatusBadge';
@@ -53,9 +54,6 @@ export function VersionPage() {
   const serverState = serverStatus?.state ?? 'not_installed';
 
   const isInstalling = serverState === 'installing';
-  const { data: installStatusResponse } = useInstallStatus(isInstalling);
-  const installStatus = installStatusResponse?.data;
-
   const isInstalled = isServerInstalled(serverState);
   const installedVersion = serverStatus?.version ?? null;
 
@@ -154,7 +152,7 @@ export function VersionPage() {
           {pageTitle}
         </h1>
         {connectionLost}
-        <ServerInstallCard isInstalling={isInstalling} installStatus={installStatus} />
+        <InstallProgressCard />
       </div>
     );
   }
@@ -178,6 +176,16 @@ export function VersionPage() {
 
       {/* A fresh installation failed: say why, and offer to try again */}
       {serverState === 'error' && <InstallErrorCard showRetry className="mb-6" />}
+
+      {/* A failed update leaves the earlier version installed, so only the install status tells */}
+      {isInstalled && (
+        <UpdateErrorCard
+          key={installedVersion}
+          installedVersion={installedVersion}
+          serverState={serverState}
+          className="mb-6"
+        />
+      )}
 
       {readOnlyNote && (
         <p
@@ -247,6 +255,15 @@ export function VersionPage() {
       />
     </div>
   );
+}
+
+/**
+ * The progress of the running installation. It reads the install status itself: read by the
+ * page, an answer to UpdateErrorCard would render the version table again during a click.
+ */
+function InstallProgressCard() {
+  const { data } = useInstallStatus(true);
+  return <ServerInstallCard isInstalling installStatus={data?.data} />;
 }
 
 interface VersionsErrorProps {

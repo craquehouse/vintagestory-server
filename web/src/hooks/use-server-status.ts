@@ -255,7 +255,7 @@ async function reportInstallResult(queryClient: QueryClient, state: ServerState)
 
   if (state === 'error' || result?.state === 'error') {
     toast.error('Installation failed', {
-      description: result?.error ?? result?.message ?? 'The server could not be installed.',
+      description: result?.error || result?.message || 'The server could not be installed.',
     });
   } else if (result?.state === 'installed') {
     toast.success('Installation complete', {
