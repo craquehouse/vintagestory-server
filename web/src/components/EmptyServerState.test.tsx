@@ -54,7 +54,7 @@ describe('EmptyServerState', () => {
       expect(icon).not.toHaveClass('animate-spin');
     });
 
-    it('shows "Go to Installation" button', () => {
+    it('shows "Go to Installation" link styled as a button without nesting button inside link', () => {
       render(
         <MemoryRouter>
           <EmptyServerState
@@ -65,7 +65,10 @@ describe('EmptyServerState', () => {
         </MemoryRouter>
       );
 
-      expect(screen.getByRole('button', { name: 'Go to Installation' })).toBeInTheDocument();
+      const link = screen.getByRole('link', { name: 'Go to Installation' });
+      expect(link).toBeInTheDocument();
+      expect(link).toHaveAttribute('data-slot', 'button');
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
     });
 
     it('applies correct CSS classes for not installed state', () => {
@@ -85,7 +88,9 @@ describe('EmptyServerState', () => {
         'flex-col',
         'items-center',
         'justify-center',
-        'h-64',
+        'min-h-64',
+        'px-4',
+        'py-8',
         'text-center'
       );
     });
@@ -153,7 +158,7 @@ describe('EmptyServerState', () => {
       expect(icon).toHaveClass('animate-spin');
     });
 
-    it('shows "View Installation Progress" button', () => {
+    it('shows "View Installation Progress" link styled as a button without nesting button inside link', () => {
       render(
         <MemoryRouter>
           <EmptyServerState
@@ -164,9 +169,10 @@ describe('EmptyServerState', () => {
         </MemoryRouter>
       );
 
-      expect(
-        screen.getByRole('button', { name: 'View Installation Progress' })
-      ).toBeInTheDocument();
+      const link = screen.getByRole('link', { name: 'View Installation Progress' });
+      expect(link).toBeInTheDocument();
+      expect(link).toHaveAttribute('data-slot', 'button');
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
     });
 
     it('applies correct CSS classes for installing state', () => {
@@ -186,7 +192,9 @@ describe('EmptyServerState', () => {
         'flex-col',
         'items-center',
         'justify-center',
-        'h-64',
+        'min-h-64',
+        'px-4',
+        'py-8',
         'text-center'
       );
     });
@@ -302,7 +310,7 @@ describe('EmptyServerState', () => {
   });
 
   describe('button variants', () => {
-    it('renders default variant button for not installing state', () => {
+    it('renders default variant link button for not installing state', () => {
       render(
         <MemoryRouter>
           <EmptyServerState
@@ -313,13 +321,13 @@ describe('EmptyServerState', () => {
         </MemoryRouter>
       );
 
-      const button = screen.getByRole('button', { name: 'Go to Installation' });
-      // Button component applies variant classes - we can check it exists and is accessible
-      expect(button).toBeInTheDocument();
-      expect(button).toBeEnabled();
+      const link = screen.getByRole('link', { name: 'Go to Installation' });
+      expect(link).toBeInTheDocument();
+      expect(link).toHaveAttribute('data-slot', 'button');
+      expect(link).toHaveAttribute('data-variant', 'default');
     });
 
-    it('renders outline variant button for installing state', () => {
+    it('renders outline variant link button for installing state', () => {
       render(
         <MemoryRouter>
           <EmptyServerState
@@ -330,9 +338,10 @@ describe('EmptyServerState', () => {
         </MemoryRouter>
       );
 
-      const button = screen.getByRole('button', { name: 'View Installation Progress' });
-      expect(button).toBeInTheDocument();
-      expect(button).toBeEnabled();
+      const link = screen.getByRole('link', { name: 'View Installation Progress' });
+      expect(link).toBeInTheDocument();
+      expect(link).toHaveAttribute('data-slot', 'button');
+      expect(link).toHaveAttribute('data-variant', 'outline');
     });
   });
 
@@ -370,8 +379,8 @@ describe('EmptyServerState', () => {
       expect(installingIcon).toHaveClass('animate-spin');
     });
 
-    it('applies correct CSS classes to icons', () => {
-      const { container } = render(
+    it('applies correct CSS classes and aria-hidden to icons', () => {
+      const { container: notInstalledContainer } = render(
         <MemoryRouter>
           <EmptyServerState
             isInstalling={false}
@@ -381,13 +390,27 @@ describe('EmptyServerState', () => {
         </MemoryRouter>
       );
 
-      const icon = container.querySelector('svg');
-      expect(icon).toHaveClass('h-12', 'w-12', 'text-muted-foreground', 'mb-4');
+      const { container: installingContainer } = render(
+        <MemoryRouter>
+          <EmptyServerState
+            isInstalling={true}
+            notInstalledMessage={defaultNotInstalledMessage}
+            installingMessage={defaultInstallingMessage}
+          />
+        </MemoryRouter>
+      );
+
+      const notInstalledIcon = notInstalledContainer.querySelector('svg');
+      expect(notInstalledIcon).toHaveClass('h-12', 'w-12', 'text-muted-foreground', 'mb-4');
+      expect(notInstalledIcon).toHaveAttribute('aria-hidden', 'true');
+
+      const installingIcon = installingContainer.querySelector('svg');
+      expect(installingIcon).toHaveAttribute('aria-hidden', 'true');
     });
   });
 
   describe('text content structure', () => {
-    it('renders title, message, and button in correct order for not installed', () => {
+    it('renders title, message, and link in correct order for not installed', () => {
       render(
         <MemoryRouter>
           <EmptyServerState
@@ -400,19 +423,19 @@ describe('EmptyServerState', () => {
 
       const title = screen.getByText('Server Not Installed');
       const message = screen.getByText(defaultNotInstalledMessage);
-      const button = screen.getByRole('button', { name: 'Go to Installation' });
+      const link = screen.getByRole('link', { name: 'Go to Installation' });
 
       // All elements should be present
       expect(title).toBeInTheDocument();
       expect(message).toBeInTheDocument();
-      expect(button).toBeInTheDocument();
+      expect(link).toBeInTheDocument();
 
       // Check title has correct styling
       expect(title).toHaveClass('text-lg', 'font-medium');
       expect(message).toHaveClass('text-muted-foreground', 'mb-4');
     });
 
-    it('renders title, message, and button in correct order for installing', () => {
+    it('renders title, message, and link in correct order for installing', () => {
       render(
         <MemoryRouter>
           <EmptyServerState
@@ -425,11 +448,11 @@ describe('EmptyServerState', () => {
 
       const title = screen.getByText('Installation in Progress');
       const message = screen.getByText(defaultInstallingMessage);
-      const button = screen.getByRole('button', { name: 'View Installation Progress' });
+      const link = screen.getByRole('link', { name: 'View Installation Progress' });
 
       expect(title).toBeInTheDocument();
       expect(message).toBeInTheDocument();
-      expect(button).toBeInTheDocument();
+      expect(link).toBeInTheDocument();
 
       expect(title).toHaveClass('text-lg', 'font-medium');
       expect(message).toHaveClass('text-muted-foreground', 'mb-4');
@@ -509,7 +532,7 @@ describe('EmptyServerState', () => {
       expect(title).toHaveClass('text-lg', 'font-medium');
     });
 
-    it('button is keyboard accessible', () => {
+    it('link is keyboard accessible without nested button elements', () => {
       render(
         <MemoryRouter>
           <EmptyServerState
@@ -520,9 +543,10 @@ describe('EmptyServerState', () => {
         </MemoryRouter>
       );
 
-      const button = screen.getByRole('button', { name: 'Go to Installation' });
-      expect(button).toBeEnabled();
-      expect(button.closest('a')).toHaveAttribute('href', '/game-server/version');
+      const link = screen.getByRole('link', { name: 'Go to Installation' });
+      expect(link).toHaveAttribute('href', '/game-server/version');
+      expect(link.querySelector('button')).toBeNull();
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
     });
 
     it('provides clear visual hierarchy with CSS classes', () => {

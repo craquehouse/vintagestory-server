@@ -85,13 +85,15 @@ export function ModsPage() {
 
   return (
     <div className="flex h-full flex-col gap-4" data-testid="mods-page" aria-label="Mods page">
-      {/* Page heading */}
-      <div>
-        <h1 className="text-2xl font-bold">Mods</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Manage installed mods or discover new ones
-        </p>
-      </div>
+      {/* Page heading (hidden on mod detail pages, which render their own h1) */}
+      {!isDetailPage && (
+        <div>
+          <h1 className="text-2xl font-bold">Mods</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Manage installed mods or discover new ones
+          </p>
+        </div>
+      )}
 
       <Tabs value={activeTab} onValueChange={handleTabChange} className="flex-1 flex flex-col">
         <TabsList>

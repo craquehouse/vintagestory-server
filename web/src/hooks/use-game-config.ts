@@ -143,21 +143,3 @@ export function useUpdateGameSetting() {
     },
   });
 }
-
-/**
- * Utility to check if any config change requires restart.
- * Checks the mods pending restart status which is shared.
- */
-export function useConfigPendingRestart(): boolean {
-  // Config changes that require restart share the same pending restart state
-  // as mods, so we can reuse the mods query for this check
-  const { data } = useQuery({
-    queryKey: queryKeys.mods.all,
-    queryFn: () => Promise.resolve(null), // Placeholder, never called
-    enabled: false, // Don't fetch, just read from cache
-  });
-
-  // Type assertion since we know the shape from mods types
-  const modsData = data as ApiResponse<{ pendingRestart: boolean }> | undefined;
-  return modsData?.data?.pendingRestart ?? false;
-}

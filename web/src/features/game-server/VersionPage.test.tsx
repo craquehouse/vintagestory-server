@@ -1518,4 +1518,21 @@ describe('VersionPage', () => {
       });
     });
   });
+
+  describe('padding normalization', () => {
+    it('does not add duplicate outer p-4 padding', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve(mockInstalledStatus),
+      });
+
+      const queryClient = createTestQueryClient();
+      render(<VersionPage />, {
+        wrapper: createWrapper(queryClient),
+      });
+
+      const page = await screen.findByTestId('version-page');
+      expect(page).not.toHaveClass('p-4');
+    });
+  });
 });
