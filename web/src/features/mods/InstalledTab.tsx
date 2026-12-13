@@ -278,6 +278,7 @@ export function InstalledTab() {
         onRemoved={handleRemoved}
         filters={filters}
         onClearFilters={handleClearFilters}
+        onAddMod={isAdmin ? () => setAddOpen(true) : undefined}
       />
       {isAdmin && <AddModDialog open={addOpen} onOpenChange={setAddOpen} />}
       {isAdmin && (

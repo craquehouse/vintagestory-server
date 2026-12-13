@@ -8,12 +8,14 @@
  * - Name A-Z (name) - client-side only
  */
 
+import { useId } from 'react';
 import { ArrowUpDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuTrigger,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -36,6 +38,8 @@ const SORT_OPTIONS: Array<{
 ];
 
 export function SortControl({ value, onChange }: SortControlProps) {
+  const labelId = useId();
+  const valueId = useId();
   const currentLabel = SORT_OPTIONS.find((opt) => opt.value === value)?.label || 'Newest';
 
   const handleSelect = (sortValue: string) => {
@@ -52,22 +56,31 @@ export function SortControl({ value, onChange }: SortControlProps) {
 
   return (
     <div className="flex items-center gap-2">
-      <span className="text-sm text-muted-foreground">Sort by:</span>
+      <span id={labelId} className="text-sm text-muted-foreground">
+        Sort by:
+      </span>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm">
+          <Button
+            variant="outline"
+            size="sm"
+            className="max-lg:min-h-11"
+            aria-labelledby={`${labelId} ${valueId}`}
+          >
             <ArrowUpDown className="mr-2 h-4 w-4" />
-            {currentLabel}
+            <span id={valueId}>{currentLabel}</span>
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuLabel>Sort Order</DropdownMenuLabel>
           <DropdownMenuSeparator />
-          {SORT_OPTIONS.map((option) => (
-            <DropdownMenuItem key={option.value} onClick={() => handleSelect(option.value)}>
-              {option.label}
-            </DropdownMenuItem>
-          ))}
+          <DropdownMenuRadioGroup value={value} onValueChange={handleSelect}>
+            {SORT_OPTIONS.map((option) => (
+              <DropdownMenuRadioItem key={option.value} value={option.value}>
+                {option.label}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

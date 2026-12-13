@@ -10,7 +10,7 @@ import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vite
 import { render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Routes, Route, useLocation, type InitialEntry } from 'react-router';
+import { Link, MemoryRouter, Routes, Route, useLocation, type InitialEntry } from 'react-router';
 import { ModDetailPage } from './ModDetailPage';
 import { seedRole } from '../../../tests/role';
 
@@ -144,6 +144,11 @@ const mockMinimalResponse = {
     last_released: null,
   },
 };
+
+/** A version option's label without the game versions after it. */
+function optionLabel(option: HTMLElement): string {
+  return (option.textContent ?? '').replace(/ for .*$/, '');
+}
 
 describe('ModDetailPage', () => {
   const originalFetch = globalThis.fetch;
@@ -472,11 +477,8 @@ describe('ModDetailPage', () => {
       expect(description).toHaveClass('mod-description');
       expect(description.className).not.toMatch(/\bprose/);
       expect(description.className).not.toMatch(/\bmax-w-none\b/);
-      // The author's inline style is kept, so it applies over the description rules
-      expect(within(description).getByText('Author colour')).toHaveAttribute(
-        'style',
-        'color: #c33'
-      );
+      // The author's colour is removed, so the theme's applies
+      expect(within(description).getByText('Author colour')).not.toHaveAttribute('style');
     });
 
     it('marks description links that open in a new tab (Story 18.1, VSS-tzl)', async () => {
@@ -681,6 +683,86 @@ describe('ModDetailPage', () => {
       expect(await screen.findByTestId('mod-detail-no-releases')).toHaveTextContent(
         'No releases available'
       );
+    });
+  });
+
+  describe('releases list details', () => {
+    const makeRelease = (index: number, overrides: Record<string, unknown> = {}) => ({
+      ...mockModDetailResponse.data.releases[1],
+      version: `1.0.${index}`,
+      ...overrides,
+    });
+    const route = { route: '/game-server/mods/browse/smithingplus' };
+
+    it('shows the first 10 releases and all of them on request', async () => {
+      const user = userEvent.setup();
+      stubDetail({ releases: Array.from({ length: 12 }, (_, i) => makeRelease(12 - i)) });
+      renderWithProviders(<ModDetailPage />, route);
+
+      const list = await screen.findByTestId('mod-detail-releases-list');
+      expect(list.children).toHaveLength(10);
+      const toggle = screen.getByRole('button', { name: 'Show all 12 releases' });
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+      await user.click(toggle);
+      expect(list.children).toHaveLength(12);
+      expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+      await user.click(screen.getByRole('button', { name: 'Show only 10 releases' }));
+      expect(list.children).toHaveLength(10);
+    });
+
+    it('has no toggle for 10 releases', async () => {
+      stubDetail({ releases: Array.from({ length: 10 }, (_, i) => makeRelease(i)) });
+      renderWithProviders(<ModDetailPage />, route);
+
+      expect((await screen.findByTestId('mod-detail-releases-list')).children).toHaveLength(10);
+      expect(screen.queryByTestId('mod-detail-releases-toggle')).not.toBeInTheDocument();
+    });
+
+    it('shows a sanitized changelog only for a release that has one', async () => {
+      stubDetail({
+        releases: [
+          makeRelease(2, {
+            changelog: '<ul><li>Fixed anvils</li></ul><script>alert(1)</script>',
+          }),
+          makeRelease(1, { changelog: '  ' }),
+        ],
+      });
+      renderWithProviders(<ModDetailPage />, route);
+
+      const changelog = await screen.findByTestId('mod-detail-changelog-1.0.2');
+      expect(within(changelog).getByText('Changelog').tagName).toBe('SUMMARY');
+      expect(within(changelog).getByText('Fixed anvils')).toBeInTheDocument();
+      expect(changelog.querySelector('script')).toBeNull();
+      expect(screen.queryByTestId('mod-detail-changelog-1.0.1')).not.toBeInTheDocument();
+    });
+
+    it('shows unsorted game versions as a range from the lowest to the highest', async () => {
+      stubDetail({
+        releases: [makeRelease(1, { game_versions: ['1.21.10', '1.21.2', '1.20.4', '1.21.0'] })],
+      });
+      renderWithProviders(<ModDetailPage />, route);
+
+      expect(await screen.findByTestId('mod-detail-release-1.0.1')).toHaveTextContent(
+        'Compatible: 1.20.4 - 1.21.10'
+      );
+    });
+
+    it('shows Unknown for a date that is none, and for a missing version', async () => {
+      stubDetail({
+        created: '0000-00-00 00:00:00',
+        latest_version: null,
+        compatibility: { ...mockModDetailResponse.data.compatibility, mod_version: null },
+      });
+      renderWithProviders(<ModDetailPage />, route);
+
+      expect(await screen.findByTestId('mod-detail-created')).toHaveTextContent('Unknown');
+      expect(screen.getByTestId('mod-detail-stats')).toHaveTextContent('Version: Unknown');
+      expect(screen.getByTestId('mod-detail-page')).not.toHaveTextContent('Invalid Date');
+      expect(
+        within(screen.getByTestId('mod-detail-summary')).getByTestId('compatibility-badge')
+      ).toHaveClass('shrink-0');
     });
   });
 
@@ -1303,10 +1385,7 @@ describe('ModDetailPage', () => {
         await user.click(await screen.findByTestId('mod-detail-version-select'));
 
         const options = await screen.findAllByRole('option');
-        expect(options.map((o) => o.textContent)).toEqual([
-          'v1.8.3 (Latest)',
-          'v1.8.2 (Installed)',
-        ]);
+        expect(options.map(optionLabel)).toEqual(['v1.8.3 (Latest)', 'v1.8.2 (Installed)']);
       });
 
       it('switches to another version with the confirmation flow', async () => {
@@ -1332,7 +1411,7 @@ describe('ModDetailPage', () => {
 
         renderWithProviders(<ModDetailPage />, { route: '/game-server/mods/browse/smithingplus' });
         await user.click(await screen.findByTestId('mod-detail-version-select'));
-        await user.click(await screen.findByRole('option', { name: 'v1.8.2' }));
+        await user.click(await screen.findByRole('option', { name: /^v1\.8\.2/ }));
         await user.click(screen.getByTestId('mod-detail-switch-button'));
 
         expect(await screen.findByText('Switch Smithing Plus to v1.8.2?')).toBeInTheDocument();
@@ -1373,7 +1452,7 @@ describe('ModDetailPage', () => {
 
         renderWithProviders(<ModDetailPage />, { route: '/game-server/mods/browse/smithingplus' });
         await user.click(await screen.findByTestId('mod-detail-version-select'));
-        await user.click(await screen.findByRole('option', { name: 'v1.8.2' }));
+        await user.click(await screen.findByRole('option', { name: /^v1\.8\.2/ }));
         await user.click(screen.getByTestId('mod-detail-switch-button'));
         await user.click(await screen.findByTestId('version-change-cancel'));
 
@@ -1402,10 +1481,7 @@ describe('ModDetailPage', () => {
         await user.click(await screen.findByTestId('mod-detail-version-select'));
 
         const options = await screen.findAllByRole('option');
-        expect(options.map((o) => o.textContent)).toEqual([
-          'v1.8.3 (Latest)',
-          'v1.8.2 (Installed)',
-        ]);
+        expect(options.map(optionLabel)).toEqual(['v1.8.3 (Latest)', 'v1.8.2 (Installed)']);
       });
 
       it('explains when no release has the installed mod ID', async () => {
@@ -1495,7 +1571,7 @@ describe('ModDetailPage', () => {
         async function versionOptions(user: ReturnType<typeof userEvent.setup>) {
           await user.click(await screen.findByTestId('mod-detail-version-select'));
           const options = await screen.findAllByRole('option');
-          return options.map((o) => o.textContent);
+          return options.map(optionLabel);
         }
 
         it('shows the installed state when the installed mod ID is not the browse slug', async () => {
@@ -1714,7 +1790,7 @@ describe('ModDetailPage', () => {
       async function optionTexts(user: ReturnType<typeof userEvent.setup>) {
         await user.click(await screen.findByTestId('mod-detail-version-select'));
         const options = await screen.findAllByRole('option');
-        return options.map((o) => o.textContent);
+        return options.map(optionLabel);
       }
 
       async function installAndConfirm(user: ReturnType<typeof userEvent.setup>) {
@@ -1748,7 +1824,7 @@ describe('ModDetailPage', () => {
 
         expect(await screen.findByTestId('mod-detail-version-select')).toHaveTextContent('v1.14.3');
         expect(await optionTexts(user)).toEqual(['v2.0.0-rc.1', 'v1.14.3 (Latest)']);
-        await user.click(screen.getByRole('option', { name: 'v2.0.0-rc.1' }));
+        await user.click(screen.getByRole('option', { name: /^v2\.0\.0-rc\.1/ }));
         await installAndConfirm(user);
 
         await waitFor(() => {
@@ -1802,11 +1878,11 @@ describe('ModDetailPage', () => {
         renderWithProviders(<ModDetailPage />, { route: '/game-server/mods/browse/demo' });
 
         expect(await optionTexts(user)).toEqual(['v2.0.0 (no file)', 'v1.0.0 (Latest)']);
-        expect(screen.getByRole('option', { name: 'v2.0.0 (no file)' })).toHaveAttribute(
+        expect(screen.getByRole('option', { name: /^v2\.0\.0 \(no file\)/ })).toHaveAttribute(
           'aria-disabled',
           'true'
         );
-        expect(screen.getByRole('option', { name: 'v1.0.0 (Latest)' })).not.toHaveAttribute(
+        expect(screen.getByRole('option', { name: /^v1\.0\.0 \(Latest\)/ })).not.toHaveAttribute(
           'aria-disabled'
         );
       });
@@ -1892,7 +1968,7 @@ describe('ModDetailPage', () => {
           'v1.8.3 (no file)',
           'v1.8.2 (Latest) (Installed)',
         ]);
-        expect(screen.getByRole('option', { name: 'v1.8.3 (no file)' })).toHaveAttribute(
+        expect(screen.getByRole('option', { name: /^v1\.8\.3 \(no file\)/ })).toHaveAttribute(
           'aria-disabled',
           'true'
         );
@@ -1933,7 +2009,7 @@ describe('ModDetailPage', () => {
           'v1.8.2 (Installed)',
           'v1.8.1 (no file)',
         ]);
-        expect(screen.getByRole('option', { name: 'v1.8.1 (no file)' })).toHaveAttribute(
+        expect(screen.getByRole('option', { name: /^v1\.8\.1 \(no file\)/ })).toHaveAttribute(
           'aria-disabled',
           'true'
         );
@@ -1979,6 +2055,83 @@ describe('ModDetailPage', () => {
         const dialog = screen.getByTestId('install-confirm-dialog');
         const dialogBadge = within(dialog).getByTestId('compatibility-badge');
         expect(dialogBadge).toHaveAttribute('data-status', 'compatible');
+      });
+
+      it.each([
+        ['1.8.3', 'compatible', 'Compatible with current server version'],
+        [
+          '1.8.2',
+          'not_verified',
+          /^Version 1\.8\.2 is tagged for 1\.21\.0, 1\.21\.1, not 1\.21\.3/,
+        ],
+        ['1.7.0', 'incompatible', 'Version 1.7.0 is tagged for 1.19.8, not 1.21.3.'],
+      ])('judges the picked version %s: %s', async (version, status, message) => {
+        const user = userEvent.setup();
+        const detail = structuredClone(mockModDetailResponse);
+        detail.data.releases.push({
+          ...detail.data.releases[1],
+          version: '1.7.0',
+          game_versions: ['1.19.8'],
+        });
+        vi.stubGlobal('fetch', mockFetchForInstallTests(detail, mockEmptyModsResponse));
+        renderWithProviders(<ModDetailPage />, { route: '/game-server/mods/browse/smithingplus' });
+
+        await user.click(await screen.findByTestId('mod-detail-version-select'));
+        const option = await screen.findByTestId(`mod-detail-version-option-${version}`);
+        expect(option).toHaveTextContent(/ for 1\./);
+        await user.click(option);
+        await user.click(screen.getByTestId('mod-detail-install-button'));
+
+        const dialog = screen.getByTestId('install-confirm-dialog');
+        const badge = within(dialog).getByTestId('compatibility-badge');
+        expect(badge).toHaveAttribute('data-status', status);
+        expect(badge).toHaveAttribute('title', expect.stringMatching(message));
+        expect(within(dialog).queryAllByTestId('install-dialog-warning')).toHaveLength(
+          status === 'compatible' ? 0 : 1
+        );
+        // The closed select shows the version without its game versions
+        expect(screen.getByTestId('mod-detail-version-select')).not.toHaveTextContent(' for ');
+      });
+
+      it('starts over when another mod opens on the same page', async () => {
+        const user = userEvent.setup();
+        const other = structuredClone(mockModDetailResponse);
+        Object.assign(other.data, {
+          slug: 'othermod',
+          name: 'Other Mod',
+          install_mod_id: 'othermod',
+          latest_version: '3.0.0',
+          releases: [{ ...other.data.releases[0], version: '3.0.0', modidstr: 'othermod' }],
+        });
+        const empty = mockEmptyModsResponse;
+        vi.stubGlobal(
+          'fetch',
+          vi.fn().mockImplementation((url: string) => {
+            const body = url.includes('/lookup/othermod')
+              ? other
+              : url.includes('/lookup/')
+                ? mockModDetailResponse
+                : empty;
+            return Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+          })
+        );
+        const links = (
+          <>
+            <Link to="/game-server/mods/browse/smithingplus">first</Link>
+            <Link to="/game-server/mods/browse/othermod">second</Link>
+            <ModDetailPage />
+          </>
+        );
+        renderWithProviders(links, { route: '/game-server/mods/browse/othermod' });
+        expect(await screen.findByTestId('mod-detail-install-button')).toHaveTextContent('v3.0.0');
+        await user.click(screen.getByText('first'));
+        await waitFor(() =>
+          expect(screen.getByTestId('mod-detail-install-button')).toHaveTextContent('v1.8.3')
+        );
+
+        // Both mods are cached now, so the page does not go through its loading state
+        await user.click(screen.getByText('second'));
+        expect(screen.getByTestId('mod-detail-install-button')).toHaveTextContent('v3.0.0');
       });
 
       it('dialog closes when Cancel is clicked', async () => {

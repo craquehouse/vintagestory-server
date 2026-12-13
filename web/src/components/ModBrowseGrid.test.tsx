@@ -1,11 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render as renderUi, screen, type RenderOptions } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { MemoryRouter } from 'react-router';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ModBrowseGrid } from './ModBrowseGrid';
 import * as useModDetail from '@/hooks/use-mod-detail';
 import type { ModBrowseItem } from '@/api/types';
 import { seedRole } from '../../tests/role';
+
+// The links need a router
+function render(ui: ReactElement, options?: RenderOptions) {
+  return renderUi(<MemoryRouter>{ui}</MemoryRouter>, options);
+}
 
 // Helper to create a QueryClient wrapper (queryClient created outside to prevent per-render recreation)
 function createWrapper() {
@@ -223,8 +230,7 @@ describe('ModBrowseGrid', () => {
         wrapper: createWrapper(),
       });
 
-      const card = screen.getByTestId('mod-card-carrycapacity');
-      await user.click(card);
+      await user.click(screen.getByRole('link', { name: 'Carry Capacity' }));
 
       expect(handleModClick).toHaveBeenCalledTimes(1);
       expect(handleModClick).toHaveBeenCalledWith('carrycapacity');
@@ -239,29 +245,40 @@ describe('ModBrowseGrid', () => {
       });
 
       // Click second card
-      const secondCard = screen.getByTestId('mod-card-primitivesurvival');
-      await user.click(secondCard);
+      await user.click(screen.getByRole('link', { name: 'Primitive Survival' }));
 
       expect(handleModClick).toHaveBeenCalledWith('primitivesurvival');
     });
+  });
 
-    it('does not provide onClick to cards when onModClick is not provided', () => {
-      render(<ModBrowseGrid mods={mockMods} />, { wrapper: createWrapper() });
+  describe('previous results while the next ones load', () => {
+    it('keeps the cards and marks the grid busy', () => {
+      render(<ModBrowseGrid mods={mockMods} isUpdating />, { wrapper: createWrapper() });
 
-      // Cards should exist but not have cursor-pointer styling
-      const card = screen.getByTestId('mod-card-carrycapacity');
-      expect(card.className).not.toContain('cursor-pointer');
+      const grid = screen.getByTestId('mod-browse-grid');
+      expect(grid).toHaveAttribute('aria-busy', 'true');
+      expect(grid.children).toHaveLength(3);
     });
+  });
 
-    it('provides onClick to cards when onModClick is provided', () => {
-      const handleModClick = vi.fn();
-      render(<ModBrowseGrid mods={mockMods} onModClick={handleModClick} />, {
+  describe('clearing the filters when nothing matches', () => {
+    it('offers it while filters are active', async () => {
+      const user = userEvent.setup();
+      const onClearFilters = vi.fn();
+      render(<ModBrowseGrid mods={[]} onClearFilters={onClearFilters} />, {
         wrapper: createWrapper(),
       });
 
-      // Cards should have cursor-pointer styling when clickable
-      const card = screen.getByTestId('mod-card-carrycapacity');
-      expect(card.className).toContain('cursor-pointer');
+      await user.click(screen.getByRole('button', { name: 'Clear all filters' }));
+
+      expect(onClearFilters).toHaveBeenCalledTimes(1);
+    });
+
+    it('offers nothing without filters', () => {
+      render(<ModBrowseGrid mods={[]} />, { wrapper: createWrapper() });
+
+      expect(screen.getByTestId('mod-browse-grid-empty')).toBeInTheDocument();
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
     });
   });
 
@@ -407,10 +424,9 @@ describe('ModBrowseGrid', () => {
       // Click install button
       await user.click(screen.getByTestId('mod-card-install-carrycapacity'));
 
-      // Dialog should still open with fallback compatibility
-      expect(screen.getByTestId('install-confirm-dialog')).toBeInTheDocument();
-      // Should show not_verified warning as fallback
-      expect(screen.getByTestId('install-dialog-warning')).toBeInTheDocument();
+      // Nothing is offered to install, and the card can be tried again
+      expect(screen.queryByTestId('install-confirm-dialog')).not.toBeInTheDocument();
+      expect(screen.getByTestId('mod-card-install-carrycapacity')).toBeEnabled();
     });
   });
 

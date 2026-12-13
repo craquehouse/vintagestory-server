@@ -444,10 +444,10 @@ async function openTable(page: Page, width: number, collapsed: boolean, fixture:
 
 /** Every name and Available cell on one line: names as tall as Off Mod's, Update beside its version. */
 async function expectOneLine(page: Page, fixture: FakeMod[], where: string) {
-  const oneLine = await heightOf(page, 'mod-link-offmod');
+  const oneLine = await heightOf(page, 'mod-detail-link-offmod');
   for (const mod of fixture) {
     expect(
-      Math.abs((await heightOf(page, `mod-link-${mod.slug}`)) - oneLine),
+      Math.abs((await heightOf(page, `mod-detail-link-${mod.slug}`)) - oneLine),
       `${mod.slug} name on one line, ${where}`
     ).toBeLessThanOrEqual(1);
     if (mod.offered) {
@@ -477,8 +477,8 @@ test.describe('Installed mods table fits from 1024px (Story 18.4, AC 5-6)', () =
       expect(await horizontalOverflow(page)).toEqual({ document: 0, scrolling: [] });
       await expectInsideViewport(page, 'mod-toggle-longnamemod', 1024);
       await expectInsideViewport(page, 'mod-remove-longnamemod', 1024);
-      expect(await heightOf(page, 'mod-link-longnamemod')).toBeGreaterThan(
-        await heightOf(page, 'mod-link-offmod')
+      expect(await heightOf(page, 'mod-detail-link-longnamemod')).toBeGreaterThan(
+        await heightOf(page, 'mod-detail-link-offmod')
       );
     });
 
@@ -529,8 +529,8 @@ test.describe('Installed mods table fits from 1024px (Story 18.4, AC 5-6)', () =
       expect(await horizontalOverflow(page)).toEqual({ document: 0, scrolling: [] });
       await expectInsideViewport(page, 'mod-toggle-longnamemod', width);
       await expectInsideViewport(page, 'mod-remove-longnamemod', width);
-      expect(await heightOf(page, 'mod-link-longnamemod')).toBeGreaterThan(
-        await heightOf(page, 'mod-link-offmod')
+      expect(await heightOf(page, 'mod-detail-link-longnamemod')).toBeGreaterThan(
+        await heightOf(page, 'mod-detail-link-offmod')
       );
       await expectInsideViewport(page, 'mod-update-button-longnamemod', width);
     });

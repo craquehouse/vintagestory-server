@@ -127,7 +127,8 @@ export function Pagination({
   const pageNumbers = getPageNumbers(currentPage, totalPages);
 
   return (
-    <div
+    <nav
+      aria-label="Pagination"
       className="flex flex-col items-center gap-2 sm:flex-row sm:justify-between"
       data-testid="pagination"
     >
@@ -138,7 +139,7 @@ export function Pagination({
       </p>
 
       {/* Navigation controls */}
-      <div className="flex items-center gap-1 order-1 sm:order-2">
+      <div className="flex max-w-full flex-wrap items-center justify-center gap-1 order-1 sm:order-2">
         {/* Previous button */}
         <Button
           variant="outline"
@@ -146,13 +147,14 @@ export function Pagination({
           onClick={handlePrevious}
           disabled={isFirstPage || isLoading}
           aria-label="Go to previous page"
+          className="max-lg:min-h-11"
         >
           <ChevronLeft className="h-4 w-4" />
           <span className="sr-only sm:not-sr-only sm:ml-1">Previous</span>
         </Button>
 
         {/* Page numbers */}
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center justify-center gap-1">
           {pageNumbers.map((page, index) =>
             page === '…' ? (
               <span
@@ -169,7 +171,8 @@ export function Pagination({
                 size="sm"
                 onClick={() => handlePageClick(page)}
                 disabled={page === currentPage || isLoading}
-                aria-label={`${page}`}
+                aria-label={`Page ${page}`}
+                className="max-lg:min-h-11"
                 aria-current={page === currentPage ? 'page' : undefined}
               >
                 {page}
@@ -185,11 +188,12 @@ export function Pagination({
           onClick={handleNext}
           disabled={isLastPage || isLoading}
           aria-label="Go to next page"
+          className="max-lg:min-h-11"
         >
           <span className="sr-only sm:not-sr-only sm:mr-1">Next</span>
           <ChevronRight className="h-4 w-4" />
         </Button>
       </div>
-    </div>
+    </nav>
   );
 }

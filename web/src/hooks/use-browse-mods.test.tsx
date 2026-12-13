@@ -1094,6 +1094,69 @@ describe('useBrowseMods', () => {
   });
 
   // Story 16.8: the API sorts by name (VSS-stm.1)
+  describe('previous results while the next ones load', () => {
+    const respond = (totalPages: number) => ({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          status: 'ok',
+          data: {
+            mods: mockMods,
+            pagination: {
+              page: 1,
+              pageSize: 20,
+              totalItems: totalPages * 20,
+              totalPages,
+              hasNext: totalPages > 1,
+              hasPrev: false,
+            },
+          },
+        }),
+    });
+
+    it('keeps the previous mods and pagination, marked as placeholder data', async () => {
+      let answer: (response: unknown) => void = () => {};
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValueOnce(respond(5))
+        .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+      const { result, rerender } = renderHook(({ page }) => useBrowseMods({ page }), {
+        wrapper: createWrapper(),
+        initialProps: { page: 1 },
+      });
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+      rerender({ page: 2 });
+
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.isPlaceholderData).toBe(true);
+      expect(result.current.mods).toHaveLength(mockMods.length);
+      expect(result.current.pagination?.totalPages).toBe(5);
+
+      await act(async () => answer(respond(5)));
+      await waitFor(() => expect(result.current.isPlaceholderData).toBe(false));
+    });
+
+    it('does not judge the requested page by the previous results', async () => {
+      const onPageOutOfRange = vi.fn();
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValueOnce(respond(1))
+        .mockImplementationOnce(() => new Promise(() => {}));
+      const { result, rerender } = renderHook(
+        (params: BrowseParams) => useBrowseMods(params, { onPageOutOfRange }),
+        { wrapper: createWrapper(), initialProps: { page: 1, search: 'rare' } }
+      );
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+      // Browser back to page 4 of another search
+      rerender({ page: 4, search: '' });
+
+      expect(result.current.isPlaceholderData).toBe(true);
+      expect(onPageOutOfRange).not.toHaveBeenCalled();
+    });
+  });
+
   describe('Story 16.8: server-side name sorting', () => {
     function mockFetchWith(response: ApiResponse<ModBrowseData>) {
       const mockFetch = vi.fn().mockResolvedValue({

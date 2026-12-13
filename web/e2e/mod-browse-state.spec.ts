@@ -40,7 +40,7 @@ async function waitForGrid(page: Page) {
 
 async function chooseMenuItem(page: Page, trigger: RegExp | string, item: string) {
   await page.getByRole('button', { name: trigger, exact: typeof trigger === 'string' }).click();
-  await page.getByRole('menuitem', { name: item, exact: true }).click();
+  await page.getByRole('menuitemradio', { name: item, exact: true }).click();
 }
 
 /** Set a search, every single-choice filter, the sort, and go to page 2 through the UI. */
@@ -108,8 +108,8 @@ async function expectBrowseState(page: Page, state: BrowseState) {
   await expect(page.getByTestId('browse-search-input')).toHaveValue(state.search);
   await expect(page.getByTestId('version-filter-button')).toHaveText(`v${state.version}`);
   await expect(page.getByLabel(`Remove version filter: ${state.version}`)).toBeVisible();
-  await expect(page.getByLabel('Remove side filter: both')).toBeVisible();
-  await expect(page.getByLabel('Remove type filter: mod')).toBeVisible();
+  await expect(page.getByLabel('Remove side filter: Both')).toBeVisible();
+  await expect(page.getByLabel('Remove type filter: Code Mod')).toBeVisible();
   await expect(page.getByRole('button', { name: /Most Downloaded/ })).toBeVisible();
   await expect(page.locator('[data-testid="pagination"] [aria-current="page"]')).toHaveText('2');
 }

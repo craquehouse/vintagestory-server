@@ -50,6 +50,7 @@ vi.mock('@/hooks/use-mods', async (importOriginal) => {
 });
 
 import { toast } from 'sonner';
+import { MemoryRouter } from 'react-router';
 import { ModTable } from './ModTable';
 import { queryKeys } from '@/api/query-keys';
 import { PreferencesProvider } from '@/contexts/PreferencesContext';
@@ -92,7 +93,9 @@ function createWrapper(queryClient: QueryClient) {
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
       <QueryClientProvider client={queryClient}>
-        <PreferencesProvider>{children}</PreferencesProvider>
+        <MemoryRouter>
+          <PreferencesProvider>{children}</PreferencesProvider>
+        </MemoryRouter>
       </QueryClientProvider>
     );
   };
@@ -303,6 +306,25 @@ describe('ModTable', () => {
         expect(screen.getByTestId('mod-table-empty')).toBeInTheDocument();
         expect(screen.getByText('No mods installed yet')).toBeInTheDocument();
       });
+      expect(screen.getByRole('link', { name: 'Browse mods' })).toHaveAttribute(
+        'href',
+        '/game-server/mods/browse'
+      );
+      // Only offered to a user who may add mods
+      expect(screen.queryByTestId('mod-table-empty-add')).not.toBeInTheDocument();
+    });
+
+    it('offers to add a mod from a file or a link when it can', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve(mockEmptyModsResponse),
+      });
+      const onAddMod = vi.fn();
+      render(<ModTable onAddMod={onAddMod} />, { wrapper: createWrapper(createTestQueryClient()) });
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Add a mod file or link' }));
+
+      expect(onAddMod).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -343,7 +365,7 @@ describe('ModTable', () => {
       });
     });
 
-    it('renders mod name as clickable link to VintageStory mods page', async () => {
+    it('links each mod to its detail page in the app and to its mod database page', async () => {
       globalThis.fetch = vi.fn().mockResolvedValue({
         ok: true,
         json: () => Promise.resolve(mockModsResponse),
@@ -353,6 +375,10 @@ describe('ModTable', () => {
       render(<ModTable />, { wrapper: createWrapper(queryClient) });
 
       await waitFor(() => {
+        expect(screen.getByRole('link', { name: 'Smithing Plus' })).toHaveAttribute(
+          'href',
+          '/game-server/mods/browse/smithingplus'
+        );
         const modLink = screen.getByTestId('mod-link-smithingplus');
         expect(modLink).toBeInTheDocument();
         expect(modLink).toHaveAttribute('href', 'https://mods.vintagestory.at/show/mod/15312');
@@ -1043,12 +1069,15 @@ describe('ModTable', () => {
 
       // Mods should be sortable by enabled status
       const statusHeader = screen.getByRole('button', { name: 'Status' });
-      fireEvent.click(statusHeader);
+      const order = () =>
+        screen.getAllByTestId(/^mod-row-/).map((row) => row.getAttribute('data-testid'));
 
-      await waitFor(() => {
-        const rows = screen.getAllByTestId(/^mod-row-/);
-        expect(rows.length).toBe(2);
-      });
+      // Ascending: smithingplus is enabled, carrycapacity is not
+      fireEvent.click(statusHeader);
+      expect(order()).toEqual(['mod-row-smithingplus', 'mod-row-carrycapacity']);
+
+      fireEvent.click(statusHeader);
+      expect(order()).toEqual(['mod-row-carrycapacity', 'mod-row-smithingplus']);
     });
   });
 
@@ -1681,7 +1710,7 @@ describe('ModTable', () => {
 
       await waitFor(() => {
         const toggle = screen.getByTestId('mod-toggle-smithingplus');
-        expect(toggle).toHaveAttribute('aria-label', 'Disable mod');
+        expect(toggle).toHaveAttribute('aria-label', 'Disable Smithing Plus');
       });
     });
 
@@ -2140,7 +2169,7 @@ describe('ModTable', () => {
       renderAtPhoneWidth();
 
       const toggle = await screen.findByTestId('mod-toggle-smithingplus');
-      expect(toggle).toHaveAccessibleName('Disable mod');
+      expect(toggle).toHaveAccessibleName('Disable Smithing Plus');
       fireEvent.click(toggle);
 
       await waitFor(() => {
@@ -2278,8 +2307,8 @@ describe('ModTable', () => {
       renderAtPhoneWidth();
 
       await screen.findByTestId('installed-mod-cards');
-      // smithingplus is enabled, carrycapacity is not
-      expect(cardSlugs()).toEqual(['smithingplus', 'carrycapacity']);
+      // smithingplus is enabled, carrycapacity is not; enabled first is ascending
+      expect(cardSlugs()).toEqual(['carrycapacity', 'smithingplus']);
     });
 
     it('gives the card controls 44px touch targets', async () => {
@@ -2411,7 +2440,7 @@ describe('ModTable', () => {
         const card = await screen.findByTestId('installed-mod-card-smithingplus');
         const toggle = screen.getByTestId('mod-toggle-smithingplus');
         expect(card).toContainElement(toggle);
-        expect(toggle).toHaveAccessibleName('Disable mod');
+        expect(toggle).toHaveAccessibleName('Disable Smithing Plus');
         fireEvent.click(toggle);
 
         await waitFor(() => {
@@ -2819,6 +2848,104 @@ describe('ModTable', () => {
     });
   });
 
+  describe('toggling several mods at once', () => {
+    /** The list answers at once; each enable or disable waits until the test answers it. */
+    function mockHeldToggles() {
+      const mods = mockModsResponse.data.mods.map((mod) => ({ ...mod }));
+      const held = new Map<string, (response: unknown) => void>();
+      let listRequests = 0;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation((url: string, options?: RequestInit) => {
+          const slug = /\/mods\/([^/]+)\/(?:enable|disable)$/.exec(url)?.[1];
+          if (options?.method === 'POST' && slug) {
+            return new Promise((resolve) => held.set(slug, resolve));
+          }
+          if (url.endsWith('/mods')) listRequests += 1;
+          const body = { status: 'ok', data: { mods, pendingRestart: false } };
+          return Promise.resolve({ ok: true, json: () => Promise.resolve(structuredClone(body)) });
+        })
+      );
+      const answer = async (slug: string, response: unknown) => {
+        await act(async () => held.get(slug)?.(response));
+      };
+      return {
+        listRequests: () => listRequests,
+        waiting: () => [...held.keys()],
+        succeed: (slug: string, enabled: boolean) => {
+          const mod = mods.find((item) => item.slug === slug);
+          if (mod) mod.enabled = enabled;
+          return answer(slug, {
+            ok: true,
+            json: () =>
+              Promise.resolve({ status: 'ok', data: { slug, enabled, pending_restart: false } }),
+          });
+        },
+        refuse: (slug: string) =>
+          answer(slug, {
+            ok: false,
+            status: 409,
+            statusText: 'Conflict',
+            json: () =>
+              Promise.resolve({ detail: { code: 'MOD_OPERATION_IN_PROGRESS', message: 'Busy' } }),
+          }),
+      };
+    }
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    async function toggleBoth(onToggled = vi.fn()) {
+      const api = mockHeldToggles();
+      render(<ModTable onToggled={onToggled} />, {
+        wrapper: createWrapper(createTestQueryClient()),
+      });
+      fireEvent.click(await screen.findByTestId('mod-toggle-smithingplus'));
+      fireEvent.click(screen.getByTestId('mod-toggle-carrycapacity'));
+      await waitFor(() => expect(api.waiting()).toEqual(['smithingplus', 'carrycapacity']));
+      return api;
+    }
+
+    it('keeps each row pending until its own answer and reports both', async () => {
+      const onToggled = vi.fn();
+      const api = await toggleBoth(onToggled);
+
+      expect(screen.getByTestId('mod-toggle-smithingplus')).toBeDisabled();
+      expect(screen.getByTestId('mod-toggle-carrycapacity')).toBeDisabled();
+
+      await api.succeed('smithingplus', false);
+      await waitFor(() => expect(screen.getByTestId('mod-toggle-smithingplus')).toBeEnabled());
+      expect(onToggled).toHaveBeenCalledExactlyOnceWith('smithingplus', false);
+      expect(screen.getByTestId('mod-toggle-carrycapacity')).toBeDisabled();
+
+      await api.succeed('carrycapacity', true);
+      await waitFor(() => expect(screen.getByTestId('mod-toggle-carrycapacity')).toBeEnabled());
+      expect(onToggled).toHaveBeenLastCalledWith('carrycapacity', true);
+      expect(screen.getByTestId('mod-toggle-smithingplus')).not.toBeChecked();
+      expect(screen.getByTestId('mod-toggle-carrycapacity')).toBeChecked();
+    });
+
+    it('rolls back only the refused row and refetches once both have settled', async () => {
+      const onToggled = vi.fn();
+      const api = await toggleBoth(onToggled);
+      const before = api.listRequests();
+
+      await api.refuse('smithingplus');
+      await waitFor(() => expect(screen.getByTestId('mod-toggle-smithingplus')).toBeEnabled());
+      expect(screen.getByTestId('mod-toggle-smithingplus')).toBeChecked();
+      // The other row keeps its optimistic state
+      expect(screen.getByTestId('mod-toggle-carrycapacity')).toBeChecked();
+      expect(screen.getByTestId('mod-toggle-carrycapacity')).toBeDisabled();
+      expect(api.listRequests()).toBe(before);
+
+      await api.succeed('carrycapacity', true);
+      await waitFor(() => expect(api.listRequests()).toBe(before + 1));
+      expect(onToggled).toHaveBeenCalledExactlyOnceWith('carrycapacity', true);
+      expect(screen.getByTestId('mod-toggle-carrycapacity')).toBeChecked();
+    });
+  });
+
   describe('aria-sort (Story 21.5)', () => {
     beforeEach(() => {
       vi.stubGlobal(
@@ -2861,9 +2988,9 @@ describe('ModTable', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Version' }));
       expect(header('Version')).toHaveAttribute('aria-sort', 'descending');
 
-      // A column of booleans sorts descending first
+      // Enabled mods first
       fireEvent.click(screen.getByRole('button', { name: 'Status' }));
-      expect(header('Status')).toHaveAttribute('aria-sort', 'descending');
+      expect(header('Status')).toHaveAttribute('aria-sort', 'ascending');
       expect(header('Name')).toHaveAttribute('aria-sort', 'none');
       expect(header('Version')).toHaveAttribute('aria-sort', 'none');
     });

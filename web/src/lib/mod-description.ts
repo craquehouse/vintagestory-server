@@ -18,6 +18,10 @@
  *   `createElement` and `textContent`, so no request is made and no broken image shows.
  *   `srcset` and `sizes` are dropped from every image: the browser would pick from
  *   `srcset` instead of `src` (Story 19.3, VSS-my4c). Nothing is rewritten to `https`.
+ *   A kept image loads lazily and sends no Referer, like the app's own mod images.
+ * - The author's text and background colors are removed from HTML elements: they were
+ *   picked for the mod database's page and can be unreadable on this app's dark or light
+ *   theme. The `.mod-description` rules color the text from the theme tokens instead.
  * - Story 24.8 (VSS-koo1, Epic 24 ADR-7): a `<video>` or `<audio>` is replaced by
  *   `<span data-media-not-shown>Video not shown</span>` (the policy has no `media-src`);
  *   every `<source>` is dropped, so a `<picture>`'s `<img>` (checked as above) is used; an
@@ -68,6 +72,21 @@ function removeBlockedStyleUrls(node: Element): void {
     }
   }
   if (style.length === 0) node.removeAttribute('style');
+}
+
+/**
+ * Remove the colors the author set on an HTML element, so the theme's apply. An SVG keeps
+ * its own: they are part of the drawing.
+ */
+function removeAuthorColors(node: Element): void {
+  if (!(node instanceof HTMLElement)) return;
+  node.removeAttribute('color');
+  node.removeAttribute('bgcolor');
+  if (!node.hasAttribute('style')) return;
+  for (const property of ['color', 'background-color', '-webkit-text-fill-color']) {
+    node.style.removeProperty(property);
+  }
+  if (node.style.length === 0) node.removeAttribute('style');
 }
 
 /** True when an image address is one the Content-Security-Policy lets the page load. */
@@ -154,6 +173,7 @@ purifier.addHook('afterSanitizeAttributes', (node) => {
   }
   node.removeAttribute('background');
   if (node.hasAttribute('style')) removeBlockedStyleUrls(node);
+  removeAuthorColors(node);
 
   if (node.nodeName === 'IMG' && node.namespaceURI === HTML_NAMESPACE) {
     node.removeAttribute('srcset');
@@ -164,7 +184,10 @@ purifier.addHook('afterSanitizeAttributes', (node) => {
       note.setAttribute('data-image-not-shown', '');
       note.textContent = alt ? `${IMAGE_NOT_SHOWN}: ${alt}` : IMAGE_NOT_SHOWN;
       node.replaceWith(note);
+      return;
     }
+    node.setAttribute('loading', 'lazy');
+    node.setAttribute('referrerpolicy', 'no-referrer');
     return;
   }
 

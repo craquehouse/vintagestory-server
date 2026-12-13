@@ -93,6 +93,7 @@ test.describe('Add a mod from a file or a link (Story 28.4)', () => {
       await expect(page.getByTestId('add-mod-dialog')).toHaveCount(0);
       await expect(page.getByTestId(`mod-update-${modid}`).first()).toHaveText(/^Uploaded file/);
       await expect(page.getByTestId(`mod-link-${modid}`)).toHaveCount(0);
+      await expect(page.getByTestId(`mod-detail-link-${modid}`)).toHaveCount(0);
 
       // The same mod again: offered a replace, which goes through
       await page.getByTestId('mods-add-from-file-or-link').click();

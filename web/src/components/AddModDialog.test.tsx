@@ -241,6 +241,83 @@ describe('AddModDialog (Story 28.4)', () => {
     expect(screen.getByTestId('add-mod-url-input')).toHaveValue('https://127.0.0.1/x.zip');
   });
 
+  it('shows the progress of a replace on its own button', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        refused(409, {
+          code: 'MOD_ALREADY_INSTALLED',
+          message: 'already installed',
+          slug: 'demo',
+          installed_version: '1.0.0',
+          source: 'moddb',
+        })
+      )
+      .mockResolvedValueOnce(new Promise(() => {}));
+    renderDialog();
+    fireEvent.change(screen.getByTestId('add-mod-file-input'), {
+      target: { files: [demoFile()] },
+    });
+    fireEvent.click(screen.getByTestId('add-mod-install'));
+    fireEvent.click(await screen.findByTestId('add-mod-replace'));
+
+    const replace = screen.getByTestId('add-mod-replace');
+    await waitFor(() => expect(replace).toHaveTextContent('Replacing…'));
+    expect(replace).toBeDisabled();
+    expect(replace.querySelector('.animate-spin')).not.toBeNull();
+    const install = screen.getByTestId('add-mod-install');
+    expect(install).toHaveTextContent(/^Install$/);
+    expect(install.querySelector('.animate-spin')).toBeNull();
+  });
+
+  it('shows the error of a failed replace in place of the prompt', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        refused(409, { code: 'MOD_ALREADY_INSTALLED', message: 'already installed', slug: 'demo' })
+      )
+      .mockResolvedValueOnce(refused(422, { code: 'MOD_FILE_INVALID', message: 'bad file' }));
+    renderDialog();
+    fireEvent.change(screen.getByTestId('add-mod-file-input'), {
+      target: { files: [demoFile()] },
+    });
+    fireEvent.click(screen.getByTestId('add-mod-install'));
+    fireEvent.click(await screen.findByTestId('add-mod-replace'));
+
+    expect(await screen.findByTestId('add-mod-error')).toHaveTextContent('bad file');
+    expect(screen.queryByTestId('add-mod-installed')).not.toBeInTheDocument();
+  });
+
+  it.each(['chosen', 'dropped'])('removes a %s file, which can then be chosen again', (how) => {
+    renderDialog();
+    const input = screen.getByTestId('add-mod-file-input');
+    if (how === 'chosen') {
+      fireEvent.change(input, { target: { files: [demoFile()] } });
+    } else {
+      fireEvent.drop(screen.getByTestId('add-mod-drop'), {
+        dataTransfer: { files: [demoFile()] },
+      });
+    }
+    expect(screen.getByText('Choose another mod file')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove demo.zip' }));
+
+    expect(screen.queryByTestId('add-mod-file-name')).not.toBeInTheDocument();
+    expect(screen.getByTestId('add-mod-install')).toBeDisabled();
+    expect(screen.getByLabelText('Choose a mod file')).toBe(input);
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('');
+  });
+
+  it('does not name a server environment variable', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await user.click(screen.getByTestId('add-mod-tab-link'));
+
+    expect(screen.getByLabelText("Link to the mod's zip")).toBe(
+      screen.getByTestId('add-mod-url-input')
+    );
+    expect(screen.getByTestId('add-mod-dialog')).not.toHaveTextContent(/VS_[A-Z_]+/);
+  });
+
   it('clears what it showed when closed', async () => {
     fetchMock.mockResolvedValue(refused(422, { code: 'MOD_FILE_INVALID', message: 'bad file' }));
     const onOpenChange = vi.fn();

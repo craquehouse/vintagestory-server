@@ -13,7 +13,7 @@
  * - AC6: Error state with retry
  * - AC7: Loading state
  * - AC8-11: Filter and sort integration
- * - VSS-195: Direct navigation on Enter with slug/URL
+ * - VSS-195: Direct navigation on Enter with a URL, or a mod ID in the results
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -130,13 +130,19 @@ function createTestQueryClient() {
 }
 
 // Story 16.1: Every location BrowseTab's router passes through, with how it got there
-const locationLog: Array<{ search: string; navigationType: string }> = [];
+const locationLog: Array<{
+  pathname: string;
+  search: string;
+  state: unknown;
+  navigationType: string;
+}> = [];
 
 function LocationProbe() {
   const location = useLocation();
   const navigationType = useNavigationType();
   useEffect(() => {
-    locationLog.push({ search: location.search, navigationType });
+    const { pathname, search, state } = location;
+    locationLog.push({ pathname, search, state, navigationType });
   }, [location, navigationType]);
   return null;
 }
@@ -529,10 +535,57 @@ describe('BrowseTab', () => {
       expect(searchInput).toHaveValue('');
     });
 
+    it.each(['the clear button', 'Escape'])('clears the search at once with %s', async (how) => {
+      mockClampingBrowseApi(40);
+      render(<BrowseTab />, {
+        wrapper: createWrapper(createTestQueryClient(), `${BROWSE_PATH}?q=carry&side=both`),
+      });
+      const searchInput = await screen.findByTestId('browse-search-input');
+      expect(searchInput).toHaveValue('carry');
+
+      // No timers advanced: the URL does not wait for the debounce
+      if (how === 'Escape') fireEvent.keyDown(searchInput, { key: 'Escape' });
+      else fireEvent.click(screen.getByTestId('browse-search-clear'));
+      expect(currentSearch()).toBe('?side=both');
+
+      // The old text still in the debounce does not come back
+      await act(async () => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(currentSearch()).toBe('?side=both');
+      expect(searchInput).toHaveValue('');
+    });
+
+    it('searches again for the text typed right after clearing it', async () => {
+      mockClampingBrowseApi(40);
+      render(<BrowseTab />, {
+        wrapper: createWrapper(createTestQueryClient(), `${BROWSE_PATH}?q=carry`),
+      });
+      const searchInput = await screen.findByTestId('browse-search-input');
+
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('browse-search-clear'));
+      });
+      expect(currentSearch()).toBe('');
+      await act(async () => {
+        fireEvent.change(searchInput, { target: { value: 'carry' } });
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(350);
+      });
+
+      expect(searchInput).toHaveValue('carry');
+      expect(currentSearch()).toBe('?q=carry');
+    });
+
     it('returns to full results after clearing search', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve(mockBrowseResponse),
+      globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+        const { mods } = mockBrowseResponse.data;
+        const data = {
+          ...mockBrowseResponse.data,
+          mods: url.includes('search=') ? mods.slice(0, 1) : mods,
+        };
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ status: 'ok', data }) });
       });
 
       const queryClient = createTestQueryClient();
@@ -702,6 +755,43 @@ describe('BrowseTab', () => {
       render(<BrowseTab />, { wrapper: createWrapper(queryClient) });
 
       expect(screen.getByTestId('browse-search-container')).toBeInTheDocument();
+    });
+  });
+
+  describe('result count and clearing filters', () => {
+    it('counts every match, not only those on the page', async () => {
+      mockClampingBrowseApi(57);
+      render(<BrowseTab />, {
+        wrapper: createWrapper(createTestQueryClient(), `${BROWSE_PATH}?q=food`),
+      });
+
+      expect(await screen.findByTestId('browse-results-count')).toHaveTextContent(
+        'Found 57 mods matching "food"'
+      );
+    });
+
+    it('clears the filters of a search without results and keeps the search', async () => {
+      mockClampingBrowseApi(0);
+      render(<BrowseTab />, {
+        wrapper: createWrapper(
+          createTestQueryClient(),
+          `${BROWSE_PATH}?q=food&side=client&tags=qol&version=1.21.2`
+        ),
+      });
+
+      fireEvent.click(await screen.findByTestId('mod-browse-grid-clear-filters'));
+
+      expect(currentSearch()).toBe('?q=food');
+    });
+
+    it('offers no clearing when only the search finds nothing', async () => {
+      mockClampingBrowseApi(0);
+      render(<BrowseTab />, {
+        wrapper: createWrapper(createTestQueryClient(), `${BROWSE_PATH}?q=food`),
+      });
+
+      await screen.findByTestId('mod-browse-grid-empty');
+      expect(screen.queryByTestId('mod-browse-grid-clear-filters')).not.toBeInTheDocument();
     });
   });
 
@@ -1025,7 +1115,7 @@ describe('BrowseTab', () => {
       });
 
       await user.click(screen.getByRole('button', { name: /newest/i }));
-      await user.click(await screen.findByRole('menuitem', { name: /trending/i }));
+      await user.click(await screen.findByRole('menuitemradio', { name: /trending/i }));
 
       expect(currentSearch()).toBe('?sort=trending&version=1.21.2');
       expect(locationLog.at(-1)?.navigationType).toBe('PUSH');
@@ -1070,7 +1160,7 @@ describe('BrowseTab', () => {
       });
 
       await user.click(screen.getByRole('button', { name: /trending/i }));
-      await user.click(await screen.findByRole('menuitem', { name: /trending/i }));
+      await user.click(await screen.findByRole('menuitemradio', { name: /trending/i }));
 
       expect(locationLog).toHaveLength(1);
     });
@@ -1172,9 +1262,10 @@ describe('BrowseTab', () => {
         ),
       });
 
-      await user.click(await screen.findByTestId('mod-card-carrycapacity'));
+      await user.click(await screen.findByTestId('mod-card-name-carrycapacity'));
 
-      expect(mockNavigate).toHaveBeenCalledWith('/game-server/mods/browse/carrycapacity', {
+      expect(locationLog.at(-1)).toMatchObject({
+        pathname: '/game-server/mods/browse/carrycapacity',
         state: {
           browseSearch:
             '?q=carry&sort=downloads&side=both&tags=utility&type=mod&version=1.21.2&page=2',
@@ -1182,7 +1273,7 @@ describe('BrowseTab', () => {
       });
     });
 
-    it('passes the browse search when Enter opens a slug', async () => {
+    it('passes the browse search when Enter opens a mod in the results', async () => {
       globalThis.fetch = vi.fn().mockResolvedValue({
         ok: true,
         json: () => Promise.resolve(mockBrowseResponse),
@@ -1193,11 +1284,12 @@ describe('BrowseTab', () => {
         wrapper: createWrapper(queryClient, `${BROWSE_PATH}?version=1.21.2`),
       });
 
-      const searchInput = await screen.findByTestId('browse-search-input');
-      fireEvent.change(searchInput, { target: { value: 'smithingplus' } });
+      await screen.findByTestId('mod-browse-grid');
+      const searchInput = screen.getByTestId('browse-search-input');
+      fireEvent.change(searchInput, { target: { value: 'carrycapacity' } });
       fireEvent.keyDown(searchInput, { key: 'Enter' });
 
-      expect(mockNavigate).toHaveBeenCalledWith('/game-server/mods/browse/smithingplus', {
+      expect(mockNavigate).toHaveBeenCalledWith('/game-server/mods/browse/carrycapacity', {
         state: { browseSearch: '?version=1.21.2' },
       });
     });
@@ -1385,6 +1477,36 @@ describe('BrowseTab', () => {
       });
     });
 
+    it('keeps the cards and the pagination while the next page loads, and scrolls up', async () => {
+      const scrollTo = vi.fn();
+      window.scrollTo = scrollTo;
+      let answer: (response: unknown) => void = () => {};
+      const respond = () => ({ ok: true, json: () => Promise.resolve(mockBrowseResponse) });
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValueOnce(respond())
+        .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+      render(<BrowseTab />, { wrapper: createWrapper(createTestQueryClient()) });
+      await screen.findByTestId('pagination');
+      expect(scrollTo).not.toHaveBeenCalled();
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Go to next page' }));
+      });
+
+      expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 0, behavior: 'instant' });
+      expect(screen.getByTestId('mod-browse-grid')).toHaveAttribute('aria-busy', 'true');
+      expect(screen.queryByTestId('mod-browse-grid-loading')).not.toBeInTheDocument();
+      expect(screen.getByText(/Page 2 of 5/)).toBeInTheDocument();
+      // The old count says nothing about the new results
+      expect(screen.getByTestId('browse-results-count')).toHaveTextContent('Updating results…');
+
+      await act(async () => answer(respond()));
+      await waitFor(() => {
+        expect(screen.getByTestId('mod-browse-grid')).toHaveAttribute('aria-busy', 'false');
+      });
+    });
+
     it('resets to page 1 when search changes', async () => {
       // Start on page 2
       const page2Response = {
@@ -1509,7 +1631,7 @@ describe('BrowseTab', () => {
         wrapper: createWrapper(queryClient, `${BROWSE_PATH}?version=1.21.2&page=2`),
       });
 
-      await user.click(await screen.findByTestId('mod-card-carrycapacity'));
+      await user.click(await screen.findByTestId('mod-card-name-carrycapacity'));
 
       expect(savedEntry()).toEqual({ search: '?version=1.21.2&page=2', slug: 'carrycapacity' });
     });
@@ -1519,11 +1641,12 @@ describe('BrowseTab', () => {
       const queryClient = createTestQueryClient();
       render(<BrowseTab />, { wrapper: createWrapper(queryClient, `${BROWSE_PATH}?q=x`) });
 
-      const searchInput = await screen.findByTestId('browse-search-input');
-      fireEvent.change(searchInput, { target: { value: 'smithingplus' } });
+      await screen.findByTestId('mod-browse-grid');
+      const searchInput = screen.getByTestId('browse-search-input');
+      fireEvent.change(searchInput, { target: { value: 'carrycapacity' } });
       fireEvent.keyDown(searchInput, { key: 'Enter' });
 
-      expect(savedEntry()).toEqual({ search: '?q=x', slug: 'smithingplus' });
+      expect(savedEntry()).toEqual({ search: '?q=x', slug: 'carrycapacity' });
     });
 
     it('scrolls the opened card into view on Back to Browse (fromModDetail state)', async () => {
@@ -1857,10 +1980,10 @@ describe('BrowseTab', () => {
       });
 
       // Click on a mod card
-      const card = screen.getByTestId('mod-card-carrycapacity');
-      await user.click(card);
+      await user.click(screen.getByTestId('mod-card-name-carrycapacity'));
 
-      expect(mockNavigate).toHaveBeenCalledWith('/game-server/mods/browse/carrycapacity', {
+      expect(locationLog.at(-1)).toMatchObject({
+        pathname: '/game-server/mods/browse/carrycapacity',
         state: { browseSearch: '' },
       });
     });
@@ -1880,29 +2003,12 @@ describe('BrowseTab', () => {
       });
 
       // Click on second mod card
-      const card = screen.getByTestId('mod-card-primitivesurvival');
-      await user.click(card);
+      await user.click(screen.getByTestId('mod-card-name-primitivesurvival'));
 
-      expect(mockNavigate).toHaveBeenCalledWith('/game-server/mods/browse/primitivesurvival', {
+      expect(locationLog.at(-1)).toMatchObject({
+        pathname: '/game-server/mods/browse/primitivesurvival',
         state: { browseSearch: '' },
       });
-    });
-
-    it('mod cards are clickable (have cursor-pointer)', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve(mockBrowseResponse),
-      });
-
-      const queryClient = createTestQueryClient();
-      render(<BrowseTab />, { wrapper: createWrapper(queryClient) });
-
-      await waitFor(() => {
-        expect(screen.getByTestId('mod-browse-grid')).toBeInTheDocument();
-      });
-
-      const card = screen.getByTestId('mod-card-carrycapacity');
-      expect(card.className).toContain('cursor-pointer');
     });
   });
 
@@ -1968,7 +2074,7 @@ describe('BrowseTab', () => {
   });
 
   describe('VSS-195: Slug/URL Direct Navigation', () => {
-    it('navigates to mod detail when pressing Enter with a slug', async () => {
+    it('navigates to mod detail when pressing Enter with the mod ID of a mod in the results', async () => {
       globalThis.fetch = vi.fn().mockResolvedValue({
         ok: true,
         json: () => Promise.resolve(mockBrowseResponse),
@@ -1984,14 +2090,14 @@ describe('BrowseTab', () => {
       const searchInput = screen.getByTestId('browse-search-input');
 
       await act(async () => {
-        fireEvent.change(searchInput, { target: { value: 'smithingplus' } });
+        fireEvent.change(searchInput, { target: { value: 'carrycapacity' } });
       });
 
       await act(async () => {
         fireEvent.keyDown(searchInput, { key: 'Enter' });
       });
 
-      expect(mockNavigate).toHaveBeenCalledWith('/game-server/mods/browse/smithingplus', {
+      expect(mockNavigate).toHaveBeenCalledWith('/game-server/mods/browse/carrycapacity', {
         state: { browseSearch: '' },
       });
     });
@@ -2076,7 +2182,53 @@ describe('BrowseTab', () => {
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
-    it('lowercases the slug before navigation', async () => {
+    it.each(['farming', 'carry'])(
+      'searches for the single word "%s" at once instead of opening a page that may not exist',
+      async (word) => {
+        const mockFetch = mockClampingBrowseApi(40);
+        render(<BrowseTab />, { wrapper: createWrapper(createTestQueryClient()) });
+        await screen.findByTestId('mod-browse-grid');
+        const searchInput = screen.getByTestId('browse-search-input');
+
+        // No timers advanced: Enter does not wait for the debounce
+        await act(async () => {
+          fireEvent.change(searchInput, { target: { value: word } });
+          fireEvent.keyDown(searchInput, { key: 'Enter' });
+        });
+
+        expect(mockNavigate).not.toHaveBeenCalled();
+        expect(currentSearch()).toBe(`?q=${word}`);
+        expect(String(mockFetch.mock.calls.at(-1)?.[0])).toContain(`search=${word}`);
+      }
+    );
+
+    it('opens a mod by any of its mod IDs or its page name', async () => {
+      const mods = mockBrowseResponse.data.mods.map((mod) =>
+        mod.slug === 'carrycapacity'
+          ? { ...mod, modIds: ['carrycapacity', 'carryon'], urlalias: 'carry-page' }
+          : mod
+      );
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: () =>
+          Promise.resolve({ ...mockBrowseResponse, data: { ...mockBrowseResponse.data, mods } }),
+      });
+      render(<BrowseTab />, { wrapper: createWrapper(createTestQueryClient()) });
+      await screen.findByTestId('mod-browse-grid');
+      const searchInput = screen.getByTestId('browse-search-input');
+
+      for (const id of ['carryon', 'carry-page']) {
+        mockNavigate.mockClear();
+        fireEvent.change(searchInput, { target: { value: id } });
+        fireEvent.keyDown(searchInput, { key: 'Enter' });
+        expect(mockNavigate).toHaveBeenCalledWith(
+          '/game-server/mods/browse/carrycapacity',
+          expect.anything()
+        );
+      }
+    });
+
+    it('matches the mod ID without case', async () => {
       globalThis.fetch = vi.fn().mockResolvedValue({
         ok: true,
         json: () => Promise.resolve(mockBrowseResponse),
@@ -2092,15 +2244,14 @@ describe('BrowseTab', () => {
       const searchInput = screen.getByTestId('browse-search-input');
 
       await act(async () => {
-        fireEvent.change(searchInput, { target: { value: 'SmithingPlus' } });
+        fireEvent.change(searchInput, { target: { value: 'CarryCapacity' } });
       });
 
       await act(async () => {
         fireEvent.keyDown(searchInput, { key: 'Enter' });
       });
 
-      // Should lowercase the slug
-      expect(mockNavigate).toHaveBeenCalledWith('/game-server/mods/browse/smithingplus', {
+      expect(mockNavigate).toHaveBeenCalledWith('/game-server/mods/browse/carrycapacity', {
         state: { browseSearch: '' },
       });
     });

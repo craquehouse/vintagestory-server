@@ -2,7 +2,7 @@
  * Filter controls for mod browsing.
  *
  * Provides dropdowns for filtering by Side, Tags, Game Version, and Mod Type.
- * Displays active filters as removable badges.
+ * Displays active filters as removable badges, with a button that clears them all.
  *
  * Story VSS-vth: Added game version filter with versions from API.
  * VSS-y7u: Tags now fetched from dedicated API endpoint for complete list.
@@ -14,12 +14,14 @@ import { Badge } from '@/components/ui/badge';
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuCheckboxItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuTrigger,
   DropdownMenuSeparator,
   DropdownMenuLabel,
 } from '@/components/ui/dropdown-menu';
+import { hasActiveFilters } from '@/lib/browse-search';
 import type { ModFilters, BrowseModSide, ModType } from '@/api/types';
 
 interface FilterControlsProps {
@@ -48,6 +50,35 @@ const MOD_TYPE_OPTIONS: Array<{ value: ModType; label: string }> = [
   { value: 'externaltool', label: 'External Tool' },
   { value: 'other', label: 'Other' },
 ];
+
+/** One active filter as a badge with a button that removes it. */
+function FilterBadge({
+  label,
+  kind,
+  name = label,
+  onRemove,
+}: {
+  label: string;
+  /** What the filter narrows, for the button's name: "Remove side filter: Both" */
+  kind: string;
+  /** The filter's value in the button's name, when it differs from the label */
+  name?: string;
+  onRemove: () => void;
+}) {
+  return (
+    <Badge variant="secondary" className="gap-1 py-0 pr-0">
+      {label}
+      <button
+        type="button"
+        onClick={onRemove}
+        className="inline-flex min-h-6 min-w-6 items-center justify-center rounded-full outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset max-lg:min-h-11 max-lg:min-w-11"
+        aria-label={`Remove ${kind} filter: ${name}`}
+      >
+        <X className="h-3 w-3" />
+      </button>
+    </Badge>
+  );
+}
 
 export function FilterControls({
   filters,
@@ -107,11 +138,9 @@ export function FilterControls({
     onChange(rest);
   };
 
-  const hasActiveFilters =
-    filters.side ||
-    (filters.tags && filters.tags.length > 0) ||
-    filters.gameVersion ||
-    filters.modType;
+  const sideLabel = SIDE_OPTIONS.find((option) => option.value === filters.side)?.label;
+  const typeLabel = MOD_TYPE_OPTIONS.find((option) => option.value === filters.modType)?.label;
+  const tagCount = filters.tags?.length ?? 0;
 
   return (
     <div className="space-y-3">
@@ -120,19 +149,25 @@ export function FilterControls({
         {/* Side Filter */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm">
+            <Button variant="outline" size="sm" className="max-lg:min-h-11">
               <Filter className="mr-2 h-4 w-4" />
-              Side
+              {sideLabel ? `Side: ${sideLabel}` : 'Side'}
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
             <DropdownMenuLabel>Mod Side</DropdownMenuLabel>
             <DropdownMenuSeparator />
-            {SIDE_OPTIONS.map((option) => (
-              <DropdownMenuItem key={option.value} onClick={() => handleSideChange(option.value)}>
-                {option.label}
-              </DropdownMenuItem>
-            ))}
+            <DropdownMenuRadioGroup value={filters.side ?? ''}>
+              {SIDE_OPTIONS.map((option) => (
+                <DropdownMenuRadioItem
+                  key={option.value}
+                  value={option.value}
+                  onSelect={() => handleSideChange(option.value)}
+                >
+                  {option.label}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
 
@@ -142,11 +177,12 @@ export function FilterControls({
             <Button
               variant="outline"
               size="sm"
+              className="max-lg:min-h-11"
               disabled={tagsLoading}
               data-testid="tags-filter-button"
             >
               <Filter className="mr-2 h-4 w-4" />
-              {tagsLoading ? 'Loading...' : 'Tags'}
+              {tagsLoading ? 'Loading...' : tagCount > 0 ? `Tags (${tagCount})` : 'Tags'}
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-48">
@@ -161,6 +197,8 @@ export function FilterControls({
                     key={tag}
                     checked={filters.tags?.includes(tag) || false}
                     onCheckedChange={() => handleTagToggle(tag)}
+                    // Keep the menu open, so several tags can be picked in one go
+                    onSelect={(e) => e.preventDefault()}
                   >
                     {tag}
                   </DropdownMenuCheckboxItem>
@@ -179,6 +217,7 @@ export function FilterControls({
               <Button
                 variant="outline"
                 size="sm"
+                className="max-lg:min-h-11"
                 data-testid="version-filter-button"
                 aria-label={
                   filters.gameVersion
@@ -203,18 +242,23 @@ export function FilterControls({
                   Failed to load versions
                 </div>
               ) : (
-                orderedVersions.map((version) => (
-                  <DropdownMenuItem
-                    key={version}
-                    onClick={() => handleVersionChange(version)}
-                    data-testid={`version-option-${version}`}
-                  >
-                    {version}
-                    {version === installedVersion && (
-                      <span className="ml-2 text-muted-foreground">(Installed)</span>
-                    )}
-                  </DropdownMenuItem>
-                ))
+                <DropdownMenuRadioGroup
+                  value={filters.gameVersion ?? ''}
+                  onValueChange={handleVersionChange}
+                >
+                  {orderedVersions.map((version) => (
+                    <DropdownMenuRadioItem
+                      key={version}
+                      value={version}
+                      data-testid={`version-option-${version}`}
+                    >
+                      {version}
+                      {version === installedVersion && (
+                        <span className="ml-2 text-muted-foreground">(Installed)</span>
+                      )}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
               )}
             </DropdownMenuContent>
           </DropdownMenu>
@@ -223,83 +267,60 @@ export function FilterControls({
         {/* Mod Type Filter */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm">
+            <Button variant="outline" size="sm" className="max-lg:min-h-11">
               <Filter className="mr-2 h-4 w-4" />
-              Type
+              {typeLabel ? `Type: ${typeLabel}` : 'Type'}
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
             <DropdownMenuLabel>Mod Type</DropdownMenuLabel>
             <DropdownMenuSeparator />
-            {MOD_TYPE_OPTIONS.map((option) => (
-              <DropdownMenuItem key={option.value} onClick={() => handleTypeChange(option.value)}>
-                {option.label}
-              </DropdownMenuItem>
-            ))}
+            <DropdownMenuRadioGroup value={filters.modType ?? ''}>
+              {MOD_TYPE_OPTIONS.map((option) => (
+                <DropdownMenuRadioItem
+                  key={option.value}
+                  value={option.value}
+                  onSelect={() => handleTypeChange(option.value)}
+                >
+                  {option.label}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
 
       {/* Active Filter Badges */}
-      {hasActiveFilters && (
+      {hasActiveFilters(filters) && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm text-muted-foreground">Active filters:</span>
 
-          {filters.side && (
-            <Badge variant="secondary" className="gap-1">
-              {filters.side}
-              <button
-                type="button"
-                onClick={handleRemoveSide}
-                className="ml-1 rounded-full hover:bg-muted"
-                aria-label={`Remove side filter: ${filters.side}`}
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </Badge>
-          )}
+          {sideLabel && <FilterBadge kind="side" label={sideLabel} onRemove={handleRemoveSide} />}
 
           {filters.tags?.map((tag) => (
-            <Badge key={tag} variant="secondary" className="gap-1">
-              {tag}
-              <button
-                type="button"
-                onClick={() => handleRemoveTag(tag)}
-                className="ml-1 rounded-full hover:bg-muted"
-                aria-label={`Remove tag filter: ${tag}`}
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </Badge>
+            <FilterBadge key={tag} kind="tag" label={tag} onRemove={() => handleRemoveTag(tag)} />
           ))}
 
           {filters.gameVersion && (
-            <Badge variant="secondary" className="gap-1">
-              v{filters.gameVersion}
-              <button
-                type="button"
-                onClick={handleRemoveVersion}
-                className="ml-1 rounded-full hover:bg-muted"
-                aria-label={`Remove version filter: ${filters.gameVersion}`}
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </Badge>
+            <FilterBadge
+              kind="version"
+              label={`v${filters.gameVersion}`}
+              name={filters.gameVersion}
+              onRemove={handleRemoveVersion}
+            />
           )}
 
-          {filters.modType && (
-            <Badge variant="secondary" className="gap-1">
-              {filters.modType === 'mod' ? 'Code Mod' : filters.modType}
-              <button
-                type="button"
-                onClick={handleRemoveType}
-                className="ml-1 rounded-full hover:bg-muted"
-                aria-label={`Remove type filter: ${filters.modType}`}
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </Badge>
-          )}
+          {typeLabel && <FilterBadge kind="type" label={typeLabel} onRemove={handleRemoveType} />}
+
+          <Button
+            variant="link"
+            size="sm"
+            className="h-auto p-0 max-lg:min-h-11"
+            onClick={() => onChange({})}
+            data-testid="filters-clear-all"
+          >
+            Clear all filters
+          </Button>
         </div>
       )}
     </div>

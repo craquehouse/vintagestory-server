@@ -16,7 +16,7 @@ import { pretendServerInstalled, serveConfigKey } from './config-js';
  * - At 768px the logo, the info and the install card are one row and the page fits.
  * - Description headings, lists, links, quotes, code and tables are styled from the theme
  *   tokens; wide tables and code scroll inside the card, a wide image is no wider than the
- *   card, and an author's inline colour still applies.
+ *   card, and an author's inline colour gives way to the theme's.
  *
  * Reads only. The lookup of `e2elayoutmod` is stubbed with `page.route` (no mod database);
  * every write to the API is refused, so nothing is installed, changed or removed; the game
@@ -352,6 +352,7 @@ test.describe('Mod detail page layout, links and description (Story 21.6)', () =
             muted: token('backgroundColor', 'var(--muted)'),
             cell: pick('td').borderTopColor,
             author: pick('[data-e2e="author-styled"]').color,
+            text: getComputedStyle(root).color,
           };
         });
 
@@ -371,7 +372,7 @@ test.describe('Mod detail page layout, links and description (Story 21.6)', () =
         expect(styles.quote.color).toBe(styles.border);
         expect(styles.code).toBe(styles.muted);
         expect(styles.cell).toBe(styles.border);
-        expect(styles.author).toBe('rgb(204, 51, 51)');
+        expect(styles.author).toBe(styles.text);
         linkColours.push(styles.link.color);
 
         // Wide content scrolls inside the card or shrinks to it

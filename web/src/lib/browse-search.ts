@@ -103,6 +103,16 @@ export function buildBrowseSearch(state: BrowseUrlState): string {
   return query ? `?${query}` : '';
 }
 
+/** Whether any filter (side, tags, type, game version) is set; the search is not a filter. */
+export function hasActiveFilters(filters: ModFilters): boolean {
+  return Boolean(
+    filters.side ||
+    (filters.tags && filters.tags.length > 0) ||
+    filters.modType ||
+    filters.gameVersion
+  );
+}
+
 function isSearchString(value: unknown): value is string {
   return typeof value === 'string' && (value === '' || value.startsWith('?'));
 }

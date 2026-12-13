@@ -115,7 +115,7 @@ test.describe('Mod browser Name (A-Z) sort', { tag: '@moddb' }, () => {
 
     const first = await loadBrowsePage(page, async () => {
       await page.getByRole('button', { name: /newest/i }).click();
-      await page.getByRole('menuitem', { name: 'Name (A-Z)' }).click();
+      await page.getByRole('menuitemradio', { name: 'Name (A-Z)' }).click();
     });
 
     expect(first.url.searchParams.get('sort')).toBe('name');

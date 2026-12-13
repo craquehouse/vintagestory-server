@@ -37,7 +37,7 @@ describe('FilterControls', () => {
     render(<FilterControls filters={filters} onChange={mockOnChange} availableTags={mockTags} />);
 
     // Check for badge display
-    expect(screen.getByText('server')).toBeInTheDocument();
+    expect(screen.getByText('Server')).toBeInTheDocument();
     expect(screen.getByText('qol')).toBeInTheDocument();
     expect(screen.getByText('utility')).toBeInTheDocument();
   });
@@ -54,7 +54,7 @@ describe('FilterControls', () => {
     await user.click(sideButton);
 
     // Select "Server" option
-    const serverOption = screen.getByRole('menuitem', { name: /server/i });
+    const serverOption = screen.getByRole('menuitemradio', { name: /server/i });
     await user.click(serverOption);
 
     expect(mockOnChange).toHaveBeenCalledWith(expect.objectContaining({ side: 'server' }));
@@ -125,7 +125,7 @@ describe('FilterControls', () => {
     const typeButton = screen.getByRole('button', { name: /type/i });
     await user.click(typeButton);
 
-    const codeModOption = screen.getByRole('menuitem', { name: /code.*mod/i });
+    const codeModOption = screen.getByRole('menuitemradio', { name: /code.*mod/i });
     await user.click(codeModOption);
 
     expect(mockOnChange).toHaveBeenCalledWith(expect.objectContaining({ modType: 'mod' }));
@@ -156,10 +156,7 @@ describe('FilterControls', () => {
       />
     );
 
-    // Reopen dropdown for second tag
-    await user.click(tagsButton);
-
-    // Select second tag
+    // The menu is still open for the second tag
     const utilityOption = screen.getByRole('menuitemcheckbox', { name: /utility/i });
     await user.click(utilityOption);
 
@@ -251,7 +248,7 @@ describe('installed version', () => {
     expect(screen.getByText('(Installed)')).toBeInTheDocument();
 
     // First option should be the installed version
-    const menuItems = screen.getAllByRole('menuitem');
+    const menuItems = screen.getAllByRole('menuitemradio');
     expect(menuItems[0]).toHaveTextContent('1.21.3');
     expect(menuItems[0]).toHaveTextContent('(Installed)');
   });
@@ -332,5 +329,82 @@ describe('mod type filter', () => {
     await user.click(removeButton);
 
     expect(mockOnChange).toHaveBeenCalledWith({});
+  });
+});
+
+describe('active filters', () => {
+  const allFilters: ModFilters = {
+    side: 'both',
+    tags: ['qol', 'utility'],
+    gameVersion: '1.21.3',
+    modType: 'externaltool',
+  };
+
+  function renderControls(filters: ModFilters, onChange = vi.fn()) {
+    render(
+      <FilterControls
+        filters={filters}
+        onChange={onChange}
+        availableTags={mockTags}
+        gameVersions={['1.21.3', '1.21.2']}
+      />
+    );
+    return onChange;
+  }
+
+  it('shows what is selected on every menu button', () => {
+    renderControls(allFilters);
+
+    expect(screen.getByRole('button', { name: 'Side: Both' })).toHaveClass('max-lg:min-h-11');
+    expect(screen.getByRole('button', { name: 'Tags (2)' })).toBeInTheDocument();
+    expect(screen.getByTestId('version-filter-button')).toHaveTextContent('v1.21.3');
+    expect(screen.getByRole('button', { name: 'Type: External Tool' })).toBeInTheDocument();
+  });
+
+  it('names the badges as the menus do, with remove buttons large enough to touch', () => {
+    renderControls(allFilters);
+
+    expect(screen.getByText('External Tool')).toBeInTheDocument();
+    expect(screen.queryByText('externaltool')).not.toBeInTheDocument();
+    for (const name of [
+      'Remove side filter: Both',
+      'Remove tag filter: qol',
+      'Remove version filter: 1.21.3',
+      'Remove type filter: External Tool',
+    ]) {
+      expect(screen.getByRole('button', { name })).toHaveClass(
+        'max-lg:min-h-11',
+        'max-lg:min-w-11'
+      );
+    }
+  });
+
+  it.each([
+    ['Side: Both', 'Both', 'Client'],
+    ['Type: External Tool', 'External Tool', 'Other'],
+    ['Game version filter: 1.21.3', '1.21.3', '1.21.2'],
+  ])('marks the current option of %s', async (button, current, other) => {
+    const user = userEvent.setup();
+    renderControls(allFilters);
+
+    await user.click(screen.getByRole('button', { name: button }));
+
+    expect(screen.getByRole('menuitemradio', { name: current })).toBeChecked();
+    expect(screen.getByRole('menuitemradio', { name: other })).not.toBeChecked();
+  });
+
+  it('clears every filter at once', async () => {
+    const user = userEvent.setup();
+    const onChange = renderControls(allFilters);
+
+    await user.click(screen.getByRole('button', { name: 'Clear all filters' }));
+
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({});
+  });
+
+  it('offers no Clear all filters without a filter', () => {
+    renderControls({});
+
+    expect(screen.queryByRole('button', { name: 'Clear all filters' })).not.toBeInTheDocument();
   });
 });

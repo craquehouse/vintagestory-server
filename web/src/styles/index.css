@@ -274,8 +274,9 @@
   /* Story 21.6: typeset mod descriptions (VSS-4vbj, Epic 21 ADR-11 decisions 3 to 7).
      Tailwind's preflight removes heading sizes, list markers and link styles, and the
      typography plugin is not a dependency. Every selector is `.mod-description :where()`,
-     so its specificity stays (0,1,0) and an author's inline style always wins; every
-     colour is a theme token, so the light and the dark theme each get their own. */
+     so its specificity stays (0,1,0) and an author's inline style always wins, except
+     for text and background colours, which lib/mod-description.ts removes; every colour
+     is a theme token, so the light and the dark theme each get their own. */
   .mod-description {
     overflow-wrap: anywhere;
   }

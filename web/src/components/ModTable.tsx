@@ -24,6 +24,7 @@
  */
 
 import { useState, useMemo, useCallback, useId } from 'react';
+import { Link } from 'react-router';
 import {
   hasFilters,
   matchesFilters,
@@ -92,6 +93,7 @@ import type { ModCompatibility as ModCompatibilityInfo, ModInfo } from '@/api/ty
 import { adminOnlyNote } from '@/lib/admin-only-note';
 import { compareVersions } from '@/lib/version-compare';
 import { ariaSort } from '@/lib/table-aria-sort';
+import { BROWSE_PATH } from '@/lib/browse-search';
 
 interface ModTableProps {
   /** Callback when a mod is successfully removed */
@@ -102,6 +104,8 @@ interface ModTableProps {
   filters?: InstalledModsFilters;
   /** Story 24.7: clears the filters (the "Showing N of M" line and the no-match state) */
   onClearFilters?: () => void;
+  /** Opens the add-from-file-or-link dialog, offered while no mod is installed */
+  onAddMod?: () => void;
 }
 
 const features = tableFeatures({
@@ -159,7 +163,13 @@ function manualModCompatibility(mod: ModInfo): ModCompatibilityInfo {
   };
 }
 
-export function ModTable({ onRemoved, onToggled, filters, onClearFilters }: ModTableProps) {
+export function ModTable({
+  onRemoved,
+  onToggled,
+  filters,
+  onClearFilters,
+  onAddMod,
+}: ModTableProps) {
   const [modToRemove, setModToRemove] = useState<ModInfo | null>(null);
 
   const role = useIsAdmin();
@@ -169,8 +179,12 @@ export function ModTable({ onRemoved, onToggled, filters, onClearFilters }: ModT
   const readOnlyNoteId = readOnlyNote ? noteId : undefined;
 
   const { data: modsData, isLoading, error, refetch } = useMods();
-  const { mutate: enableMod, isPending: isEnabling, variables: enablingSlug } = useEnableMod();
-  const { mutate: disableMod, isPending: isDisabling, variables: disablingSlug } = useDisableMod();
+  // mutateAsync, not mutate: TanStack runs per-call mutate callbacks only for the latest
+  // call and reports only its variables, so toggling a second mod before the first answers
+  // would drop the first one's toast and pending state.
+  const { mutateAsync: enableMod } = useEnableMod();
+  const { mutateAsync: disableMod } = useDisableMod();
+  const [togglingSlugs, setTogglingSlugs] = useState<ReadonlySet<string>>(new Set());
   const {
     mutate: removeModMutation,
     isPending: isRemovePending,
@@ -254,18 +268,18 @@ export function ModTable({ onRemoved, onToggled, filters, onClearFilters }: ModT
   );
 
   const handleToggle = useCallback(
-    (mod: ModInfo) => {
-      if (mod.enabled) {
-        disableMod(mod.slug, {
-          onSuccess: () => {
-            onToggled?.(mod.slug, false);
-          },
-        });
-      } else {
-        enableMod(mod.slug, {
-          onSuccess: () => {
-            onToggled?.(mod.slug, true);
-          },
+    async ({ slug, enabled }: ModInfo) => {
+      setTogglingSlugs((current) => new Set(current).add(slug));
+      try {
+        await (enabled ? disableMod(slug) : enableMod(slug));
+        onToggled?.(slug, !enabled);
+      } catch {
+        // The hook restored the row and reported the error
+      } finally {
+        setTogglingSlugs((current) => {
+          const next = new Set(current);
+          next.delete(slug);
+          return next;
         });
       }
     },
@@ -318,12 +332,7 @@ export function ModTable({ onRemoved, onToggled, filters, onClearFilters }: ModT
     setModToRemove(null);
   };
 
-  const isTogglingMod = useCallback(
-    (slug: string) => {
-      return (isEnabling && enablingSlug === slug) || (isDisabling && disablingSlug === slug);
-    },
-    [isEnabling, enablingSlug, isDisabling, disablingSlug]
-  );
+  const isTogglingMod = useCallback((slug: string) => togglingSlugs.has(slug), [togglingSlugs]);
 
   // Define columns with TanStack Table
   const columns = useMemo(
@@ -399,15 +408,17 @@ export function ModTable({ onRemoved, onToggled, filters, onClearFilters }: ModT
             <ModEnableToggle
               mod={row.original}
               isToggling={isTogglingMod(row.original.slug)}
-              onToggle={() => handleToggle(row.original)}
+              onToggle={() => void handleToggle(row.original)}
               canChange={isAdmin}
               readOnlyNoteId={readOnlyNoteId}
             />
           ),
-          // Sort enabled mods first when ascending
+          // Sort enabled mods first when ascending, which the first click on the header picks
+          // (the table's default for a boolean column is descending first)
+          sortDescFirst: false,
           sortFn: (rowA, rowB) => {
-            const a = rowA.original.enabled ? 1 : 0;
-            const b = rowB.original.enabled ? 1 : 0;
+            const a = rowA.original.enabled ? 0 : 1;
+            const b = rowB.original.enabled ? 0 : 1;
             return a - b;
           },
         }),
@@ -534,7 +545,25 @@ export function ModTable({ onRemoved, onToggled, filters, onClearFilters }: ModT
       <>
         {connectionLost}
         <div className="text-center py-8 text-muted-foreground" data-testid="mod-table-empty">
-          No mods installed yet
+          <p>No mods installed yet</p>
+          <div className="mt-4 flex flex-wrap justify-center gap-3">
+            <Button asChild size="sm" className="max-lg:min-h-11">
+              <Link to={BROWSE_PATH} data-testid="mod-table-empty-browse">
+                Browse mods
+              </Link>
+            </Button>
+            {onAddMod && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="max-lg:min-h-11"
+                onClick={onAddMod}
+                data-testid="mod-table-empty-add"
+              >
+                Add a mod file or link
+              </Button>
+            )}
+          </div>
         </div>
         {removeDialog}
       </>
@@ -640,7 +669,7 @@ export function ModTable({ onRemoved, onToggled, filters, onClearFilters }: ModT
                   isUpdating={isChangingVersion(mod.slug)}
                   canChange={isAdmin}
                   readOnlyNoteId={readOnlyNoteId}
-                  onToggle={() => handleToggle(mod)}
+                  onToggle={() => void handleToggle(mod)}
                   onUpdate={() => handleUpdate(mod)}
                   onRemove={() => handleRemoveClick(mod)}
                 />

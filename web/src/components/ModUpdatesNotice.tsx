@@ -2,7 +2,7 @@
  * ModUpdatesNotice - Dashboard notice for available mod updates (Story 14.5).
  *
  * Shows how many installed mods have an update available and links to the Installed
- * tab. Renders nothing when there are none or the status has not loaded.
+ * tab, filtered to the mods with an update. Renders nothing when there are none or the status has not loaded.
  */
 
 import { ArrowUpCircle } from 'lucide-react';
@@ -19,7 +19,7 @@ export function ModUpdatesNotice() {
 
   return (
     <Link
-      to="/game-server/mods/installed"
+      to="/game-server/mods/installed?updates=1"
       className="flex items-center gap-2 rounded-md bg-primary/10 px-3 py-1.5 text-sm hover:bg-primary/20"
       data-testid="mod-updates-notice"
     >
