@@ -152,13 +152,13 @@ const NETWORK_SETTINGS: SettingDefinition[] = [
   {
     key: 'Port',
     label: 'Port',
-    description: 'Server port (requires restart)',
+    description: 'Server port',
     validate: validators.port('Port must be between 1 and 65535'),
   },
   {
     key: 'Ip',
     label: 'IP Address',
-    description: 'IP to bind to (requires restart)',
+    description: 'IP to bind to',
   },
   {
     key: 'AdvertiseServer',
@@ -253,8 +253,9 @@ export function GameConfigPanel({ className }: GameConfigPanelProps) {
       const result = await updateMutation.mutateAsync(params);
       // Show success toast
       toast.success(`${params.key} updated`, {
-        description:
-          result.data.method === 'console_command'
+        description: result.data.pendingRestart
+          ? 'A server restart is required for the change to take effect.'
+          : result.data.method === 'console_command'
             ? 'Applied via console command'
             : 'Saved to config file',
       });
@@ -340,6 +341,7 @@ export function GameConfigPanel({ className }: GameConfigPanelProps) {
         validate={def.validate}
         envManaged={setting.envManaged}
         envVar={setting.envVar}
+        requiresRestart={setting.requiresRestart === true || setting.liveUpdate === false}
         description={gameKept ? gameKeptDescription(def.description, setting) : def.description}
         masked={def.masked}
         gameDefault={typeof setting.default === 'boolean' ? setting.default : undefined}

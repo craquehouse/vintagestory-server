@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode } from 'react';
+import { toast } from 'sonner';
 import { GameConfigPanel, gameKeptDescription } from './GameConfigPanel';
 import { PAGE_CONTENT_WIDTH } from '@/components/layout/content-width';
 import { queryKeys } from '@/api/query-keys';
@@ -1410,6 +1411,53 @@ describe('GameConfigPanel', () => {
         )
       );
       expect(screen.getByLabelText('Server Name')).toBeDisabled();
+    });
+  });
+
+  describe('restart required', () => {
+    it('marks only the settings that need a restart', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve(mockGameConfig),
+      });
+      render(<GameConfigPanel />, { wrapper: createWrapper(createTestQueryClient()) });
+
+      expect(await screen.findByTestId('setting-restart-Port')).toHaveTextContent(
+        'Requires restart'
+      );
+      expect(screen.getAllByText('Requires restart')).toHaveLength(1);
+    });
+
+    it.each([
+      [true, 'A server restart is required for the change to take effect.'],
+      [false, 'Saved to config file'],
+    ])('with pendingRestart %s the toast says "%s"', async (pending, description) => {
+      globalThis.fetch = vi.fn().mockImplementation(async (url: string) => ({
+        ok: true,
+        json: () =>
+          Promise.resolve(
+            url.includes('/settings/')
+              ? {
+                  status: 'ok',
+                  data: {
+                    key: 'Port',
+                    value: 42421,
+                    method: 'file_update',
+                    pending_restart: pending,
+                  },
+                }
+              : mockGameConfig
+          ),
+      }));
+      render(<GameConfigPanel />, { wrapper: createWrapper(createTestQueryClient()) });
+
+      const input = await screen.findByLabelText('Port');
+      fireEvent.change(input, { target: { value: '42421' } });
+      fireEvent.blur(input);
+
+      await waitFor(() =>
+        expect(toast.success).toHaveBeenCalledWith('Port updated', { description })
+      );
     });
   });
 });
