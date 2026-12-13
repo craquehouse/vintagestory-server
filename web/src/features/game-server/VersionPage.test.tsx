@@ -1626,6 +1626,144 @@ describe('VersionPage', () => {
       expect(installBodies).toEqual([{ version: '1.21.5', force: false }]);
     });
 
+    describe('a failed update of an installed server', () => {
+      const reason = 'The download server stopped sending data.';
+      const failedUpdate = (version: string | null = '1.21.6') => ({
+        status: 'ok',
+        data: {
+          state: 'error',
+          stage: null,
+          percentage: null,
+          version,
+          error: reason,
+          error_code: 'INSTALLATION_FAILED',
+          message: null,
+        },
+      });
+
+      it('shows the reason and that the installed version is still there', async () => {
+        status = mockInstalledStatus;
+        installStatus = failedUpdate();
+        renderPage();
+
+        const card = await screen.findByTestId('install-error-card');
+        expect(card).toHaveTextContent('Installation of 1.21.6 failed');
+        expect(card).toHaveTextContent(reason);
+        expect(card).toHaveTextContent('Version 1.21.5 is still installed.');
+        expect(screen.getByTestId('installed-version')).toHaveTextContent('1.21.5');
+      });
+
+      it('retries the same version as an update, and goes away after it succeeded', async () => {
+        const user = userEvent.setup();
+        status = mockInstalledStatus;
+        installStatus = failedUpdate();
+        const queryClient = renderPage();
+
+        await user.click(await screen.findByTestId('install-retry-button'));
+
+        expect(installBodies).toEqual([{ version: '1.21.6', force: true }]);
+        expect(await screen.findByTestId('install-progress')).toBeInTheDocument();
+        expect(screen.queryByTestId('install-error-card')).not.toBeInTheDocument();
+
+        installStatus = {
+          status: 'ok',
+          data: { ...mockInstallProgress.data, state: 'installed', stage: null, percentage: null },
+        };
+        status = { data: { ...mockInstalledStatus.data, version: '1.21.6' } };
+        await act(() => queryClient.refetchQueries({ queryKey: queryKeys.server.status }));
+
+        expect(await screen.findByTestId('installed-version')).toHaveTextContent('1.21.6');
+        await waitFor(() =>
+          expect(queryClient.isFetching({ queryKey: queryKeys.server.installStatus })).toBe(0)
+        );
+        expect(screen.queryByTestId('install-error-card')).not.toBeInTheDocument();
+      });
+
+      it('goes away when another client has installed a version since', async () => {
+        status = mockInstalledStatus;
+        installStatus = failedUpdate();
+        const queryClient = renderPage();
+        await screen.findByTestId('install-error-card');
+
+        installStatus = {
+          status: 'ok',
+          data: { ...mockInstallProgress.data, state: 'installed', stage: null, percentage: null },
+        };
+        status = { data: { ...mockInstalledStatus.data, version: '1.21.6' } };
+        await act(() => queryClient.refetchQueries({ queryKey: queryKeys.server.status }));
+
+        await waitFor(() =>
+          expect(screen.queryByTestId('install-error-card')).not.toBeInTheDocument()
+        );
+      });
+
+      it('does not show a failure from the cache before the API has answered', async () => {
+        status = mockInstalledStatus;
+        installStatus = {
+          status: 'ok',
+          data: { ...mockInstallProgress.data, state: 'installed', stage: null, percentage: null },
+        };
+        const queryClient = createTestQueryClient();
+        queryClient.setQueryData(queryKeys.server.installStatus, failedUpdate());
+        const shown: boolean[] = [];
+        const observer = new MutationObserver(() =>
+          shown.push(screen.queryByTestId('install-error-card') !== null)
+        );
+        observer.observe(document.body, { childList: true, subtree: true });
+
+        render(<VersionPage />, { wrapper: createWrapper(queryClient) });
+        await screen.findByTestId('version-table-row-1.21.6');
+        observer.disconnect();
+
+        expect(shown).not.toContain(true);
+      });
+
+      it('shows a Monitor the reason only', async () => {
+        status = mockInstalledStatus;
+        installStatus = failedUpdate();
+        const queryClient = seedRole(createTestQueryClient(), 'monitor');
+        render(<VersionPage />, { wrapper: createWrapper(queryClient) });
+
+        expect(await screen.findByTestId('install-error-card')).toHaveTextContent(reason);
+        expect(screen.getByTestId('update-error-still-installed')).toBeInTheDocument();
+        expect(screen.queryByTestId('install-retry-button')).not.toBeInTheDocument();
+      });
+
+      it('offers Retry only once a running server is stopped', async () => {
+        status = { data: { ...mockRunningStatus.data, version: '1.21.5' } };
+        installStatus = failedUpdate();
+        renderPage();
+
+        expect(await screen.findByTestId('install-retry-button')).toBeDisabled();
+        expect(screen.getByTestId('install-error-card')).toHaveTextContent(
+          'Stop it first to try again.'
+        );
+      });
+
+      it('offers no Retry when the failed version is unknown', async () => {
+        status = mockInstalledStatus;
+        installStatus = failedUpdate(null);
+        renderPage();
+
+        expect(await screen.findByTestId('install-error-card')).toHaveTextContent(
+          'Choose a version below to try again.'
+        );
+        expect(screen.queryByTestId('install-retry-button')).not.toBeInTheDocument();
+      });
+
+      it('shows nothing after an installation that worked', async () => {
+        status = mockInstalledStatus;
+        installStatus = {
+          status: 'ok',
+          data: { ...mockInstallProgress.data, state: 'installed', stage: null, percentage: null },
+        };
+        renderPage();
+
+        await screen.findByTestId('version-table-row-1.21.6');
+        expect(screen.queryByTestId('install-error-card')).not.toBeInTheDocument();
+      });
+    });
+
     it('shows an error with a retry when the versions cannot be loaded', async () => {
       const user = userEvent.setup();
       status = mockInstalledStatus;

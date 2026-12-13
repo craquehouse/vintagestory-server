@@ -24,6 +24,7 @@ import structlog
 from fastapi.testclient import TestClient
 
 import vintagestory_api.main as main_module
+from vintagestory_api.config import Settings
 from vintagestory_api.main import app
 
 # Shared test API keys - use these instead of defining locally in test files
@@ -88,6 +89,40 @@ def prepare_mod_files_recorder(monkeypatch: pytest.MonkeyPatch) -> PrepareModFil
     """
     recorder = PrepareModFilesRecorder()
     monkeypatch.setattr(main_module, "prepare_mod_files", recorder)
+    return recorder
+
+
+class RecoverInterruptedInstallRecorder:
+    """Stands in for `recover_interrupted_install` in the lifespan (VSS-rx8q).
+
+    Appends "recover_interrupted_install" to `calls` on each call, and the settings it got to
+    `settings`; raises `error` when it is set.
+    """
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+        self.settings: list[Settings] = []
+        self.error: Exception | None = None
+
+    def __call__(self, settings: Settings) -> None:
+        self.calls.append("recover_interrupted_install")
+        self.settings.append(settings)
+        if self.error is not None:
+            raise self.error
+
+
+@pytest.fixture(autouse=True)
+def recover_interrupted_install_recorder(
+    monkeypatch: pytest.MonkeyPatch,
+) -> RecoverInterruptedInstallRecorder:
+    """Keep every lifespan a test runs away from the real server files.
+
+    `just test-api` sets VS_DATA_DIR to the dev stack's data (`dev/`); the real start-up
+    step moves and deletes server directories there. Tests of the real step import it from
+    `services.install_recovery` and give it temporary settings.
+    """
+    recorder = RecoverInterruptedInstallRecorder()
+    monkeypatch.setattr(main_module, "recover_interrupted_install", recorder)
     return recorder
 
 

@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import pytest
 from structlog.testing import capture_logs
 from structlog.typing import EventDict
@@ -15,7 +16,7 @@ from structlog.typing import EventDict
 from vintagestory_api.config import Settings
 from vintagestory_api.models.server import ServerState
 from vintagestory_api.services.console_replies import Reply
-from vintagestory_api.services.server import ServerService
+from vintagestory_api.services.server import METADATA_TIMEOUT_SECONDS, ServerService
 
 # pyright: reportPrivateUsage=false
 # pyright: reportUnknownParameterType=false
@@ -516,12 +517,12 @@ class TestGetHttpClient:
 
     @pytest.mark.asyncio
     async def test_get_http_client_configures_timeout(self, test_settings: Settings) -> None:
-        """Creates client with 300-second timeout for large downloads."""
+        """The client does not wait minutes for a version list; a download sets its own."""
         service = ServerService(test_settings)
 
         client = await service._get_http_client()
 
-        assert client.timeout.connect == 300.0
+        assert client.timeout == httpx.Timeout(METADATA_TIMEOUT_SECONDS)
 
     @pytest.mark.asyncio
     async def test_get_http_client_closes_old_client(self, test_settings: Settings) -> None:

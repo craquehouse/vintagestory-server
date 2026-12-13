@@ -11,6 +11,7 @@ from vintagestory_api.models.server import (
     InstallRequest,
     ServerState,
 )
+from vintagestory_api.services.install_errors import DownloadServerError
 from vintagestory_api.services.server import (
     MIN_SUPPORTED_VERSION_TEXT,
     ServerService,
@@ -20,6 +21,13 @@ from vintagestory_api.services.server import (
 logger = structlog.get_logger()
 
 router = APIRouter(prefix="/server", tags=["Server"])
+
+
+def _download_server_failed(error: DownloadServerError) -> HTTPException:
+    return HTTPException(
+        status_code=502,
+        detail={"code": ErrorCode.EXTERNAL_API_ERROR, "message": str(error)},
+    )
 
 
 @router.post("/install", response_model=ApiResponse)
@@ -49,12 +57,16 @@ async def install_server(
         HTTPException: 409 if already installed (without force), install in progress,
             or server is running/starting/stopping
         HTTPException: 404 if version not found
+        HTTPException: 502 if the VintageStory servers could not be asked for the version
     """
     version = request.version
 
     # Handle version aliases (e.g., "stable", "unstable")
     if service.is_version_alias(version):
-        resolved = await service.resolve_version_alias(version)
+        try:
+            resolved = await service.resolve_version_alias(version)
+        except DownloadServerError as e:
+            raise _download_server_failed(e) from e
         if resolved is None:
             raise HTTPException(
                 status_code=404,
@@ -118,7 +130,10 @@ async def install_server(
         )
 
     # Check version availability before starting background task
-    available, _channel = await service.check_version_available(version)
+    try:
+        available, _channel = await service.check_version_available(version)
+    except DownloadServerError as e:
+        raise _download_server_failed(e) from e
     if not available:
         raise HTTPException(
             status_code=404,

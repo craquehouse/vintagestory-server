@@ -34,6 +34,22 @@ from vintagestory_api.services.config_parse import ConfigParseError, parse_confi
 from vintagestory_api.services.console import ConsoleBuffer
 from vintagestory_api.services.console_replies import ConsoleReplyWatcher
 from vintagestory_api.services.entity_spawning import EntitySpawningWatcher
+from vintagestory_api.services.install_errors import (
+    DownloadServerError,
+    ServerNotPutBackError,
+    install_failure_reason,
+)
+from vintagestory_api.services.install_recovery import (
+    STAGED_BACKUP,
+    STAGED_SERVER,
+    STAGING_PREFIX,
+    discard_failed_staging,
+    discard_leftovers,
+    has_required_server_files,
+    read_installed_version,
+    save_installed_version,
+    write_version_marker,
+)
 from vintagestory_api.services.pending_config_edits import (
     PendingConfigEdit,
     PendingConfigEdits,
@@ -144,8 +160,16 @@ MIN_SUPPORTED_VERSION_TEXT = "1.22"
 # Channel aliases that resolve to the latest version in that channel
 VERSION_ALIASES = {"stable", "unstable"}
 
-# Required server files to verify installation
-REQUIRED_SERVER_FILES = ["VintagestoryServer.dll", "VintagestoryLib.dll"]
+# How long one wait for the version lists may take: to connect, or until more data arrives
+METADATA_TIMEOUT_SECONDS = 20.0
+
+# The same for the check that a version can be downloaded, which answers a user's request
+VERSION_CHECK_TIMEOUT_SECONDS = 10.0
+
+# A download fails when no data at all arrives for this long. It may take as long as it
+# needs while data keeps arriving
+DOWNLOAD_STALL_SECONDS = 60.0
+DOWNLOAD_CONNECT_TIMEOUT_SECONDS = 20.0
 
 # How long the API's shutdown waits for the game to stop before it kills it: inside
 # Docker's default 10-second stop grace, leaving about 2 s for uvicorn before and the
@@ -524,11 +548,10 @@ class ServerService:
     async def _get_http_client(self) -> httpx.AsyncClient:
         """Get or create HTTP client for API requests.
 
-        Uses a 5-minute timeout for downloads (~40MB server tarball).
+        Its timeout is for the version lists; `download_server` sets its own.
         """
         if self._http_client is None:
-            # 300s timeout for large file downloads on slow connections
-            self._http_client = httpx.AsyncClient(timeout=300.0)
+            self._http_client = httpx.AsyncClient(timeout=METADATA_TIMEOUT_SECONDS)
         return self._http_client
 
     async def close(self) -> None:
@@ -584,6 +607,9 @@ class ServerService:
 
         Returns:
             Latest version string for the channel, or None if not found.
+
+        Raises:
+            DownloadServerError: If the version list could not be read.
         """
         channel = alias.lower()
         if channel not in VERSION_ALIASES:
@@ -618,9 +644,13 @@ class ServerService:
             logger.warning(
                 "failed_to_resolve_alias",
                 alias=alias,
+                error_type=type(e).__name__,
                 error=str(e),
             )
-            return None
+            raise DownloadServerError(
+                "The VintageStory version list could not be read. Check the network "
+                "connection and try again."
+            ) from e
 
     async def get_available_versions(self, channel: str = "stable") -> dict[str, VersionInfo]:
         """Fetch available versions from VintageStory API.
@@ -692,30 +722,61 @@ class ServerService:
         Returns:
             Tuple of (is_available, channel) where channel is "stable" or "unstable"
             if found, None if not found.
+
+        Raises:
+            DownloadServerError: If the download server did not say whether it has the
+                version, and the version lists do not rule it out.
         """
         if not self.validate_version(version):
             return False, None
 
         client = await self._get_http_client()
+        failure: str | None = None
 
         # Try stable channel first
         for channel in ["stable", "unstable"]:
             url = f"{VS_CDN_BASE}/{channel}/vs_server_linux-x64_{version}.tar.gz"
             try:
-                response = await client.head(url)
+                response = await client.head(url, timeout=VERSION_CHECK_TIMEOUT_SECONDS)
                 if response.status_code == 200:
                     logger.info("version_found", version=version, channel=channel)
                     return True, channel
+                if response.status_code != 404:
+                    failure = f"answered with HTTP {response.status_code}"
+                    logger.warning(
+                        "version_check_failed",
+                        version=version,
+                        channel=channel,
+                        status_code=response.status_code,
+                    )
             except httpx.HTTPError as e:
                 logger.warning(
                     "version_check_failed",
                     version=version,
                     channel=channel,
+                    error_type=type(e).__name__,
                     error=str(e),
                 )
+                failure = "could not be reached"
+
+        if failure is not None and not await self._is_missing_from_version_lists(version):
+            raise DownloadServerError(
+                f"The download server {failure}, so version {version} cannot be downloaded "
+                "now. Check the network connection and try again."
+            )
 
         logger.info("version_not_found", version=version)
         return False, None
+
+    async def _is_missing_from_version_lists(self, version: str) -> bool:
+        """Whether both version lists could be read and neither has the version."""
+        for channel in ["stable", "unstable"]:
+            try:
+                if version in await self.get_available_versions(channel):
+                    return False
+            except httpx.HTTPError:
+                return False
+        return True
 
     async def get_version_info(self, version: str) -> VersionInfo | None:
         """Get detailed information about a specific version.
@@ -779,7 +840,7 @@ class ServerService:
 
     def _has_required_server_files(self, directory: Path) -> bool:
         """Check whether a directory contains all required server files."""
-        return all((directory / f).exists() for f in REQUIRED_SERVER_FILES)
+        return has_required_server_files(directory)
 
     def is_installed(self) -> bool:
         """Check if server is installed.
@@ -795,10 +856,7 @@ class ServerService:
         Returns:
             Version string if installed, None otherwise.
         """
-        version_file = self._settings.vsmanager_dir / "current_version"
-        if version_file.exists():
-            return version_file.read_text().strip()
-        return None
+        return read_installed_version(self._settings)
 
     def _save_installed_version(self, version: str) -> None:
         """Record installed version to file.
@@ -806,12 +864,7 @@ class ServerService:
         Args:
             version: Version string that was installed.
         """
-        version_file = self._settings.vsmanager_dir / "current_version"
-        # Atomic write: write to temp then rename
-        temp_file = version_file.with_suffix(".tmp")
-        temp_file.write_text(version)
-        temp_file.rename(version_file)
-        logger.info("version_saved", version=version)
+        save_installed_version(self._settings, version)
 
     def _reset_install_state(self) -> None:
         """Reset installation state to not installed."""
@@ -883,7 +936,8 @@ class ServerService:
             Path to downloaded tarball.
 
         Raises:
-            httpx.HTTPError: If download fails.
+            httpx.HTTPError: If download fails, or no data arrives for
+                DOWNLOAD_STALL_SECONDS.
             ValueError: If version contains path traversal or is not found.
         """
         target_dir = dest_dir if dest_dir is not None else self._settings.server_dir
@@ -904,7 +958,9 @@ class ServerService:
 
         logger.info("downloading_server", version=version, url=url)
 
-        async with client.stream("GET", url) as response:
+        # httpx counts each wait for data on its own, so only a stall ends the download
+        timeout = httpx.Timeout(DOWNLOAD_STALL_SECONDS, connect=DOWNLOAD_CONNECT_TIMEOUT_SECONDS)
+        async with client.stream("GET", url, timeout=timeout) as response:
             response.raise_for_status()
 
             total = int(response.headers.get("content-length", 0))
@@ -1009,6 +1065,10 @@ class ServerService:
 
         If replacing an existing installation fails partway through, rolls back to the
         backed-up live server directory so an existing working server is never lost.
+
+        Raises:
+            ServerNotPutBackError: If that failed too. The backup stays where it is, for
+                `recover_interrupted_install` at the next start.
         """
         live_dir = self._settings.server_dir
         backed_up = False
@@ -1020,22 +1080,22 @@ class ServerService:
             staged_server_dir.rename(live_dir)
             swapped = True
             self._save_installed_version(version)
-        except Exception:
-            if swapped and live_dir.exists():
-                try:
+        except Exception as e:
+            try:
+                if swapped:
                     live_dir.rename(staged_server_dir)
-                except OSError:
-                    shutil.rmtree(live_dir, ignore_errors=True)
-            if backed_up and backup_dir.exists() and not live_dir.exists():
-                try:
+                if backed_up:
                     backup_dir.rename(live_dir)
-                except OSError as restore_err:
-                    logger.error(
-                        "install_rollback_failed",
-                        backup=str(backup_dir),
-                        target=str(live_dir),
-                        error=str(restore_err),
-                    )
+            except OSError as restore_err:
+                logger.error(
+                    "install_rollback_failed",
+                    backup=str(backup_dir),
+                    target=str(live_dir),
+                    install_error=str(e),
+                    error=str(restore_err),
+                )
+                if backed_up:
+                    raise ServerNotPutBackError from e
             raise
 
     async def install_server(self, version: str, *, force: bool = False) -> InstallProgress:
@@ -1100,7 +1160,11 @@ class ServerService:
 
         # Resolve version aliases (stable/unstable) to actual version numbers
         if version.lower() in VERSION_ALIASES:
-            resolved = await self.resolve_version_alias(version)
+            try:
+                resolved = await self.resolve_version_alias(version)
+            except DownloadServerError as e:
+                self._set_install_error(str(e), ErrorCode.EXTERNAL_API_ERROR)
+                return self.get_install_progress()
             if resolved is None:
                 self._set_install_error(
                     f"Could not resolve '{version}' to a specific version",
@@ -1149,6 +1213,7 @@ class ServerService:
             self._installing_version = version
 
         staging_dir: Path | None = None
+        installed = False
         try:
             # Check version availability
             available, channel = await self.check_version_available(version)
@@ -1163,10 +1228,8 @@ class ServerService:
             version_info = await self.get_version_info(version)
 
             self._settings.data_dir.mkdir(parents=True, exist_ok=True)
-            staging_dir = Path(
-                tempfile.mkdtemp(prefix=".server-staging-", dir=self._settings.data_dir)
-            )
-            staged_server_dir = staging_dir / "server"
+            staging_dir = Path(tempfile.mkdtemp(prefix=STAGING_PREFIX, dir=self._settings.data_dir))
+            staged_server_dir = staging_dir / STAGED_SERVER
 
             # Download into staging
             tarball = await self.download_server(version, channel, dest_dir=staging_dir)
@@ -1195,6 +1258,9 @@ class ServerService:
                 )
                 return self.get_install_progress()
 
+            # From here on the files say which version they are, also after a kill
+            write_version_marker(staged_server_dir, version)
+
             # Post-install setup
             self.setup_post_install()
 
@@ -1209,7 +1275,10 @@ class ServerService:
                     )
                     return self.get_install_progress()
 
-                self._swap_and_record_version(staged_server_dir, staging_dir / "backup", version)
+                self._swap_and_record_version(
+                    staged_server_dir, staging_dir / STAGED_BACKUP, version
+                )
+                installed = True
                 self._install_state = ServerState.INSTALLED
                 self._install_stage = None
                 self._install_percentage = None
@@ -1220,31 +1289,43 @@ class ServerService:
 
         except Exception as e:
             # Clean up staging artifacts on failure without touching existing live server files
+            logger.error(
+                "installation_failed", version=version, error_type=type(e).__name__, error=str(e)
+            )
             self._cleanup_failed_install(staging_dir)
             self._installing_version = version
-            self._set_install_error(str(e), ErrorCode.INSTALLATION_FAILED)
+            self._set_install_error(
+                install_failure_reason(e),
+                ErrorCode.EXTERNAL_API_ERROR
+                if isinstance(e, DownloadServerError)
+                else ErrorCode.INSTALLATION_FAILED,
+            )
             return self.get_install_progress()
         finally:
-            if staging_dir is not None and staging_dir.exists():
-                shutil.rmtree(staging_dir, ignore_errors=True)
+            if installed:
+                # A working server is in place: also remove what earlier installs left
+                discard_leftovers(self._settings)
+            elif staging_dir is not None:
+                discard_failed_staging(staging_dir)
 
     def _cleanup_failed_install(self, staging_dir: Path | None = None) -> None:
-        """Clean up staging artifacts after failure without deleting live server files."""
-        if staging_dir is not None and staging_dir.exists():
-            shutil.rmtree(staging_dir, ignore_errors=True)
-            logger.info("cleanup_staging_dir", path=str(staging_dir))
-        elif self._settings.data_dir.exists():
-            for candidate in self._settings.data_dir.glob(".server-staging-*"):
-                if candidate.is_dir():
-                    shutil.rmtree(candidate, ignore_errors=True)
-                    logger.info("cleanup_staging_dir", path=str(candidate))
+        """Clean up this install's own files after a failure and reset the install state.
+
+        Never touches the live server's files or another install's staging directory: that
+        may hold the only copy of a server.
+        """
+        if staging_dir is not None:
+            discard_failed_staging(staging_dir)
 
         server_dir = self._settings.server_dir
         if server_dir.exists():
             # Remove any downloaded tarballs left directly in server_dir
             for tarball in server_dir.glob("*.tar.gz"):
-                tarball.unlink()
-                logger.info("cleanup_tarball", file=str(tarball))
+                try:
+                    tarball.unlink()
+                    logger.info("cleanup_tarball", file=str(tarball))
+                except OSError as e:
+                    logger.warning("cleanup_tarball_failed", file=str(tarball), error=str(e))
 
         # Reset state
         self._reset_install_state()
@@ -1851,6 +1932,9 @@ class ServerService:
         current_version = self.get_installed_version()
 
         logger.info("uninstalling_server", version=current_version)
+
+        # What an interrupted install left must not come back at the next start
+        discard_leftovers(self._settings)
 
         # Delete server directory (binaries)
         server_dir = self._settings.server_dir
