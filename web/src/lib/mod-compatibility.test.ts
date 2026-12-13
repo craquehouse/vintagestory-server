@@ -1,12 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import {
-  formatGameVersions,
-  releaseCompatibility,
-  selectedReleaseCompatibility,
-} from './mod-compatibility';
-import type { ModCompatibility } from '@/api/types';
-
-const release = (version: string, gameVersions: string[]) => ({ version, gameVersions });
+import { formatGameVersions, installCompatibility } from './mod-compatibility';
+import type { ModCompatibility, ModRelease, ReleaseCompatibility } from '@/api/types';
 
 describe('formatGameVersions', () => {
   it('lists up to three versions, oldest first', () => {
@@ -19,49 +13,64 @@ describe('formatGameVersions', () => {
   });
 });
 
-// The same cases as check_compatibility in api/src/vintagestory_api/services/mod_api.py
-describe('releaseCompatibility', () => {
-  it.each([
-    ['an exact tag', ['1.21.0', '1.21.3'], '1.21.3', 'compatible'],
-    ['an exact tag, with a v prefix on the server version', ['1.21.3'], 'v1.21.3', 'compatible'],
-    ['a tag of the same minor version', ['1.21.0'], '1.21.3', 'not_verified'],
-    ['a major.minor tag', ['1.21'], '1.21.3', 'not_verified'],
-    ['only other minor versions', ['1.20.4', '1.2.1'], '1.21.3', 'incompatible'],
-    ['a minor version that only starts the same', ['1.210.0'], '1.21.3', 'incompatible'],
-    ['no tags', [], '1.21.3', 'not_verified'],
-    ['a server version without a major.minor', ['1.21.3'], 'nightly', 'not_verified'],
-    ['no server installed', ['1.21.3'], 'unknown', 'not_verified'],
-    ['no server version', ['1.21.3'], null, 'not_verified'],
-  ])('%s', (_label, tags, game, status) => {
-    expect(releaseCompatibility(release('1.0.0', tags), game).status).toBe(status);
+describe('installCompatibility', () => {
+  const COMPATIBLE: ReleaseCompatibility = { status: 'compatible', message: null };
+  const INCOMPATIBLE: ReleaseCompatibility = { status: 'incompatible', message: 'Too old' };
+
+  const release = (
+    version: string,
+    compatibility: ReleaseCompatibility,
+    fields: Partial<ModRelease> = {}
+  ): ModRelease => ({
+    version,
+    filename: `mymod_${version}.zip`,
+    fileId: 1,
+    downloads: 1,
+    gameVersions: [],
+    created: '2026-01-01 00:00:00',
+    changelog: null,
+    modidstr: 'mymod',
+    compatibility,
+    ...fields,
   });
 
-  it('names the release, its game versions and the server version', () => {
-    expect(releaseCompatibility(release('1.0.0', ['1.19.8', '1.19.0']), '1.21.3').message).toBe(
-      'Version 1.0.0 is tagged for 1.19.0, 1.19.8, not 1.21.3.'
-    );
-  });
-});
-
-describe('selectedReleaseCompatibility', () => {
-  const evaluated: ModCompatibility = {
-    status: 'compatible',
-    gameVersion: '1.21.3',
-    modVersion: '2.0.0',
-    message: 'From the API',
-    latestSupportedGameVersion: '1.21.3',
+  /** The lookup's answer; its own verdict describes 2.0.0. */
+  const entry = (releases: ModRelease[]) => {
+    const compatibility: ModCompatibility = {
+      status: 'compatible',
+      gameVersion: '1.21.3',
+      modVersion: '2.0.0',
+      message: 'From the lookup',
+      latestSupportedGameVersion: '1.21.3',
+    };
+    return { installModId: 'mymod', releases, compatibility };
   };
 
-  it('uses the verdict of the API for the version it evaluated', () => {
-    expect(selectedReleaseCompatibility('2.0.0', release('2.0.0', []), evaluated)).toEqual({
-      status: 'compatible',
-      message: 'From the API',
-    });
+  it('is the verdict of the release that is installed', () => {
+    const mod = entry([release('2.0.0', COMPATIBLE), release('1.0.0', INCOMPATIBLE)]);
+    expect(installCompatibility(mod, '1.0.0')).toEqual(INCOMPATIBLE);
+    expect(installCompatibility(mod, '2.0.0')).toEqual({ status: 'compatible' });
   });
 
-  it('judges any other version by its own tags', () => {
-    expect(
-      selectedReleaseCompatibility('1.0.0', release('1.0.0', ['1.19.0']), evaluated).status
-    ).toBe('incompatible');
+  it('skips the same version of another mod ID, and an upload without a file', () => {
+    const mod = entry([
+      release('1.0.0', COMPATIBLE, { modidstr: 'othermod' }),
+      release('1.0.0', COMPATIBLE, { fileId: null }),
+      release('1.0.0', INCOMPATIBLE),
+    ]);
+    expect(installCompatibility(mod, '1.0.0')).toEqual(INCOMPATIBLE);
+  });
+
+  it("uses the lookup's verdict for an unlisted release only when it describes that version", () => {
+    expect(installCompatibility(entry([]), '2.0.0')).toEqual({
+      status: 'compatible',
+      message: 'From the lookup',
+    });
+    expect(installCompatibility(entry([]), '1.0.0')).toEqual({ status: 'not_verified' });
+  });
+
+  it('is not verified while nothing is loaded or nothing can be installed', () => {
+    expect(installCompatibility(undefined, undefined)).toEqual({ status: 'not_verified' });
+    expect(installCompatibility(entry([]), null)).toEqual({ status: 'not_verified' });
   });
 });
