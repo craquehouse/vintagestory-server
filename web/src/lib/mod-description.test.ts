@@ -372,14 +372,14 @@ describe('sanitizeModDescription', () => {
 });
 
 describe('sanitizeModDescription keeps what the detail page shows', () => {
-  it('keeps images and inline styles as the detail page shows them today', () => {
+  it('keeps images and inline styles other than colors', () => {
     const el = parse(
       sanitizeModDescription(
-        '<p style="color: #222">Text</p><img src="https://i.imgur.com/a.png" alt="logo">'
+        '<p style="text-align: center">Text</p><img src="https://i.imgur.com/a.png" alt="logo">'
       )
     );
     expect(el.querySelector('img')?.getAttribute('src')).toBe('https://i.imgur.com/a.png');
-    expect(el.querySelector('p')?.getAttribute('style')).toBe('color: #222');
+    expect(el.querySelector('p')?.getAttribute('style')).toBe('text-align: center');
   });
 
   it('returns an empty string for an empty description', () => {
@@ -648,12 +648,12 @@ describe('media the page cannot load (Story 24.8, VSS-koo1, Epic 24 ADR-7)', () 
   it('removes inline style declarations that load from an address the policy refuses', () => {
     const el = parse(
       sanitizeModDescription(
-        '<div style="color: red; background-image: url(http://x.test/bg.png); padding: 2px">x</div>'
+        '<div style="margin: 1px; background-image: url(http://x.test/bg.png); padding: 2px">x</div>'
       )
     );
     const style = el.querySelector('div')?.getAttribute('style') ?? '';
     expect(style).not.toContain('url(');
-    expect(style).toContain('color: red');
+    expect(style).toContain('margin: 1px');
     expect(style).toContain('padding: 2px');
   });
 
@@ -671,5 +671,54 @@ describe('media the page cannot load (Story 24.8, VSS-koo1, Epic 24 ADR-7)', () 
   it('keeps an https image unchanged (the policy is not widened)', () => {
     const el = parse(sanitizeModDescription('<img src="https://x.test/a.png" alt="a">'));
     expect(el.querySelector('img')?.getAttribute('src')).toBe('https://x.test/a.png');
+  });
+});
+
+describe('description image privacy', () => {
+  it('loads a kept image lazily and without a Referer, whatever the author set', () => {
+    const el = parse(
+      sanitizeModDescription(
+        '<img src="https://x.test/a.png" loading="eager" referrerpolicy="unsafe-url" alt="a">'
+      )
+    );
+    const img = el.querySelector('img');
+    expect(img?.getAttribute('loading')).toBe('lazy');
+    expect(img?.getAttribute('referrerpolicy')).toBe('no-referrer');
+  });
+});
+
+describe('author colors', () => {
+  it.each([
+    ['color', '<p style="color: #222">x</p>'],
+    ['background-color', '<p style="background-color: white">x</p>'],
+    ['an important color', '<p style="color: black !important">x</p>'],
+    ['a text fill color', '<p style="-webkit-text-fill-color: black">x</p>'],
+    ['the font element', '<font color="black">x</font>'],
+    ['a table cell', '<table bgcolor="white"><tr><td bgcolor="#fff">x</td></tr></table>'],
+  ])('removes %s', (_label, html) => {
+    const clean = sanitizeModDescription(html);
+    expect(clean).not.toMatch(/color/i);
+    expect(clean).not.toContain('style=');
+    expect(parse(clean).textContent).toBe('x');
+  });
+
+  it('removes the color of a background shorthand and keeps its image', () => {
+    const el = parse(
+      sanitizeModDescription(
+        '<div style="color: #000; background: red url(https://x.test/bg.png); padding: 2px">x</div>'
+      )
+    );
+    const style = el.querySelector('div')?.style;
+    expect(style?.color).toBe('');
+    expect(style?.backgroundColor).toBe('');
+    expect(style?.backgroundImage).toContain('https://x.test/bg.png');
+    expect(style?.paddingTop).toBe('2px');
+  });
+
+  it('keeps the colors of an SVG drawing', () => {
+    const clean = sanitizeModDescription(
+      '<svg style="color: red"><rect fill="currentColor" width="4" height="4"></rect></svg>'
+    );
+    expect(parse(clean).querySelector('svg')?.style.color).toBe('red');
   });
 });

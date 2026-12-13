@@ -68,6 +68,10 @@ test.describe('Mod detail pages cannot fail on bad data', { tag: '@moddb' }, () 
     await expect(page.getByTestId('mod-detail-page')).toBeVisible({ timeout: 60_000 });
     await expect(page.getByTestId('mod-detail-error')).toHaveCount(0);
 
+    // The list starts with the newest releases only
+    const showAll = page.getByTestId('mod-detail-releases-toggle');
+    if (body.data.releases.length > 10) await showAll.click();
+
     const withoutFile = body.data.releases.filter((release) => release.file_id === null);
     for (const release of withoutFile) {
       await expect(page.getByTestId(`mod-detail-release-${release.version}`)).toBeAttached();

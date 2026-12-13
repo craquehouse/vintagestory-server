@@ -49,9 +49,13 @@
  * controls are 44px tall below `lg`, and its Version label names the select. The
  * description is typeset by the `.mod-description` rules in `styles/index.css` from the
  * theme tokens, not by `prose` classes.
+ *
+ * The install dialog shows the compatibility of the version picked in the list, not the
+ * one of the release the API evaluated. The releases list starts with the newest 10 and
+ * shows each release's changelog, sanitized like the description, in a disclosure.
  */
 
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useParams, useNavigate, useLocation, Link } from 'react-router';
 import {
   ArrowLeft,
@@ -91,10 +95,11 @@ import { useModDetail } from '@/hooks/use-mod-detail';
 import { useMods, useModUpdates } from '@/hooks/use-mods';
 import { useVersionChangeFlow } from '@/hooks/use-version-change-flow';
 import { formatNumber } from '@/lib/utils';
-import { findInstalledModForEntry, versionChoices } from '@/lib/mod-ids';
+import { findInstalledModForEntry, versionChoices, type VersionChoice } from '@/lib/mod-ids';
+import { formatGameVersions, selectedReleaseCompatibility } from '@/lib/mod-compatibility';
 import { sanitizeModDescription } from '@/lib/mod-description';
 import { BROWSE_PATH, MOD_DETAIL_RETURN_STATE, readBrowseSearchState } from '@/lib/browse-search';
-import type { ModRelease, CompatibilityStatus } from '@/api/types';
+import type { ModCompatibility, ModRelease } from '@/api/types';
 
 /**
  * Formats a timestamp string to a readable date.
@@ -102,17 +107,64 @@ import type { ModRelease, CompatibilityStatus } from '@/api/types';
  */
 function formatDate(timestamp: string | null): string {
   if (!timestamp) return 'Unknown';
-  try {
-    // Handle both ISO format and VintageStory format
-    const date = new Date(timestamp.replace(' ', 'T'));
-    return date.toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    });
-  } catch {
-    return timestamp;
-  }
+  // Handle both ISO format and VintageStory format
+  const date = new Date(timestamp.replace(' ', 'T'));
+  // For example "0000-00-00 00:00:00"
+  if (Number.isNaN(date.getTime())) return 'Unknown';
+  return date.toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+/** The release a version list's entry stands for: the newest listing of that version. */
+function findRelease(
+  releases: readonly ModRelease[],
+  modId: string,
+  version: string | null
+): ModRelease | undefined {
+  return releases.find((release) => release.modidstr === modId && release.version === version);
+}
+
+/** A version as the version lists and their closed select name it. */
+function versionLabel(
+  { version, installable }: VersionChoice,
+  latestVersion: string | null,
+  installedVersion?: string
+): string {
+  return [
+    `v${version}`,
+    version === latestVersion && '(Latest)',
+    version === installedVersion && '(Installed)',
+    !installable && '(no file)',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** One version in a version list: its label and the game versions it is tagged for. */
+function VersionOption({
+  choice,
+  label,
+  release,
+}: {
+  choice: VersionChoice;
+  label: string;
+  release: ModRelease | undefined;
+}) {
+  return (
+    <SelectItem
+      value={choice.version}
+      disabled={!choice.installable}
+      data-testid={`mod-detail-version-option-${choice.version}`}
+    >
+      {label}{' '}
+      {release && release.gameVersions.length > 0 && (
+        <span className="text-xs opacity-70">for {formatGameVersions(release.gameVersions)}</span>
+      )}
+    </SelectItem>
+  );
 }
 
 /**
@@ -214,10 +266,8 @@ interface InstallSectionProps {
   latestVersion: string | null;
   /** All releases of the mod database entry, newest first */
   releases: ModRelease[];
-  /** Compatibility status for dialog */
-  compatibilityStatus: CompatibilityStatus;
-  /** Compatibility message for dialog */
-  compatibilityMessage?: string;
+  /** The lookup's compatibility, for the one release it evaluated */
+  compatibility: ModCompatibility;
 }
 
 /**
@@ -232,12 +282,12 @@ function InstallSection({
   logoUrl,
   latestVersion,
   releases,
-  compatibilityStatus,
-  compatibilityMessage,
+  compatibility,
 }: InstallSectionProps) {
   const [selectedVersion, setSelectedVersion] = useState<string | null>(latestVersion);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const choices = versionChoices(releases, slug);
+  const selectedChoice = choices.find((choice) => choice.version === selectedVersion);
   // Story 21.6: the label names the select, which otherwise reads as its value
   const versionSelectId = useId();
 
@@ -256,20 +306,18 @@ function InstallSection({
                 className="w-full max-lg:min-h-11"
                 data-testid="mod-detail-version-select"
               >
-                <SelectValue placeholder="Select version" />
+                <SelectValue placeholder="Select version">
+                  {selectedChoice && versionLabel(selectedChoice, latestVersion)}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {choices.map((choice) => (
-                  <SelectItem
+                  <VersionOption
                     key={choice.version}
-                    value={choice.version}
-                    disabled={!choice.installable}
-                    data-testid={`mod-detail-version-option-${choice.version}`}
-                  >
-                    v{choice.version}
-                    {choice.version === latestVersion && ' (Latest)'}
-                    {!choice.installable && ' (no file)'}
-                  </SelectItem>
+                    choice={choice}
+                    label={versionLabel(choice, latestVersion)}
+                    release={findRelease(releases, slug, choice.version)}
+                  />
                 ))}
               </SelectContent>
             </Select>
@@ -296,10 +344,11 @@ function InstallSection({
           logoUrl,
           author,
         }}
-        compatibility={{
-          status: compatibilityStatus,
-          message: compatibilityMessage,
-        }}
+        compatibility={selectedReleaseCompatibility(
+          selectedVersion,
+          findRelease(releases, slug, selectedVersion),
+          compatibility
+        )}
         open={isDialogOpen}
         onOpenChange={setIsDialogOpen}
       />
@@ -365,6 +414,7 @@ function InstalledVersionSection({
     ? offered
     : null;
   const selectedVersion = picked ?? offeredVersion ?? installedVersion;
+  const selectedChoice = ownReleases.find((choice) => choice.version === selectedVersion);
   const isChanging = versionChange.isPending(slug);
 
   const handleChange = () => {
@@ -452,21 +502,19 @@ function InstalledVersionSection({
                     className="w-full max-lg:min-h-11"
                     data-testid="mod-detail-version-select"
                   >
-                    <SelectValue placeholder="Select version" />
+                    <SelectValue placeholder="Select version">
+                      {selectedChoice &&
+                        versionLabel(selectedChoice, labelledLatest, installedVersion)}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     {ownReleases.map((choice) => (
-                      <SelectItem
+                      <VersionOption
                         key={choice.version}
-                        value={choice.version}
-                        disabled={!choice.installable}
-                        data-testid={`mod-detail-version-option-${choice.version}`}
-                      >
-                        v{choice.version}
-                        {choice.version === labelledLatest && ' (Latest)'}
-                        {choice.version === installedVersion && ' (Installed)'}
-                        {!choice.installable && ' (no file)'}
-                      </SelectItem>
+                        choice={choice}
+                        label={versionLabel(choice, labelledLatest, installedVersion)}
+                        release={findRelease(releases, slug, choice.version)}
+                      />
                     ))}
                   </SelectContent>
                 </Select>
@@ -491,15 +539,15 @@ function InstalledVersionSection({
  * Single release item in the releases list.
  */
 function ReleaseItem({ release, isLatest }: { release: ModRelease; isLatest: boolean }) {
-  // Format compatible versions for display
-  const compatVersions =
-    release.gameVersions.length > 3
-      ? `${release.gameVersions[0]} - ${release.gameVersions[release.gameVersions.length - 1]}`
-      : release.gameVersions.join(', ');
+  // Author-written HTML, sanitized like the description
+  const changelog = useMemo(
+    () => (release.changelog?.trim() ? sanitizeModDescription(release.changelog) : ''),
+    [release.changelog]
+  );
 
   return (
     <div
-      className="flex items-start justify-between py-3 border-b last:border-b-0"
+      className="py-3 border-b last:border-b-0"
       data-testid={`mod-detail-release-${release.version}`}
     >
       <div className="space-y-1">
@@ -522,10 +570,73 @@ function ReleaseItem({ release, isLatest }: { release: ModRelease; isLatest: boo
           </span>
         </div>
         {release.gameVersions.length > 0 && (
-          <div className="text-xs text-muted-foreground">Compatible: {compatVersions}</div>
+          <div className="text-xs text-muted-foreground">
+            Compatible: {formatGameVersions(release.gameVersions)}
+          </div>
+        )}
+        {changelog && (
+          <details data-testid={`mod-detail-changelog-${release.version}`}>
+            <summary className="w-fit cursor-pointer text-sm text-muted-foreground hover:text-foreground max-lg:py-3">
+              Changelog
+            </summary>
+            <div
+              className="mod-description pt-2 text-sm"
+              dangerouslySetInnerHTML={{ __html: changelog }}
+            />
+          </details>
         )}
       </div>
     </div>
+  );
+}
+
+/** How many releases the list shows before "Show all". */
+const RELEASES_SHOWN = 10;
+
+/**
+ * The releases list: the newest ones, and a button that shows the rest, so a mod with
+ * many releases does not push the metadata far down.
+ */
+function ReleasesList({
+  releases,
+  latestIndex,
+}: {
+  releases: ModRelease[];
+  /** Index of the release a plain install picks; -1 when there is none */
+  latestIndex: number;
+}) {
+  const [showAll, setShowAll] = useState(false);
+  const listId = useId();
+
+  return (
+    <>
+      <div id={listId} data-testid="mod-detail-releases-list">
+        {(showAll ? releases : releases.slice(0, RELEASES_SHOWN)).map((release, index) => (
+          <ReleaseItem
+            // Several mod IDs can list one version, and a version can be
+            // re-uploaded, so neither the version nor mod ID + version is unique
+            key={`${release.modidstr}:${release.version}:${index}`}
+            release={release}
+            isLatest={index === latestIndex}
+          />
+        ))}
+      </div>
+      {releases.length > RELEASES_SHOWN && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="mt-3 max-lg:min-h-11"
+          onClick={() => setShowAll((current) => !current)}
+          aria-expanded={showAll}
+          aria-controls={listId}
+          data-testid="mod-detail-releases-toggle"
+        >
+          {showAll
+            ? `Show only ${RELEASES_SHOWN} releases`
+            : `Show all ${releases.length} releases`}
+        </Button>
+      )}
+    </>
   );
 }
 
@@ -679,6 +790,7 @@ export function ModDetailPage() {
               <CompatibilityBadge
                 status={mod.compatibility.status}
                 message={mod.compatibility.message}
+                className="shrink-0"
               />
             </div>
 
@@ -709,7 +821,7 @@ export function ModDetailPage() {
               <SideBadge side={mod.side} />
               {/* Story 16.3: the release the compatibility badge describes (the installed
                 mod ID's newest release), which can differ from the entry's newest */}
-              <span>Version: {mod.compatibility.modVersion ?? mod.latestVersion}</span>
+              <span>Version: {mod.compatibility.modVersion || mod.latestVersion || 'Unknown'}</span>
             </div>
 
             {/* Tags */}
@@ -783,6 +895,7 @@ export function ModDetailPage() {
         {mod.releases.length > 0 &&
           (installedMod ? (
             <InstalledVersionSection
+              key={mod.slug}
               slug={installedMod.slug}
               installModId={mod.installModId}
               latestVersion={mod.latestVersion}
@@ -792,14 +905,14 @@ export function ModDetailPage() {
             />
           ) : (
             <InstallSection
+              key={mod.slug}
               slug={mod.installModId}
               name={mod.name}
               author={mod.author}
               logoUrl={mod.logoUrl}
               latestVersion={mod.latestVersion}
               releases={mod.releases}
-              compatibilityStatus={mod.compatibility?.status ?? 'not_verified'}
-              compatibilityMessage={mod.compatibility?.message}
+              compatibility={mod.compatibility}
             />
           ))}
       </div>
@@ -836,17 +949,7 @@ export function ModDetailPage() {
         </CardHeader>
         <CardContent>
           {mod.releases.length > 0 ? (
-            <div data-testid="mod-detail-releases-list">
-              {mod.releases.map((release, index) => (
-                <ReleaseItem
-                  // Several mod IDs can list one version, and a version can be
-                  // re-uploaded, so neither the version nor mod ID + version is unique
-                  key={`${release.modidstr}:${release.version}:${index}`}
-                  release={release}
-                  isLatest={index === latestReleaseIndex}
-                />
-              ))}
-            </div>
+            <ReleasesList key={mod.slug} releases={mod.releases} latestIndex={latestReleaseIndex} />
           ) : (
             <p className="text-muted-foreground italic" data-testid="mod-detail-no-releases">
               No releases available
