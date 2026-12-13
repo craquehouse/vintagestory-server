@@ -380,8 +380,8 @@
     <action>Execute enhanced definition-of-done validation</action>
     <action>Update the story Status to: "review"</action>
 
-    <!-- Git Workflow: Push branch and create PR per project-context.md -->
-    <action>IMPORTANT: Per project-context.md Git Workflow, push branch and create PR:
+    <!-- Git Workflow: pushing and opening a PR need an explicit request (AGENTS.md "Committing and Pushing") -->
+    <action>If the user asked for a push or PR, run these; otherwise propose them in the completion summary:
       git push -u origin story/{{story_key}}
       gh pr create --title "Story {{story_key}}: [Title]" --body "[Use PR template from project-context.md]"
       Code review will happen on the PR, not on uncommitted changes.
