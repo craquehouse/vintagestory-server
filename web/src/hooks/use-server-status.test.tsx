@@ -22,6 +22,7 @@ vi.mock('sonner', () => ({
   toast: {
     success: vi.fn(),
     error: vi.fn(),
+    info: vi.fn(),
   },
 }));
 
@@ -772,6 +773,30 @@ describe('useInstallServer', () => {
     });
 
     // Story 13.4: Test versions query invalidation
+    it("shows 'installing' at once and keeps the installed version", async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve({ status: 'ok', data: { message: 'Installing' } }),
+      });
+      const queryClient = createTestQueryClient();
+      queryClient.setQueryData(queryKeys.server.status, {
+        status: 'ok',
+        data: { state: 'installed', version: '1.21.5' },
+      });
+      const { result } = renderHook(() => useInstallServer(), {
+        wrapper: createWrapper(queryClient),
+      });
+
+      await act(async () => {
+        result.current.mutate({ version: '1.21.6', force: true });
+      });
+
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      expect(queryClient.getQueryData(queryKeys.server.status)).toMatchObject({
+        data: { state: 'installing', version: '1.21.5' },
+      });
+    });
+
     it('invalidates versions query on success (Story 13.4)', async () => {
       const mockFetch = vi.fn().mockResolvedValue({
         ok: true,
@@ -919,133 +944,305 @@ describe('useUninstallServer', () => {
 });
 
 describe('useServerStateToasts', () => {
+  const originalFetch = globalThis.fetch;
+
+  const installResult = {
+    state: 'installed',
+    stage: null,
+    percentage: null,
+    version: '1.21.6',
+    error: null,
+    error_code: null,
+    message: null,
+  };
+
+  /** Answers the install status; null refuses it, as for the Monitor role. */
+  function mockInstallResult(result: object | null) {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      result
+        ? { ok: true, json: () => Promise.resolve({ status: 'ok', data: result }) }
+        : {
+            ok: false,
+            status: 403,
+            statusText: 'Forbidden',
+            json: () => Promise.resolve({ detail: { code: 'FORBIDDEN', message: 'Admin only' } }),
+          }
+    );
+  }
+
+  /** Runs the hook through the states and waits for the install status request. */
+  async function passThrough(...states: (ServerState | undefined)[]) {
+    const queryClient = createTestQueryClient();
+    const { rerender } = renderHook(({ state }) => useServerStateToasts(state), {
+      initialProps: { state: states[0] },
+      wrapper: createWrapper(queryClient),
+    });
+    for (const state of states.slice(1)) rerender({ state });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    return queryClient;
+  }
+
+  function expectNoToast() {
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.info).not.toHaveBeenCalled();
+  }
+
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+    import.meta.env.VITE_API_KEY = 'test-api-key';
+    import.meta.env.VITE_API_BASE_URL = 'http://localhost:8080';
+    mockInstallResult(installResult);
   });
 
-  describe('server started toast (UI-004)', () => {
-    it('shows toast when transitioning from starting to running', () => {
-      const { rerender } = renderHook(({ state }) => useServerStateToasts(state), {
-        initialProps: { state: 'starting' as ServerState },
-      });
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
 
-      // Transition to running
-      rerender({ state: 'running' as ServerState });
+  it('reports a server started elsewhere (UI-004)', async () => {
+    await passThrough('starting', 'running');
 
-      expect(toast.success).toHaveBeenCalledWith('Server started', {
-        description: 'The server is now running.',
-      });
-    });
-
-    it('does not show toast when running without prior starting state', () => {
-      const { rerender } = renderHook(({ state }) => useServerStateToasts(state), {
-        initialProps: { state: 'installed' as ServerState },
-      });
-
-      // Transition directly to running (shouldn't happen normally, but tests the guard)
-      rerender({ state: 'running' as ServerState });
-
-      expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledTimes(1);
+    expect(toast.success).toHaveBeenCalledWith('Server started', {
+      description: 'The server is now running.',
     });
   });
 
-  describe('server stopped toast (UI-004)', () => {
-    it('shows toast when transitioning from stopping to installed', () => {
-      const { rerender } = renderHook(({ state }) => useServerStateToasts(state), {
-        initialProps: { state: 'stopping' as ServerState },
-      });
+  it('reports a server stopped elsewhere (UI-004)', async () => {
+    await passThrough('stopping', 'installed');
 
-      // Transition to installed (stopped)
-      rerender({ state: 'installed' as ServerState });
-
-      expect(toast.success).toHaveBeenCalledWith('Server stopped', {
-        description: 'The server has stopped.',
-      });
-    });
-
-    it('does not show toast when installed without prior stopping state', () => {
-      const { rerender } = renderHook(({ state }) => useServerStateToasts(state), {
-        initialProps: { state: 'running' as ServerState },
-      });
-
-      // Transition directly to installed (shouldn't happen normally)
-      rerender({ state: 'installed' as ServerState });
-
-      expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledTimes(1);
+    expect(toast.success).toHaveBeenCalledWith('Server stopped', {
+      description: 'The server has stopped.',
     });
   });
 
-  // Story 13.4: Installation complete toast
-  describe('installation complete toast (Story 13.4)', () => {
-    it('shows toast when transitioning from installing to installed', () => {
-      const { rerender } = renderHook(({ state }) => useServerStateToasts(state), {
-        initialProps: { state: 'installing' as ServerState },
-      });
+  it.each<[string, (ServerState | undefined)[]]>([
+    ['the first state', ['running']],
+    ['a first failed state', ['error']],
+    ['running after no state', [undefined, 'running']],
+    ['starting after no state', [undefined, 'starting']],
+    ['running without starting', ['installed', 'running']],
+    ['installed without stopping', ['running', 'installed']],
+    ['installed without installing', ['not_installed', 'installed']],
+    ['starting, then stopping', ['installed', 'starting', 'stopping']],
+  ])('shows no toast for %s', async (_name, states) => {
+    await passThrough(...states);
 
-      // Transition to installed (installation complete)
-      rerender({ state: 'installed' as ServerState });
+    expectNoToast();
+  });
 
+  describe('installation result', () => {
+    it('reports a completed installation (Story 13.4)', async () => {
+      const queryClient = await passThrough('installing', 'installed');
+
+      expect(toast.success).toHaveBeenCalledTimes(1);
       expect(toast.success).toHaveBeenCalledWith('Installation complete', {
         description: 'The server has been installed successfully.',
       });
+      expect(queryClient.getQueryData(queryKeys.server.installStatus)).toMatchObject({
+        data: { state: 'installed' },
+      });
     });
 
-    it('does not show toast when installed without prior installing state', () => {
-      const { rerender } = renderHook(({ state }) => useServerStateToasts(state), {
-        initialProps: { state: 'not_installed' as ServerState },
+    it.each<[string, ServerState[]]>([
+      ['a failed fresh installation', ['installing', 'error']],
+      ['a failed upgrade, which stays installed', ['installing', 'installed']],
+      ['an installation that failed between two polls', ['not_installed', 'error']],
+    ])('reports the error of %s', async (_name, states) => {
+      mockInstallResult({
+        ...installResult,
+        state: 'error',
+        error: 'Downloaded server file checksum verification failed',
+        error_code: 'CHECKSUM_MISMATCH',
       });
 
-      // Transition directly to installed (shouldn't happen normally)
-      rerender({ state: 'installed' as ServerState });
+      await passThrough(...states);
 
       expect(toast.success).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledTimes(1);
+      expect(toast.error).toHaveBeenCalledWith('Installation failed', {
+        description: 'Downloaded server file checksum verification failed',
+      });
+    });
+
+    it('does not claim success when the result cannot be read', async () => {
+      mockInstallResult(null);
+
+      await passThrough('installing', 'installed');
+
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(toast.info).toHaveBeenCalledWith('Installation finished', expect.any(Object));
+    });
+
+    it('still reports a failed installation when the reason cannot be read', async () => {
+      mockInstallResult(null);
+
+      await passThrough('installing', 'error');
+
+      expect(toast.error).toHaveBeenCalledWith('Installation failed', {
+        description: 'The server could not be installed.',
+      });
     });
   });
 
-  describe('edge cases', () => {
-    it('does not show toast on initial render', () => {
-      renderHook(() => useServerStateToasts('running'));
-
-      expect(toast.success).not.toHaveBeenCalled();
-    });
-
-    it('handles undefined state gracefully', () => {
-      const { rerender } = renderHook(({ state }) => useServerStateToasts(state), {
-        initialProps: { state: undefined as ServerState | undefined },
+  describe('with the lifecycle mutations of this tab', () => {
+    /** Renders the layout's toasts beside a mutation, on a fake API. */
+    function setup(useAction: typeof useStartServer, state: ServerState) {
+      const server = { state };
+      let finish: (failure?: string) => void = () => {};
+      globalThis.fetch = vi.fn().mockImplementation((_url: string, options?: RequestInit) => {
+        if (options?.method !== 'POST') {
+          return Promise.resolve({
+            ok: true,
+            json: () =>
+              Promise.resolve({ status: 'ok', data: { state: server.state, version: '1.21.6' } }),
+          });
+        }
+        return new Promise((resolve) => {
+          finish = (failure) =>
+            resolve(
+              failure === undefined
+                ? { ok: true, json: () => Promise.resolve({ status: 'ok', data: {} }) }
+                : {
+                    ok: false,
+                    status: 409,
+                    statusText: 'Conflict',
+                    json: () =>
+                      Promise.resolve({ detail: { code: 'SERVER_BUSY', message: failure } }),
+                  }
+            );
+        });
       });
 
-      rerender({ state: 'running' as ServerState });
+      const queryClient = createTestQueryClient();
+      const wrapper = createWrapper(queryClient);
+      const layout = renderHook(
+        () => {
+          const current = useServerStatus().data?.data.state;
+          useServerStateToasts(current);
+          return current;
+        },
+        { wrapper }
+      );
+      const action = renderHook(() => useAction(), { wrapper });
+      const settle = () =>
+        act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
 
-      expect(toast.success).not.toHaveBeenCalled();
+      return {
+        layout,
+        action,
+        settle,
+        finish: (failure?: string) => finish(failure),
+        poll: async (polled: ServerState) => {
+          server.state = polled;
+          await act(() => queryClient.refetchQueries({ queryKey: queryKeys.server.status }));
+        },
+        serverState: (next: ServerState) => {
+          server.state = next;
+        },
+      };
+    }
+
+    it.each([
+      ['start', useStartServer, 'installed', 'starting', 'running', 'Server started'],
+      ['stop', useStopServer, 'running', 'stopping', 'installed', 'Server stopped'],
+      ['restart', useRestartServer, 'running', 'stopping', 'running', 'Server restarted'],
+    ] as const)('reports a %s once', async (_name, useAction, before, during, after, title) => {
+      const t = setup(useAction, before);
+      await waitFor(() => expect(t.layout.result.current).toBe(before));
+
+      act(() => t.action.result.current.mutate());
+      await waitFor(() => expect(t.layout.result.current).toBe(during));
+      expectNoToast();
+
+      t.serverState(after);
+      t.finish();
+      await waitFor(() => expect(t.layout.result.current).toBe(after));
+      await t.settle();
+
+      expect(toast.success).toHaveBeenCalledTimes(1);
+      expect(toast.success).toHaveBeenCalledWith(title, expect.any(Object));
+      expect(toast.error).not.toHaveBeenCalled();
     });
 
-    it('handles transition from undefined to starting without toast', () => {
-      const { rerender } = renderHook(({ state }) => useServerStateToasts(state), {
-        initialProps: { state: undefined as ServerState | undefined },
-      });
+    it('does not report the stop and the start inside a restart', async () => {
+      const t = setup(useRestartServer, 'running');
+      await waitFor(() => expect(t.layout.result.current).toBe('running'));
+      act(() => t.action.result.current.mutate());
+      await waitFor(() => expect(t.layout.result.current).toBe('stopping'));
 
-      rerender({ state: 'starting' as ServerState });
+      await t.poll('installed');
+      await t.poll('starting');
+      t.serverState('running');
+      t.finish();
+      await waitFor(() => expect(t.layout.result.current).toBe('running'));
+      await t.settle();
 
-      expect(toast.success).not.toHaveBeenCalled();
+      expect(toast.success).toHaveBeenCalledTimes(1);
+      expect(toast.success).toHaveBeenCalledWith('Server restarted', expect.any(Object));
     });
 
-    it('does not show toast for other state transitions', () => {
-      const { rerender } = renderHook(({ state }) => useServerStateToasts(state), {
-        initialProps: { state: 'installed' as ServerState },
+    it('reports the result after the page that asked for it is gone', async () => {
+      const t = setup(useStopServer, 'running');
+      await waitFor(() => expect(t.layout.result.current).toBe('running'));
+      act(() => t.action.result.current.mutate());
+      await waitFor(() => expect(t.layout.result.current).toBe('stopping'));
+
+      t.action.unmount();
+      t.serverState('installed');
+      t.finish();
+
+      await waitFor(() =>
+        expect(toast.success).toHaveBeenCalledWith('Server stopped', expect.any(Object))
+      );
+    });
+
+    it('rolls a refused restart back, with one error toast', async () => {
+      const t = setup(useRestartServer, 'running');
+      await waitFor(() => expect(t.layout.result.current).toBe('running'));
+      act(() => t.action.result.current.mutate());
+      await waitFor(() => expect(t.layout.result.current).toBe('stopping'));
+
+      t.finish('Cannot restart server while installation is in progress.');
+      await waitFor(() => expect(t.layout.result.current).toBe('running'));
+      await t.settle();
+
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledTimes(1);
+      expect(toast.error).toHaveBeenCalledWith('Failed to restart server', {
+        description: 'Cannot restart server while installation is in progress.',
       });
+    });
 
-      // installed -> starting
-      rerender({ state: 'starting' as ServerState });
-      expect(toast.success).not.toHaveBeenCalled();
+    it('reports a later change made elsewhere again', async () => {
+      const t = setup(useStartServer, 'installed');
+      await waitFor(() => expect(t.layout.result.current).toBe('installed'));
+      act(() => t.action.result.current.mutate());
+      await waitFor(() => expect(t.layout.result.current).toBe('starting'));
+      t.serverState('running');
+      t.finish();
+      await waitFor(() => expect(t.layout.result.current).toBe('running'));
+      await t.settle();
+      vi.mocked(toast.success).mockClear();
 
-      // starting -> stopping (error case)
-      rerender({ state: 'stopping' as ServerState });
-      expect(toast.success).not.toHaveBeenCalled();
+      await t.poll('stopping');
+      await waitFor(() => expect(t.layout.result.current).toBe('stopping'));
+      await t.poll('installed');
+
+      await waitFor(() =>
+        expect(toast.success).toHaveBeenCalledWith('Server stopped', expect.any(Object))
+      );
     });
   });
 });
 
-describe('the callers report errors, once (Story 21.4)', () => {
+describe('errors are reported once (Story 21.4)', () => {
   const originalFetch = globalThis.fetch;
   const message = 'Another server operation is in progress.';
 
@@ -1083,13 +1280,13 @@ describe('the callers report errors, once (Story 21.4)', () => {
     };
   }
 
-  it('useRestartServer: a refused restart shows only the caller toast', async () => {
+  it('useRestartServer: a refused restart shows only the toast of the hook', async () => {
     const { result } = renderHook(() => useRestartServer(), {
       wrapper: createWrapper(createAppLikeQueryClient()),
     });
 
     await act(async () => {
-      result.current.mutate(undefined, reportWith('Failed to restart server'));
+      result.current.mutate();
     });
 
     await waitFor(() => expect(result.current.isError).toBe(true));

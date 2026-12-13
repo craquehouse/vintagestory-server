@@ -231,6 +231,39 @@ describe('Dashboard', () => {
     });
   });
 
+  describe('failed installation', () => {
+    it('shows the install error with a link to the Installation page', async () => {
+      globalThis.fetch = vi.fn().mockImplementation(async (url: string) =>
+        url.endsWith('/install/status')
+          ? {
+              ok: true,
+              json: () =>
+                Promise.resolve({
+                  status: 'ok',
+                  data: {
+                    state: 'error',
+                    stage: null,
+                    percentage: null,
+                    version: '1.21.6',
+                    error: 'Connection reset during download',
+                    error_code: 'INSTALLATION_FAILED',
+                    message: null,
+                  },
+                }),
+            }
+          : mockServerStatus(createServerStatus({ state: 'error' }))
+      );
+      render(<Dashboard />, { wrapper: createWrapper(createTestQueryClient()) });
+
+      expect(await screen.findByText('Connection reset during download')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Go to Installation' })).toHaveAttribute(
+        'href',
+        '/game-server/version'
+      );
+      expect(screen.queryByTestId('dashboard-stats-grid')).not.toBeInTheDocument();
+    });
+  });
+
   describe('stopped state (AC: 3)', () => {
     it('shows ServerStatusBadge with Stopped status', async () => {
       const mockFetch = vi

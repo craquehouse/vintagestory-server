@@ -27,8 +27,9 @@ import { ConnectionLostBanner } from '@/components/ConnectionLostBanner';
 import { DiskSpaceWarningBanner } from '@/components/DiskSpaceWarningBanner';
 import { ModUpdatesNotice } from '@/components/ModUpdatesNotice';
 import { EmptyServerState } from '@/components/EmptyServerState';
+import { InstallErrorCard } from '@/components/InstallErrorCard';
 import { StatCardErrorBoundary } from '@/components/StatCardErrorBoundary';
-import { useServerStatus, useServerStateToasts } from '@/hooks/use-server-status';
+import { useServerStatus } from '@/hooks/use-server-status';
 import { useMetricsHistory } from '@/hooks/use-metrics';
 import { isServerInstalled } from '@/lib/server-utils';
 import { ServerStatusCard } from './ServerStatusCard';
@@ -58,9 +59,6 @@ export function Dashboard() {
     isLoading: isHistoryLoading,
     error: historyError,
   } = useMetricsHistory(timeRange);
-
-  // Show toasts when server state transitions complete
-  useServerStateToasts(serverStatus?.state);
 
   if (isLoading) {
     return (
@@ -96,18 +94,22 @@ export function Dashboard() {
   const isInstalling = state === 'installing';
   const isRunning = state === 'running';
 
-  // Show empty state for not_installed and installing states
+  // No server: not installed yet, installing, or the installation failed
   if (!isInstalled) {
     return (
       <div className="space-y-6">
         <h1 className="text-2xl font-bold">Dashboard</h1>
         {error && <ConnectionLostBanner error={error} onRetry={() => void refetch()} />}
-        <EmptyServerState
-          isInstalling={isInstalling}
-          notInstalledMessage="Install a VintageStory server to get started."
-          installingMessage="Visit the Installation page to view progress."
-          testId="dashboard-empty"
-        />
+        {state === 'error' ? (
+          <InstallErrorCard />
+        ) : (
+          <EmptyServerState
+            isInstalling={isInstalling}
+            notInstalledMessage="Install a VintageStory server to get started."
+            installingMessage="Visit the Installation page to view progress."
+            testId="dashboard-empty"
+          />
+        )}
       </div>
     );
   }
@@ -131,7 +133,11 @@ export function Dashboard() {
       <div className="grid gap-4 sm:grid-cols-2" data-testid="dashboard-stats-grid">
         {/* Server Status with controls (AC: 3) */}
         <StatCardErrorBoundary title="Server Status" testId="server-status-card">
-          <ServerStatusCard state={state} version={serverStatus?.version} />
+          <ServerStatusCard
+            state={state}
+            version={serverStatus?.version}
+            lastExitCode={serverStatus?.lastExitCode}
+          />
         </StatCardErrorBoundary>
 
         {/* Memory Usage with API/Game breakdown (AC: 2, 4) */}

@@ -5,13 +5,14 @@
  *
  * Displays the game server console in a full-height layout with:
  * - Page header with title, server controls (Start/Stop/Restart), and status badge
- * - Empty state when server is not installed
+ * - Empty state when server is not installed, or the install error when that failed
  * - ConsolePanel with maximum vertical space for terminal output
  */
 
 import { ServerStatusBadge } from '@/components/ServerStatusBadge';
 import { ConnectionLostBanner } from '@/components/ConnectionLostBanner';
 import { EmptyServerState } from '@/components/EmptyServerState';
+import { InstallErrorCard } from '@/components/InstallErrorCard';
 import { useServerStatus } from '@/hooks/use-server-status';
 import { ConsolePanel } from '@/components/ConsolePanel';
 import { ServerControls } from '@/features/dashboard/ServerControls';
@@ -28,7 +29,7 @@ export function ConsolePage() {
   const serverStatus = statusResponse?.data;
   const serverState = serverStatus?.state ?? 'not_installed';
 
-  // Determine if server is installed (not in 'not_installed' or 'installing' state)
+  // Determine if server is installed (not in 'not_installed', 'installing' or 'error' state)
   const isInstalled = isServerInstalled(serverState);
   const isInstalling = serverState === 'installing';
 
@@ -84,6 +85,8 @@ export function ConsolePage() {
       {/* Content area */}
       {isInstalled ? (
         <ConsolePanel className="flex-1 min-h-0" hideTitle />
+      ) : serverState === 'error' ? (
+        <InstallErrorCard />
       ) : (
         <EmptyServerState
           isInstalling={isInstalling}

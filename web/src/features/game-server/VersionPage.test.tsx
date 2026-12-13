@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router';
 import { type ReactNode } from 'react';
 import { VersionPage } from './VersionPage';
 import { queryKeys } from '@/api/query-keys';
@@ -44,7 +45,11 @@ function createTestQueryClient() {
 // Wrapper component for rendering with QueryClientProvider
 function createWrapper(queryClient: QueryClient) {
   return function Wrapper({ children }: { children: ReactNode }) {
-    return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+    return (
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>{children}</MemoryRouter>
+      </QueryClientProvider>
+    );
   };
 }
 
@@ -120,8 +125,12 @@ const mockInstallingStatus = {
 const mockInstallProgress = {
   status: 'ok',
   data: {
-    state: 'downloading',
-    progress: 45,
+    state: 'installing',
+    stage: 'downloading',
+    percentage: 45,
+    version: '1.21.6',
+    error: null,
+    error_code: null,
     message: 'Downloading VintageStory 1.21.6...',
   },
 };
@@ -540,7 +549,7 @@ describe('VersionPage', () => {
       await waitFor(() => {
         expect(screen.getByText('45%')).toBeInTheDocument();
       });
-      expect(screen.getByText('downloading')).toBeInTheDocument();
+      expect(screen.getByText('Downloading...')).toBeInTheDocument();
     });
 
     it('shows "Server Installation" title during installation', async () => {
@@ -1517,6 +1526,138 @@ describe('VersionPage', () => {
       await waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith('Failed to remove server', expect.any(Object));
       });
+    });
+  });
+
+  describe('installation lifecycle', () => {
+    /** The API: `status` is the server status, changed by the test. */
+    let status: { data: { state: string; version: string | null } };
+    let installStatus: object;
+    let installBodies: unknown[];
+    let failVersions: boolean;
+
+    beforeEach(() => {
+      installStatus = mockInstallProgress;
+      installBodies = [];
+      failVersions = false;
+      const answer = (body: unknown) => ({ ok: true, json: () => Promise.resolve(body) });
+      globalThis.fetch = vi.fn().mockImplementation(async (url: string, options?: RequestInit) => {
+        if (url.includes('/versions')) {
+          if (failVersions) {
+            return {
+              ok: false,
+              status: 502,
+              statusText: 'Bad Gateway',
+              json: () => Promise.resolve({ detail: { code: 'E', message: 'CDN unreachable' } }),
+            };
+          }
+          const channel = new URL(url).searchParams.get('channel');
+          const versions = mockVersionsList.data.versions.filter(
+            (v) => channel === null || v.channel === channel
+          );
+          return answer({ status: 'ok', data: { ...mockVersionsList.data, versions } });
+        }
+        if (url.endsWith('/install/status')) return answer(installStatus);
+        if (url.endsWith('/install')) {
+          installBodies.push(JSON.parse(String(options?.body)));
+          status = {
+            ...mockInstallingStatus,
+            data: { ...mockInstallingStatus.data, version: status.data.version },
+          };
+          return answer({ status: 'ok', data: { message: 'Installing' } });
+        }
+        return answer(status);
+      });
+    });
+
+    function renderPage() {
+      const queryClient = createTestQueryClient();
+      render(<VersionPage />, { wrapper: createWrapper(queryClient) });
+      return queryClient;
+    }
+
+    it('does not open the dialog again as "Reinstall" after the installation', async () => {
+      const user = userEvent.setup();
+      status = mockInstalledStatus;
+      const queryClient = renderPage();
+
+      await user.click(await screen.findByTestId('version-table-select-1.21.6'));
+      await user.click(screen.getByTestId('confirm-button'));
+
+      expect(await screen.findByTestId('install-progress')).toBeInTheDocument();
+      expect(installBodies).toEqual([{ version: '1.21.6', force: true }]);
+      expect(toast.success).toHaveBeenCalledWith('Upgrading to version 1.21.6', expect.any(Object));
+
+      status = { data: { ...mockInstalledStatus.data, version: '1.21.6' } };
+      await act(() => queryClient.refetchQueries({ queryKey: ['server', 'status'] }));
+
+      expect(await screen.findByTestId('installed-version')).toHaveTextContent('1.21.6');
+      expect(screen.queryByTestId('install-version-dialog')).not.toBeInTheDocument();
+    });
+
+    it('shows why a fresh installation failed, and retries the same version', async () => {
+      const user = userEvent.setup();
+      status = { data: { ...mockNotInstalledStatus.data, state: 'error' } };
+      installStatus = {
+        status: 'ok',
+        data: {
+          state: 'error',
+          stage: null,
+          percentage: null,
+          version: '1.21.5',
+          error: 'Downloaded server file checksum verification failed',
+          error_code: 'CHECKSUM_MISMATCH',
+          message: null,
+        },
+      };
+      renderPage();
+
+      expect(await screen.findByText(/checksum verification failed/)).toBeInTheDocument();
+      expect(screen.getByTestId('version-page-title')).toHaveTextContent('Server Installation');
+      expect(screen.queryByTestId('remove-server-button')).not.toBeInTheDocument();
+      expect(screen.getByTestId('available-versions-section')).toBeInTheDocument();
+
+      await user.click(screen.getByTestId('install-retry-button'));
+
+      expect(await screen.findByTestId('install-progress')).toBeInTheDocument();
+      expect(installBodies).toEqual([{ version: '1.21.5', force: false }]);
+    });
+
+    it('shows an error with a retry when the versions cannot be loaded', async () => {
+      const user = userEvent.setup();
+      status = mockInstalledStatus;
+      failVersions = true;
+      renderPage();
+
+      expect(await screen.findByTestId('versions-error')).toHaveTextContent('CDN unreachable');
+      expect(screen.queryByText('No versions found for this channel.')).not.toBeInTheDocument();
+
+      failVersions = false;
+      await user.click(screen.getByTestId('versions-retry-button'));
+
+      expect(await screen.findByTestId('version-table-row-1.21.6')).toBeInTheDocument();
+      expect(screen.queryByTestId('versions-error')).not.toBeInTheDocument();
+      expect(await screen.findByTestId('quick-install-button')).toBeInTheDocument();
+    });
+
+    it('keeps the update button, before Remove Server, when the list shows Unstable', async () => {
+      const user = userEvent.setup();
+      status = mockInstalledStatus;
+      renderPage();
+
+      const update = await screen.findByTestId('quick-install-button');
+      expect(
+        update.compareDocumentPosition(screen.getByTestId('remove-server-button')) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+
+      await user.click(screen.getByRole('tab', { name: 'Unstable' }));
+      await waitFor(() =>
+        expect(screen.queryByTestId('version-table-row-1.21.6')).not.toBeInTheDocument()
+      );
+
+      expect(await screen.findByTestId('version-table-row-1.22.0-pre.1')).toBeInTheDocument();
+      expect(screen.getByTestId('quick-install-button')).toHaveTextContent('Update to 1.21.6');
     });
   });
 

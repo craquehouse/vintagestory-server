@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
+import { toast } from 'sonner';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Layout } from './Layout';
 import { SidebarProvider } from '@/contexts/SidebarContext';
@@ -47,8 +48,11 @@ function createTestQueryClient() {
 }
 
 // Helper to render Layout with all providers, at `route` (default `/`)
-function renderLayout(children: ReactNode, route = '/') {
-  const queryClient = createTestQueryClient();
+function renderLayout(
+  children: ReactNode,
+  route = '/',
+  queryClient: QueryClient = createTestQueryClient()
+) {
   return render(
     <QueryClientProvider client={queryClient}>
       <PreferencesProvider>
@@ -360,4 +364,37 @@ describe('Layout', () => {
 
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['mods'] }));
   });
+
+  it.each(['/', '/game-server/version', '/game-server/console'])(
+    'reports a failed installation on %s',
+    async (route) => {
+      const error = vi.spyOn(toast, 'error').mockReturnValue('id');
+      let state = 'installing';
+      globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+        const data = url.endsWith('/server/status')
+          ? { state, version: null }
+          : url.endsWith('/install/status')
+            ? { state: 'error', version: '1.21.6', error: 'Connection reset' }
+            : { mods: [], pending_restart: false };
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ status: 'ok', data }) });
+      });
+      const queryClient = createTestQueryClient();
+      renderLayout(<div>Test</div>, route, queryClient);
+      await waitFor(() =>
+        expect(queryClient.getQueryData(queryKeys.server.status)).toMatchObject({
+          data: { state: 'installing' },
+        })
+      );
+
+      state = 'error';
+      await act(() => queryClient.refetchQueries({ queryKey: queryKeys.server.status }));
+
+      await waitFor(() =>
+        expect(error).toHaveBeenCalledWith('Installation failed', {
+          description: 'Connection reset',
+        })
+      );
+      error.mockRestore();
+    }
+  );
 });

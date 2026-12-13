@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router';
 import { toast } from 'sonner';
 import {
   InstallVersionDialog,
@@ -9,7 +10,7 @@ import {
   type InstallVersionDialogProps,
 } from './InstallVersionDialog';
 import * as useServerStatus from '@/hooks/use-server-status';
-import type { VersionInfo } from '@/api/types';
+import type { InstallStatus, VersionInfo } from '@/api/types';
 
 // Mock sonner toast
 vi.mock('sonner', () => ({
@@ -52,6 +53,16 @@ const unstableVersion: VersionInfo = {
   version: '1.22.0-pre.1',
   channel: 'unstable',
   isLatest: false,
+};
+
+const installingStatus: InstallStatus = {
+  state: 'installing',
+  stage: 'downloading',
+  percentage: 45,
+  version: '1.21.6',
+  error: null,
+  errorCode: null,
+  message: null,
 };
 
 // Story 21.5 review: typed install status results. UseQueryResult is a union keyed on
@@ -130,7 +141,9 @@ function createWrapper() {
     },
   });
   return ({ children }: { children: React.ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>{children}</MemoryRouter>
+    </QueryClientProvider>
   );
 }
 
@@ -381,21 +394,29 @@ describe('InstallVersionDialog', () => {
   });
 
   describe('warnings', () => {
-    it('shows server-running warning when state is running', () => {
+    it.each([
+      ['running', 'The server is running. Stop it first'],
+      ['starting', 'The server is starting. Stop it first'],
+      ['stopping', 'Wait until it has stopped'],
+    ] as const)('asks to stop the server and blocks the install while %s', (state, text) => {
       render(
         <InstallVersionDialog
           {...getDefaultProps({
             installedVersion: '1.20.0',
-            serverState: 'running',
+            serverState: state,
           })}
         />,
         { wrapper: createWrapper() }
       );
 
       const warning = screen.getByTestId('server-running-warning');
-      expect(warning).toBeInTheDocument();
-      expect(warning).toHaveTextContent('server is currently running');
-      expect(warning).toHaveTextContent('will be stopped');
+      expect(warning).toHaveTextContent(text);
+      expect(warning).not.toHaveTextContent('will be stopped');
+      expect(screen.getByRole('link', { name: 'Go to the server controls' })).toHaveAttribute(
+        'href',
+        '/'
+      );
+      expect(screen.getByTestId('confirm-button')).toBeDisabled();
     });
 
     it('does not show server-running warning when not running', () => {
@@ -574,6 +595,7 @@ describe('InstallVersionDialog', () => {
       const button = screen.getByTestId('confirm-button');
       expect(button).toHaveTextContent('Starting...');
       expect(button).toBeDisabled();
+      expect(button.querySelector('.animate-spin')).toHaveClass('lucide-loader-circle');
     });
 
     it('shows success toast on successful install', async () => {
@@ -606,6 +628,29 @@ describe('InstallVersionDialog', () => {
       expect(mockOnSuccess).toHaveBeenCalled();
     });
 
+    it.each([
+      ['Upgrading to version 1.21.6', '1.20.0', mockVersion],
+      ['Reinstalling version 1.21.6', '1.21.6', mockVersion],
+      ['Downgrading to version 1.20.0', '1.21.6', olderVersion],
+    ])('shows the toast "%s"', async (title, installedVersion, version) => {
+      const user = userEvent.setup();
+      mockMutate.mockImplementation((_version, options) => {
+        options?.onSuccess?.();
+      });
+      render(
+        <InstallVersionDialog
+          {...getDefaultProps({ version, installedVersion, serverState: 'installed' })}
+        />,
+        { wrapper: createWrapper() }
+      );
+
+      const checkbox = screen.queryByTestId('downgrade-checkbox');
+      if (checkbox) await user.click(checkbox);
+      await user.click(screen.getByTestId('confirm-button'));
+
+      expect(toast.success).toHaveBeenCalledWith(title, expect.any(Object));
+    });
+
     it('shows error toast on failure', async () => {
       const user = userEvent.setup();
       const testError = new Error('Network error');
@@ -635,8 +680,7 @@ describe('InstallVersionDialog', () => {
         successInstallStatus({
           status: 'ok',
           data: {
-            state: 'downloading',
-            progress: 45,
+            ...installingStatus,
             message: 'Downloading server files...',
           },
         })
@@ -653,7 +697,7 @@ describe('InstallVersionDialog', () => {
 
       const progress = screen.getByTestId('install-progress');
       expect(progress).toBeInTheDocument();
-      expect(progress).toHaveTextContent('downloading');
+      expect(progress).toHaveTextContent('Downloading...');
       expect(progress).toHaveTextContent('45%');
       expect(progress).toHaveTextContent('Downloading server files...');
     });
@@ -662,11 +706,7 @@ describe('InstallVersionDialog', () => {
       vi.mocked(useServerStatus.useInstallStatus).mockReturnValue(
         successInstallStatus({
           status: 'ok',
-          data: {
-            state: 'downloading',
-            progress: 45,
-            message: 'Downloading...',
-          },
+          data: installingStatus,
         })
       );
 

@@ -4,7 +4,11 @@ import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { useSidebar } from '@/contexts/SidebarContext';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet';
-import { useRefreshModDataOnGameVersionChange } from '@/hooks/use-server-status';
+import {
+  useRefreshModDataOnGameVersionChange,
+  useServerStateToasts,
+  useServerStatus,
+} from '@/hooks/use-server-status';
 import { FULL_WIDTH_ROUTES, PAGE_CONTENT_WIDTH } from './content-width';
 
 interface LayoutProps {
@@ -15,6 +19,8 @@ export function Layout({ children }: LayoutProps) {
   const { isCollapsed, isMobileOpen, setMobileOpen } = useSidebar();
   // Story 21.4: mod data follows the installed game version
   useRefreshModDataOnGameVersionChange();
+  // Installations and changes made elsewhere are reported on every page
+  useServerStateToasts(useServerStatus().data?.data?.state);
   // Story 21.8 (ADR-15): every page but the console is at most 1280px wide, centered
   const { pathname } = useLocation();
   const fullWidth = FULL_WIDTH_ROUTES.some((path) => matchPath(path, pathname) !== null);

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode } from 'react';
@@ -173,6 +173,7 @@ describe('ServerControls', () => {
       });
 
       await user.click(screen.getByRole('button', { name: 'Stop server' }));
+      await user.click(screen.getByRole('button', { name: 'Stop Server' }));
 
       await waitFor(() => {
         expect(mockFetch).toHaveBeenCalledWith(
@@ -200,6 +201,7 @@ describe('ServerControls', () => {
       });
 
       await user.click(screen.getByRole('button', { name: 'Restart server' }));
+      await user.click(screen.getByRole('button', { name: 'Restart Server' }));
 
       await waitFor(() => {
         expect(mockFetch).toHaveBeenCalledWith(
@@ -292,6 +294,7 @@ describe('ServerControls', () => {
       });
 
       await user.click(screen.getByRole('button', { name: 'Stop server' }));
+      await user.click(screen.getByRole('button', { name: 'Stop Server' }));
 
       await waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith('Failed to stop server', {
@@ -311,12 +314,121 @@ describe('ServerControls', () => {
       });
 
       await user.click(screen.getByRole('button', { name: 'Restart server' }));
+      await user.click(screen.getByRole('button', { name: 'Restart Server' }));
 
       await waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith('Failed to restart server', {
           description: 'Restart failed',
         });
       });
+    });
+  });
+
+  describe('confirmation', () => {
+    let posts: string[];
+
+    /** Answers the metrics with `players`; 'error' fails them, 'pending' never answers. */
+    function mockApi(players: number | null | 'error' | 'pending') {
+      posts = [];
+      globalThis.fetch = vi.fn().mockImplementation((url: string, options?: RequestInit) => {
+        if (options?.method === 'POST') posts.push(url.replace(/.*\/server\//, ''));
+        if (url.endsWith('/metrics/current')) {
+          if (players === 'pending') return new Promise(() => {});
+          if (players === 'error') return Promise.reject(new Error('no metrics'));
+          return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve({ status: 'ok', data: { players_online: players } }),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ status: 'ok', data: { message: 'ok' } }),
+        });
+      });
+    }
+
+    async function renderRunning() {
+      const queryClient = createTestQueryClient();
+      const view = render(<ServerControls serverState="running" />, {
+        wrapper: createWrapper(queryClient),
+      });
+      // The metrics request has settled, or never will
+      await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      return view;
+    }
+
+    it.each([
+      [0, 'No players are online.'],
+      [1, '1 player is online and will be disconnected.'],
+      [3, '3 players are online and will be disconnected.'],
+      [null, 'Any connected players will be disconnected.'],
+    ])('asks before a stop with %s players online', async (players, text) => {
+      mockApi(players);
+      const user = userEvent.setup();
+      await renderRunning();
+
+      await user.click(screen.getByRole('button', { name: 'Stop server' }));
+
+      expect(screen.getByTestId('stop-confirm-dialog')).toHaveTextContent(text);
+      expect(posts).toEqual([]);
+      await user.click(screen.getByRole('button', { name: 'Stop Server' }));
+      await waitFor(() => expect(posts).toEqual(['stop']));
+    });
+
+    it('does not stop the server when the dialog is cancelled', async () => {
+      mockApi(2);
+      const user = userEvent.setup();
+      await renderRunning();
+
+      await user.click(screen.getByRole('button', { name: 'Stop server' }));
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      expect(screen.queryByTestId('stop-confirm-dialog')).not.toBeInTheDocument();
+      expect(posts).toEqual([]);
+    });
+
+    it('restarts with one click when nobody is online', async () => {
+      mockApi(0);
+      const user = userEvent.setup();
+      await renderRunning();
+
+      await user.click(screen.getByRole('button', { name: 'Restart server' }));
+
+      await waitFor(() => expect(posts).toEqual(['restart']));
+      expect(screen.queryByTestId('restart-confirm-dialog')).not.toBeInTheDocument();
+    });
+
+    it.each([
+      [2, '2 players are online'],
+      [null, 'Any connected players'],
+      ['error', 'Any connected players'],
+      ['pending', 'Any connected players'],
+    ] as const)('asks before a restart when the player count is %s', async (players, text) => {
+      mockApi(players);
+      const user = userEvent.setup();
+      await renderRunning();
+
+      await user.click(screen.getByRole('button', { name: 'Restart server' }));
+
+      expect(screen.getByTestId('restart-confirm-dialog')).toHaveTextContent(text);
+      expect(posts).toEqual([]);
+      await user.click(screen.getByRole('button', { name: 'Restart Server' }));
+      await waitFor(() => expect(posts).toEqual(['restart']));
+    });
+
+    it('drops the question when the server stops meanwhile', async () => {
+      mockApi(2);
+      const user = userEvent.setup();
+      const { rerender } = await renderRunning();
+      await user.click(screen.getByRole('button', { name: 'Stop server' }));
+
+      rerender(<ServerControls serverState="installed" />);
+      expect(screen.queryByTestId('stop-confirm-dialog')).not.toBeInTheDocument();
+      rerender(<ServerControls serverState="running" />);
+      expect(screen.queryByTestId('stop-confirm-dialog')).not.toBeInTheDocument();
     });
   });
 });

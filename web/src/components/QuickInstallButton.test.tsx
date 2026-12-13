@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router';
 import { type ReactNode } from 'react';
 import { QuickInstallButton } from './QuickInstallButton';
 import type { VersionInfo } from '@/api/types';
@@ -29,7 +30,11 @@ function createTestQueryClient() {
 // Wrapper component for rendering with QueryClientProvider
 function createWrapper(queryClient: QueryClient) {
   return function Wrapper({ children }: { children: ReactNode }) {
-    return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+    return (
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>{children}</MemoryRouter>
+      </QueryClientProvider>
+    );
   };
 }
 
@@ -306,7 +311,7 @@ describe('QuickInstallButton', () => {
   });
 
   describe('server running confirmation', () => {
-    it('shows confirmation dialog when server is running and update clicked', async () => {
+    it('asks to stop the server when it is running and update is clicked', async () => {
       const user = userEvent.setup();
       const queryClient = createTestQueryClient();
       render(
@@ -323,8 +328,11 @@ describe('QuickInstallButton', () => {
 
       // Confirmation dialog should appear
       expect(screen.getByTestId('quick-install-confirm-dialog')).toBeInTheDocument();
-      expect(screen.getByText(/Server Currently Running/)).toBeInTheDocument();
-      expect(screen.getByText(/will be stopped/)).toBeInTheDocument();
+      expect(screen.getByTestId('server-running-warning')).toHaveTextContent(
+        'The server is running. Stop it first to change the version.'
+      );
+      expect(screen.queryByText(/will be stopped/)).not.toBeInTheDocument();
+      expect(screen.getByTestId('confirm-dialog-proceed')).toBeDisabled();
     });
 
     it('does not show confirmation when server is not running', async () => {
@@ -357,38 +365,57 @@ describe('QuickInstallButton', () => {
       });
     });
 
-    it('triggers install when confirmation is accepted', async () => {
+    it.each(['starting', 'stopping'] as const)(
+      'asks to wait for a stopped server while %s',
+      async (serverState) => {
+        const user = userEvent.setup();
+        globalThis.fetch = vi.fn();
+        render(
+          <QuickInstallButton
+            versions={mockVersions}
+            installedVersion="1.21.5"
+            isLoadingVersions={false}
+            serverState={serverState}
+          />,
+          { wrapper: createWrapper(createTestQueryClient()) }
+        );
+
+        await user.click(screen.getByTestId('quick-install-button'));
+
+        expect(screen.getByTestId('server-running-warning')).toBeInTheDocument();
+        expect(screen.getByTestId('confirm-dialog-proceed')).toBeDisabled();
+        expect(globalThis.fetch).not.toHaveBeenCalled();
+      }
+    );
+
+    it('can be confirmed once the server has stopped', async () => {
       const user = userEvent.setup();
       const mockFetch = vi.fn().mockResolvedValue({
         ok: true,
         json: () => Promise.resolve({ status: 'ok', data: { message: 'Installing' } }),
       });
       globalThis.fetch = mockFetch;
-
-      const queryClient = createTestQueryClient();
-      render(
+      const button = (serverState: 'running' | 'installed') => (
         <QuickInstallButton
           versions={mockVersions}
           installedVersion="1.21.5"
           isLoadingVersions={false}
-          serverState="running"
-        />,
-        { wrapper: createWrapper(queryClient) }
+          serverState={serverState}
+        />
       );
-
-      // Click update button
+      const { rerender } = render(button('running'), {
+        wrapper: createWrapper(createTestQueryClient()),
+      });
       await user.click(screen.getByTestId('quick-install-button'));
 
-      // Click proceed in confirmation dialog
+      rerender(button('installed'));
+      expect(screen.queryByTestId('server-running-warning')).not.toBeInTheDocument();
       await user.click(screen.getByTestId('confirm-dialog-proceed'));
 
-      // Should trigger install
       await waitFor(() => {
         expect(mockFetch).toHaveBeenCalledWith(
           expect.stringMatching(/\/api\/v1alpha1\/server\/install/),
-          expect.objectContaining({
-            method: 'POST',
-          })
+          expect.objectContaining({ method: 'POST' })
         );
       });
     });
