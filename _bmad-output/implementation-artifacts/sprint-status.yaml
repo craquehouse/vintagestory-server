@@ -296,7 +296,7 @@ development_status:
   29-2-the-file-manager-is-a-game-server-page: done
   epic-30: in-progress
   epic-30-retrospective: optional
-  30-1-the-api-records-player-sessions: review
+  30-1-the-api-records-player-sessions: done
   30-2-the-api-keeps-a-private-note-per-player: done
   30-3-the-players-page-shows-players-history-and-notes: backlog
 # RETRO ACTION ITEMS

@@ -1,6 +1,6 @@
 # Story 30.1: The API Records Player Sessions
 
-Status: review
+Status: done
 
 <!-- Implements FR389 to FR392 and FR395 (sessions), Epic 30 ADR-1 to ADR-3. Bead: VSS-5ood (API-107), which stays open until Story 30.3. Branch story/30-1-the-api-records-player-sessions, rebased onto main after the plan's PR #281 merged; the PR targets main. API only. -->
 
@@ -69,6 +69,8 @@ Not checked against a real game: the tests use the line forms of the maintainer'
 ### Completion Notes List
 
 ### Review
+
+Delegated review (opencode `zai-coding-plan/glm-5.3-flash`, variant high, read-only, 2026-12-13): **approved**. All nine acceptance criteria verified; two low findings, both judged unreachable in production (a read after the recorder is closed; two open sessions resolving to one UID). Left as they are.
 
 ### File List
 

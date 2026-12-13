@@ -6,6 +6,7 @@ These models support the mod service layer:
 - ModInfo: Combined local + remote mod information for API responses
 - CompatibilityInfo: Compatibility status with game version
 - ModScreenshot: One screenshot of a mod on the mod lookup response
+- ReleaseCompatibility: Compatibility status of one listed release
 - ModLookupResponse: Response from mod lookup endpoint
 """
 
@@ -197,6 +198,16 @@ class CompatibilityInfo(BaseModel):
     (Epic 16 ADR-2), or None when none of its tags parse as a version."""
 
 
+class ReleaseCompatibility(BaseModel):
+    """Compatibility of one listed release with the installed game version."""
+
+    status: Literal["compatible", "not_verified", "incompatible"]
+    """Compatibility status, as in `CompatibilityInfo.status`."""
+
+    message: str | None = None
+    """Warning message if not compatible. None for compatible status."""
+
+
 class ModRelease(BaseModel):
     """Single release/version of a mod.
 
@@ -219,6 +230,10 @@ class ModRelease(BaseModel):
 
     game_versions: list[str]
     """List of compatible game versions (e.g., ['1.21.0', '1.21.1'])."""
+
+    compatibility: ReleaseCompatibility
+    """This release's own compatibility with the installed game version, the same verdict
+    the lookup gives when asked for this release's version."""
 
     created: str
     """ISO timestamp when this release was created."""
@@ -302,7 +317,8 @@ class ModLookupResponse(BaseModel):
     """Mod side: 'Both', 'Client', 'Server', or 'Universal'."""
 
     compatibility: CompatibilityInfo
-    """Compatibility status with current game version."""
+    """Compatibility status with current game version, for one release: `mod_version`.
+    Not always the one an install picks; each of `releases` has its own."""
 
     logo_url: str | None = None
     """URL of the mod's logo on the mod database CDN (`https`, `MOD_MEDIA_HOSTS`), or null
