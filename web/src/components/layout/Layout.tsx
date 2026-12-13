@@ -4,6 +4,7 @@ import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { useSidebar } from '@/contexts/SidebarContext';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet';
+import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useRefreshModDataOnGameVersionChange } from '@/hooks/use-server-status';
 import { FULL_WIDTH_ROUTES, PAGE_CONTENT_WIDTH } from './content-width';
 
@@ -18,6 +19,7 @@ export function Layout({ children }: LayoutProps) {
   // Story 21.8 (ADR-15): every page but the console is at most 1280px wide, centered
   const { pathname } = useLocation();
   const fullWidth = FULL_WIDTH_ROUTES.some((path) => matchPath(path, pathname) !== null);
+  useDocumentTitle(pathname);
 
   return (
     <div
@@ -28,6 +30,14 @@ export function Layout({ children }: LayoutProps) {
         } as React.CSSProperties
       }
     >
+      {/* First in the tab order: lets keyboard users jump over the navigation */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+      >
+        Skip to main content
+      </a>
+
       {/* Mobile sidebar sheet */}
       <Sheet open={isMobileOpen} onOpenChange={setMobileOpen}>
         <SheetContent side="left" className="w-64 p-0">
@@ -52,7 +62,11 @@ export function Layout({ children }: LayoutProps) {
       <Header />
 
       {/* Main content */}
-      <main className="pt-12 transition-all duration-300 md:ml-[var(--sidebar-width)]">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="pt-12 transition-all duration-300 outline-none md:ml-[var(--sidebar-width)]"
+      >
         <div className="p-4 md:p-6">
           <div className={fullWidth ? undefined : PAGE_CONTENT_WIDTH} data-testid="page-content">
             {children}

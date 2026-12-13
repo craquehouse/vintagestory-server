@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils';
 import { APP_VERSION } from '@/lib/version';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useSidebar } from '@/contexts/SidebarContext';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useServerStatus } from '@/hooks/use-server-status';
@@ -119,101 +119,99 @@ export function Sidebar({ className, inSheet = false }: SidebarProps) {
   };
 
   return (
-    <TooltipProvider delayDuration={0}>
-      <aside
-        className={cn('flex h-full flex-col border-r border-sidebar-border bg-sidebar', className)}
+    <aside
+      className={cn('flex h-full flex-col border-r border-sidebar-border bg-sidebar', className)}
+    >
+      {/* Logo/Title */}
+      <div
+        className={cn(
+          'flex h-12 items-center border-b border-sidebar-border',
+          isCollapsed ? 'justify-center px-2' : 'px-3'
+        )}
       >
-        {/* Logo/Title */}
-        <div
-          className={cn(
-            'flex h-12 items-center border-b border-sidebar-border',
-            isCollapsed ? 'justify-center px-2' : 'px-3'
-          )}
-        >
-          {isCollapsed ? (
-            <img
-              src="/vintagestory-icon.webp"
-              srcSet="/vintagestory-icon.webp 1x, /vintagestory-icon@2x.webp 2x"
-              alt="VS"
-              className="h-6 w-6"
-            />
-          ) : (
-            <img
-              src="/vintagestory-logo.webp"
-              srcSet="/vintagestory-logo.webp 1x, /vintagestory-logo@2x.webp 2x"
-              alt="Vintage Story"
-              className="h-6 w-auto"
-            />
-          )}
-        </div>
-
-        {/* Navigation */}
-        <nav className="flex-1 space-y-1 p-2">
-          {/* Dashboard */}
-          {topNavItems.map(renderNavItem)}
-
-          {/* Game Server (expandable) */}
-          <ExpandableNavItem
-            icon={Server}
-            label="Game Server"
-            subItems={gameServerSubItems}
-            isExpanded={preferences.gameServerNavExpanded}
-            onExpandedChange={setGameServerNavExpanded}
-            isCollapsed={isCollapsed}
-            routePrefix="/game-server"
+        {isCollapsed ? (
+          <img
+            src="/vintagestory-icon.webp"
+            srcSet="/vintagestory-icon.webp 1x, /vintagestory-icon@2x.webp 2x"
+            alt="VS"
+            className="h-6 w-6"
           />
+        ) : (
+          <img
+            src="/vintagestory-logo.webp"
+            srcSet="/vintagestory-logo.webp 1x, /vintagestory-logo@2x.webp 2x"
+            alt="Vintage Story"
+            className="h-6 w-auto"
+          />
+        )}
+      </div>
 
-          {/* Other nav items */}
-          {bottomNavItems.map(renderNavItem)}
-        </nav>
+      {/* Navigation */}
+      <nav className="flex-1 space-y-1 p-2">
+        {/* Dashboard */}
+        {topNavItems.map(renderNavItem)}
 
-        <Separator className="bg-sidebar-border" />
+        {/* Game Server (expandable) */}
+        <ExpandableNavItem
+          icon={Server}
+          label="Game Server"
+          subItems={gameServerSubItems}
+          isExpanded={preferences.gameServerNavExpanded}
+          onExpandedChange={setGameServerNavExpanded}
+          isCollapsed={isCollapsed}
+          routePrefix="/game-server"
+        />
 
-        {/* Footer */}
-        <div className="p-2">
-          {/* Collapse toggle (not in the phone sheet; Story 21.8: named in both states) */}
-          {!inSheet && (
-            <Button
-              variant="ghost"
-              size={isCollapsed ? 'icon-sm' : 'sm'}
-              onClick={toggleCollapse}
-              aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              data-testid="sidebar-toggle"
-              className={cn(
-                'w-full text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-                isCollapsed ? 'justify-center' : 'justify-start'
-              )}
-            >
-              {isCollapsed ? (
-                <PanelLeft className="h-5 w-5" />
-              ) : (
-                <>
-                  <PanelLeftClose className="h-5 w-5" />
-                  <span className="ml-2">Collapse</span>
-                </>
-              )}
-            </Button>
-          )}
+        {/* Other nav items */}
+        {bottomNavItems.map(renderNavItem)}
+      </nav>
 
-          {/* GitHub link + version */}
-          <div
+      <Separator className="bg-sidebar-border" />
+
+      {/* Footer */}
+      <div className="p-2">
+        {/* Collapse toggle (not in the phone sheet; Story 21.8: named in both states) */}
+        {!inSheet && (
+          <Button
+            variant="ghost"
+            size={isCollapsed ? 'icon-sm' : 'sm'}
+            onClick={toggleCollapse}
+            aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            data-testid="sidebar-toggle"
             className={cn(
-              'mt-2 flex items-center text-xs text-muted-foreground',
-              isCollapsed ? 'justify-center' : 'justify-between px-3'
+              'w-full text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+              isCollapsed ? 'justify-center' : 'justify-start'
             )}
           >
-            {/* Story 21.6: named by hidden text, so the new-tab note is read too */}
-            <NewTabLink
-              href="https://github.com/craquehouse/vintagestory-server"
-              className="hover:text-sidebar-foreground"
-            >
-              <GithubIcon className="h-4 w-4" />
-              <span className="sr-only">GitHub</span>
-            </NewTabLink>
-            {!isCollapsed && <span>v{APP_VERSION}</span>}
-          </div>
+            {isCollapsed ? (
+              <PanelLeft className="h-5 w-5" />
+            ) : (
+              <>
+                <PanelLeftClose className="h-5 w-5" />
+                <span className="ml-2">Collapse</span>
+              </>
+            )}
+          </Button>
+        )}
+
+        {/* GitHub link + version */}
+        <div
+          className={cn(
+            'mt-2 flex items-center text-xs text-muted-foreground',
+            isCollapsed ? 'justify-center' : 'justify-between px-3'
+          )}
+        >
+          {/* Story 21.6: named by hidden text, so the new-tab note is read too */}
+          <NewTabLink
+            href="https://github.com/craquehouse/vintagestory-server"
+            className="hover:text-sidebar-foreground"
+          >
+            <GithubIcon className="h-4 w-4" />
+            <span className="sr-only">GitHub</span>
+          </NewTabLink>
+          {!isCollapsed && <span>v{APP_VERSION}</span>}
         </div>
-      </aside>
-    </TooltipProvider>
+      </div>
+    </aside>
   );
 }

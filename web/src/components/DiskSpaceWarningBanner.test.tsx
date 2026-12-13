@@ -224,4 +224,11 @@ describe('DiskSpaceWarningBanner', () => {
       expect(banner).toHaveClass('bg-warning/20');
     });
   });
+
+  it('is an alert whose icon keeps its size', () => {
+    render(<DiskSpaceWarningBanner diskSpace={lowDiskSpace} />);
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Low disk space');
+    expect(screen.getByTestId('disk-warning-icon')).toHaveClass('shrink-0');
+  });
 });

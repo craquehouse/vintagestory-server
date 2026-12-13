@@ -345,4 +345,24 @@ describe('Layout', () => {
 
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['mods'] }));
   });
+
+  it('starts with a skip link to the main content', async () => {
+    const user = userEvent.setup();
+    renderLayout(<div>Test</div>);
+
+    await user.tab();
+
+    const link = screen.getByRole('link', { name: 'Skip to main content' });
+    expect(link).toHaveFocus();
+    expect(link).toHaveAttribute('href', '#main-content');
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main-content');
+    // Focusable, so following the link moves keyboard focus and not only the scroll position
+    expect(screen.getByRole('main')).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('names the page in the document title', () => {
+    renderLayout(<div>Test</div>, '/game-server/console');
+
+    expect(document.title).toBe('Console — VintageStory Server Manager');
+  });
 });
