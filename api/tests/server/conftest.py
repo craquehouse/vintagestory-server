@@ -68,6 +68,16 @@ MOCK_UNSTABLE_API_RESPONSE = {
 }
 
 
+async def close_service(service: ServerService) -> None:
+    """Close the service and wait for the last write of the player history, however long.
+
+    `close()` waits for it one second at most, so that a slow disk does not hold up the end
+    of the container. A test must not delete the data directory while it is written.
+    """
+    await service.close()
+    service._player_history._worker.shutdown(wait=True)
+
+
 @pytest.fixture
 def temp_data_dir() -> Generator[Path]:
     """Create a temporary data directory for tests."""
@@ -92,7 +102,7 @@ async def server_service(
     """Create a server service for testing."""
     service = ServerService(test_settings)
     yield service
-    await service.close()
+    await close_service(service)
 
 
 @pytest.fixture
@@ -123,4 +133,4 @@ async def installed_service(
     """Create server service with installed server state."""
     service = ServerService(installed_settings)
     yield service
-    await service.close()
+    await close_service(service)
