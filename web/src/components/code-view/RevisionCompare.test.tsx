@@ -1,7 +1,17 @@
-import { describe, it, expect } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { EditorView } from '@codemirror/view';
 import RevisionCompare from './RevisionCompare';
+
+let mockResolvedTheme: 'light' | 'dark' = 'light';
+
+vi.mock('@/hooks/use-theme', () => ({
+  useTheme: () => ({ resolvedTheme: mockResolvedTheme }),
+}));
+
+beforeEach(() => {
+  mockResolvedTheme = 'light';
+});
 
 const ORIGINAL = '{\n  "a": 1\n}\n';
 const CURRENT = '{\n  "a": 2\n}\n';
@@ -72,5 +82,31 @@ describe('RevisionCompare (Story 23.7)', () => {
     rerender(<RevisionCompare original={ORIGINAL} current={CURRENT} split={false} />);
 
     expect(views(container)).toHaveLength(1);
+  });
+
+  it.each([true, false])('follows the theme in every view (split: %s)', (split) => {
+    const darkViews = (root: HTMLElement) =>
+      views(root).map((view) => view.state.facet(EditorView.darkTheme));
+    const compare = (wordWrap = false) => (
+      <RevisionCompare original={ORIGINAL} current={CURRENT} split={split} wordWrap={wordWrap} />
+    );
+    mockResolvedTheme = 'dark';
+    const { container, rerender } = render(compare());
+    const created = views(container);
+    expect(created).toHaveLength(split ? 2 : 1);
+    expect(darkViews(container)).toEqual(created.map(() => true));
+
+    mockResolvedTheme = 'light';
+    rerender(compare());
+
+    expect(views(container)).toEqual(created);
+    expect(darkViews(container)).toEqual(created.map(() => false));
+
+    mockResolvedTheme = 'dark';
+    rerender(compare());
+    rerender(compare(true));
+
+    // Recreated for word wrap, in the theme of the moment
+    expect(darkViews(container)).toEqual(created.map(() => true));
   });
 });

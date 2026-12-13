@@ -9,6 +9,7 @@
 import { ServerStatusBadge } from '@/components/ServerStatusBadge';
 import { EmptyServerState } from '@/components/EmptyServerState';
 import { useServerStatus } from '@/hooks/use-server-status';
+import { adminOnlyNote } from '@/lib/admin-only-note';
 import { isServerInstalled } from '@/lib/server-utils';
 import { PAGE_CONTENT_WIDTH } from '@/components/layout/content-width';
 import { useIsAdmin } from '@/api/hooks/use-auth-me';
@@ -20,7 +21,8 @@ export function PlayersPage() {
   const { data: statusResponse, isLoading, error } = useServerStatus();
   const serverState = statusResponse?.data?.state ?? 'not_installed';
   const isInstalled = isServerInstalled(serverState);
-  const { isAdmin } = useIsAdmin();
+  const role = useIsAdmin();
+  const { isAdmin } = role;
   const running = serverState === 'running';
 
   return (
@@ -37,9 +39,20 @@ export function PlayersPage() {
           <p className="text-destructive">Error: {error.message}</p>
         ) : isInstalled ? (
           <>
-            <WhitelistModeSection canChange={isAdmin} />
-            <WhitelistSection canChange={isAdmin} running={running} />
-            <BansSection canChange={isAdmin} running={running} />
+            <WhitelistModeSection
+              canChange={isAdmin}
+              readOnlyNote={adminOnlyNote(role, 'change the whitelist mode')}
+            />
+            <WhitelistSection
+              canChange={isAdmin}
+              readOnlyNote={adminOnlyNote(role, 'change the whitelist')}
+              running={running}
+            />
+            <BansSection
+              canChange={isAdmin}
+              readOnlyNote={adminOnlyNote(role, 'ban or unban players')}
+              running={running}
+            />
           </>
         ) : (
           <EmptyServerState

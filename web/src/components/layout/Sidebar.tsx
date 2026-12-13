@@ -1,4 +1,3 @@
-import { NavLink } from 'react-router';
 import {
   FolderOpen,
   HardDrive,
@@ -14,15 +13,21 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { APP_VERSION } from '@/lib/version';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useSidebar } from '@/contexts/SidebarContext';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { useServerStatus } from '@/hooks/use-server-status';
 import { useModUpdates } from '@/hooks/use-mods';
 import { NewTabLink } from '@/components/NewTabLink';
-import { ExpandableNavItem, type SubNavItem } from './ExpandableNavItem';
+import {
+  ACTIVE_NAV_LINK_CLASS,
+  ExpandableNavItem,
+  SidebarNavLink,
+  type SubNavItem,
+} from './ExpandableNavItem';
 
 /** Top-level navigation items (non-expandable) */
 const topNavItems = [{ to: '/', icon: LayoutDashboard, label: 'Dashboard' }];
@@ -58,6 +63,10 @@ export function Sidebar({ className, inSheet = false }: SidebarProps) {
   const { data: updatesResponse } = useModUpdates();
   const updateCount = updatesResponse?.data?.updateCount ?? 0;
 
+  // The console is Admin-only in the API; the link stays while the role is loading
+  const { isAdmin, isKnown } = useIsAdmin();
+  const showConsole = isAdmin || !isKnown;
+
   // Derive dynamic label for Version/Installation based on server state
   const serverState = statusResponse?.data?.state;
   const versionLabel = serverState === 'not_installed' ? 'Installation' : 'Version';
@@ -77,50 +86,47 @@ export function Sidebar({ className, inSheet = false }: SidebarProps) {
     },
     // Story 27.6: the whitelist and its mode (Epic 27 ADR-9 decision 1)
     { to: '/game-server/players', icon: Users, label: 'Players' },
-    { to: '/game-server/console', icon: Terminal, label: 'Console' },
+    ...(showConsole ? [{ to: '/game-server/console', icon: Terminal, label: 'Console' }] : []),
   ];
 
   // Render a standard nav item (non-expandable)
   const renderNavItem = (item: { to: string; icon: typeof LayoutDashboard; label: string }) => {
-    const navButton = (
-      <Button
+    const navLink = (
+      <SidebarNavLink
         key={item.to}
-        variant="ghost"
-        size={isCollapsed ? 'icon-sm' : 'sm'}
-        asChild
-        className={cn('w-full', isCollapsed ? 'justify-center' : 'justify-start')}
+        to={item.to}
+        end={item.to === '/'}
+        aria-label={isCollapsed ? item.label : undefined}
+        className={cn(
+          buttonVariants({ variant: 'ghost', size: isCollapsed ? 'icon-sm' : 'sm' }),
+          'w-full text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+          isCollapsed ? 'flex mx-auto justify-center max-lg:size-11' : 'justify-start'
+        )}
+        activeClassName={ACTIVE_NAV_LINK_CLASS}
       >
-        <NavLink
-          to={item.to}
-          end={item.to === '/'}
-          className={({ isActive }) =>
-            cn(
-              'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-              isActive && 'bg-sidebar-accent text-sidebar-primary'
-            )
-          }
-        >
-          <item.icon className="h-5 w-5 shrink-0" />
-          {!isCollapsed && <span>{item.label}</span>}
-        </NavLink>
-      </Button>
+        <item.icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+        {!isCollapsed && <span>{item.label}</span>}
+      </SidebarNavLink>
     );
 
     if (isCollapsed) {
       return (
         <Tooltip key={item.to}>
-          <TooltipTrigger asChild>{navButton}</TooltipTrigger>
+          <TooltipTrigger asChild>{navLink}</TooltipTrigger>
           <TooltipContent side="right">{item.label}</TooltipContent>
         </Tooltip>
       );
     }
 
-    return navButton;
+    return navLink;
   };
+
+  const Wrapper = inSheet ? 'div' : 'aside';
 
   return (
     <TooltipProvider delayDuration={0}>
-      <aside
+      <Wrapper
+        data-testid="sidebar-root"
         className={cn('flex h-full flex-col border-r border-sidebar-border bg-sidebar', className)}
       >
         {/* Logo/Title */}
@@ -148,7 +154,7 @@ export function Sidebar({ className, inSheet = false }: SidebarProps) {
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 space-y-1 p-2">
+        <nav aria-label="Main navigation" className="flex-1 space-y-1 overflow-y-auto p-2">
           {/* Dashboard */}
           {topNavItems.map(renderNavItem)}
 
@@ -181,14 +187,14 @@ export function Sidebar({ className, inSheet = false }: SidebarProps) {
               data-testid="sidebar-toggle"
               className={cn(
                 'w-full text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-                isCollapsed ? 'justify-center' : 'justify-start'
+                isCollapsed ? 'flex mx-auto justify-center max-lg:size-11' : 'justify-start'
               )}
             >
               {isCollapsed ? (
-                <PanelLeft className="h-5 w-5" />
+                <PanelLeft className="h-5 w-5" aria-hidden="true" />
               ) : (
                 <>
-                  <PanelLeftClose className="h-5 w-5" />
+                  <PanelLeftClose className="h-5 w-5" aria-hidden="true" />
                   <span className="ml-2">Collapse</span>
                 </>
               )}
@@ -213,7 +219,7 @@ export function Sidebar({ className, inSheet = false }: SidebarProps) {
             {!isCollapsed && <span>v{APP_VERSION}</span>}
           </div>
         </div>
-      </aside>
+      </Wrapper>
     </TooltipProvider>
   );
 }

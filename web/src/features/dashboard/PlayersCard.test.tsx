@@ -9,15 +9,18 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode } from 'react';
 import { PlayersCard } from './PlayersCard';
+import { seedRole } from '../../../tests/role';
 
 function createTestQueryClient() {
-  return new QueryClient({
-    defaultOptions: {
-      queries: {
-        retry: false,
+  return seedRole(
+    new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: false,
+        },
       },
-    },
-  });
+    })
+  );
 }
 
 function createWrapper(queryClient: QueryClient) {

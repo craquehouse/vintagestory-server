@@ -43,3 +43,11 @@ export class ForbiddenError extends ApiError {
     this.name = 'ForbiddenError';
   }
 }
+
+/**
+ * Whether the API answered with a 4xx status: it refused the request as sent, so sending
+ * the same request again does not help.
+ */
+export function isClientError(error: unknown): boolean {
+  return error instanceof ApiError && error.status >= 400 && error.status < 500;
+}

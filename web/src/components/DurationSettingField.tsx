@@ -13,6 +13,7 @@ import { Loader2 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
+import { ApiError } from '@/api/errors';
 import { cn } from '@/lib/utils';
 import { parseDuration, formatDurationSimple } from '@/lib/duration-utils';
 
@@ -118,9 +119,10 @@ export type DurationSettingFieldProps = DurationSettingFieldBaseProps & OnOffPro
  *   onSave={handleSave}
  * />
  *
- * With `offValue` and `onValue` the field has an On switch: off saves `offValue` and shows
- * "Off" in place of the input; on saves the last other value this page has seen for the
- * setting, else `onValue`. Neither is range-checked: `min` and `max` apply to typed input.
+ * With `offValue` and `onValue` the field has an On switch: off saves `offValue` and hides
+ * the input; on saves the last other value this page has seen for the setting, else
+ * `onValue`. Neither is range-checked: `min` and `max` apply to typed input. The word beside
+ * the switch is its state.
  */
 export function DurationSettingField({
   settingKey,
@@ -149,7 +151,8 @@ export function DurationSettingField({
   // Set synchronously while a save is in flight, before a re-render can disable the field
   const savingRef = useRef(false);
 
-  // Track whether user is currently editing
+  // True while the input holds text that is not saved: being typed, refused by the checks,
+  // or from a save that failed. The value prop does not replace it
   const [isEditing, setIsEditing] = useState(false);
   // Store the raw text input
   const [inputText, setInputText] = useState(() => formatDurationSimple(value));
@@ -209,11 +212,13 @@ export function DurationSettingField({
   );
 
   const handleFocus = useCallback(() => {
+    // Unsaved text, and the error about it, are still there to correct
+    if (isEditing) return;
     setIsEditing(true);
     // Start editing with the current formatted value
     setInputText(formatDurationSimple(currentSeconds));
     setError(null);
-  }, [currentSeconds]);
+  }, [currentSeconds, isEditing]);
 
   const handleChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -269,13 +274,19 @@ export function DurationSettingField({
       initialRef.current = result.seconds;
       setCurrentSeconds(result.seconds);
       remember(result.seconds);
+      setIsEditing(false);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to save setting';
       setError(message);
+      if (err instanceof ApiError && err.code === 'API_SETTING_NOT_APPLIED') {
+        // Saved, though not applied yet: the typed value is the setting's value now
+        initialRef.current = result.seconds;
+        setIsEditing(false);
+      }
+      // Otherwise still editing, so the optimistic update's rollback keeps the typed text
     } finally {
       savingRef.current = false;
       setIsPending(false);
-      setIsEditing(false);
     }
   }, [inputText, isDisabled, onSave, settingKey, validateRange, remember]);
 
@@ -286,7 +297,6 @@ export function DurationSettingField({
       if (isDisabled || savingRef.current) return;
 
       const next = checked ? (lastOnValues.get(settingKey) ?? onValue) : offValue;
-      const previous = currentSeconds;
       savingRef.current = true;
       setError(null);
       setIsEditing(false);
@@ -301,20 +311,22 @@ export function DurationSettingField({
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Failed to save setting';
         setError(message);
-        // A parent that echoes saves moves the prop (the optimistic value, then the
-        // rollback or the kept value); follow it instead of reverting here. TanStack Query
-        // delivers those changes on a setTimeout(0) queued before the save failed, which a
-        // fast answer can beat: wait one timer tick so they have landed (Story 22.5 review)
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        if (latestValueRef.current === appliedValueRef.current) {
-          setCurrentSeconds(previous);
+        if (err instanceof ApiError && err.code === 'API_SETTING_NOT_APPLIED') {
+          // Saved, though not applied yet: the switch stays where it was put
+          initialRef.current = next;
+          remember(next);
+        } else if (latestValueRef.current === appliedValueRef.current) {
+          // The prop is where it was: show the last saved value. A parent that echoes saves
+          // has moved it to the optimistic value instead, and the effect above follows it
+          // from there through the rollback
+          setCurrentSeconds(initialRef.current);
         }
       } finally {
         savingRef.current = false;
         setIsPending(false);
       }
     },
-    [offValue, onValue, isDisabled, settingKey, currentSeconds, onSave, remember]
+    [offValue, onValue, isDisabled, settingKey, onSave, remember]
   );
 
   const handleBlur = useCallback(() => {
@@ -336,11 +348,10 @@ export function DurationSettingField({
   // With the switch, the setting is on unless its value is the off value; a value being
   // typed (perhaps 0, which the range check refuses) keeps the input shown
   const isOn = !hasSwitch || isEditing || currentSeconds !== offValue;
-  const describedBy = error
-    ? `${settingKey}-error`
-    : description
-      ? `${settingKey}-desc`
-      : undefined;
+  const describedBy =
+    [error && `${settingKey}-error`, description && `${settingKey}-desc`]
+      .filter(Boolean)
+      .join(' ') || undefined;
 
   return (
     <div className={cn('space-y-1', className)}>
@@ -368,7 +379,12 @@ export function DurationSettingField({
               data-testid={`${settingKey}-switch`}
               onCheckedChange={handleToggle}
             />
-            <span className="text-sm text-muted-foreground">On</span>
+            <span
+              className="text-sm text-muted-foreground"
+              data-testid={isOn ? undefined : `${settingKey}-off`}
+            >
+              {isOn ? 'On' : 'Off'}
+            </span>
           </label>
         )}
 
@@ -383,8 +399,8 @@ export function DurationSettingField({
         {isPending && <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />}
       </div>
 
-      {/* Duration input, or "Off" when the switch is off */}
-      {isOn ? (
+      {/* Duration input; the switch's label says "Off" when there is none */}
+      {isOn && (
         <Input
           id={settingKey}
           type="text"
@@ -397,16 +413,12 @@ export function DurationSettingField({
           placeholder="e.g., 4h, 30m, 1d"
           aria-describedby={describedBy}
           aria-invalid={!!error}
-          className={cn(error && 'border-destructive focus-visible:ring-destructive')}
+          className={cn('max-w-xs', error && 'border-destructive focus-visible:ring-destructive')}
         />
-      ) : (
-        <p data-testid={`${settingKey}-off`} className="text-sm text-muted-foreground">
-          Off
-        </p>
       )}
 
       {/* Description text */}
-      {description && !error && (
+      {description && (
         <p id={`${settingKey}-desc`} className="text-xs text-muted-foreground">
           {description}
         </p>

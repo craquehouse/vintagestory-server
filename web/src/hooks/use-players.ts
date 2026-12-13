@@ -7,6 +7,7 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { pollUnlessDenied } from '@/api/polling';
 import { queryKeys } from '@/api/query-keys';
 import {
   addToWhitelist,
@@ -25,7 +26,7 @@ export function useKnownPlayers() {
   return useQuery({
     queryKey: queryKeys.players.known,
     queryFn: fetchKnownPlayers,
-    refetchInterval: PLAYERS_POLL_INTERVAL,
+    refetchInterval: pollUnlessDenied(PLAYERS_POLL_INTERVAL),
   });
 }
 
@@ -33,7 +34,7 @@ export function useWhitelist() {
   return useQuery({
     queryKey: queryKeys.players.whitelist,
     queryFn: fetchWhitelist,
-    refetchInterval: PLAYERS_POLL_INTERVAL,
+    refetchInterval: pollUnlessDenied(PLAYERS_POLL_INTERVAL),
   });
 }
 
@@ -41,7 +42,7 @@ export function useBans() {
   return useQuery({
     queryKey: queryKeys.players.bans,
     queryFn: fetchBans,
-    refetchInterval: PLAYERS_POLL_INTERVAL,
+    refetchInterval: pollUnlessDenied(PLAYERS_POLL_INTERVAL),
   });
 }
 

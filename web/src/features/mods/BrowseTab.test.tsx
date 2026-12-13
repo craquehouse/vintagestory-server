@@ -33,6 +33,7 @@ import { BROWSE_PATH, BROWSE_LAST_SEARCH_KEY } from '@/lib/browse-search';
 import { BROWSE_OPENED_MOD_KEY } from '@/hooks/use-browse-scroll-restoration';
 import type { ApiResponse, ModBrowseData } from '@/api/types';
 import { useMods } from '@/hooks/use-mods';
+import { seedRole } from '../../../tests/role';
 
 // Mock useNavigate
 const mockNavigate = vi.fn();
@@ -117,13 +118,15 @@ vi.mock('@/hooks/use-mod-tags', () => ({
 
 // Create a fresh QueryClient for each test
 function createTestQueryClient() {
-  return new QueryClient({
-    defaultOptions: {
-      queries: {
-        retry: false,
+  return seedRole(
+    new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: false,
+        },
       },
-    },
-  });
+    })
+  );
 }
 
 // Story 16.1: Every location BrowseTab's router passes through, with how it got there

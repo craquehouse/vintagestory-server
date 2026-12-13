@@ -6,6 +6,7 @@ import re
 import shutil
 import signal
 import tarfile
+import tempfile
 import time
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
@@ -346,6 +347,22 @@ class ServerService:
         """True while the game process runs and is neither starting nor stopping (Story 22.3)."""
         return self._get_runtime_state() == ServerState.RUNNING
 
+    @property
+    def is_installing(self) -> bool:
+        """True while an installation is in progress or holds the install lock."""
+        return self._install_lock.locked() or self._install_state == ServerState.INSTALLING
+
+    @property
+    def is_server_active(self) -> bool:
+        """True while a game process lives or the server is starting or stopping."""
+        process_alive = self._process is not None and self._process.returncode is None
+        state = self._get_runtime_state()
+        return process_alive or state in (
+            ServerState.RUNNING,
+            ServerState.STARTING,
+            ServerState.STOPPING,
+        )
+
     @asynccontextmanager
     async def config_write(self) -> AsyncGenerator[None]:
         """Hold the lifecycle lock while a config file is written (Story 23.4).
@@ -362,13 +379,7 @@ class ServerService:
         if self._lifecycle_lock.locked() or self._install_lock.locked():
             raise GameServerNotStoppedError("busy")
         async with self._lifecycle_lock:
-            process_alive = self._process is not None and self._process.returncode is None
-            state = self._get_runtime_state()
-            if process_alive or state in (
-                ServerState.RUNNING,
-                ServerState.STARTING,
-                ServerState.STOPPING,
-            ):
+            if self.is_server_active:
                 raise GameServerNotStoppedError("running")
             yield
 
@@ -748,14 +759,17 @@ class ServerService:
             state=ServerState.NOT_INSTALLED,
         )
 
+    def _has_required_server_files(self, directory: Path) -> bool:
+        """Check whether a directory contains all required server files."""
+        return all((directory / f).exists() for f in REQUIRED_SERVER_FILES)
+
     def is_installed(self) -> bool:
         """Check if server is installed.
 
         Returns:
             True if server files exist and are valid.
         """
-        server_dir = self._settings.server_dir
-        return all((server_dir / f).exists() for f in REQUIRED_SERVER_FILES)
+        return self._has_required_server_files(self._settings.server_dir)
 
     def get_installed_version(self) -> str | None:
         """Get currently installed server version.
@@ -798,6 +812,8 @@ class ServerService:
             error_code: Optional error code (e.g., ErrorCode.CHECKSUM_MISMATCH).
         """
         self._install_state = ServerState.ERROR
+        self._install_stage = None
+        self._install_percentage = None
         self._install_error = error
         self._install_error_code = error_code
         logger.error("installation_error", error=error, error_code=error_code)
@@ -834,6 +850,8 @@ class ServerService:
         version: str,
         channel: str,
         progress_callback: Callable[[int], None] | None = None,
+        *,
+        dest_dir: Path | None = None,
     ) -> Path:
         """Download server tarball with streaming and progress tracking.
 
@@ -841,6 +859,7 @@ class ServerService:
             version: Version to download
             channel: Release channel ("stable" or "unstable")
             progress_callback: Optional callback(percentage: int) for progress updates
+            dest_dir: Optional directory to download into (defaults to server_dir)
 
         Returns:
             Path to downloaded tarball.
@@ -849,14 +868,16 @@ class ServerService:
             httpx.HTTPError: If download fails.
             ValueError: If version contains path traversal or is not found.
         """
+        target_dir = dest_dir if dest_dir is not None else self._settings.server_dir
+
         # Sanitize version to prevent path traversal attacks
         tarball_filename = f"vs_server_linux-x64_{version}.tar.gz"
-        tarball_path = self._safe_path(self._settings.server_dir, tarball_filename)
+        tarball_path = self._safe_path(target_dir, tarball_filename)
 
         url = f"{VS_CDN_BASE}/{channel}/vs_server_linux-x64_{version}.tar.gz"
 
-        # Ensure server directory exists
-        self._settings.server_dir.mkdir(parents=True, exist_ok=True)
+        # Ensure target directory exists
+        target_dir.mkdir(parents=True, exist_ok=True)
 
         self._install_stage = InstallationStage.DOWNLOADING
         self._install_percentage = 0
@@ -916,8 +937,8 @@ class ServerService:
 
         return matches
 
-    def extract_server(self, tarball_path: Path) -> None:
-        """Extract server tarball to server directory.
+    def extract_server(self, tarball_path: Path, *, dest_dir: Path | None = None) -> None:
+        """Extract server tarball to target directory.
 
         Uses a custom filter to handle VintageStory tarballs which have malformed
         USTAR prefix fields. The filter strips bogus numeric prefixes and applies
@@ -925,19 +946,23 @@ class ServerService:
 
         Args:
             tarball_path: Path to tarball file.
+            dest_dir: Optional directory to extract into (defaults to server_dir).
 
         Raises:
             tarfile.TarError: If extraction fails.
         """
+        target_dir = dest_dir if dest_dir is not None else self._settings.server_dir
+        target_dir.mkdir(parents=True, exist_ok=True)
+
         self._install_stage = InstallationStage.EXTRACTING
         self._install_percentage = None
 
-        logger.info("extracting_server", tarball=str(tarball_path))
+        logger.info("extracting_server", tarball=str(tarball_path), dest_dir=str(target_dir))
 
         with tarfile.open(tarball_path, "r:gz") as tar:
             # Use custom filter that handles VintageStory's malformed USTAR archives
             # and applies security protections from the 'data' filter
-            tar.extractall(self._settings.server_dir, filter=_vintagestory_tar_filter)
+            tar.extractall(target_dir, filter=_vintagestory_tar_filter)
 
         # Clean up tarball after extraction
         tarball_path.unlink()
@@ -959,18 +984,56 @@ class ServerService:
         # Ensure vsmanager directory exists (for version tracking, etc)
         self._settings.vsmanager_dir.mkdir(parents=True, exist_ok=True)
 
+    def _swap_and_record_version(
+        self, staged_server_dir: Path, backup_dir: Path, version: str
+    ) -> None:
+        """Atomically replace the live server directory with staged files and save version.
+
+        If replacing an existing installation fails partway through, rolls back to the
+        backed-up live server directory so an existing working server is never lost.
+        """
+        live_dir = self._settings.server_dir
+        backed_up = False
+        swapped = False
+        try:
+            if live_dir.exists():
+                live_dir.rename(backup_dir)
+                backed_up = True
+            staged_server_dir.rename(live_dir)
+            swapped = True
+            self._save_installed_version(version)
+        except Exception:
+            if swapped and live_dir.exists():
+                try:
+                    live_dir.rename(staged_server_dir)
+                except OSError:
+                    shutil.rmtree(live_dir, ignore_errors=True)
+            if backed_up and backup_dir.exists() and not live_dir.exists():
+                try:
+                    backup_dir.rename(live_dir)
+                except OSError as restore_err:
+                    logger.error(
+                        "install_rollback_failed",
+                        backup=str(backup_dir),
+                        target=str(live_dir),
+                        error=str(restore_err),
+                    )
+            raise
+
     async def install_server(self, version: str, *, force: bool = False) -> InstallProgress:
         """Install VintageStory server.
 
         Performs:
-        1. Version validation and availability check
-        2. Download with progress tracking
-        3. Checksum verification
-        4. Extraction
-        5. Post-install setup (directories, symlinks)
-        6. Version persistence
+        1. Precondition checks (server stopped, not already installing)
+        2. Version validation and availability check
+        3. Download into a staging directory with progress tracking
+        4. Checksum verification
+        5. Extraction and verification in staging directory
+        6. Post-install setup (directories)
+        7. Atomic swap into live server directory and version persistence
 
         Uses a lock to prevent race conditions from concurrent install requests.
+        Lock ordering invariant: always acquire _install_lock before _lifecycle_lock.
 
         Args:
             version: Version to install (e.g., "1.21.3")
@@ -979,23 +1042,43 @@ class ServerService:
 
         Returns:
             InstallProgress with final state.
-
-        Raises:
-            ValueError: If version is invalid or not found.
-            RuntimeError: If installation fails.
         """
         # Use lock to prevent race conditions from concurrent requests
         async with self._install_lock:
             return await self._install_server_locked(version, force=force)
 
     async def _install_server_locked(self, version: str, *, force: bool = False) -> InstallProgress:
-        """Internal installation logic (must be called with lock held)."""
+        """Internal installation logic (must be called with _install_lock held)."""
         logger.debug("install_server_begin", version=version, force=force)
 
         # Clear any previous error state to allow retry (AC3: return to not_installed)
         if self._install_state == ServerState.ERROR:
             logger.debug("install_server_clearing_error_state")
             self._reset_install_state()
+
+        # Check if installation in progress
+        if self._install_state == ServerState.INSTALLING:
+            self._set_install_error(
+                "Installation already in progress",
+                ErrorCode.INSTALLATION_IN_PROGRESS,
+            )
+            return self.get_install_progress()
+
+        # Fast-fail if server is active before waiting on _lifecycle_lock
+        if self.is_server_active:
+            self._set_install_error(
+                "Server must be stopped before installing.",
+                ErrorCode.SERVER_RUNNING,
+            )
+            return self.get_install_progress()
+
+        async with self._lifecycle_lock:
+            if self.is_server_active:
+                self._set_install_error(
+                    "Server must be stopped before installing.",
+                    ErrorCode.SERVER_RUNNING,
+                )
+                return self.get_install_progress()
 
         # Resolve version aliases (stable/unstable) to actual version numbers
         if version.lower() in VERSION_ALIASES:
@@ -1025,57 +1108,69 @@ class ServerService:
             )
             return self.get_install_progress()
 
-        if self.is_installed() and not force:
-            installed_ver = self.get_installed_version()
-            self._set_install_error(
-                f"Server version {installed_ver} is already installed",
-                ErrorCode.SERVER_ALREADY_INSTALLED,
-            )
-            return self.get_install_progress()
+        async with self._lifecycle_lock:
+            if self.is_server_active:
+                self._set_install_error(
+                    "Server must be stopped before installing.",
+                    ErrorCode.SERVER_RUNNING,
+                )
+                return self.get_install_progress()
 
-        # Check if installation in progress
-        if self._install_state == ServerState.INSTALLING:
-            self._set_install_error(
-                "Installation already in progress",
-                ErrorCode.INSTALLATION_IN_PROGRESS,
-            )
-            return self.get_install_progress()
+            if self.is_installed() and not force:
+                installed_ver = self.get_installed_version()
+                self._set_install_error(
+                    f"Server version {installed_ver} is already installed",
+                    ErrorCode.SERVER_ALREADY_INSTALLED,
+                )
+                return self.get_install_progress()
 
-        # Check version availability
-        available, channel = await self.check_version_available(version)
-        if not available or channel is None:
-            self._set_install_error(
-                f"Version {version} not found in stable or unstable channels",
-                ErrorCode.VERSION_NOT_FOUND,
-            )
-            return self.get_install_progress()
+            # Transition atomically before network calls so status reflects installing immediately
+            self._install_state = ServerState.INSTALLING
+            self._install_stage = InstallationStage.DOWNLOADING
+            self._install_percentage = 0
+            self._installing_version = version
 
-        # Get version info for checksum
-        version_info = await self.get_version_info(version)
-
-        # Start installation
-        self._install_state = ServerState.INSTALLING
-        self._installing_version = version
-
+        staging_dir: Path | None = None
         try:
-            # Download
-            tarball = await self.download_server(version, channel)
+            # Check version availability
+            available, channel = await self.check_version_available(version)
+            if not available or channel is None:
+                self._set_install_error(
+                    f"Version {version} not found in stable or unstable channels",
+                    ErrorCode.VERSION_NOT_FOUND,
+                )
+                return self.get_install_progress()
+
+            # Get version info for checksum
+            version_info = await self.get_version_info(version)
+
+            self._settings.data_dir.mkdir(parents=True, exist_ok=True)
+            staging_dir = Path(
+                tempfile.mkdtemp(prefix=".server-staging-", dir=self._settings.data_dir)
+            )
+            staged_server_dir = staging_dir / "server"
+
+            # Download into staging
+            tarball = await self.download_server(version, channel, dest_dir=staging_dir)
 
             # Verify checksum if available
             if version_info and version_info.md5:
                 if not self.verify_checksum(tarball, version_info.md5):
-                    tarball.unlink()  # Clean up
+                    self._cleanup_failed_install(staging_dir)
+                    self._installing_version = version
                     self._set_install_error(
                         "Downloaded server file checksum verification failed",
                         ErrorCode.CHECKSUM_MISMATCH,
                     )
                     return self.get_install_progress()
 
-            # Extract
-            self.extract_server(tarball)
+            # Extract into staging
+            self.extract_server(tarball, dest_dir=staged_server_dir)
 
-            # Verify installation
-            if not self.is_installed():
+            # Verify staged installation
+            if not self._has_required_server_files(staged_server_dir):
+                self._cleanup_failed_install(staging_dir)
+                self._installing_version = version
                 self._set_install_error(
                     "Installation verification failed - required files missing",
                     ErrorCode.INSTALLATION_FAILED,
@@ -1085,37 +1180,53 @@ class ServerService:
             # Post-install setup
             self.setup_post_install()
 
-            # Save version
-            self._save_installed_version(version)
+            # Swap staged directory into live server_dir under _lifecycle_lock
+            async with self._lifecycle_lock:
+                if self.is_server_active:
+                    self._cleanup_failed_install(staging_dir)
+                    self._installing_version = version
+                    self._set_install_error(
+                        "Server must be stopped before installing.",
+                        ErrorCode.SERVER_RUNNING,
+                    )
+                    return self.get_install_progress()
 
-            # Success
-            self._install_state = ServerState.INSTALLED
-            self._install_stage = None
-            self._install_percentage = None
+                self._swap_and_record_version(staged_server_dir, staging_dir / "backup", version)
+                self._install_state = ServerState.INSTALLED
+                self._install_stage = None
+                self._install_percentage = None
+                self._server_state = ServerState.INSTALLED
+
             logger.info("installation_complete", version=version)
-
             return self.get_install_progress()
 
         except Exception as e:
-            # Clean up on failure
-            self._cleanup_failed_install()
+            # Clean up staging artifacts on failure without touching existing live server files
+            self._cleanup_failed_install(staging_dir)
+            self._installing_version = version
             self._set_install_error(str(e), ErrorCode.INSTALLATION_FAILED)
             return self.get_install_progress()
+        finally:
+            if staging_dir is not None and staging_dir.exists():
+                shutil.rmtree(staging_dir, ignore_errors=True)
 
-    def _cleanup_failed_install(self) -> None:
-        """Clean up partial installation after failure."""
+    def _cleanup_failed_install(self, staging_dir: Path | None = None) -> None:
+        """Clean up staging artifacts after failure without deleting live server files."""
+        if staging_dir is not None and staging_dir.exists():
+            shutil.rmtree(staging_dir, ignore_errors=True)
+            logger.info("cleanup_staging_dir", path=str(staging_dir))
+        elif self._settings.data_dir.exists():
+            for candidate in self._settings.data_dir.glob(".server-staging-*"):
+                if candidate.is_dir():
+                    shutil.rmtree(candidate, ignore_errors=True)
+                    logger.info("cleanup_staging_dir", path=str(candidate))
+
         server_dir = self._settings.server_dir
-
-        # Remove any downloaded tarballs
-        for tarball in server_dir.glob("*.tar.gz"):
-            tarball.unlink()
-            logger.info("cleanup_tarball", file=str(tarball))
-
-        # Remove extracted files
-        for required_file in REQUIRED_SERVER_FILES:
-            file_path = server_dir / required_file
-            if file_path.exists():
-                file_path.unlink()
+        if server_dir.exists():
+            # Remove any downloaded tarballs left directly in server_dir
+            for tarball in server_dir.glob("*.tar.gz"):
+                tarball.unlink()
+                logger.info("cleanup_tarball", file=str(tarball))
 
         # Reset state
         self._reset_install_state()
@@ -1143,10 +1254,26 @@ class ServerService:
         # Get disk space data (API-008)
         disk_space = get_disk_space_data()
 
-        # If not installed, return not_installed state (still include version info)
-        if not self.is_installed():
+        # Report active installation state for both fresh installs and upgrades
+        if self._install_state == ServerState.INSTALLING:
             return ServerStatus(
-                state=ServerState.NOT_INSTALLED,
+                state=ServerState.INSTALLING,
+                version=self.get_installed_version() if self.is_installed() else None,
+                available_stable_version=latest_versions.stable_version,
+                available_unstable_version=latest_versions.unstable_version,
+                version_last_checked=latest_versions.last_checked,
+                disk_space=disk_space,
+            )
+
+        # If not installed, report install error state if a fresh install failed, else not_installed
+        if not self.is_installed():
+            state = (
+                ServerState.ERROR
+                if self._install_state == ServerState.ERROR
+                else ServerState.NOT_INSTALLED
+            )
+            return ServerStatus(
+                state=state,
                 available_stable_version=latest_versions.stable_version,
                 available_unstable_version=latest_versions.unstable_version,
                 version_last_checked=latest_versions.last_checked,
@@ -1213,6 +1340,10 @@ class ServerService:
         logger.debug("start_server_previous_state", state=previous_state.value)
 
         # Validate preconditions
+        if self.is_installing:
+            logger.warning("start_server_failed", reason="installation_in_progress")
+            raise RuntimeError(ErrorCode.INSTALLATION_IN_PROGRESS)
+
         if not self.is_installed():
             logger.warning("start_server_failed", reason="not_installed")
             raise RuntimeError(ErrorCode.SERVER_NOT_INSTALLED)
@@ -1493,6 +1624,10 @@ class ServerService:
         logger.debug("restart_server_previous_state", state=previous_state.value)
 
         # Validate preconditions
+        if self.is_installing:
+            logger.warning("restart_server_failed", reason="installation_in_progress")
+            raise RuntimeError(ErrorCode.INSTALLATION_IN_PROGRESS)
+
         if not self.is_installed():
             logger.warning("restart_server_failed", reason="not_installed")
             raise RuntimeError(ErrorCode.SERVER_NOT_INSTALLED)
@@ -1673,13 +1808,17 @@ class ServerService:
         """Internal uninstall logic (must be called with lock held)."""
         logger.debug("uninstall_server_begin")
 
+        if self.is_installing:
+            logger.warning("uninstall_failed", reason="installation_in_progress")
+            raise RuntimeError(ErrorCode.INSTALLATION_IN_PROGRESS)
+
         # Check if installed
         if not self.is_installed():
             logger.warning("uninstall_failed", reason="not_installed")
             raise RuntimeError(ErrorCode.SERVER_NOT_INSTALLED)
 
         # Check if running - MUST be stopped first
-        if self._process is not None and self._process.returncode is None:
+        if self.is_server_active:
             logger.warning("uninstall_failed", reason="server_running")
             raise RuntimeError(ErrorCode.SERVER_RUNNING)
 

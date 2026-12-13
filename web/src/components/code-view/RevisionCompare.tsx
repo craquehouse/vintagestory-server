@@ -8,11 +8,13 @@
  */
 
 import { useEffect, useRef } from 'react';
-import { EditorState, type Extension } from '@codemirror/state';
+import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import { EditorView, lineNumbers } from '@codemirror/view';
 import { syntaxHighlighting } from '@codemirror/language';
 import { MergeView, unifiedMergeView } from '@codemirror/merge';
+import { useTheme } from '@/hooks/use-theme';
 import { cn } from '@/lib/utils';
+import { codeTheme, darkMode } from './code-theme';
 import { json5HighlightStyle, json5Language } from './json5-language';
 
 export interface RevisionCompareProps {
@@ -27,7 +29,7 @@ export interface RevisionCompareProps {
   'data-testid'?: string;
 }
 
-function readOnly(wordWrap: boolean): Extension[] {
+function readOnly(wordWrap: boolean, colorMode: Extension): Extension[] {
   return [
     lineNumbers(),
     json5Language,
@@ -35,15 +37,8 @@ function readOnly(wordWrap: boolean): Extension[] {
     EditorState.readOnly.of(true),
     EditorView.editable.of(false),
     wordWrap ? EditorView.lineWrapping : [],
-    EditorView.theme({
-      '&': { fontSize: '0.875rem', backgroundColor: 'transparent' },
-      '.cm-scroller': { fontFamily: 'var(--font-mono, ui-monospace, monospace)' },
-      '.cm-gutters': {
-        backgroundColor: 'transparent',
-        color: 'var(--muted-foreground)',
-        borderRight: '1px solid var(--border)',
-      },
-    }),
+    codeTheme,
+    colorMode,
   ];
 }
 
@@ -55,32 +50,53 @@ export default function RevisionCompare({
   className,
   ...rest
 }: RevisionCompareProps) {
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === 'dark';
   const host = useRef<HTMLDivElement>(null);
+  const views = useRef<EditorView[]>([]);
+  const colorMode = useRef(new Compartment());
 
   useEffect(() => {
     const parent = host.current;
     if (!parent) return;
+    const extensions = readOnly(wordWrap, colorMode.current.of(darkMode(isDark)));
     if (split) {
       const view = new MergeView({
-        a: { doc: original, extensions: readOnly(wordWrap) },
-        b: { doc: current, extensions: readOnly(wordWrap) },
+        a: { doc: original, extensions },
+        b: { doc: current, extensions },
         parent,
         gutter: true,
       });
-      return () => view.destroy();
+      views.current = [view.a, view.b];
+      return () => {
+        view.destroy();
+        views.current = [];
+      };
     }
     const view = new EditorView({
       parent,
       state: EditorState.create({
         doc: current,
         extensions: [
-          ...readOnly(wordWrap),
+          ...extensions,
           unifiedMergeView({ original, mergeControls: false, gutter: true }),
         ],
       }),
     });
-    return () => view.destroy();
+    views.current = [view];
+    return () => {
+      view.destroy();
+      views.current = [];
+    };
+    // isDark is only the first value: the effect below sends theme changes into the views,
+    // so they keep their scroll position
   }, [original, current, split, wordWrap]);
+
+  useEffect(() => {
+    for (const view of views.current) {
+      view.dispatch({ effects: colorMode.current.reconfigure(darkMode(isDark)) });
+    }
+  }, [isDark]);
 
   return (
     <div
