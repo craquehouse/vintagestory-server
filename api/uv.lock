@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.14"
 
 [[package]]
@@ -1640,7 +1640,7 @@ wheels = [
 
 [[package]]
 name = "vintagestory-api"
-version = "0.2.0rc3"
+version = "0.3.0rc1"
 source = { editable = "." }
 dependencies = [
     { name = "apscheduler" },
