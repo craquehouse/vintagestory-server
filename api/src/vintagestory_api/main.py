@@ -44,6 +44,7 @@ from vintagestory_api.routers import (
     versions,
     ws_token,
 )
+from vintagestory_api.services.install_recovery import recover_interrupted_install
 from vintagestory_api.services.mods import prepare_mod_files
 from vintagestory_api.services.scheduler import SchedulerService
 from vintagestory_api.services.server import (
@@ -184,6 +185,13 @@ def lifespan_for(settings: Settings) -> Callable[[FastAPI], AbstractAsyncContext
             log_level=current_log_level(),
             data_dir=str(settings.data_dir),
         )
+
+        # Finish or undo an install the last run did not complete, before anything reads the
+        # installed version or an install can begin (VSS-rx8q); the API always starts
+        try:
+            recover_interrupted_install(settings)
+        except Exception as e:
+            logger.error("install_recovery_failed", error_type=type(e).__name__, error=str(e))
 
         # Recover the mods directory before any mod operation can run: after the data
         # directories exist, before the game server auto-start and the scheduler (ADR-9)
