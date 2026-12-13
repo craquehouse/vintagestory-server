@@ -30,6 +30,7 @@ from vintagestory_api.models.mods import (
     ModRelease,
     ModSource,
     ModState,
+    ReleaseCompatibility,
     RemoveResult,
     RescanResult,
     UnusedFileDeleteResult,
@@ -865,6 +866,56 @@ class ModService:
             return f"Requires game version {supported.lowest} or newer (installed: {game})."
         return f"Not tagged for {game}; supports {supported.lowest} to {supported.highest}."
 
+    def _release_verdicts(
+        self, releases: list[ReleaseDict], game_version: str | None
+    ) -> list[ReleaseCompatibility]:
+        """Judge every release of an entry against the installed game version (VSS-uegj).
+
+        The supported game versions a message names are those of the release's own mod ID.
+
+        Args:
+            releases: The entry's normalized releases.
+            game_version: The installed game version, if known.
+
+        Returns:
+            One verdict per release, in the order of `releases`.
+        """
+        if not game_version or game_version == UNKNOWN_VERSION:
+            # Server not installed or version unknown
+            return [
+                ReleaseCompatibility(
+                    status="not_verified",
+                    message="Game server version unknown - cannot verify compatibility",
+                )
+                for _ in releases
+            ]
+
+        statuses: list[CompatibilityStatus] = [
+            check_compatibility(r, game_version) for r in releases
+        ]
+        supported = {
+            modid: supported_game_versions(releases, modid)
+            for modid in {r["modidstr"] for r in releases}
+        }
+        tagged_modids = {
+            r["modidstr"]
+            for r, status in zip(releases, statuses, strict=True)
+            if status == "compatible"
+        }
+        return [
+            ReleaseCompatibility(
+                status=status,
+                message=self._build_compatibility_message(
+                    status,
+                    r["modversion"] or "unknown",
+                    game_version,
+                    supported[r["modidstr"]],
+                    r["modidstr"] in tagged_modids,
+                ),
+            )
+            for r, status in zip(releases, statuses, strict=True)
+        ]
+
     def _compatibility_modid(self, slug: str, releases: list[ReleaseDict], default: str) -> str:
         """The mod ID whose releases decide a lookup's compatibility (ADR-2 decision 2).
 
@@ -893,6 +944,8 @@ class ModService:
         with the current game version. Compatibility is reported for one mod ID of
         the entry (`_compatibility_modid`): for its newest release, or for its release
         `version` when given (the Installed list asks about the installed release).
+        Each of `releases` also carries its own verdict, so a client can show the one of
+        the release it installs (VSS-uegj).
         `install_mod_id` and `latest_version` are what an install of this slug without
         a version picks, from the same `select_install_release` that install uses
         (Epic 17 ADR-2 decisions 5 and 6). `screenshots`, `trailer_url`, `logo_url`,
@@ -945,42 +998,39 @@ class ModService:
 
         # Story 16.3 (ADR-2 decisions 2 and 3): evaluate one mod ID's release
         modid = self._compatibility_modid(slug, releases, selection.mod_id)
-        own = [r for r in releases if (r.get("modidstr") or "") == modid]
-        supported = supported_game_versions(own, modid)
-        if version is None:
-            evaluated: ReleaseDict | None = own[0]
-        else:
-            evaluated = next((r for r in own if r["modversion"] == version), None)
-        mod_version: str = (
-            (evaluated["modversion"] or "unknown") if evaluated is not None else str(version)
-        )
+        supported = supported_game_versions(releases, modid)
 
         # Check compatibility with the installed game version (VSS-tpe)
         game_version = self.game_version()
+        verdicts = self._release_verdicts(releases, game_version)
+        evaluated = next(
+            (
+                (release, verdict)
+                for release, verdict in zip(releases, verdicts, strict=True)
+                if release["modidstr"] == modid
+                and (version is None or release["modversion"] == version)
+            ),
+            None,
+        )
         if evaluated is None:
-            status: CompatibilityStatus = "not_verified"
-            message: str | None = (
-                f"Version {version} is not listed in the mod database; cannot verify compatibility."
+            mod_version = str(version)
+            verdict = ReleaseCompatibility(
+                status="not_verified",
+                message=(
+                    f"Version {version} is not listed in the mod database; "
+                    "cannot verify compatibility."
+                ),
             )
-        elif not game_version or game_version == UNKNOWN_VERSION:
-            # Server not installed or version unknown
-            status = "not_verified"
-            message = "Game server version unknown - cannot verify compatibility"
         else:
-            status = check_compatibility(evaluated, game_version)
-            tagged_elsewhere = status == "incompatible" and any(
-                check_compatibility(r, game_version) == "compatible" for r in own
-            )
-            message = self._build_compatibility_message(
-                status, mod_version, game_version, supported, tagged_elsewhere
-            )
+            mod_version = evaluated[0]["modversion"] or "unknown"
+            verdict = evaluated[1]
 
         # Build response
         compatibility = CompatibilityInfo(
-            status=status,
+            status=verdict.status,
             game_version=game_version or "unknown",
             mod_version=mod_version,
-            message=message,
+            message=verdict.message,
             latest_supported_game_version=supported.highest if supported else None,
         )
 
@@ -1003,8 +1053,9 @@ class ModService:
                 created=r["created"],
                 changelog=r["changelog"],
                 modidstr=r["modidstr"],
+                compatibility=release_verdict,
             )
-            for r in releases
+            for r, release_verdict in zip(releases, verdicts, strict=True)
         ]
 
         # Get slug from modidstrs[0] - this is what the /api/mod/{slug} endpoint expects
@@ -1046,7 +1097,7 @@ class ModService:
             "lookup_mod_complete",
             slug=result.slug,
             version=mod_version,
-            compatibility=status,
+            compatibility=verdict.status,
         )
 
         return result

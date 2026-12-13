@@ -36,6 +36,7 @@ from vintagestory_api.routers import (
     jobs,
     metrics,
     mods,
+    player_notes,
     players,
     prometheus,
     server,
@@ -502,6 +503,7 @@ def create_app(settings: Settings, static_dir: Path = STATIC_DIR) -> FastAPI:
     api_v1.include_router(metrics.router)
     api_v1.include_router(mods.router)
     api_v1.include_router(players.router)
+    api_v1.include_router(player_notes.router)
     api_v1.include_router(server.router)
     api_v1.include_router(versions.router)
     api_v1.include_router(ws_token.router)
