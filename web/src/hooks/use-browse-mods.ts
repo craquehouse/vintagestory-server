@@ -13,7 +13,7 @@
  */
 
 import { useCallback, useEffect } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/query-keys';
 import { fetchBrowseMods } from '@/api/mods';
 import type { BrowseParams } from '@/api/types';
@@ -137,14 +137,19 @@ export function useBrowseMods(params: BrowseParams = {}, options: UseBrowseModsO
       return response;
     },
     staleTime: BROWSE_STALE_TIME,
+    // The previous results stay on screen (isPlaceholderData) until the next ones arrive,
+    // so a page or filter change does not collapse the grid and the pagination
+    placeholderData: keepPreviousData,
   });
 
   // Get pagination from response (if available)
   const pagination = query.data?.data?.pagination;
 
   // Story 17.7: Report a page beyond the results; the move can only go down, so it
-  // cannot loop (after it, currentPage === lastPage)
-  const lastPage = pagination ? Math.max(1, pagination.totalPages) : undefined;
+  // cannot loop (after it, currentPage === lastPage). Kept previous results say nothing
+  // about how many pages the requested ones have.
+  const lastPage =
+    pagination && !query.isPlaceholderData ? Math.max(1, pagination.totalPages) : undefined;
   useEffect(() => {
     if (lastPage !== undefined && currentPage > lastPage) onPageOutOfRange?.(lastPage);
   }, [lastPage, currentPage, onPageOutOfRange]);

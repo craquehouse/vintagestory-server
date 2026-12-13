@@ -740,7 +740,7 @@ describe('Dashboard', () => {
 
       const notice = await screen.findByTestId('mod-updates-notice');
       expect(notice).toHaveTextContent('3 mod updates available');
-      expect(notice).toHaveAttribute('href', '/game-server/mods/installed');
+      expect(notice).toHaveAttribute('href', '/game-server/mods/installed?updates=1');
     });
   });
 });

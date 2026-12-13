@@ -11,7 +11,7 @@
  * - Pagination for large result sets (Story 10.7)
  * - Install buttons on mod cards (Story 10.8)
  * - Game version filtering (Story VSS-vth)
- * - Direct slug/URL navigation on Enter key (VSS-195)
+ * - Enter opens a mod page URL, or a mod ID that is in the results (VSS-195)
  *
  * Story 10.3: Browse Landing Page & Search
  * Story 10.4: Filter & Sort Controls
@@ -23,7 +23,7 @@
  * Story 17.7: A page beyond the results is replaced by the last page (VSS-nhb)
  */
 
-import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
+import { useState, useCallback, useEffect, useMemo } from 'react';
 import { useNavigate, useLocation, useNavigationType, useSearchParams } from 'react-router';
 import { Search, X, RefreshCw } from 'lucide-react';
 import { Input } from '@/components/ui/input';
@@ -39,7 +39,7 @@ import { ModBrowseGrid } from '@/components/ModBrowseGrid';
 import { FilterControls } from '@/components/FilterControls';
 import { SortControl } from '@/components/SortControl';
 import { Pagination } from '@/components/Pagination';
-import { detectModPageLink, detectSlugOrUrl } from '@/lib/mod-utils';
+import { detectModPageLink, detectSlugOrUrl, isValidSlug } from '@/lib/mod-utils';
 import { lookupMod } from '@/api/mods';
 import { ApiError } from '@/api/errors';
 import {
@@ -47,6 +47,7 @@ import {
   isReturnFromModDetail,
   parseBrowseSearch,
   buildBrowseSearch,
+  hasActiveFilters,
   saveLastBrowseSearch,
   type BrowseUrlState,
 } from '@/lib/browse-search';
@@ -123,15 +124,14 @@ export function BrowseTab() {
     [browseState, setSearchParams]
   );
 
-  // Story 16.1: Write the debounced search only when the debounced value itself changes,
-  // so browser back/forward is not overwritten by the previous text still in the debounce.
-  const lastDebouncedRef = useRef(debouncedSearch);
+  // Story 16.1: Write the debounced search only once it has caught up with the box, so
+  // neither a clear nor browser back/forward is overwritten by the previous text still in
+  // the debounce.
   useEffect(() => {
-    if (lastDebouncedRef.current === debouncedSearch) return;
-    lastDebouncedRef.current = debouncedSearch;
+    if (debouncedSearch !== searchInput) return;
     if (debouncedSearch.trim() === browseState.search) return;
     updateBrowseState({ search: debouncedSearch }, { replace: true });
-  }, [debouncedSearch, browseState.search, updateBrowseState]);
+  }, [debouncedSearch, searchInput, browseState.search, updateBrowseState]);
 
   // Story 16.1: Remember the browse URL so the Browse tab can return to it
   useEffect(() => {
@@ -139,7 +139,11 @@ export function BrowseTab() {
   }, [location.search]);
 
   const handlePageChange = useCallback(
-    (nextPage: number) => updateBrowseState({ page: nextPage }),
+    (nextPage: number) => {
+      updateBrowseState({ page: nextPage });
+      // The page controls are under the grid; the next page is read from its first card
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    },
     [updateBrowseState]
   );
 
@@ -156,6 +160,8 @@ export function BrowseTab() {
     gameVersion,
     isLoading,
     isFetching,
+    // The previous results, shown while the requested ones load
+    isPlaceholderData,
     isError,
     error,
     refetch,
@@ -179,10 +185,10 @@ export function BrowseTab() {
     currentSearch: location.search,
     isReturn: isReturnFromModDetail(location.state) || navigationType === 'POP',
     renderedSlugs,
-    isReady: !isLoading,
+    isReady: !isLoading && !isPlaceholderData,
   });
 
-  // Navigate to mod detail view (Story 10.6)
+  // Open a mod from the search box (Story 10.6); the cards are links
   // Story 11.4: Updated path to /game-server/mods/browse
   // Story 16.1: Remember the opened card and carry the browse URL so the way back returns to it
   const openModDetail = useCallback(
@@ -196,6 +202,11 @@ export function BrowseTab() {
   function handleClearSearch(): void {
     setSearchInput('');
     setLinkError(null);
+    updateBrowseState({ search: '' }, { replace: true });
+  }
+
+  function handleClearFilters(): void {
+    updateBrowseState({ filters: {} });
   }
 
   // VSS-4ry8: the mod database's page links name an asset ID; the API finds the mod
@@ -217,7 +228,15 @@ export function BrowseTab() {
     }
   }
 
-  // VSS-195: Handle Enter key for direct slug/URL navigation
+  /** The mod in the current results that has exactly this mod ID or page name. */
+  function findModInResults(slug: string) {
+    return mods.find((mod) =>
+      [mod.slug, ...mod.modIds, mod.urlalias].some((id) => id?.toLowerCase() === slug)
+    );
+  }
+
+  // VSS-195: Enter opens a mod page URL directly. A single word is a mod ID only when the
+  // results have that mod; any other word ("farming") is searched for.
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>): void {
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -232,13 +251,17 @@ export function BrowseTab() {
         void openModPageLink(pageLink);
         return;
       }
+      e.preventDefault();
       const slug = detectSlugOrUrl(searchInput);
       if (slug) {
-        e.preventDefault();
-        // Navigate directly to mod detail page
-        openModDetail(slug);
+        const target = isValidSlug(searchInput) ? findModInResults(slug)?.slug : slug;
+        if (target) {
+          openModDetail(target);
+          return;
+        }
       }
-      // If not a slug/URL, debounced search is already active - no action needed
+      // Search now instead of after the debounce
+      updateBrowseState({ search: searchInput }, { replace: true });
     }
   }
 
@@ -344,7 +367,10 @@ export function BrowseTab() {
       <ModBrowseGrid
         mods={mods}
         isLoading={isLoading}
-        onModClick={openModDetail}
+        isUpdating={isPlaceholderData}
+        onModClick={saveOpenedMod}
+        linkState={{ browseSearch: location.search }}
+        onClearFilters={hasActiveFilters(filters) ? handleClearFilters : undefined}
         installedMods={installedMods}
         gameVersion={gameVersion}
       />
@@ -368,9 +394,12 @@ export function BrowseTab() {
       {/* Results count */}
       {!isLoading && pagination && (
         <p className="text-sm text-muted-foreground" data-testid="browse-results-count">
-          {browseState.search ? (
+          {isPlaceholderData ? (
+            'Updating results…'
+          ) : browseState.search ? (
             <>
-              Found {mods.length} mod{mods.length !== 1 ? 's' : ''} matching &quot;
+              Found {pagination.totalItems} mod{pagination.totalItems !== 1 ? 's' : ''} matching
+              &quot;
               {browseState.search}&quot;
             </>
           ) : (

@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Pagination } from './Pagination';
 
@@ -28,22 +28,22 @@ describe('Pagination', () => {
       render(<Pagination currentPage={1} totalPages={5} onPageChange={() => {}} />);
 
       // Should show page numbers 1-5
-      expect(screen.getByRole('button', { name: '1' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: '2' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: '3' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: '4' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: '5' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Page 1' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Page 2' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Page 3' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Page 4' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Page 5' })).toBeInTheDocument();
     });
 
     it('highlights current page button', () => {
       render(<Pagination currentPage={3} totalPages={5} onPageChange={() => {}} />);
 
-      const currentPageButton = screen.getByRole('button', { name: '3' });
+      const currentPageButton = screen.getByRole('button', { name: 'Page 3' });
       // Current page should have different styling (data-variant="default" for primary)
       expect(currentPageButton).toHaveAttribute('data-variant', 'default');
 
       // Other pages should be ghost variant
-      const otherPageButton = screen.getByRole('button', { name: '2' });
+      const otherPageButton = screen.getByRole('button', { name: 'Page 2' });
       expect(otherPageButton).toHaveAttribute('data-variant', 'ghost');
     });
   });
@@ -109,7 +109,7 @@ describe('Pagination', () => {
 
       render(<Pagination currentPage={1} totalPages={5} onPageChange={onPageChange} />);
 
-      await user.click(screen.getByRole('button', { name: '3' }));
+      await user.click(screen.getByRole('button', { name: 'Page 3' }));
 
       expect(onPageChange).toHaveBeenCalledWith(3);
     });
@@ -120,7 +120,7 @@ describe('Pagination', () => {
 
       render(<Pagination currentPage={3} totalPages={5} onPageChange={onPageChange} />);
 
-      await user.click(screen.getByRole('button', { name: '3' }));
+      await user.click(screen.getByRole('button', { name: 'Page 3' }));
 
       expect(onPageChange).not.toHaveBeenCalled();
     });
@@ -138,22 +138,22 @@ describe('Pagination', () => {
       render(<Pagination currentPage={10} totalPages={20} onPageChange={() => {}} />);
 
       // First page should always be visible
-      expect(screen.getByRole('button', { name: '1' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Page 1' })).toBeInTheDocument();
 
       // Last page should always be visible
-      expect(screen.getByRole('button', { name: '20' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Page 20' })).toBeInTheDocument();
 
       // Current page should be visible
-      expect(screen.getByRole('button', { name: '10' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Page 10' })).toBeInTheDocument();
     });
 
     it('shows pages around current page', () => {
       render(<Pagination currentPage={10} totalPages={20} onPageChange={() => {}} />);
 
       // Should show pages around current (9, 10, 11)
-      expect(screen.getByRole('button', { name: '9' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: '10' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: '11' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Page 9' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Page 10' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Page 11' })).toBeInTheDocument();
     });
   });
 
@@ -173,7 +173,7 @@ describe('Pagination', () => {
       );
 
       // All numbered buttons should be disabled (page 4 is adjacent to current page 5)
-      const pageButton = screen.getByRole('button', { name: '4' });
+      const pageButton = screen.getByRole('button', { name: 'Page 4' });
       expect(pageButton).toBeDisabled();
     });
   });
@@ -186,5 +186,16 @@ describe('Pagination', () => {
 
       expect(screen.getByText(/541/)).toBeInTheDocument();
     });
+  });
+
+  it('is a navigation landmark whose controls wrap and are 44px tall below lg', () => {
+    render(<Pagination currentPage={10} totalPages={20} onPageChange={vi.fn()} />);
+
+    const nav = screen.getByRole('navigation', { name: 'Pagination' });
+    for (const button of within(nav).getAllByRole('button')) {
+      expect(button).toHaveClass('max-lg:min-h-11');
+      expect(button.parentElement).toHaveClass('flex-wrap');
+    }
+    expect(screen.getByRole('button', { name: 'Page 10' })).toHaveAttribute('aria-current', 'page');
   });
 });

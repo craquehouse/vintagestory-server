@@ -28,6 +28,8 @@ describe('ModUpdatesNotice', () => {
 
     const notice = screen.getByTestId('mod-updates-notice');
     expect(notice).toHaveTextContent('2 mod updates available');
+    // The Installed tab then shows only the mods with an update
+    expect(notice).toHaveAttribute('href', '/game-server/mods/installed?updates=1');
     await userEvent.click(notice);
     expect(screen.getByText('Installed tab')).toBeInTheDocument();
   });

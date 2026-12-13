@@ -32,10 +32,10 @@ describe('SortControl', () => {
     const sortButton = screen.getByRole('button');
     await user.click(sortButton);
 
-    expect(screen.getByRole('menuitem', { name: /newest/i })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: /most downloaded/i })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: /trending/i })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: /name.*a-z/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitemradio', { name: /newest/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitemradio', { name: /most downloaded/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitemradio', { name: /trending/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitemradio', { name: /name.*a-z/i })).toBeInTheDocument();
   });
 
   it('calls onChange when a sort option is selected', async () => {
@@ -46,7 +46,7 @@ describe('SortControl', () => {
     const sortButton = screen.getByRole('button');
     await user.click(sortButton);
 
-    const downloadsOption = screen.getByRole('menuitem', { name: /most downloaded/i });
+    const downloadsOption = screen.getByRole('menuitemradio', { name: /most downloaded/i });
     await user.click(downloadsOption);
 
     expect(mockOnChange).toHaveBeenCalledWith('downloads');
@@ -60,7 +60,7 @@ describe('SortControl', () => {
     // Select downloads
     const sortButton = screen.getByRole('button');
     await user.click(sortButton);
-    await user.click(screen.getByRole('menuitem', { name: /most downloaded/i }));
+    await user.click(screen.getByRole('menuitemradio', { name: /most downloaded/i }));
 
     expect(mockOnChange).toHaveBeenCalledWith('downloads');
 
@@ -109,7 +109,7 @@ describe('SortControl', () => {
     const sortButton = screen.getByRole('button');
     await user.click(sortButton);
 
-    const recentOption = screen.getByRole('menuitem', { name: /newest/i });
+    const recentOption = screen.getByRole('menuitemradio', { name: /newest/i });
     await user.click(recentOption);
 
     expect(mockOnChange).toHaveBeenCalledWith('recent');
@@ -123,7 +123,7 @@ describe('SortControl', () => {
     const sortButton = screen.getByRole('button');
     await user.click(sortButton);
 
-    const trendingOption = screen.getByRole('menuitem', { name: /trending/i });
+    const trendingOption = screen.getByRole('menuitemradio', { name: /trending/i });
     await user.click(trendingOption);
 
     expect(mockOnChange).toHaveBeenCalledWith('trending');
@@ -137,7 +137,7 @@ describe('SortControl', () => {
     const sortButton = screen.getByRole('button');
     await user.click(sortButton);
 
-    const nameOption = screen.getByRole('menuitem', { name: /name.*a-z/i });
+    const nameOption = screen.getByRole('menuitemradio', { name: /name.*a-z/i });
     await user.click(nameOption);
 
     expect(mockOnChange).toHaveBeenCalledWith('name');
@@ -147,5 +147,17 @@ describe('SortControl', () => {
     render(<SortControl value="name" onChange={mockOnChange} />);
 
     expect(screen.getByRole('button', { name: /name.*a-z/i })).toBeInTheDocument();
+  });
+
+  it('is named by its label and value, and marks the current option', async () => {
+    const user = userEvent.setup();
+    render(<SortControl value="trending" onChange={vi.fn()} />);
+
+    const trigger = screen.getByRole('button', { name: 'Sort by: Trending' });
+    expect(trigger).toHaveClass('max-lg:min-h-11');
+    await user.click(trigger);
+
+    expect(screen.getByRole('menuitemradio', { name: 'Trending' })).toBeChecked();
+    expect(screen.getByRole('menuitemradio', { name: 'Newest' })).not.toBeChecked();
   });
 });

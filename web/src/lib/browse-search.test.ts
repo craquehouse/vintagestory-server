@@ -11,11 +11,13 @@ import {
   DEFAULT_BROWSE_STATE,
   parseBrowseSearch,
   buildBrowseSearch,
+  hasActiveFilters,
   readBrowseSearchState,
   isReturnFromModDetail,
   getLastBrowseSearch,
   saveLastBrowseSearch,
 } from './browse-search';
+import type { ModFilters } from '@/api/types';
 
 describe('BROWSE_PATH', () => {
   it('is the mod browser route', () => {
@@ -212,4 +214,18 @@ describe('last browse search (sessionStorage)', () => {
     expect(() => saveLastBrowseSearch('?q=x')).not.toThrow();
     expect(getLastBrowseSearch()).toBeNull();
   });
+});
+
+describe('hasActiveFilters', () => {
+  it('is false without a filter', () => {
+    expect(hasActiveFilters({})).toBe(false);
+    expect(hasActiveFilters({ tags: [] })).toBe(false);
+  });
+
+  it.each([{ side: 'both' }, { tags: ['qol'] }, { modType: 'other' }, { gameVersion: '1.21.3' }])(
+    'is true for %o',
+    (filters) => {
+      expect(hasActiveFilters(filters as ModFilters)).toBe(true);
+    }
+  );
 });

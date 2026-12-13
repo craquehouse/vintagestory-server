@@ -7,17 +7,23 @@
  * Story 10.5: Enhanced with thumbnail.
  * Story 10.8: Added install button with confirmation dialog.
  * Story 17.2: Install sends the lookup's `installModId` and `latestVersion` (what a
- * plain install picks); when the details could not be loaded it sends the card's
- * slug and no version, and the API picks (never the string 'latest').
+ * plain install picks). When the details could not be loaded, or no release has a file,
+ * a toast says so and nothing is offered to install.
  * Story 17.4: the card shows Installed when any of the entry's mod IDs is installed,
  * matched without case, with the same helper as the detail page.
  * Story 18.3: the card says whether the entry has a release tagged for the installed
  * game version (Epic 18 ADR-3); not a compatibility verdict.
+ *
+ * The name is a link to the detail page whose hit area covers the card, so middle-click,
+ * Cmd/Ctrl+click and the keyboard work as on any link. Controls that do something else
+ * are raised above it (`relative z-10`).
  */
 
 import { useState, useEffect } from 'react';
+import { Link } from 'react-router';
+import { toast } from 'sonner';
 import { Download, Users, TrendingUp, ExternalLink, Package, Check, Loader2 } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { InstallConfirmDialog } from '@/components/InstallConfirmDialog';
@@ -26,13 +32,16 @@ import { formatNumber } from '@/lib/utils';
 import { SideBadge } from '@/components/SideBadge';
 import { findInstalledModByIds } from '@/lib/mod-ids';
 import { OPENS_IN_NEW_TAB } from '@/lib/new-tab';
+import { BROWSE_PATH } from '@/lib/browse-search';
 import type { ModBrowseItem } from '@/api/types';
 
 interface ModCardProps {
   /** Mod data to display */
   mod: ModBrowseItem;
-  /** Click handler for card navigation (optional) */
-  onClick?: () => void;
+  /** Called when the card's link opens the mod in this tab (not in a new tab or window) */
+  onOpen?: (slug: string) => void;
+  /** Navigation state of the card's link */
+  linkState?: unknown;
   /** Installed mods, their `slug` is the mod ID; omit to hide the install footer */
   installedMods?: readonly { slug: string }[];
   /** The game version the cards' flags refer to; from the browse response (Story 18.3) */
@@ -87,37 +96,51 @@ function GameVersionIndicator({
  * @example
  * <ModCard mod={modBrowseItem} />
  */
-export function ModCard({ mod, onClick, installedMods, gameVersion }: ModCardProps) {
+export function ModCard({ mod, onOpen, linkState, installedMods, gameVersion }: ModCardProps) {
   const [isInstallDialogOpen, setIsInstallDialogOpen] = useState(false);
   const [shouldFetchDetails, setShouldFetchDetails] = useState(false);
 
   // Check if this mod is already installed, under any of its mod IDs (Story 17.4)
   const isInstalled = findInstalledModByIds(installedMods, [mod.slug, ...mod.modIds]) !== undefined;
 
-  // Only apply clickable styles when onClick handler is provided
-  const clickableStyles = onClick ? 'cursor-pointer hover:shadow-lg transition-shadow' : '';
-
   // Lazy-load mod details when Install button is clicked
   const {
     data: modDetails,
     isLoading: isLoadingDetails,
-    isError,
+    error: detailsError,
   } = useModDetail(shouldFetchDetails ? mod.slug : '');
 
   // Handle install button click - fetch details first, then open dialog
-  const handleInstallClick = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    setShouldFetchDetails(true);
-  };
+  const handleInstallClick = () => setShouldFetchDetails(true);
 
-  // Open dialog once details are loaded or fetch fails
+  // Open the dialog once the details are loaded; without a release to install, say why
+  const detailsLoaded = modDetails !== undefined;
+  const hasInstallableRelease = Boolean(modDetails?.data?.latestVersion);
   useEffect(() => {
-    if (shouldFetchDetails && !isLoadingDetails && (modDetails || isError)) {
+    if (!shouldFetchDetails || isLoadingDetails) return;
+    if (hasInstallableRelease) {
       setIsInstallDialogOpen(true);
       // Note: Don't reset shouldFetchDetails here - it keeps the query enabled
       // so modDetails stays available. Reset when dialog closes instead.
+    } else if (detailsLoaded) {
+      toast.error(`${mod.name} cannot be installed`, {
+        description: 'The mod database has no downloadable release of this mod.',
+      });
+      setShouldFetchDetails(false);
+    } else if (detailsError) {
+      toast.error(`Could not load the details of ${mod.name}`, {
+        description: detailsError.message,
+      });
+      setShouldFetchDetails(false);
     }
-  }, [shouldFetchDetails, modDetails, isLoadingDetails, isError]);
+  }, [
+    shouldFetchDetails,
+    isLoadingDetails,
+    hasInstallableRelease,
+    detailsLoaded,
+    detailsError,
+    mod.name,
+  ]);
 
   // Reset fetch state when dialog closes (keeps query enabled while dialog is open)
   const handleDialogOpenChange = (open: boolean) => {
@@ -127,12 +150,16 @@ export function ModCard({ mod, onClick, installedMods, gameVersion }: ModCardPro
     }
   };
 
+  const handleLinkClick = (e: React.MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    onOpen?.(mod.slug);
+  };
+
   return (
     <>
       <Card
-        className={`h-full ${clickableStyles}`}
+        className="relative h-full transition-shadow hover:shadow-lg"
         data-testid={`mod-card-${mod.slug}`}
-        onClick={onClick}
       >
         {/* Thumbnail */}
         <div
@@ -157,32 +184,26 @@ export function ModCard({ mod, onClick, installedMods, gameVersion }: ModCardPro
           )}
         </div>
 
-        <CardHeader className="pb-2">
+        {/* Not CardHeader: it is a size container, which some browsers make the containing
+            block of the name link's hit area, so the link would not cover the card */}
+        <div className="flex flex-col gap-2 px-6 pb-2">
           <div className="flex items-start justify-between gap-2">
             <CardTitle className="text-base">
               <span className="inline-flex items-center gap-1">
-                <span
-                  className={`hover:underline${onClick ? ' cursor-pointer' : ''}`}
+                <Link
+                  to={`${BROWSE_PATH}/${mod.slug}`}
+                  state={linkState}
+                  onClick={handleLinkClick}
+                  className="outline-none after:absolute after:inset-0 after:rounded-xl hover:underline focus-visible:after:ring-2 focus-visible:after:ring-ring"
                   data-testid={`mod-card-name-${mod.slug}`}
-                  {...(onClick && {
-                    role: 'button',
-                    tabIndex: 0,
-                    onKeyDown: (e: React.KeyboardEvent) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        onClick();
-                      }
-                    },
-                  })}
                 >
                   {mod.name}
-                </span>
+                </Link>
                 <a
                   href={`https://mods.vintagestory.at/show/mod/${mod.assetId}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-muted-foreground hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring rounded"
-                  onClick={(e) => e.stopPropagation()}
+                  className="relative z-10 text-muted-foreground hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring rounded"
                   data-testid={`mod-card-link-${mod.slug}`}
                   title="Open on ModDB"
                   aria-label={`Open ${mod.name} on ModDB ${OPENS_IN_NEW_TAB}`}
@@ -195,7 +216,7 @@ export function ModCard({ mod, onClick, installedMods, gameVersion }: ModCardPro
           <p className="text-sm text-muted-foreground" data-testid={`mod-card-author-${mod.slug}`}>
             by {mod.author}
           </p>
-        </CardHeader>
+        </div>
         <CardContent className="pt-0 flex-1 flex flex-col">
           {mod.summary && (
             <p
@@ -205,7 +226,8 @@ export function ModCard({ mod, onClick, installedMods, gameVersion }: ModCardPro
               {mod.summary}
             </p>
           )}
-          <div className="flex items-center gap-4 text-sm text-muted-foreground">
+          {/* Raised so the pointer reaches the tooltips that name the icons */}
+          <div className="relative z-10 flex w-fit items-center gap-4 text-sm text-muted-foreground">
             <span
               className="inline-flex items-center gap-1"
               title="Downloads"
@@ -242,7 +264,8 @@ export function ModCard({ mod, onClick, installedMods, gameVersion }: ModCardPro
 
           {/* Install button or Installed indicator (Story 10.8) */}
           {installedMods !== undefined && (
-            <div className="mt-auto pt-3 border-t">
+            // Raised as a whole, so a click on the disabled button does not open the mod
+            <div className="relative z-10 mt-auto border-t pt-3">
               {isInstalled ? (
                 <div
                   className="flex items-center gap-1.5 text-sm text-success"

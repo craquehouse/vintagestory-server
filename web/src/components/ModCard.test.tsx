@@ -1,12 +1,22 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render as renderUi, screen, type RenderOptions } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { MemoryRouter, useLocation } from 'react-router';
 import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ModCard } from './ModCard';
 import { formatNumber } from '@/lib/utils';
 import * as useMods from '@/hooks/use-mods';
 import * as useModDetail from '@/hooks/use-mod-detail';
 import type { ModBrowseItem } from '@/api/types';
+
+// The links need a router
+function render(ui: ReactElement, options?: RenderOptions) {
+  return renderUi(<MemoryRouter>{ui}</MemoryRouter>, options);
+}
+
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 // Mock useInstallMod hook - return default mock for all tests
 vi.mock('@/hooks/use-mods', async () => {
@@ -239,26 +249,15 @@ describe('formatNumber', () => {
 
 describe('ModCard', () => {
   describe('rendering', () => {
-    it('renders the mod name', () => {
+    it('renders the mod name as a link to its detail page', () => {
       render(<ModCard mod={mockMod} />);
 
-      const nameSpan = screen.getByTestId('mod-card-name-carrycapacity');
-      expect(nameSpan).toBeInTheDocument();
-      expect(nameSpan).toHaveTextContent('Carry Capacity');
-      // Without onClick, should NOT have cursor-pointer or button role
-      expect(nameSpan.className).not.toContain('cursor-pointer');
-      expect(nameSpan).not.toHaveAttribute('role');
-    });
-
-    it('renders the mod name as interactive when onClick provided', () => {
-      const handleClick = vi.fn();
-      render(<ModCard mod={mockMod} onClick={handleClick} />);
-
-      const nameSpan = screen.getByTestId('mod-card-name-carrycapacity');
-      expect(nameSpan).toBeInTheDocument();
-      expect(nameSpan.className).toContain('cursor-pointer');
-      expect(nameSpan).toHaveAttribute('role', 'button');
-      expect(nameSpan).toHaveAttribute('tabIndex', '0');
+      const name = screen.getByTestId('mod-card-name-carrycapacity');
+      expect(name).toBe(screen.getByRole('link', { name: 'Carry Capacity' }));
+      expect(name).toHaveAttribute('href', '/game-server/mods/browse/carrycapacity');
+      // Its hit area covers the card
+      expect(name).toHaveClass('after:absolute', 'after:inset-0');
+      expect(screen.getByTestId('mod-card-carrycapacity')).toHaveClass('relative');
     });
 
     it('renders external link icon separately from mod name', () => {
@@ -439,107 +438,79 @@ describe('ModCard', () => {
     });
   });
 
-  describe('click navigation (AC 3)', () => {
-    it('calls onClick handler when card is clicked', async () => {
+  describe('navigation (AC 3)', () => {
+    function LocationText() {
+      const location = useLocation();
+      return (
+        <output data-testid="location">
+          {location.pathname} {JSON.stringify(location.state)}
+        </output>
+      );
+    }
+
+    it('opens the detail page with the link state and reports it', async () => {
       const user = userEvent.setup();
-      const handleClick = vi.fn();
+      const onOpen = vi.fn();
+      render(
+        <>
+          <ModCard mod={mockMod} onOpen={onOpen} linkState={{ browseSearch: '?q=carry' }} />
+          <LocationText />
+        </>
+      );
 
-      render(<ModCard mod={mockMod} onClick={handleClick} />);
+      await user.click(screen.getByRole('link', { name: 'Carry Capacity' }));
 
-      const card = screen.getByTestId('mod-card-carrycapacity');
-      await user.click(card);
-
-      expect(handleClick).toHaveBeenCalledTimes(1);
+      expect(onOpen).toHaveBeenCalledExactlyOnceWith('carrycapacity');
+      expect(screen.getByTestId('location')).toHaveTextContent(
+        '/game-server/mods/browse/carrycapacity {"browseSearch":"?q=carry"}'
+      );
     });
 
-    it('calls onClick handler when mod name is clicked (navigates to detail)', async () => {
+    it('opens with Enter on the focused link', async () => {
       const user = userEvent.setup();
-      const handleClick = vi.fn();
+      render(
+        <>
+          <ModCard mod={mockMod} />
+          <LocationText />
+        </>
+      );
 
-      render(<ModCard mod={mockMod} onClick={handleClick} />);
-
-      const nameSpan = screen.getByTestId('mod-card-name-carrycapacity');
-      await user.click(nameSpan);
-
-      // Clicking mod name should bubble up and trigger card onClick
-      expect(handleClick).toHaveBeenCalledTimes(1);
-    });
-
-    it('calls onClick when Enter key is pressed on mod name', async () => {
-      const user = userEvent.setup();
-      const handleClick = vi.fn();
-
-      render(<ModCard mod={mockMod} onClick={handleClick} />);
-
-      const nameSpan = screen.getByTestId('mod-card-name-carrycapacity');
-      nameSpan.focus();
+      await user.tab();
+      expect(screen.getByRole('link', { name: 'Carry Capacity' })).toHaveFocus();
       await user.keyboard('{Enter}');
 
-      expect(handleClick).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('location')).toHaveTextContent(
+        '/game-server/mods/browse/carrycapacity'
+      );
     });
 
-    it('calls onClick when Space key is pressed on mod name', async () => {
-      const user = userEvent.setup();
-      const handleClick = vi.fn();
+    it.each(['metaKey', 'ctrlKey', 'shiftKey'])(
+      'leaves a click with %s to the browser, which opens a new tab or window',
+      (modifier) => {
+        const onOpen = vi.fn();
+        render(
+          <>
+            <ModCard mod={mockMod} onOpen={onOpen} />
+            <LocationText />
+          </>
+        );
 
-      render(<ModCard mod={mockMod} onClick={handleClick} />);
+        const link = screen.getByRole('link', { name: 'Carry Capacity' });
+        fireEvent.click(link, { [modifier]: true });
 
-      const nameSpan = screen.getByTestId('mod-card-name-carrycapacity');
-      nameSpan.focus();
-      await user.keyboard(' ');
+        expect(onOpen).not.toHaveBeenCalled();
+        expect(screen.getByTestId('location')).not.toHaveTextContent('carrycapacity');
+      }
+    );
 
-      expect(handleClick).toHaveBeenCalledTimes(1);
-    });
+    it('keeps the other controls above the link', () => {
+      render(<ModCard mod={mockMod} installedMods={[]} />, { wrapper: createWrapper() });
 
-    it('does nothing when mod name clicked and onClick is undefined', async () => {
-      const user = userEvent.setup();
-
-      // Render without onClick handler
-      render(<ModCard mod={mockMod} />);
-
-      const nameSpan = screen.getByTestId('mod-card-name-carrycapacity');
-
-      // Should not throw when clicked
-      await user.click(nameSpan);
-
-      // Name span should not have button role when onClick is undefined
-      expect(nameSpan).not.toHaveAttribute('role');
-    });
-
-    it('has cursor-pointer styling when onClick is provided', () => {
-      const handleClick = vi.fn();
-      render(<ModCard mod={mockMod} onClick={handleClick} />);
-
-      const card = screen.getByTestId('mod-card-carrycapacity');
-      expect(card.className).toContain('cursor-pointer');
-    });
-
-    it('has hover shadow transition when onClick is provided', () => {
-      const handleClick = vi.fn();
-      render(<ModCard mod={mockMod} onClick={handleClick} />);
-
-      const card = screen.getByTestId('mod-card-carrycapacity');
-      expect(card.className).toContain('transition-shadow');
-    });
-
-    it('does NOT call onClick when external link is clicked (event bubbling)', async () => {
-      const user = userEvent.setup();
-      const handleClick = vi.fn();
-
-      render(<ModCard mod={mockMod} onClick={handleClick} />);
-
-      const externalLink = screen.getByTestId('mod-card-link-carrycapacity');
-      await user.click(externalLink);
-
-      // External link click should NOT trigger card onClick
-      expect(handleClick).not.toHaveBeenCalled();
-    });
-
-    it('does not have cursor-pointer when onClick is not provided', () => {
-      render(<ModCard mod={mockMod} />);
-
-      const card = screen.getByTestId('mod-card-carrycapacity');
-      expect(card.className).not.toContain('cursor-pointer');
+      expect(screen.getByTestId('mod-card-link-carrycapacity')).toHaveClass('relative', 'z-10');
+      expect(screen.getByTestId('mod-card-install-carrycapacity').parentElement).toHaveClass(
+        'relative',
+        'z-10'
+      );
     });
   });
 
@@ -692,9 +663,9 @@ describe('ModCard', () => {
       expect(screen.getByTestId('install-dialog-mod-name')).toHaveTextContent('Carry Capacity');
     });
 
-    it('does not trigger card onClick when Install button is clicked', async () => {
+    it('does not open the mod when the Install button is clicked', async () => {
       const user = userEvent.setup();
-      const handleClick = vi.fn();
+      const handleOpen = vi.fn();
       const installedMods: { slug: string }[] = [];
 
       // Mock useModDetail to return mod data
@@ -733,14 +704,13 @@ describe('ModCard', () => {
         })
       );
 
-      render(<ModCard mod={mockMod} onClick={handleClick} installedMods={installedMods} />, {
+      render(<ModCard mod={mockMod} onOpen={handleOpen} installedMods={installedMods} />, {
         wrapper: createWrapper(),
       });
 
       await user.click(screen.getByTestId('mod-card-install-carrycapacity'));
 
-      // Card onClick should NOT be called
-      expect(handleClick).not.toHaveBeenCalled();
+      expect(handleOpen).not.toHaveBeenCalled();
     });
 
     it('shows loading state when Install button is clicked', async () => {
@@ -808,23 +778,22 @@ describe('ModCard', () => {
       expect(screen.queryByTestId('install-dialog-warning')).not.toBeInTheDocument();
     });
 
-    it('falls back to not_verified when fetch fails', async () => {
+    it('reports failed details instead of offering an install', async () => {
       const user = userEvent.setup();
-      const installedMods: { slug: string }[] = [];
-
-      // Mock useModDetail to return error state
       vi.mocked(useModDetail.useModDetail).mockReturnValue(
         errorModDetail(new Error('Network error'))
       );
 
-      render(<ModCard mod={mockMod} installedMods={installedMods} />, { wrapper: createWrapper() });
+      render(<ModCard mod={mockMod} installedMods={[]} />, { wrapper: createWrapper() });
 
       await user.click(screen.getByTestId('mod-card-install-carrycapacity'));
 
-      // Dialog should open with not_verified fallback
-      expect(screen.getByTestId('install-confirm-dialog')).toBeInTheDocument();
-      // Should show warning for not_verified
-      expect(screen.getByTestId('install-dialog-warning')).toBeInTheDocument();
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+        'Could not load the details of Carry Capacity',
+        { description: 'Network error' }
+      );
+      expect(screen.queryByTestId('install-confirm-dialog')).not.toBeInTheDocument();
+      expect(screen.getByTestId('mod-card-install-carrycapacity')).toBeEnabled();
     });
 
     it('shows the version a plain install picks, from the fetched details', async () => {
@@ -940,7 +909,7 @@ describe('ModCard', () => {
               name: 'Carry Capacity',
               author: 'copygirl',
               description: null,
-              latestVersion: null,
+              latestVersion: '1.4.0',
               installModId: '',
               downloads: 1,
               follows: 0,
@@ -972,30 +941,58 @@ describe('ModCard', () => {
         await user.click(screen.getByTestId('install-dialog-confirm'));
 
         expect(mockMutate).toHaveBeenCalledWith(
-          { slug: 'carrycapacity', version: undefined },
+          { slug: 'carrycapacity', version: '1.4.0' },
           expect.anything()
         );
       });
 
-      it('sends the card slug and no version when the details fail', async () => {
+      it('offers no install when no release has a file', async () => {
         const user = userEvent.setup();
         vi.mocked(useModDetail.useModDetail).mockReturnValue(
-          errorModDetail(new Error('Network error'))
+          successModDetail({
+            status: 'ok',
+            data: {
+              slug: 'carrycapacity',
+              urlalias: null,
+              assetId: 12345,
+              name: 'Carry Capacity',
+              author: 'copygirl',
+              description: null,
+              latestVersion: null,
+              installModId: '',
+              downloads: 1,
+              follows: 0,
+              side: 'Both',
+              compatibility: {
+                status: 'not_verified',
+                gameVersion: '1.21.6',
+                modVersion: 'unknown',
+                message: '',
+                latestSupportedGameVersion: null,
+              },
+              logoUrl: null,
+              releases: [],
+              tags: [],
+              homepageUrl: null,
+              sourceUrl: null,
+              created: null,
+              lastReleased: null,
+              screenshots: [],
+              trailerUrl: null,
+            },
+          })
         );
 
         render(<ModCard mod={mockMod} installedMods={[]} />, {
           wrapper: createWrapper(),
         });
         await user.click(screen.getByTestId('mod-card-install-carrycapacity'));
-        expect(screen.getByTestId('install-dialog-mod-version')).toHaveTextContent(
-          'Version: Latest'
-        );
-        await user.click(screen.getByTestId('install-dialog-confirm'));
 
-        expect(mockMutate).toHaveBeenCalledWith(
-          { slug: 'carrycapacity', version: undefined },
-          expect.anything()
-        );
+        expect(toast.error).toHaveBeenCalledExactlyOnceWith('Carry Capacity cannot be installed', {
+          description: 'The mod database has no downloadable release of this mod.',
+        });
+        expect(screen.queryByTestId('install-confirm-dialog')).not.toBeInTheDocument();
+        expect(mockMutate).not.toHaveBeenCalled();
       });
     });
   });
