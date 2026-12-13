@@ -79,6 +79,36 @@ function parseErrorText(parseError: ConfigParseError): string {
   return `This file could not be parsed: ${parseError.message}${position}`;
 }
 
+/** The word-wrap button of a file's header, in the viewer and the editor. */
+export function WordWrapToggle({
+  wordWrap,
+  onWordWrapChange,
+  'data-testid': testId,
+}: {
+  wordWrap: boolean;
+  onWordWrapChange: (enabled: boolean) => void;
+  'data-testid': string;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      onClick={() => onWordWrapChange(!wordWrap)}
+      className={cn(
+        'h-7 w-7 p-0 max-lg:h-11 max-lg:w-11',
+        wordWrap && 'bg-accent text-accent-foreground'
+      )}
+      title={wordWrap ? 'Disable word wrap' : 'Enable word wrap'}
+      aria-label="Word wrap"
+      aria-pressed={wordWrap}
+      data-testid={testId}
+    >
+      <WrapText className="h-4 w-4" aria-hidden="true" />
+    </Button>
+  );
+}
+
 /**
  * Component for displaying JSON configuration file contents.
  *
@@ -209,16 +239,11 @@ export function FileViewer({
         <div className="flex shrink-0 items-center gap-2">
           {actions}
           {onWordWrapChange && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => onWordWrapChange(!wordWrap)}
-              className={cn('h-7 w-7 p-0', wordWrap && 'bg-accent text-accent-foreground')}
-              title={wordWrap ? 'Disable word wrap' : 'Enable word wrap'}
+            <WordWrapToggle
+              wordWrap={wordWrap}
+              onWordWrapChange={onWordWrapChange}
               data-testid="file-viewer-wrap-toggle"
-            >
-              <WrapText className="h-4 w-4" />
-            </Button>
+            />
           )}
         </div>
       </div>

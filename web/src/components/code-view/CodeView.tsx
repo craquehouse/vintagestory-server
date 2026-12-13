@@ -30,6 +30,8 @@ export interface CodeViewProps {
   wordWrap?: boolean;
   /** Called with the whole text after each change. */
   onChange?: (text: string) => void;
+  /** Called on Cmd/Ctrl+S; without it the shortcut is the browser's. Set it from the first render. */
+  onSave?: () => void;
   /** Accessible name of the text area. */
   ariaLabel: string;
   className?: string;
@@ -60,18 +62,23 @@ function editableExtensions(readOnly: boolean) {
 }
 
 const CodeView = forwardRef<CodeViewHandle, CodeViewProps>(function CodeView(
-  { value, readOnly = false, wordWrap = false, onChange, ariaLabel, className, ...rest },
+  { value, readOnly = false, wordWrap = false, onChange, onSave, ariaLabel, className, ...rest },
   ref
 ) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
+  const onSaveRef = useRef(onSave);
   const editable = useRef(new Compartment());
   const wrapping = useRef(new Compartment());
 
   useEffect(() => {
     onChangeRef.current = onChange;
   }, [onChange]);
+
+  useEffect(() => {
+    onSaveRef.current = onSave;
+  }, [onSave]);
 
   // One view per mount; later prop changes are dispatched into it
   useEffect(() => {
@@ -85,6 +92,18 @@ const CodeView = forwardRef<CodeViewHandle, CodeViewProps>(function CodeView(
           highlightActiveLineGutter(),
           history(),
           drawSelection(),
+          onSave
+            ? keymap.of([
+                {
+                  key: 'Mod-s',
+                  preventDefault: true,
+                  run: () => {
+                    onSaveRef.current?.();
+                    return true;
+                  },
+                },
+              ])
+            : [],
           keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
           highlightSelectionMatches(),
           json5Language,

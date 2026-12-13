@@ -5,14 +5,15 @@
  * once on opening and 500 ms after typing stops, and the status line shows "Valid" or the
  * error with a button that moves the cursor to it. Save sends the text with the version
  * of the file it was edited from; a refusal keeps the text and explains it. Only while
- * the game server is stopped (the API refuses otherwise).
+ * the game server is stopped (the API refuses otherwise). Cmd/Ctrl+S saves too.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
 import { AlertCircle, CheckCircle2, Loader2, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { WordWrapToggle } from '@/components/FileViewer';
 import { LazyCodeView, type CodeViewHandle } from '@/components/code-view/LazyCodeView';
 import { ApiError } from '@/api/errors';
 import { parseErrorFromApiError } from '@/api/config';
@@ -43,6 +44,36 @@ export function ServerNotStoppedNote({ id }: { id?: string }) {
       <Link to="/" className="underline underline-offset-2 hover:text-foreground">
         Go to the server controls
       </Link>
+    </p>
+  );
+}
+
+/**
+ * Says that the file changed on disk since an edit of it was left unsaved. The edit is kept
+ * until it is loaded or discarded; `children` says what to do with it here.
+ */
+export function StaleDraftNotice({
+  onDiscard,
+  children,
+}: {
+  onDiscard: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <p
+      role="status"
+      className="border-b bg-warning/10 px-4 py-1.5 text-sm"
+      data-testid="stale-draft-notice"
+    >
+      This file changed on disk since you left unsaved changes to it. {children}{' '}
+      <button
+        type="button"
+        className={INLINE_BUTTON}
+        onClick={onDiscard}
+        data-testid="stale-draft-discard"
+      >
+        Discard them
+      </button>
     </p>
   );
 }
@@ -84,7 +115,11 @@ export interface ConfigFileEditorProps {
   version: string;
   /** Text to start from instead of the file's (a kept draft). */
   draft?: string;
+  /** An unsaved edit of an earlier version of the file, offered but not loaded. */
+  staleDraft?: string;
   serverStopped: boolean;
+  wordWrap: boolean;
+  onWordWrapChange: (enabled: boolean) => void;
   /** Edit mode ends: after a save (true), or a cancel or reload (false). */
   onDone: (saved: boolean) => void;
   onDirtyChange: (dirty: boolean) => void;
@@ -100,7 +135,10 @@ export function ConfigFileEditor({
   initialText,
   version,
   draft,
+  staleDraft,
   serverStopped,
+  wordWrap,
+  onWordWrapChange,
   onDone,
   onDirtyChange,
   onRequestCancel,
@@ -110,6 +148,10 @@ export function ConfigFileEditor({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedParseError, setSavedParseError] = useState<ConfigParseError | null>(null);
   const [conflict, setConflict] = useState(false);
+  // Kept here too: the first change replaces the kept draft with this edit
+  const [earlierText, setEarlierText] = useState(staleDraft);
+  // Cmd/Ctrl+S while the text is still being checked: save once the check passes
+  const [saveQueued, setSaveQueued] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
   const editor = useRef<CodeViewHandle>(null);
   const save = useSaveConfigFile();
@@ -125,10 +167,11 @@ export function ConfigFileEditor({
     onDirtyChange(dirty);
   }, [dirty, onDirtyChange]);
 
-  // Keep the edit in memory while it differs from the file (config-drafts.ts)
+  // Keep the edit in memory while it differs from the file (config-drafts.ts); a draft of
+  // an earlier version stays until it is loaded, discarded or replaced by a new edit
   useEffect(() => {
     if (dirty) setDraft(displayPath, { version, text });
-    else clearDraft(displayPath);
+    else clearDraft(displayPath, version);
   }, [dirty, displayPath, version, text]);
 
   // The browser's leave-page prompt while there are unsaved changes (ADR-5 decision 6)
@@ -146,6 +189,7 @@ export function ConfigFileEditor({
     setText(next);
     setSavedParseError(null);
     setSaveError(null);
+    setSaveQueued(false);
   };
 
   const parseError = savedParseError ?? (check && !check.valid ? check.parseError : null);
@@ -171,12 +215,23 @@ export function ConfigFileEditor({
     }
   };
 
+  const handleSaveShortcut = () => {
+    if (canSave) void handleSave();
+    else if (serverStopped && dirty && isPending && !save.isPending && !conflict) {
+      setSaveQueued(true);
+    }
+  };
+
+  useEffect(() => {
+    if (!saveQueued || isPending) return;
+    setSaveQueued(false);
+    if (canSave) void handleSave();
+    // handleSave is new on every render; only the end of the check matters here
+  }, [saveQueued, isPending, canSave]);
+
   const handleCancel = () => {
     if (dirty) onRequestCancel();
-    else {
-      clearDraft(displayPath);
-      onDone(false);
-    }
+    else onDone(false);
   };
 
   const errorPosition = parseError ? position(parseError) : null;
@@ -188,6 +243,11 @@ export function ConfigFileEditor({
           {displayPath}
         </span>
         <div className="flex shrink-0 items-center gap-2">
+          <WordWrapToggle
+            wordWrap={wordWrap}
+            onWordWrapChange={onWordWrapChange}
+            data-testid="config-editor-wrap-toggle"
+          />
           <Button
             type="button"
             variant="outline"
@@ -203,6 +263,7 @@ export function ConfigFileEditor({
             size="sm"
             className="min-h-11 md:min-h-8"
             disabled={!canSave}
+            aria-keyshortcuts="Meta+S Control+S"
             onClick={handleSave}
             data-testid="config-editor-save"
           >
@@ -212,11 +273,37 @@ export function ConfigFileEditor({
         </div>
       </div>
 
+      {earlierText !== undefined && (
+        <StaleDraftNotice
+          onDiscard={() => {
+            // Once the text was changed the kept draft is this edit, not the earlier one
+            if (!dirty) clearDraft(displayPath);
+            setEarlierText(undefined);
+          }}
+        >
+          You are editing the file as it is now.{' '}
+          <button
+            type="button"
+            className={INLINE_BUTTON}
+            onClick={() => {
+              clearDraft(displayPath);
+              handleChange(earlierText);
+              setEarlierText(undefined);
+            }}
+            data-testid="stale-draft-load"
+          >
+            Load my earlier changes
+          </button>
+        </StaleDraftNotice>
+      )}
+
       <div className="min-h-0 flex-1">
         <LazyCodeView
           ref={editor}
           value={text}
+          wordWrap={wordWrap}
           onChange={handleChange}
+          onSave={handleSaveShortcut}
           ariaLabel={`Edit ${displayPath}`}
           data-testid="config-editor-text"
         />
@@ -225,7 +312,9 @@ export function ConfigFileEditor({
       <div className="space-y-1 border-t px-4 py-2 text-sm">
         <div role="status" aria-live="polite" data-testid="config-editor-status">
           {isPending ? (
-            <span className="text-muted-foreground">Checking...</span>
+            <span className="text-muted-foreground">
+              {saveQueued ? 'Checking, then saving...' : 'Checking...'}
+            </span>
           ) : checkError && !savedParseError ? (
             <span className="flex flex-wrap items-center gap-1 text-destructive">
               <AlertCircle className="h-4 w-4" aria-hidden="true" />

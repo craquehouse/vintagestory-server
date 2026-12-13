@@ -2,8 +2,8 @@
  * PathBreadcrumb: the current directory path as clickable segments.
  *
  * The root and every ancestor directory are buttons that navigate to that directory;
- * the current directory is plain text marked `aria-current="page"`. Navigation is
- * component state (no URL), so segments are buttons rather than links. Styling
+ * the current directory is plain text marked `aria-current="page"`. Segments are
+ * buttons rather than links, because leaving a file with unsaved changes asks first. Styling
  * matches the mod detail breadcrumb (`ModDetailPage`).
  *
  * Story 16.7: File Browser Breadcrumbs (FR174)

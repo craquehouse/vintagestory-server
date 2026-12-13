@@ -52,9 +52,9 @@ test('a directory created while the file manager is open is listed after a reloa
   // An argument array, no shell; without -p, so the parent must be the seeded one
   execFileSync('docker', ['exec', THROWAWAY_CONTAINER, 'mkdir', `${SERVERDATA}/${PARENT}/${name}`]);
 
-  // The panel keeps its directory in component state, so open it again after the reload
+  // The open directory is in the URL, so the reload comes back to it
   await page.reload();
-  await openParent(page);
+  await expect(current(page)).toHaveText(PARENT);
   await page.getByTestId(`file-item-${name}`).click();
 
   await expect(current(page)).toHaveText(name);
