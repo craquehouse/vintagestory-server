@@ -111,6 +111,84 @@ export function useInstallMod() {
   });
 }
 
+/** Shared by the enable and disable mutations, to know whether another one is running. */
+const TOGGLE_MUTATION_KEY = ['mods', 'toggle'] as const;
+
+/** One installed mod's enabled state changed in the cached list. */
+function withEnabled(
+  list: ApiResponse<ModsListData>,
+  slug: string,
+  enabled: boolean,
+  pendingRestart: boolean
+): ApiResponse<ModsListData> {
+  return {
+    ...list,
+    data: {
+      ...list.data,
+      pendingRestart,
+      mods: list.data.mods.map((mod) => (mod.slug === slug ? { ...mod, enabled } : mod)),
+    },
+  };
+}
+
+/**
+ * Enable or disable a mod, with an optimistic update of its row.
+ *
+ * Several mods can be toggled at once: a failure puts back only its own row, and the list
+ * is refetched when the last running toggle settles, so an answer from before the others
+ * finished does not undo their rows.
+ */
+function useSetModEnabled(enabled: boolean) {
+  const queryClient = useQueryClient();
+  // The toggle that is settling still counts as running
+  const isLastToggle = () => queryClient.isMutating({ mutationKey: TOGGLE_MUTATION_KEY }) === 1;
+
+  return useMutation({
+    mutationKey: TOGGLE_MUTATION_KEY,
+    mutationFn: (slug: string) => (enabled ? enableMod(slug) : disableMod(slug)),
+    onMutate: async (slug) => {
+      // Cancel any outgoing refetches
+      await queryClient.cancelQueries({ queryKey: queryKeys.mods.all });
+
+      const list = queryClient.getQueryData<ApiResponse<ModsListData>>(queryKeys.mods.all);
+      if (!list) return undefined;
+
+      // Optimistically update to the new value
+      queryClient.setQueryData<ApiResponse<ModsListData>>(
+        queryKeys.mods.all,
+        withEnabled(list, slug, enabled, true)
+      );
+      return {
+        enabled: list.data.mods.find((mod) => mod.slug === slug)?.enabled ?? !enabled,
+        pendingRestart: list.data.pendingRestart,
+      };
+    },
+    onError: (error, slug, previous) => {
+      const list = queryClient.getQueryData<ApiResponse<ModsListData>>(queryKeys.mods.all);
+      if (previous && list) {
+        queryClient.setQueryData<ApiResponse<ModsListData>>(
+          queryKeys.mods.all,
+          withEnabled(
+            list,
+            slug,
+            previous.enabled,
+            // Another running toggle may need the restart this one no longer does
+            isLastToggle() ? previous.pendingRestart : list.data.pendingRestart
+          )
+        );
+      }
+      // This onError replaces the query client's default one, so report the error here
+      handleApiError(error);
+    },
+    onSettled: () => {
+      // Always refetch after error or success to ensure server state
+      if (isLastToggle()) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.mods.all });
+      }
+    },
+  });
+}
+
 /**
  * Hook to enable a mod.
  *
@@ -128,46 +206,7 @@ export function useInstallMod() {
  * }
  */
 export function useEnableMod() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: (slug: string) => enableMod(slug),
-    onMutate: async (slug) => {
-      // Cancel any outgoing refetches
-      await queryClient.cancelQueries({ queryKey: queryKeys.mods.all });
-
-      // Snapshot the previous value
-      const previous = queryClient.getQueryData<ApiResponse<ModsListData>>(queryKeys.mods.all);
-
-      // Optimistically update to the new value
-      if (previous) {
-        queryClient.setQueryData<ApiResponse<ModsListData>>(queryKeys.mods.all, {
-          ...previous,
-          data: {
-            ...previous.data,
-            pendingRestart: true,
-            mods: previous.data.mods.map((mod) =>
-              mod.slug === slug ? { ...mod, enabled: true } : mod
-            ),
-          },
-        });
-      }
-
-      return { previous };
-    },
-    onError: (error, _slug, context) => {
-      // Rollback to previous state on error
-      if (context?.previous) {
-        queryClient.setQueryData(queryKeys.mods.all, context.previous);
-      }
-      // This onError replaces the query client's default one, so report the error here
-      handleApiError(error);
-    },
-    onSettled: () => {
-      // Always refetch after error or success to ensure server state
-      queryClient.invalidateQueries({ queryKey: queryKeys.mods.all });
-    },
-  });
+  return useSetModEnabled(true);
 }
 
 /**
@@ -176,41 +215,7 @@ export function useEnableMod() {
  * Includes optimistic updates and proper rollback on error.
  */
 export function useDisableMod() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: (slug: string) => disableMod(slug),
-    onMutate: async (slug) => {
-      await queryClient.cancelQueries({ queryKey: queryKeys.mods.all });
-
-      const previous = queryClient.getQueryData<ApiResponse<ModsListData>>(queryKeys.mods.all);
-
-      if (previous) {
-        queryClient.setQueryData<ApiResponse<ModsListData>>(queryKeys.mods.all, {
-          ...previous,
-          data: {
-            ...previous.data,
-            pendingRestart: true,
-            mods: previous.data.mods.map((mod) =>
-              mod.slug === slug ? { ...mod, enabled: false } : mod
-            ),
-          },
-        });
-      }
-
-      return { previous };
-    },
-    onError: (error, _slug, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(queryKeys.mods.all, context.previous);
-      }
-      // This onError replaces the query client's default one, so report the error here
-      handleApiError(error);
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.mods.all });
-    },
-  });
+  return useSetModEnabled(false);
 }
 
 /**

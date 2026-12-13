@@ -1,8 +1,15 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render as renderUi, screen, type RenderOptions } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { MemoryRouter } from 'react-router';
 import { InstalledModCard } from './InstalledModCard';
 import type { ModTableRow } from './InstalledModParts';
 import type { ModUpdateStatus } from '@/api/types';
+
+// The links need a router
+function render(ui: ReactElement, options?: RenderOptions) {
+  return renderUi(<MemoryRouter>{ui}</MemoryRouter>, options);
+}
 
 function updateStatus(overrides: Partial<ModUpdateStatus>): ModUpdateStatus {
   return {

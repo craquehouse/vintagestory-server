@@ -7,11 +7,13 @@
  * mounted at a time (ModTable switches with useMediaQuery).
  */
 
+import { Link } from 'react-router';
 import { ExternalLink, Loader2, Trash2 } from 'lucide-react';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { CompatibilityBadge } from '@/components/CompatibilityBadge';
-import { NewTabLink } from '@/components/NewTabLink';
+import { OPENS_IN_NEW_TAB } from '@/lib/new-tab';
+import { BROWSE_PATH } from '@/lib/browse-search';
 import type {
   CompatibilityStatus,
   ModCompatibility as ModCompatibilityInfo,
@@ -53,8 +55,8 @@ function modDatabaseUrl(mod: ModInfo): string {
 }
 
 /**
- * Mod name linking to its mod database page, with the slug under it when a name exists.
- * A local mod (one the mod database does not know, Story 24.4) has no page: plain text.
+ * Mod name linking to its detail page in the app, with an icon link to its mod database
+ * page and the slug under it when a name exists. A local mod (one the mod database does not know, Story 24.4) has neither: plain text.
  */
 export function ModNameLink({ mod, local = false }: { mod: ModInfo; local?: boolean }) {
   if (local) {
@@ -70,14 +72,24 @@ export function ModNameLink({ mod, local = false }: { mod: ModInfo; local?: bool
   return (
     <div>
       <div className="font-medium">
-        <NewTabLink
-          href={modDatabaseUrl(mod)}
-          className="inline-flex items-center gap-1 hover:underline"
-          data-testid={`mod-link-${mod.slug}`}
+        <Link
+          to={`${BROWSE_PATH}/${mod.slug}`}
+          className="hover:underline"
+          data-testid={`mod-detail-link-${mod.slug}`}
         >
           {mod.name || mod.slug}
-          <ExternalLink className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
-        </NewTabLink>
+        </Link>{' '}
+        <a
+          href={modDatabaseUrl(mod)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex size-6 items-center justify-center rounded align-middle text-muted-foreground hover:text-foreground max-lg:size-11"
+          title="Open on ModDB"
+          aria-label={`Open ${mod.name || mod.slug} on ModDB ${OPENS_IN_NEW_TAB}`}
+          data-testid={`mod-link-${mod.slug}`}
+        >
+          <ExternalLink className="h-3 w-3" aria-hidden="true" />
+        </a>
       </div>
       {mod.name && <div className="text-sm text-muted-foreground">{mod.slug}</div>}
     </div>
@@ -152,7 +164,7 @@ export function ModEnableToggle({ mod, isToggling, onToggle }: ModEnableTogglePr
         onCheckedChange={onToggle}
         disabled={isToggling}
         data-testid={`mod-toggle-${mod.slug}`}
-        aria-label={mod.enabled ? 'Disable mod' : 'Enable mod'}
+        aria-label={`${mod.enabled ? 'Disable' : 'Enable'} ${mod.name || mod.slug}`}
       />
       {isToggling && (
         <Loader2

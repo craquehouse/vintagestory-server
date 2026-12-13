@@ -6,10 +6,10 @@
  * replace; any other error shows the API's message and keeps the input.
  */
 
-import { useState, type DragEvent } from 'react';
+import { useId, useRef, useState, type DragEvent } from 'react';
 import { toast } from 'sonner';
-import { FileArchive, Loader2 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { FileArchive, Loader2, X } from 'lucide-react';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   Dialog,
@@ -22,6 +22,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ApiError } from '@/api/errors';
 import { useAddModFromFileOrLink } from '@/hooks/use-mods';
+import { cn } from '@/lib/utils';
 import type { ModSource } from '@/api/types';
 
 type AddTab = 'file' | 'link';
@@ -61,7 +62,12 @@ export function AddModDialog({ open, onOpenChange }: AddModDialogProps) {
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<InstalledConflict | null>(null);
-  const { mutate, isPending } = useAddModFromFileOrLink();
+  const { mutate, isPending, variables } = useAddModFromFileOrLink();
+  const isReplacing = isPending && variables?.replace === true;
+  const isInstalling = isPending && !isReplacing;
+  const fileInputId = useId();
+  const urlInputId = useId();
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const clearOutcome = () => {
     setError(null);
@@ -84,11 +90,17 @@ export function AddModDialog({ open, onOpenChange }: AddModDialogProps) {
     clearOutcome();
   };
 
+  const handleRemoveFile = () => {
+    chooseFile(null);
+    // The button that had the focus is gone
+    fileInputRef.current?.focus();
+  };
+
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setDragging(false);
     const dropped = event.dataTransfer.files[0];
-    if (dropped) chooseFile(dropped);
+    if (dropped && !isPending) chooseFile(dropped);
   };
 
   const link = url.trim();
@@ -100,7 +112,8 @@ export function AddModDialog({ open, onOpenChange }: AddModDialogProps) {
     const request =
       tab === 'file' ? (file ? { file, replace } : null) : link ? { url: link, replace } : null;
     if (!request) return;
-    clearOutcome();
+    // A replace keeps its prompt, where its button shows the progress
+    setError(null);
     mutate(request, {
       onSuccess: (response) => {
         const { slug, version, replaced, pendingRestart } = response.data;
@@ -115,6 +128,7 @@ export function AddModDialog({ open, onOpenChange }: AddModDialogProps) {
         if (failure instanceof ApiError && failure.code === 'MOD_ALREADY_INSTALLED' && !replace) {
           setConflict(conflictFrom(failure));
         } else {
+          setConflict(null);
           setError(failure.message);
         }
       },
@@ -150,7 +164,7 @@ export function AddModDialog({ open, onOpenChange }: AddModDialogProps) {
 
           <TabsContent value="file" className="pt-2">
             <div
-              className={`flex flex-col items-center gap-3 rounded-md border-2 border-dashed p-4 text-center ${
+              className={`relative flex flex-col items-center gap-3 rounded-md border-2 border-dashed p-4 text-center ${
                 dragging ? 'border-primary bg-muted' : 'border-muted-foreground/30'
               }`}
               onDragOver={(event) => {
@@ -169,31 +183,59 @@ export function AddModDialog({ open, onOpenChange }: AddModDialogProps) {
               <p className="text-sm text-muted-foreground">
                 Drop a mod's <code>.zip</code> here, or choose it.
               </p>
-              <label className="w-full text-left text-sm font-medium" htmlFor="add-mod-file">
-                Mod file
-              </label>
-              <Input
-                id="add-mod-file"
+              {/* Visually hidden: its own "No file chosen" text does not know about a dropped
+                  or removed file, so the name below is the only one shown */}
+              <input
+                ref={fileInputRef}
+                id={fileInputId}
                 type="file"
                 accept=".zip,application/zip"
-                className="min-h-11"
-                onChange={(event) => chooseFile(event.target.files?.[0] ?? null)}
+                className="peer sr-only"
+                disabled={isPending}
+                onChange={(event) => {
+                  const picked = event.target.files?.[0];
+                  if (picked) chooseFile(picked);
+                  // So choosing the same file again after removing it is a change
+                  event.target.value = '';
+                }}
                 data-testid="add-mod-file-input"
               />
+              <label
+                htmlFor={fileInputId}
+                className={cn(
+                  buttonVariants({ variant: 'outline' }),
+                  'min-h-11 cursor-pointer peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-disabled:pointer-events-none peer-disabled:opacity-50'
+                )}
+              >
+                {file ? 'Choose another mod file' : 'Choose a mod file'}
+              </label>
               {file && (
-                <p className="w-full truncate text-left text-sm" data-testid="add-mod-file-name">
-                  {file.name}
-                </p>
+                <div className="flex w-full items-center justify-center gap-1">
+                  <p className="min-w-0 truncate text-sm" data-testid="add-mod-file-name">
+                    {file.name}
+                  </p>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-11 shrink-0"
+                    onClick={handleRemoveFile}
+                    disabled={isPending}
+                    aria-label={`Remove ${file.name}`}
+                    data-testid="add-mod-file-remove"
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                </div>
               )}
             </div>
           </TabsContent>
 
           <TabsContent value="link" className="space-y-2 pt-2">
-            <label className="text-sm font-medium" htmlFor="add-mod-url">
+            <label className="text-sm font-medium" htmlFor={urlInputId}>
               Link to the mod's zip
             </label>
             <Input
-              id="add-mod-url"
+              id={urlInputId}
               type="url"
               inputMode="url"
               placeholder="https://github.com/owner/repo/releases/download/v1.0.0/mod.zip"
@@ -210,8 +252,7 @@ export function AddModDialog({ open, onOpenChange }: AddModDialogProps) {
             />
             <p className="text-xs text-muted-foreground">
               An https link the server downloads, such as a GitHub or Forgejo release asset or an S3
-              link. Hosts on a private network are refused unless listed in
-              VS_MOD_URL_PRIVATE_HOSTS.
+              link. Hosts on a private network are refused unless the server's settings allow them.
             </p>
           </TabsContent>
         </Tabs>
@@ -240,7 +281,8 @@ export function AddModDialog({ open, onOpenChange }: AddModDialogProps) {
               disabled={isPending}
               data-testid="add-mod-replace"
             >
-              Replace it
+              {isReplacing && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+              {isReplacing ? 'Replacing…' : 'Replace it'}
             </Button>
           </div>
         )}
@@ -260,8 +302,8 @@ export function AddModDialog({ open, onOpenChange }: AddModDialogProps) {
             disabled={!canInstall || conflict !== null}
             data-testid="add-mod-install"
           >
-            {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
-            {isPending ? 'Installing…' : 'Install'}
+            {isInstalling && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+            {isInstalling ? 'Installing…' : 'Install'}
           </Button>
         </DialogFooter>
       </DialogContent>

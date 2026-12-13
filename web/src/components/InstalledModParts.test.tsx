@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render as renderUi, screen, fireEvent, type RenderOptions } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { MemoryRouter } from 'react-router';
 import {
   ModCompatibility,
   ModEnableToggle,
@@ -7,6 +9,11 @@ import {
   ModRemoveButton,
 } from './InstalledModParts';
 import type { ModCompatibility as ModCompatibilityInfo, ModInfo } from '@/api/types';
+
+// The links need a router
+function render(ui: ReactElement, options?: RenderOptions) {
+  return renderUi(<MemoryRouter>{ui}</MemoryRouter>, options);
+}
 
 function mod(overrides: Partial<ModInfo> = {}): ModInfo {
   return {
@@ -39,21 +46,28 @@ function compatibility(overrides: Partial<ModCompatibilityInfo> = {}): ModCompat
 
 describe('InstalledModParts (Story 16.5)', () => {
   describe('ModNameLink', () => {
-    it('links to the mod database page by asset ID and shows the slug under the name', () => {
+    it('links the name to the detail page and the icon to the mod database page by asset ID', () => {
       render(<ModNameLink mod={mod()} />);
+      const detailLink = screen.getByRole('link', { name: 'Player Corpse' });
+      expect(detailLink).toBe(screen.getByTestId('mod-detail-link-playercorpse'));
+      expect(detailLink).toHaveAttribute('href', '/game-server/mods/browse/playercorpse');
+      expect(detailLink).not.toHaveAttribute('target');
       const link = screen.getByTestId('mod-link-playercorpse');
-      expect(link).toBe(screen.getByRole('link', { name: 'Player Corpse (opens in a new tab)' }));
+      expect(link).toBe(
+        screen.getByRole('link', { name: 'Open Player Corpse on ModDB (opens in a new tab)' })
+      );
       expect(link).toHaveAttribute('href', 'https://mods.vintagestory.at/show/mod/1234');
       expect(link).toHaveAttribute('target', '_blank');
       expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-      expect(link).toHaveTextContent('Player Corpse');
       expect(screen.getByText('playercorpse')).toBeInTheDocument();
     });
 
     it('falls back to the slug URL and shows only the slug without a name', () => {
       render(<ModNameLink mod={mod({ assetId: 0, name: null })} />);
       const link = screen.getByTestId('mod-link-playercorpse');
-      expect(link).toBe(screen.getByRole('link', { name: 'playercorpse (opens in a new tab)' }));
+      expect(link).toBe(
+        screen.getByRole('link', { name: 'Open playercorpse on ModDB (opens in a new tab)' })
+      );
       expect(link).toHaveAttribute('href', 'https://mods.vintagestory.at/playercorpse');
       expect(screen.getAllByText('playercorpse')).toHaveLength(1);
     });
@@ -137,15 +151,20 @@ describe('InstalledModParts (Story 16.5)', () => {
     it('reflects the enabled state and calls onToggle', () => {
       const onToggle = vi.fn();
       render(<ModEnableToggle mod={mod()} isToggling={false} onToggle={onToggle} />);
-      const toggle = screen.getByRole('switch', { name: 'Disable mod' });
+      const toggle = screen.getByRole('switch', { name: 'Disable Player Corpse' });
       expect(toggle).toBeChecked();
       fireEvent.click(toggle);
       expect(onToggle).toHaveBeenCalledTimes(1);
     });
 
+    it('is named by the slug for a mod without a name', () => {
+      render(<ModEnableToggle mod={mod({ name: null })} isToggling={false} onToggle={vi.fn()} />);
+      expect(screen.getByRole('switch', { name: 'Disable playercorpse' })).toBeInTheDocument();
+    });
+
     it('is disabled with a spinner while toggling', () => {
       render(<ModEnableToggle mod={mod({ enabled: false })} isToggling onToggle={vi.fn()} />);
-      expect(screen.getByRole('switch', { name: 'Enable mod' })).toBeDisabled();
+      expect(screen.getByRole('switch', { name: 'Enable Player Corpse' })).toBeDisabled();
       expect(screen.getByTestId('mod-toggle-spinner-playercorpse')).toBeInTheDocument();
     });
   });
