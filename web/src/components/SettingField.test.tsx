@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { SettingField, type SettingFieldProps } from './SettingField';
 
 describe('SettingField', () => {
@@ -110,6 +111,89 @@ describe('SettingField', () => {
           value: 8080,
         });
       });
+    });
+  });
+
+  describe('editing a number', () => {
+    const numberProps = {
+      settingKey: 'backup_keep_count',
+      label: 'Backups kept',
+      value: 7,
+      type: 'int' as const,
+    };
+
+    it('can be emptied and retyped without ever showing 0', async () => {
+      const user = userEvent.setup();
+      const onSave = vi.fn().mockResolvedValue({});
+      render(<SettingField {...numberProps} onSave={onSave} />);
+
+      const input = screen.getByRole('spinbutton');
+      await user.click(input);
+      await user.keyboard('{Backspace}');
+      expect(input).toHaveDisplayValue('');
+
+      await user.type(input, '12');
+      expect(input).toHaveDisplayValue('12');
+      await user.tab();
+      expect(onSave).toHaveBeenCalledExactlyOnceWith({ key: 'backup_keep_count', value: 12 });
+    });
+
+    it.each(['blur', 'Enter'])('refuses an empty field on %s and saves nothing', async (how) => {
+      const user = userEvent.setup();
+      const onSave = vi.fn().mockResolvedValue({});
+      render(<SettingField {...numberProps} onSave={onSave} />);
+
+      const input = screen.getByRole('spinbutton');
+      await user.clear(input);
+      if (how === 'blur') await user.tab();
+      else await user.keyboard('{Enter}');
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Enter a number');
+      expect(input).toHaveDisplayValue('');
+      expect(onSave).not.toHaveBeenCalled();
+    });
+
+    it('saves a typed 0', async () => {
+      const user = userEvent.setup();
+      const onSave = vi.fn().mockResolvedValue({});
+      render(<SettingField {...numberProps} onSave={onSave} />);
+
+      await user.clear(screen.getByRole('spinbutton'));
+      await user.type(screen.getByRole('spinbutton'), '0');
+      await user.tab();
+
+      expect(onSave).toHaveBeenCalledExactlyOnceWith({ key: 'backup_keep_count', value: 0 });
+    });
+
+    it('does not save the same number written another way, and shows it plainly', async () => {
+      const user = userEvent.setup();
+      const onSave = vi.fn().mockResolvedValue({});
+      render(<SettingField {...numberProps} onSave={onSave} />);
+
+      const input = screen.getByRole('spinbutton');
+      await user.clear(input);
+      await user.type(input, '007');
+      await user.tab();
+
+      expect(onSave).not.toHaveBeenCalled();
+      expect(input).toHaveDisplayValue('7');
+    });
+  });
+
+  describe('requires restart', () => {
+    it('shows a badge that describes the input', () => {
+      render(<SettingField {...defaultProps} requiresRestart description="Help" />);
+
+      expect(screen.getByTestId('setting-restart-ServerName')).toHaveTextContent(
+        'Requires restart'
+      );
+      expect(screen.getByRole('textbox')).toHaveAccessibleDescription('Requires restart Help');
+    });
+
+    it('shows no badge by default', () => {
+      render(<SettingField {...defaultProps} />);
+
+      expect(screen.queryByText('Requires restart')).not.toBeInTheDocument();
     });
   });
 
@@ -332,13 +416,12 @@ describe('SettingField', () => {
       });
     });
 
-    it('hides description when error is shown', async () => {
-      const validate = () => 'Error message';
+    it('keeps the description visible, and announced, beside the error', () => {
       render(
         <SettingField
           {...defaultProps}
-          description="This should be hidden when error shows"
-          validate={validate}
+          description="1 to 128, 16 by default"
+          validate={() => 'Error message'}
         />
       );
 
@@ -346,12 +429,9 @@ describe('SettingField', () => {
       fireEvent.change(input, { target: { value: 'x' } });
       fireEvent.blur(input);
 
-      await waitFor(() => {
-        expect(
-          screen.queryByText('This should be hidden when error shows')
-        ).not.toBeInTheDocument();
-        expect(screen.getByText('Error message')).toBeInTheDocument();
-      });
+      expect(screen.getByText('Error message')).toBeInTheDocument();
+      expect(screen.getByText('1 to 128, 16 by default')).toBeInTheDocument();
+      expect(input).toHaveAccessibleDescription('Error message 1 to 128, 16 by default');
     });
   });
 
@@ -549,6 +629,42 @@ describe('SettingField', () => {
       await waitFor(() => {
         expect(onSave).toHaveBeenCalledWith({ key: 'Password', value: 'newsecret' });
       });
+    });
+
+    it.each(['click', 'Tab'])(
+      'does not save a partial password when the toggle is reached by %s, only when both are left',
+      async (how) => {
+        const user = userEvent.setup();
+        const onSave = vi.fn().mockResolvedValue({});
+        render(<SettingField {...passwordProps} value={null} onSave={onSave} />);
+
+        const input = screen.getByLabelText('Password');
+        await user.type(input, 'part');
+        if (how === 'click') {
+          await user.click(screen.getByRole('button', { name: 'Show password' }));
+        } else {
+          await user.tab();
+          expect(screen.getByRole('button', { name: 'Show password' })).toHaveFocus();
+          await user.keyboard(' ');
+        }
+        expect(input).toHaveAttribute('type', 'text');
+        expect(onSave).not.toHaveBeenCalled();
+
+        await user.type(input, 'ial');
+        await user.tab();
+        expect(onSave).not.toHaveBeenCalled();
+        await user.tab();
+        expect(onSave).toHaveBeenCalledExactlyOnceWith({ key: 'Password', value: 'partial' });
+      }
+    );
+
+    it('gives the toggle a 44px touch target below lg', () => {
+      render(<SettingField {...passwordProps} />);
+
+      expect(screen.getByRole('button', { name: 'Show password' })).toHaveClass(
+        'max-lg:h-11',
+        'max-lg:w-11'
+      );
     });
 
     it('disables the toggle when the field is disabled (env-managed)', () => {

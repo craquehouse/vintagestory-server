@@ -577,7 +577,8 @@ describe('GameConfigPanel', () => {
         'My Test Server'
       );
       expect(screen.getByRole('alert')).toHaveTextContent(refused);
-      expect(input).toHaveValue('My Test Server');
+      // The typed text stays, to correct or retry
+      expect(input).toHaveValue('New Server Name');
     });
   });
 
