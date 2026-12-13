@@ -4,8 +4,10 @@ inputDocuments:
   - '_bmad-output/planning-artifacts/prd.md'
   - '_bmad-output/planning-artifacts/architecture.md'
   - '_bmad-output/planning-artifacts/ux-design-specification.md'
-lastUpdated: '2026-11-29'
+lastUpdated: '2026-12-13'
 updates:
+  - date: '2026-12-13'
+    description: 'Added Epic 30 (3 stories) for Player Records; FR389-FR398, scope named by the maintainer (VSS-5ood, VSS-l8q6)'
   - date: '2026-11-29'
     description: 'Added Epic 29 (2 stories) for The File Manager Page; FR383-FR388, scope named by the maintainer (VSS-ak3j, VSS-av87)'
   - date: '2026-11-29'
@@ -620,6 +622,16 @@ This document provides the complete epic and story breakdown for vintagestory-se
 | FR386 | Epic 29 | Files show their modification time |
 | FR387 | Epic 29 | The file manager is a Game Server page |
 | FR388 | Epic 29 | VSManager loses the File Manager tab |
+| FR389 | Epic 30 | Player sessions are recorded |
+| FR390 | Epic 30 | A crash never inflates time played |
+| FR391 | Epic 30 | Player history can be read |
+| FR392 | Epic 30 | Totals outlive single sessions |
+| FR393 | Epic 30 | Admin keeps a private note per player |
+| FR394 | Epic 30 | A note outlives bans and whitelist entries |
+| FR395 | Epic 30 | Player records stay private |
+| FR396 | Epic 30 | The Players page shows history |
+| FR397 | Epic 30 | Notes show wherever a player is listed |
+| FR398 | Epic 30 | The ban dialog takes a note |
 
 ## Epic List
 
@@ -9331,3 +9343,58 @@ As an administrator, I want the config files next to the other game server pages
 3. **Given** an unsaved edit, **when** the page is left and the file opened again, **then** "Resume editing" offers it (as for the tab before).
 4. **Given** the E2E specs that used the tab, **then** they open the page instead and pass.
 5. `just check` green.
+
+## Epic 30: Player Records
+
+**Goal:** An admin sees who plays, how much and who has stayed away, and keeps a private note on any player.
+
+**Architecture:** `architecture/epic-30-player-records.md` (ADR-1 to ADR-5, with the facts checked at `0bf0c23d`). There is no preparation story.
+
+**Decided by the maintainer (Matt, 2026-12-13):** the scope, the beads `VSS-5ood` and `VSS-l8q6`, in v0.3.0-rc.2. Every ADR is a planner decision, listed for review in `sprint-change-proposal-2026-12-13-epic-30.md`, section 5.
+
+**FRs:** FR389 to FR398. Order: 30.1 and 30.2 in parallel, then 30.3, each PR to `main`.
+
+### Story 30.1: The API Records Player Sessions
+
+As an administrator, I want the manager to record when players join and leave, so that I can see who plays and for how long.
+
+**Acceptance criteria:**
+
+1. **Given** a join line and later a leave line, **then** a session with both times is stored under the player's UID and survives a restart of the manager (FR389; ADR-1, ADR-2).
+2. **Given** players online, **when** the game stops, exits, crashes or starts again, **then** their sessions are closed at that time.
+3. **Given** the manager is killed with sessions open, **when** it starts again, **then** they end at the last saved "alive" time (FR390).
+4. **Given** "joined again", a repeated join, a player not in `playerdata.json` yet, or two entries with one name, **then** ADR-2 holds.
+5. **Given** `GET /players/history`, **then** it answers as ADR-3 decision 2 for Admin and Monitor (FR391).
+6. **Given** sessions older than 365 days, **then** they are dropped and the totals do not change (FR392).
+7. **Given** an unreadable history file or a failing disk, **then** console capture, the player count and the game are unaffected, and the bad file is kept (ADR-1).
+8. No address is stored anywhere; no name, UID or address is logged at any level (FR395).
+9. `just check` green.
+
+### Story 30.2: The API Keeps a Private Note per Player
+
+As an administrator, I want to write down who a player is or why they were banned, so that I remember later.
+
+**Acceptance criteria:**
+
+1. **Given** an Admin key, **then** `GET` and `PUT /players/notes` read, write and remove notes as in ADR-4, with the game running or not (FR393).
+2. **Given** a Monitor key, **then** both answer 403; without a key, 401.
+3. **Given** a player is unbanned or removed from the whitelist, **then** the note is unchanged (FR394).
+4. **Given** a text over 2000 characters or with other control characters, **then** 422 `PLAYER_NOTE_INVALID`, without the text in the answer or a log.
+5. **Given** an unreadable notes file, **then** 502 `PLAYER_RECORDS_INVALID` and the file is not touched (ADR-1).
+6. **Given** two writes at once for different players, **then** both are kept.
+7. No name, UID or note is logged at any level, and no UID is in a URL (FR395).
+8. `just check` green.
+
+### Story 30.3: The Players Page Shows Players, History and Notes
+
+As an administrator, I want history and notes on the Players page, so that I see everything about a player in one place.
+
+**Acceptance criteria:**
+
+1. **Given** players who have joined, **then** the Players section lists them with last seen, time played and marks, sortable, with recent sessions on opening a row (FR396; ADR-5).
+2. **Given** an Admin, **then** notes show, are edited and can be searched in all three lists (FR397).
+3. **Given** a player with a note who is in no list of the game, **then** the Players section lists them.
+4. **Given** the ban dialog, **then** it takes a private note as in ADR-5 decision 6, including when the ban succeeds and the note does not (FR398).
+5. **Given** Monitor, **then** history shows, no note or note control shows, and no note request is sent.
+6. **Given** a note holding HTML or Markdown, **then** it shows as the plain text typed.
+7. `just check` green; E2E for a note and the Players section in the CI set.
