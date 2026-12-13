@@ -869,6 +869,10 @@ class TestLookupModEndpoint:
                 "created": "",
                 "changelog": None,
                 "modidstr": "",
+                "compatibility": {
+                    "status": "not_verified",
+                    "message": "Mod not explicitly verified for version 1.21.3. May still work.",
+                },
             }
         ]
 

@@ -753,7 +753,9 @@ async def lookup_mod(
         - downloads: Total download count
         - side: "Both", "Client", or "Server"
         - compatibility: Nested object with status, game_version, mod_version, message,
-          latest_supported_game_version
+          latest_supported_game_version; it describes the release mod_version
+        - releases: All releases, newest first; each has its own compatibility (status,
+          message), also when compatibility above describes another release
         - screenshots: List of {image_url, thumbnail_url, filename} in mod database
           order; only https URLs on the mod database CDN; [] when there are none
         - trailer_url: https://www.youtube-nocookie.com/embed/<id> for the entry's trailer,
