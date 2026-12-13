@@ -9,6 +9,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { catppuccinMocha, catppuccinLatte } from '@/lib/terminal-themes';
+import { token } from '@/test/contrast';
 
 /**
  * Expected JSON syntax colors from Catppuccin palette.
@@ -22,15 +23,24 @@ const EXPECTED_MOCHA_COLORS = {
   null: '#f38ba8', // red
 };
 
+// Latte's blue, green and yellow, darkened to pass WCAG AA as text on a card
 const EXPECTED_LATTE_COLORS = {
-  key: '#1e66f5', // blue
-  string: '#40a02b', // green
-  number: '#df8e1d', // yellow
+  key: '#1a5ce0', // blue
+  string: '#2f7d20', // green
+  number: '#8f5c08', // yellow
   boolean: '#8839ef', // magenta
   null: '#d20f39', // red
 };
 
 describe('JSON syntax highlighting theme colors', () => {
+  it.each(['key', 'string', 'number', 'boolean', 'null'] as const)(
+    'index.css defines the expected %s colours',
+    (name) => {
+      expect(token('light', `json-${name}`)).toBe(EXPECTED_LATTE_COLORS[name]);
+      expect(token('dark', `json-${name}`)).toBe(EXPECTED_MOCHA_COLORS[name]);
+    }
+  );
+
   describe('Catppuccin Mocha (dark mode) color consistency', () => {
     it('uses blue from terminal theme for keys', () => {
       expect(catppuccinMocha.blue).toBe(EXPECTED_MOCHA_COLORS.key);
@@ -115,13 +125,13 @@ describe('JSON syntax highlighting theme colors', () => {
     it('keys use blue (primary information identifier)', () => {
       // Blue is conventionally used for identifiers/properties
       expect(EXPECTED_MOCHA_COLORS.key).toContain('b4fa'); // Contains blue component
-      expect(EXPECTED_LATTE_COLORS.key).toContain('66f5'); // Contains blue component
+      expect(EXPECTED_LATTE_COLORS.key).toContain('5ce0'); // Contains blue component
     });
 
     it('strings use green (literal values)', () => {
       // Green is conventionally used for string literals
       expect(EXPECTED_MOCHA_COLORS.string).toContain('e3a1'); // Contains green component
-      expect(EXPECTED_LATTE_COLORS.string).toContain('a02b'); // Contains green component
+      expect(EXPECTED_LATTE_COLORS.string).toContain('7d20'); // Contains green component
     });
 
     it('null uses red (absence/warning)', () => {

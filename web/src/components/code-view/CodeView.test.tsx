@@ -1,8 +1,18 @@
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { createRef } from 'react';
 import { render, screen } from '@testing-library/react';
 import { EditorView } from '@codemirror/view';
 import CodeView, { type CodeViewHandle } from './CodeView';
+
+let mockResolvedTheme: 'light' | 'dark' = 'light';
+
+vi.mock('@/hooks/use-theme', () => ({
+  useTheme: () => ({ resolvedTheme: mockResolvedTheme }),
+}));
+
+beforeEach(() => {
+  mockResolvedTheme = 'light';
+});
 
 /** The EditorView inside a rendered CodeView. */
 function editorOf(container: HTMLElement): EditorView {
@@ -66,5 +76,31 @@ describe('CodeView (Story 23.5)', () => {
 
     const view = editorOf(container);
     expect(view.state.selection.main.head).toBe(view.state.doc.line(2).from + 2);
+  });
+
+  it('starts with the dark styles in the dark theme', () => {
+    mockResolvedTheme = 'dark';
+    const { container } = render(<CodeView value="{}" ariaLabel="t" />);
+
+    expect(editorOf(container).state.facet(EditorView.darkTheme)).toBe(true);
+  });
+
+  it('follows a theme change without losing the edited text', () => {
+    const { container, rerender } = render(<CodeView value="{}" ariaLabel="t" />);
+    const view = editorOf(container);
+    view.dispatch({ changes: { from: 1, insert: '"a": 1' } });
+    expect(view.state.facet(EditorView.darkTheme)).toBe(false);
+
+    mockResolvedTheme = 'dark';
+    rerender(<CodeView value="{}" ariaLabel="t" />);
+
+    expect(editorOf(container)).toBe(view);
+    expect(view.state.facet(EditorView.darkTheme)).toBe(true);
+    expect(view.state.doc.toString()).toBe('{"a": 1}');
+
+    mockResolvedTheme = 'light';
+    rerender(<CodeView value="{}" ariaLabel="t" />);
+
+    expect(view.state.facet(EditorView.darkTheme)).toBe(false);
   });
 });
