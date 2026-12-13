@@ -188,6 +188,13 @@ export interface ModCompatibility {
   latestSupportedGameVersion: string | null;
 }
 
+/** Compatibility of one release with the server's game version, as the API judged it. */
+export interface ReleaseCompatibility {
+  status: CompatibilityStatus;
+  /** Why the release is not compatible; null when it is. */
+  message: string | null;
+}
+
 /**
  * Individual release/version of a mod.
  * Story 10.6: Added for mod detail view.
@@ -203,6 +210,8 @@ export interface ModRelease {
   changelog: string | null;
   /** Mod ID inside this release; one database entry can ship several mod IDs. */
   modidstr: string;
+  /** This release's own compatibility; `ModLookupData.compatibility` can be another release's. */
+  compatibility: ReleaseCompatibility;
 }
 
 /**
@@ -247,6 +256,7 @@ export interface ModLookupData {
   downloads: number;
   follows: number;
   side: ModSide;
+  /** Compatibility of one release, `modVersion`; not always the one an install picks. */
   compatibility: ModCompatibility;
   logoUrl: string | null;
   releases: ModRelease[];

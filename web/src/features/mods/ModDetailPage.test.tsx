@@ -95,6 +95,7 @@ const mockModDetailResponse = {
         game_versions: ['1.21.0', '1.21.1', '1.21.2', '1.21.3'],
         created: '2025-10-09 21:28:57',
         changelog: '<ul><li>Bug fixes</li></ul>',
+        compatibility: { status: 'compatible', message: null as string | null },
       },
       {
         version: '1.8.2',
@@ -105,6 +106,10 @@ const mockModDetailResponse = {
         game_versions: ['1.21.0', '1.21.1'],
         created: '2025-09-15 14:22:11',
         changelog: null,
+        compatibility: {
+          status: 'not_verified',
+          message: 'Mod not explicitly verified for version 1.21.3. May still work.',
+        },
       },
     ],
     tags: ['Crafting', 'QoL', 'Utility'],
@@ -2057,21 +2062,25 @@ describe('ModDetailPage', () => {
         expect(dialogBadge).toHaveAttribute('data-status', 'compatible');
       });
 
+      const INCOMPATIBLE_MESSAGE =
+        'Version 1.7.0 is not tagged for 1.21.3; another release of this mod is.';
+
       it.each([
-        ['1.8.3', 'compatible', 'Compatible with current server version'],
+        ['1.8.3', 'compatible', null],
         [
           '1.8.2',
           'not_verified',
-          /^Version 1\.8\.2 is tagged for 1\.21\.0, 1\.21\.1, not 1\.21\.3/,
+          'Mod not explicitly verified for version 1.21.3. May still work.',
         ],
-        ['1.7.0', 'incompatible', 'Version 1.7.0 is tagged for 1.19.8, not 1.21.3.'],
-      ])('judges the picked version %s: %s', async (version, status, message) => {
+        ['1.7.0', 'incompatible', INCOMPATIBLE_MESSAGE],
+      ])('shows the verdict of the picked version %s: %s', async (version, status, message) => {
         const user = userEvent.setup();
         const detail = structuredClone(mockModDetailResponse);
         detail.data.releases.push({
           ...detail.data.releases[1],
           version: '1.7.0',
           game_versions: ['1.19.8'],
+          compatibility: { status: 'incompatible', message: INCOMPATIBLE_MESSAGE },
         });
         vi.stubGlobal('fetch', mockFetchForInstallTests(detail, mockEmptyModsResponse));
         renderWithProviders(<ModDetailPage />, { route: '/game-server/mods/browse/smithingplus' });
@@ -2085,7 +2094,7 @@ describe('ModDetailPage', () => {
         const dialog = screen.getByTestId('install-confirm-dialog');
         const badge = within(dialog).getByTestId('compatibility-badge');
         expect(badge).toHaveAttribute('data-status', status);
-        expect(badge).toHaveAttribute('title', expect.stringMatching(message));
+        expect(badge.getAttribute('title')).toBe(message);
         expect(within(dialog).queryAllByTestId('install-dialog-warning')).toHaveLength(
           status === 'compatible' ? 0 : 1
         );

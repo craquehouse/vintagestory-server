@@ -1,19 +1,18 @@
 /**
- * Compatibility of one release with the server's game version, and display of the game
- * versions a release is tagged for.
+ * Compatibility of the release an install picks, and display of the game versions a
+ * release is tagged for.
  *
- * The lookup API gives a verdict for one release only. When another one is picked on the
- * mod detail page, its verdict is derived here with the same rules as the API's
- * `check_compatibility` (api/src/vintagestory_api/services/mod_api.py).
+ * The API judges every release (`check_compatibility` in
+ * api/src/vintagestory_api/services/mod_api.py); nothing here repeats its rules.
  */
 
-import type { CompatibilityStatus, ModCompatibility, ModRelease } from '@/api/types';
+import type { CompatibilityStatus, ModLookupData, ModRelease } from '@/api/types';
 import { compareVersions } from '@/lib/version-compare';
 
 /** Compatibility as the badge and the install dialog show it. */
-export interface ReleaseCompatibility {
+export interface ShownCompatibility {
   status: CompatibilityStatus;
-  message: string;
+  message?: string;
 }
 
 /**
@@ -25,57 +24,40 @@ export function formatGameVersions(gameVersions: readonly string[]): string {
   return sorted.length > 3 ? `${sorted[0]} - ${sorted[sorted.length - 1]}` : sorted.join(', ');
 }
 
-function releaseStatus(gameVersions: readonly string[], game: string): CompatibilityStatus {
-  if (gameVersions.length === 0) return 'not_verified';
-  if (gameVersions.includes(game)) return 'compatible';
-  const series = /^\d+\.\d+(?=\.|$)/.exec(game)?.[0];
-  if (!series) return 'not_verified';
-  return gameVersions.some((tag) => tag === series || tag.startsWith(`${series}.`))
-    ? 'not_verified'
-    : 'incompatible';
-}
-
-/** What the lookup reports as the game version while no server is installed. */
-const UNKNOWN_GAME_VERSION = 'unknown';
-
-/** Whether a release runs on `gameVersion`, judged by the game versions it is tagged for. */
-export function releaseCompatibility(
-  release: Pick<ModRelease, 'version' | 'gameVersions'>,
-  gameVersion: string | null
-): ReleaseCompatibility {
-  if (!gameVersion || gameVersion === UNKNOWN_GAME_VERSION) {
-    return {
-      status: 'not_verified',
-      message: 'Game server version unknown - cannot verify compatibility',
-    };
-  }
-  const game = gameVersion.replace(/^v+/i, '');
-  const status = releaseStatus(release.gameVersions, game);
-  if (status === 'compatible') {
-    return { status, message: `Version ${release.version} is tagged for ${game}.` };
-  }
-  if (release.gameVersions.length === 0) {
-    return { status, message: `Version ${release.version} is not tagged for any game version.` };
-  }
-  const tagged = `Version ${release.version} is tagged for ${formatGameVersions(release.gameVersions)}, not ${game}.`;
-  return { status, message: status === 'not_verified' ? `${tagged} May still work.` : tagged };
+/**
+ * The release an install of `version` of the entry's install mod ID downloads: the newest
+ * one with a file, as a version can be uploaded again (the API's `select_install_release`).
+ */
+function installRelease(
+  { installModId, releases }: Partial<ModLookupData>,
+  version: string
+): ModRelease | undefined {
+  return releases?.find(
+    (release) =>
+      release.modidstr === installModId && release.version === version && (release.fileId ?? 0) > 0
+  );
 }
 
 /**
- * Compatibility of the version picked for install: the API's verdict when it evaluated
- * that version, otherwise derived from the release's own tags.
+ * Compatibility of the release an install of `version` downloads.
  *
- * @param version - The picked version; null when nothing can be picked
- * @param release - The picked version's release, if the entry lists it
- * @param evaluated - The lookup's compatibility, for its `modVersion`
+ * The lookup's own `compatibility` describes one release, often another one: the newest,
+ * even when that is a pre-release an install does not pick. It is used only when the entry
+ * lists no verdict for `version` and it describes that version. Otherwise the release is
+ * "not verified".
+ *
+ * @param entry - The lookup's answer; undefined while it is loading. A malformed one that
+ *   lacks fields is "not verified" and must not crash the page.
+ * @param version - The version to install; null when nothing can be installed
  */
-export function selectedReleaseCompatibility(
-  version: string | null,
-  release: Pick<ModRelease, 'version' | 'gameVersions'> | undefined,
-  evaluated: ModCompatibility
-): ReleaseCompatibility {
-  if (!release || version === evaluated.modVersion) {
-    return { status: evaluated.status, message: evaluated.message };
-  }
-  return releaseCompatibility(release, evaluated.gameVersion);
+export function installCompatibility(
+  entry: Partial<ModLookupData> | undefined,
+  version: string | null | undefined
+): ShownCompatibility {
+  if (!entry || !version) return { status: 'not_verified' };
+  const verdict =
+    installRelease(entry, version)?.compatibility ??
+    (entry.compatibility?.modVersion === version ? entry.compatibility : undefined);
+  if (!verdict) return { status: 'not_verified' };
+  return { status: verdict.status, message: verdict.message ?? undefined };
 }

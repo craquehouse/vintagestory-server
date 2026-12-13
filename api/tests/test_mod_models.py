@@ -16,6 +16,7 @@ from vintagestory_api.models.mods import (
     ModScreenshot,
     ModState,
     PaginationMeta,
+    ReleaseCompatibility,
 )
 
 
@@ -328,6 +329,7 @@ class TestModRelease:
             file_id=59176,
             downloads=49726,
             game_versions=["1.21.0", "1.21.1", "1.21.2", "1.21.3"],
+            compatibility=ReleaseCompatibility(status="compatible"),
             created="2025-10-09 21:28:57",
         )
         assert release.version == "1.8.3"
@@ -346,6 +348,7 @@ class TestModRelease:
             file_id=59176,
             downloads=49726,
             game_versions=["1.21.0"],
+            compatibility=ReleaseCompatibility(status="compatible"),
             created="2025-10-09 21:28:57",
             changelog="<ul><li>Fixed bug</li></ul>",
         )
@@ -359,6 +362,7 @@ class TestModRelease:
             file_id=59176,
             downloads=49726,
             game_versions=["1.21.0", "1.21.1"],
+            compatibility=ReleaseCompatibility(status="compatible"),
             created="2025-10-09 21:28:57",
             changelog="<p>Changelog</p>",
             modidstr="smithingplus",
@@ -374,6 +378,7 @@ class TestModRelease:
             "created": "2025-10-09 21:28:57",
             "changelog": "<p>Changelog</p>",
             "modidstr": "smithingplus",
+            "compatibility": {"status": "compatible", "message": None},
         }
 
     def test_release_without_a_file(self) -> None:
@@ -384,6 +389,7 @@ class TestModRelease:
             file_id=None,
             downloads=0,
             game_versions=["1.19.3"],
+            compatibility=ReleaseCompatibility(status="compatible"),
             created="2024-03-01 10:00:00",
         )
 
@@ -642,6 +648,7 @@ class TestModLookupResponse:
                 file_id=59176,
                 downloads=49726,
                 game_versions=["1.21.0", "1.21.1", "1.21.2", "1.21.3"],
+                compatibility=ReleaseCompatibility(status="compatible"),
                 created="2025-10-09 21:28:57",
             ),
             ModRelease(
@@ -650,6 +657,7 @@ class TestModLookupResponse:
                 file_id=57894,
                 downloads=31245,
                 game_versions=["1.21.0", "1.21.1"],
+                compatibility=ReleaseCompatibility(status="compatible"),
                 created="2025-09-15 14:22:11",
             ),
         ]

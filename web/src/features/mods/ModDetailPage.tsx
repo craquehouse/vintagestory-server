@@ -101,7 +101,7 @@ import { useVersionChangeFlow } from '@/hooks/use-version-change-flow';
 import { adminOnlyNote } from '@/lib/admin-only-note';
 import { formatNumber } from '@/lib/utils';
 import { findInstalledModForEntry, versionChoices, type VersionChoice } from '@/lib/mod-ids';
-import { formatGameVersions, selectedReleaseCompatibility } from '@/lib/mod-compatibility';
+import { formatGameVersions, installCompatibility } from '@/lib/mod-compatibility';
 import { sanitizeModDescription } from '@/lib/mod-description';
 import { BROWSE_PATH, MOD_DETAIL_RETURN_STATE, readBrowseSearchState } from '@/lib/browse-search';
 import type { ModCompatibility, ModRelease } from '@/api/types';
@@ -358,10 +358,9 @@ function InstallSection({
           logoUrl,
           author,
         }}
-        compatibility={selectedReleaseCompatibility(
-          selectedVersion,
-          findRelease(releases, slug, selectedVersion),
-          compatibility
+        compatibility={installCompatibility(
+          { installModId: slug, releases, compatibility },
+          selectedVersion
         )}
         open={isDialogOpen}
         onOpenChange={setIsDialogOpen}
