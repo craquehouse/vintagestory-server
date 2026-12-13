@@ -116,6 +116,31 @@ assert_eq "an image version update is a note, a digest refresh is not" \
     "- Update image mcr.microsoft.com/dotnet/runtime (10.0.14 → 10.0.15)" \
     "$(grep '^- ' <<<"$notes" | sed 's/ (\[.*//')"
 
+# --- Renovate's development-only updates typed feat, fix or feat! (VSS-yol1) ----------
+
+repo=$(new_repo)
+commit "$repo" "chore: initial commit"
+g "$repo" tag -a v0.1.0 -m v0.1.0
+commit "$repo" "feat(deps)!: Update dependency @testing-library/jest-dom (7.0.1 → 8.0.0)"
+commit "$repo" "feat(deps): update dependency semgrep (1.188.0 → 1.189.0)"
+commit "$repo" "fix(deps): update dependency prettier (3.10.1 → 3.10.2)"
+assert_eq "development-only updates are no notes" "" \
+    "$(cliff "$repo" --unreleased --strip header | grep '^- ')"
+assert_eq "development-only updates do not bump the version" "v0.1.0" "$(cliff "$repo" --bumped-version)"
+commit "$repo" "fix(deps): update dependency dompurify (3.3.1 → 3.3.2)"
+assert_eq "a runtime patch update bumps patch" "v0.1.1" "$(cliff "$repo" --bumped-version)"
+commit "$repo" "feat(deps): update dependency fastapi (0.127.1 → 0.128.0)"
+commit "$repo" "feat(deps)!: Update dependency react-router (7.18.5 → 8.5.1)"
+commit "$repo" "feat(deps): update dependency prettier-runtime (1.0.0 → 1.1.0)"
+commit "$repo" "fix(web): format large numbers as prettier does"
+expected="- Update dependency react-router (7.18.5 → 8.5.1)
+- Update dependency fastapi (0.127.1 → 0.128.0)
+- Update dependency prettier-runtime (1.0.0 → 1.1.0)
+- Update dependency dompurify (3.3.1 → 3.3.2)
+- **web:** Format large numbers as prettier does"
+assert_eq "runtime updates and commits that only name a tool stay notes" "$expected" \
+    "$(cliff "$repo" --unreleased --strip header | grep '^- ' | sed 's/ (\[.*//')"
+
 # --- Version bumps on 0.x and pre-release tags ---------------------------------------
 
 repo=$(new_repo)

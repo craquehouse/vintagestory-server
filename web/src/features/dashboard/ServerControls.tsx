@@ -2,23 +2,13 @@ import { useState } from 'react';
 import { Play, Square, RotateCcw, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useIsAdmin } from '@/api/hooks/use-auth-me';
-import { useStartServer, useStopServer, useRestartServer } from '@/hooks/use-server-status';
-import { useCurrentMetrics } from '@/hooks/use-metrics';
-import { isValidNumeric } from '@/lib/numeric-utils';
+import { describePlayers, useConfirmedRestart } from '@/hooks/use-confirmed-restart';
+import { useStartServer, useStopServer } from '@/hooks/use-server-status';
 import { ConfirmDialog } from '@/features/settings/ConfirmDialog';
 import type { ServerState } from '@/api/types';
 
 interface ServerControlsProps {
   serverState: ServerState;
-}
-
-/** What a stop or restart does to the players; `null` is an unknown count. */
-function describePlayers(playersOnline: number | null): string {
-  if (playersOnline === null) return 'Any connected players will be disconnected.';
-  if (playersOnline === 0) return 'No players are online.';
-  return playersOnline === 1
-    ? '1 player is online and will be disconnected.'
-    : `${playersOnline} players are online and will be disconnected.`;
 }
 
 /**
@@ -35,13 +25,18 @@ function describePlayers(playersOnline: number | null): string {
  * are disabled, so an Admin does not see them appear.
  *
  * Stop always asks for confirmation. Restart asks only when players are online, or when
- * their number is not known. The mutation hooks report the results with toasts.
+ * their number is not known (useConfirmedRestart). The mutation hooks report the results
+ * with toasts.
  */
 export function ServerControls({ serverState }: ServerControlsProps) {
   const { isAdmin, isKnown } = useIsAdmin();
   const startMutation = useStartServer();
   const stopMutation = useStopServer();
-  const restartMutation = useRestartServer();
+  // Ask about the running server only; if it stops meanwhile, the question is dropped
+  const { requestRestart, isRestarting, playersOnline, dialogProps } = useConfirmedRestart({
+    enabled: isAdmin && serverState === 'running',
+    serverState,
+  });
 
   const isTransitional =
     serverState === 'starting' || serverState === 'stopping' || serverState === 'installing';
@@ -53,36 +48,20 @@ export function ServerControls({ serverState }: ServerControlsProps) {
     isAdmin &&
     serverState === 'running' &&
     !stopMutation.isPending &&
-    !restartMutation.isPending &&
+    !isRestarting &&
     !isTransitional;
 
   const canRestart =
     isAdmin &&
     serverState === 'running' &&
-    !restartMutation.isPending &&
+    !isRestarting &&
     !stopMutation.isPending &&
     !isTransitional;
 
-  // Ask about the running server only; if it stops meanwhile, forget the question
-  const [confirming, setConfirming] = useState<'stop' | 'restart' | null>(null);
-  if (confirming !== null && serverState !== 'running') {
-    setConfirming(null);
+  const [isConfirmingStop, setIsConfirmingStop] = useState(false);
+  if (isConfirmingStop && serverState !== 'running') {
+    setIsConfirmingStop(false);
   }
-
-  // null: not known (metrics loading, failing, or not collected yet)
-  const { data: metricsResponse, isError: isMetricsError } = useCurrentMetrics({
-    enabled: isAdmin,
-  });
-  const reportedPlayers = metricsResponse?.data?.playersOnline;
-  const playersOnline = !isMetricsError && isValidNumeric(reportedPlayers) ? reportedPlayers : null;
-
-  const handleRestart = () => {
-    if (playersOnline === 0) {
-      restartMutation.mutate();
-    } else {
-      setConfirming('restart');
-    }
-  };
 
   if (isKnown && !isAdmin) {
     return null;
@@ -102,7 +81,7 @@ export function ServerControls({ serverState }: ServerControlsProps) {
       </Button>
 
       <Button
-        onClick={() => setConfirming('stop')}
+        onClick={() => setIsConfirmingStop(true)}
         disabled={!canStop}
         variant="outline"
         size="sm"
@@ -114,42 +93,30 @@ export function ServerControls({ serverState }: ServerControlsProps) {
       </Button>
 
       <Button
-        onClick={handleRestart}
+        onClick={requestRestart}
         disabled={!canRestart}
         variant="secondary"
         size="sm"
         aria-label="Restart server"
       >
-        {restartMutation.isPending ? <Loader2 className="animate-spin" /> : <RotateCcw />}
+        {isRestarting ? <Loader2 className="animate-spin" /> : <RotateCcw />}
         Restart
       </Button>
 
       <ConfirmDialog
-        open={confirming === 'stop'}
+        open={isConfirmingStop}
         title="Stop the server?"
         description={`The server will shut down. ${describePlayers(playersOnline)}`}
         confirmLabel="Stop Server"
         cancelLabel="Cancel"
         onConfirm={() => {
-          setConfirming(null);
+          setIsConfirmingStop(false);
           stopMutation.mutate();
         }}
-        onCancel={() => setConfirming(null)}
+        onCancel={() => setIsConfirmingStop(false)}
         data-testid="stop-confirm-dialog"
       />
-      <ConfirmDialog
-        open={confirming === 'restart'}
-        title="Restart the server?"
-        description={`The server will shut down and start again. ${describePlayers(playersOnline)}`}
-        confirmLabel="Restart Server"
-        cancelLabel="Cancel"
-        onConfirm={() => {
-          setConfirming(null);
-          restartMutation.mutate();
-        }}
-        onCancel={() => setConfirming(null)}
-        data-testid="restart-confirm-dialog"
-      />
+      <ConfirmDialog {...dialogProps} />
     </div>
   );
 }

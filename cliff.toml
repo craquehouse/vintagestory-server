@@ -34,6 +34,13 @@ trim = true
 conventional_commits = true
 filter_unconventional = true
 split_commits = false
+# Renovate typed these development-only updates feat, fix or feat! before renovate.json made
+# them chore (VSS-yol1). Read them as chore, so they are neither a note nor a version bump.
+# A skip parser cannot do this: protect_breaking_commits keeps the feat! one. New updates
+# arrive as chore, so the list needs no additions; remove it after the next stable release.
+commit_preprocessors = [
+    { pattern = '^(feat|fix)\(deps\)!?: [Uu]pdate dependency (@testing-library/jest-dom|prettier|semgrep) \(', replace = 'chore(deps): update dependency ${2} (' },
+]
 # Scopes are hidden in the template except an allowlist of components, so BMAD
 # story/task/review scopes never appear.
 protect_breaking_commits = true

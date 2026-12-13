@@ -1,6 +1,6 @@
 # Story 15.6: Release Documentation and First Release
 
-Status: review
+Status: done
 
 ## Story
 
@@ -56,9 +56,11 @@ so that **I can deploy and upgrade predictably**.
   - [x] 5.1: Check every command and path in the README and guide against the Justfile and repository
   - [x] 5.2: `just check`; update the Dev Agent Record and File List
 
-- [ ] Task 6: First release, cut by the maintainer (AC: 4) — after Story 15.5's release-candidate run
-  - [ ] 6.1: Maintainer runs `just release 0.1.0` from `main`
-  - [ ] 6.2: Verify the release, tags `0.1.0`, `0.1`, `latest`, attestations, and the image with `docker-compose.yaml`; make the package public if not already
+- [x] Task 6: First release, cut by the maintainer (AC: 4) — after Story 15.5's release-candidate run
+  - [x] 6.1: Maintainer runs `just release 0.1.0` from `main`
+  - [x] 6.2: Verify the release, tags `0.1.0`, `0.1`, `latest`, attestations, and the image with `docker-compose.yaml`; make the package public if not already
+
+**Closing evidence (2026-12-13):** `v0.1.0` was released on 2026-11-20 with its SBOM attached. `0.1.0`, `0.1` and `latest` have the same digest (`sha256:bffe2159…`) and can be pulled without signing in; the provenance and SBOM attestations verify. The image was started from `v0.1.0`'s own `docker-compose.yaml` (pinned to `0.1.0`, host port changed): `/healthz` and the server status answered and the web UI page was served. The UI was not clicked through in this check.
 
 ### Review Follow-ups (AI)
 

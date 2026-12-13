@@ -11,8 +11,10 @@ documentCounts:
   research: 0
   brainstorming: 1
   projectDocs: 1
-lastUpdated: '2026-11-29'
+lastUpdated: '2026-12-13'
 updates:
+  - date: '2026-12-13'
+    description: 'Added FR389-FR398 for Epic 30 (Player Records), scope named by the maintainer (VSS-5ood, VSS-l8q6)'
   - date: '2026-11-29'
     description: 'Added FR383-FR388 for Epic 29 (The File Manager Page), scope named by the maintainer (VSS-ak3j, VSS-av87)'
   - date: '2026-11-29'
@@ -1085,3 +1087,18 @@ These complete FR25 and FR26.
 - FR386: Each file shows its modification time
 - FR387: The file manager is a Game Server page, "Config Files", after Settings in the navigation
 - FR388: VSManager settings no longer has a File Manager tab
+
+### Epic 30: Player Records
+
+#### Player History and Notes (Matt, 2026-12-13)
+
+- FR389: The manager records each player's sessions (joined, left) from the game's console lines, and closes every open session when the game stops, exits or crashes
+- FR390: A session left open by a crash of the manager ends at the last time the manager was known to run
+- FR391: Any role can read each player's first seen, last seen, number of sessions, total time played and recent sessions
+- FR392: Single sessions are kept for 365 days; totals are kept for good
+- FR393: An Admin can read, write and remove one free-text note per player, whether or not the game runs; Monitor can do neither
+- FR394: A note belongs to the player (UID) and stays after an unban or a removal from the whitelist
+- FR395: Notes, player names, UIDs and addresses are never logged or counted in metrics; addresses are never stored; notes are never sent to the game
+- FR396: The Players page lists the players with last seen and time played, sortable, with each one's recent sessions
+- FR397: For an Admin, notes show, are edited and can be searched in the players list, the whitelist and the bans
+- FR398: The ban dialog takes a private note besides the reason
