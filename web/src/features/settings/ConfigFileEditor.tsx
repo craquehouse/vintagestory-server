@@ -19,6 +19,7 @@ import { ApiError } from '@/api/errors';
 import { parseErrorFromApiError } from '@/api/config';
 import type { ConfigParseError } from '@/api/types';
 import { useConfigTextCheck, useSaveConfigFile } from '@/hooks/use-config-files';
+import { useLeaveWarning } from '@/hooks/use-leave-warning';
 import { cn } from '@/lib/utils';
 import { clearDraft, setDraft } from './config-drafts';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -175,15 +176,7 @@ export function ConfigFileEditor({
   }, [dirty, displayPath, version, text]);
 
   // The browser's leave-page prompt while there are unsaved changes (ADR-5 decision 6)
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  useLeaveWarning(dirty);
 
   const handleChange = (next: string) => {
     setText(next);

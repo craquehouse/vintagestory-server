@@ -3,7 +3,8 @@
  *
  * Lists each whitelisted player with "Online" and "Expired" where they apply. An Admin
  * adds a player by name, picking from players who have joined and are not listed or typing
- * any name, and removes one after confirming. Both need the game server running.
+ * any name, and removes one after confirming. Both need the game server running. For an
+ * Admin each player's private note shows too (Story 30.3).
  */
 
 import { useId, useState, type FormEvent } from 'react';
@@ -22,6 +23,8 @@ import {
 } from '@/hooks/use-players';
 import { PlayerListFilter, activeFilter } from './PlayerListFilter';
 import { NeedsRunningNote } from './players-notes';
+import { PrivateNoteButton, PrivateNoteText } from './PrivateNoteParts';
+import type { PrivateNotes } from './private-notes';
 
 interface WhitelistSectionProps {
   /** An Admin key: the add form and the remove buttons are shown */
@@ -30,9 +33,16 @@ interface WhitelistSectionProps {
   readOnlyNote?: string | null;
   /** The game server runs: the controls are enabled */
   running: boolean;
+  /** The private notes, for an Admin key once they are read */
+  notes?: PrivateNotes;
 }
 
-export function WhitelistSection({ canChange, readOnlyNote, running }: WhitelistSectionProps) {
+export function WhitelistSection({
+  canChange,
+  readOnlyNote,
+  running,
+  notes,
+}: WhitelistSectionProps) {
   const whitelist = useWhitelist();
   const known = useKnownPlayers();
   const add = useAddToWhitelist();
@@ -46,7 +56,11 @@ export function WhitelistSection({ canChange, readOnlyNote, running }: Whitelist
 
   const entries = whitelist.data?.data?.entries ?? [];
   const filterText = activeFilter(filter, entries.length);
-  const shownEntries = entries.filter((e) => e.name.toLowerCase().includes(filterText));
+  const shownEntries = entries.filter((e) =>
+    [e.name, notes?.byUid.get(e.uid)?.text ?? ''].some((text) =>
+      text.toLowerCase().includes(filterText)
+    )
+  );
   const players = known.data?.data?.players ?? [];
   const onlineUids = new Set(players.filter((p) => p.online).map((p) => p.uid));
   const listedUids = new Set(entries.map((e) => e.uid));
@@ -178,7 +192,7 @@ export function WhitelistSection({ canChange, readOnlyNote, running }: Whitelist
       ) : (
         <div className="space-y-2">
           <PlayerListFilter
-            label="Filter whitelisted players"
+            label={notes ? 'Filter whitelist by name or note' : 'Filter whitelisted players'}
             noun={['player', 'players']}
             total={entries.length}
             shown={shownEntries.length}
@@ -204,28 +218,32 @@ export function WhitelistSection({ canChange, readOnlyNote, running }: Whitelist
                     )}
                   </span>
                   {canChange && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="min-h-11"
-                      onClick={() => setRemoving(entry.name)}
-                      disabled={!running || remove.isPending}
-                      aria-label={
-                        pendingName === entry.name
-                          ? `Removing ${entry.name}…`
-                          : `Remove ${entry.name} from the whitelist`
-                      }
-                      aria-describedby={running ? undefined : ids.note}
-                      data-testid="whitelist-remove"
-                    >
-                      {pendingName === entry.name ? (
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <UserMinus className="mr-2 h-4 w-4" aria-hidden="true" />
-                      )}
-                      {pendingName === entry.name ? 'Removing…' : 'Remove'}
-                    </Button>
+                    <span className="flex flex-wrap gap-2">
+                      {notes && <PrivateNoteButton notes={notes} player={entry} />}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="min-h-11"
+                        onClick={() => setRemoving(entry.name)}
+                        disabled={!running || remove.isPending}
+                        aria-label={
+                          pendingName === entry.name
+                            ? `Removing ${entry.name}…`
+                            : `Remove ${entry.name} from the whitelist`
+                        }
+                        aria-describedby={running ? undefined : ids.note}
+                        data-testid="whitelist-remove"
+                      >
+                        {pendingName === entry.name ? (
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <UserMinus className="mr-2 h-4 w-4" aria-hidden="true" />
+                        )}
+                        {pendingName === entry.name ? 'Removing…' : 'Remove'}
+                      </Button>
+                    </span>
                   )}
+                  <PrivateNoteText note={notes?.byUid.get(entry.uid)} className="basis-full" />
                 </li>
               ))}
             </ul>

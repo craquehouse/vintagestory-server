@@ -946,3 +946,52 @@ export interface PlayerChangeData<T> {
   /** The entry the game's file shows afterwards; null once removed or while it lags */
   entry: T | null;
 }
+
+// ===== Player Records Types (Epic 30) =====
+
+/** Story 30.1: one recorded session. Times are ISO 8601 UTC. */
+export interface PlayerSession {
+  joinedAt: string;
+  /** Null while the player is online */
+  leftAt: string | null;
+}
+
+/** Story 30.1: what the manager recorded about a player. */
+export interface PlayerHistoryEntry {
+  /** Null until the game lists the player in `playerdata.json` */
+  uid: string | null;
+  name: string;
+  online: boolean;
+  onlineSince: string | null;
+  firstSeen: string;
+  lastSeen: string;
+  sessionCount: number;
+  /** An open session counts up to the time of the answer */
+  totalSeconds: number;
+  /** The newest 20, newest first; single sessions are kept for a year */
+  sessions: PlayerSession[];
+}
+
+export interface PlayerHistoryData {
+  /** Null before anything was recorded */
+  recordingSince: string | null;
+  players: PlayerHistoryEntry[];
+}
+
+/** Story 30.2: an Admin's private note on a player. Plain text, several lines. */
+export interface PlayerNote {
+  uid: string;
+  /** The player's name when the note was saved */
+  name: string;
+  text: string;
+  updatedAt: string;
+}
+
+export interface PlayerNotesData {
+  notes: PlayerNote[];
+}
+
+/** The answer to saving a note; null once removed. */
+export interface PlayerNoteData {
+  note: PlayerNote | null;
+}

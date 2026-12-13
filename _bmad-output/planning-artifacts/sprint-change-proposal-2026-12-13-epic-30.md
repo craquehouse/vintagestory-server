@@ -36,11 +36,14 @@ FR389 to FR398 in `prd.md`; the epic and stories in `epics.md`; decisions in the
 
 ## 5. Implementation Handoff
 
+**Confirmed by the maintainer (2026-12-13):**
+
+- Notes may be only as private as the web UI's key for now: they are Admin only, for reading too, and where the web UI is given the Admin key, everyone who can open it reads them (ADR-4).
+- Single sessions are kept for one year (365 days), totals for good (ADR-3).
+
 **Planner decisions not reviewed yet:**
 
-- Notes are Admin only, for reading too. Where the web UI is given the Admin key, everyone who can open it reads them (ADR-4).
 - History is open to Monitor, as the player lists are (ADR-3).
-- Single sessions are kept for 365 days, totals for good (ADR-3).
 - One note per player with its last change, not a dated list (ADR-4).
 - Player addresses are never stored (ADR-2).
 - Plain JSON files in the manager's state, not a database (ADR-1).

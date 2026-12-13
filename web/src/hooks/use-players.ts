@@ -1,5 +1,6 @@
 /**
- * Hooks for the game's player lists (Epic 27, Stories 27.6 and 27.7).
+ * Hooks for the game's player lists (Epic 27, Stories 27.6 and 27.7) and for the manager's
+ * records of the players (Epic 30, Story 30.3).
  *
  * The lists change when the game changes them (a change from here, or a command typed in
  * the console), so they poll; a change invalidates every list, since the known players
@@ -14,10 +15,14 @@ import {
   banPlayer,
   fetchBans,
   fetchKnownPlayers,
+  fetchPlayerHistory,
+  fetchPlayerNotes,
   fetchWhitelist,
   removeFromWhitelist,
+  savePlayerNote,
   unbanPlayer,
 } from '@/api/players';
+import type { ApiResponse, PlayerNotesData } from '@/api/types';
 
 /** How often the lists are read again while the page is open. */
 export const PLAYERS_POLL_INTERVAL = 15_000;
@@ -71,4 +76,54 @@ export function useBanPlayer() {
 
 export function useUnbanPlayer() {
   return usePlayerChange(unbanPlayer);
+}
+
+/** Story 30.3: the recorded sessions and totals (any role). */
+export function usePlayerHistory() {
+  return useQuery({
+    queryKey: queryKeys.playerRecords.history,
+    queryFn: fetchPlayerHistory,
+    refetchInterval: pollUnlessDenied(PLAYERS_POLL_INTERVAL),
+  });
+}
+
+/**
+ * Story 30.3: the private notes.
+ *
+ * @param enabled - True only for a key known to be Admin: no other key may ask at all
+ */
+export function usePlayerNotes({ enabled }: { enabled: boolean }) {
+  return useQuery({
+    queryKey: queryKeys.playerRecords.notes,
+    queryFn: fetchPlayerNotes,
+    refetchInterval: pollUnlessDenied(PLAYERS_POLL_INTERVAL),
+    enabled,
+  });
+}
+
+export function useSavePlayerNote() {
+  const queryClient = useQueryClient();
+  const queryKey = queryKeys.playerRecords.notes;
+  return useMutation({
+    mutationFn: savePlayerNote,
+    onSuccess: async (response, { uid }) => {
+      // A read that started before the change would bring the old note back
+      await queryClient.cancelQueries({ queryKey });
+      const { note } = response.data;
+      queryClient.setQueryData<ApiResponse<PlayerNotesData>>(
+        queryKey,
+        (old) =>
+          old && {
+            ...old,
+            data: {
+              notes: [...old.data.notes.filter((n) => n.uid !== uid), ...(note ? [note] : [])],
+            },
+          }
+      );
+      // Not awaited: the note is saved, whatever the next read does
+      void queryClient.invalidateQueries({ queryKey });
+    },
+    // The dialogs show the error and keep the text; skip the global toast
+    onError: () => {},
+  });
 }
