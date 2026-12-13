@@ -244,10 +244,7 @@ export function ConsolePanel({
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     onClick={() => setSource({ type: 'console' })}
-                    className={cn(
-                      source.type === 'console' &&
-                        'bg-accent dark:bg-primary dark:text-primary-foreground'
-                    )}
+                    className={cn(source.type === 'console' && 'bg-accent text-accent-foreground')}
                   >
                     <Terminal className="mr-2 h-4 w-4" />
                     Live Console
@@ -265,7 +262,7 @@ export function ConsolePanel({
                           className={cn(
                             source.type === 'logfile' &&
                               source.filename === file.name &&
-                              'bg-accent dark:bg-primary dark:text-primary-foreground'
+                              'bg-accent text-accent-foreground'
                           )}
                         >
                           <FileText className="mr-2 h-4 w-4" />
