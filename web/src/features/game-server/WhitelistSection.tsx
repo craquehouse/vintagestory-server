@@ -20,7 +20,8 @@ import {
   useRemoveFromWhitelist,
   useWhitelist,
 } from '@/hooks/use-players';
-import { NEEDS_RUNNING_NOTE } from './players-notes';
+import { PlayerListFilter, activeFilter } from './PlayerListFilter';
+import { NeedsRunningNote } from './players-notes';
 
 interface WhitelistSectionProps {
   /** An Admin key: the add form and the remove buttons are shown */
@@ -38,15 +39,20 @@ export function WhitelistSection({ canChange, running }: WhitelistSectionProps) 
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
+  const [filter, setFilter] = useState('');
   const ids = { input: useId(), suggestions: useId(), note: useId(), error: useId() };
 
   const entries = whitelist.data?.data?.entries ?? [];
+  const filterText = activeFilter(filter, entries.length);
+  const shownEntries = entries.filter((e) => e.name.toLowerCase().includes(filterText));
   const players = known.data?.data?.players ?? [];
   const onlineUids = new Set(players.filter((p) => p.online).map((p) => p.uid));
   const listedUids = new Set(entries.map((e) => e.uid));
   const suggestions = players.filter((p) => !listedUids.has(p.uid) && !p.whitelisted);
   const disabled = !running || add.isPending;
   const typed = name.trim();
+  // The player being removed, until the list is read again
+  const pendingName = remove.isPending ? remove.variables : undefined;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -137,15 +143,7 @@ export function WhitelistSection({ canChange, running }: WhitelistSectionProps) 
               {error}
             </p>
           )}
-          {!running && (
-            <p
-              id={ids.note}
-              className="text-sm text-muted-foreground"
-              data-testid="whitelist-needs-running"
-            >
-              {NEEDS_RUNNING_NOTE}
-            </p>
-          )}
+          {!running && <NeedsRunningNote id={ids.note} testId="whitelist-needs-running" />}
         </form>
       )}
 
@@ -171,40 +169,61 @@ export function WhitelistSection({ canChange, running }: WhitelistSectionProps) 
           No players are whitelisted.
         </p>
       ) : (
-        <ul className="divide-y rounded-md border" data-testid="whitelist-entries">
-          {entries.map((entry) => (
-            <li
-              key={entry.uid}
-              className="flex min-h-11 flex-wrap items-center justify-between gap-2 px-3 py-2"
-              data-testid="whitelist-entry"
-            >
-              <span className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">{entry.name}</span>
-                {onlineUids.has(entry.uid) && <Badge variant="secondary">Online</Badge>}
-                {entry.expired && (
-                  <Badge variant="outline" className="border-warning/50 text-warning">
-                    Expired
-                  </Badge>
-                )}
-              </span>
-              {canChange && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="min-h-11"
-                  onClick={() => setRemoving(entry.name)}
-                  disabled={!running || remove.isPending}
-                  aria-label={`Remove ${entry.name} from the whitelist`}
-                  aria-describedby={running ? undefined : ids.note}
-                  data-testid="whitelist-remove"
+        <div className="space-y-2">
+          <PlayerListFilter
+            label="Filter whitelisted players"
+            noun={['player', 'players']}
+            total={entries.length}
+            shown={shownEntries.length}
+            value={filter}
+            onChange={setFilter}
+            testId="whitelist"
+          />
+          {shownEntries.length > 0 && (
+            <ul className="divide-y rounded-md border" data-testid="whitelist-entries">
+              {shownEntries.map((entry) => (
+                <li
+                  key={entry.uid}
+                  className="flex min-h-11 flex-wrap items-center justify-between gap-2 px-3 py-2"
+                  data-testid="whitelist-entry"
                 >
-                  <UserMinus className="mr-2 h-4 w-4" aria-hidden="true" />
-                  Remove
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium">{entry.name}</span>
+                    {onlineUids.has(entry.uid) && <Badge variant="secondary">Online</Badge>}
+                    {entry.expired && (
+                      <Badge variant="outline" className="border-warning/50 text-warning">
+                        Expired
+                      </Badge>
+                    )}
+                  </span>
+                  {canChange && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="min-h-11"
+                      onClick={() => setRemoving(entry.name)}
+                      disabled={!running || remove.isPending}
+                      aria-label={
+                        pendingName === entry.name
+                          ? `Removing ${entry.name}…`
+                          : `Remove ${entry.name} from the whitelist`
+                      }
+                      aria-describedby={running ? undefined : ids.note}
+                      data-testid="whitelist-remove"
+                    >
+                      {pendingName === entry.name ? (
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <UserMinus className="mr-2 h-4 w-4" aria-hidden="true" />
+                      )}
+                      {pendingName === entry.name ? 'Removing…' : 'Remove'}
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
 
       <ConfirmDialog
