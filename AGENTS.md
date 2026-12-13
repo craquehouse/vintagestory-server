@@ -203,7 +203,8 @@ docker build -t vintagestory-server .  # Build the image alone
 
 ## Key Conventions
 
-- **API responses** use consistent envelope: `{"status": "ok/error", "data": {...}}`
+- **Read `project-context.md` before writing code**: testing, security, logging, suppression and commit rules
+- **API responses** use `{"status": "ok", "data": {...}}`; errors use `{"detail": {"code": "...", "message": "..."}}`
 - **WebSocket** at `/api/v1alpha1/console/ws` for real-time game console streaming
 - **Mod files** stored in mounted volume, not in container image
 - **Config files** are JSON (VintageStory native format)

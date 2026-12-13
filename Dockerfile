@@ -14,7 +14,7 @@ FROM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f42
 WORKDIR /app
 
 # Install bun for faster builds (version pinned per Architecture/.mise.toml)
-RUN npm install -g bun@1.4.4
+RUN npm install -g bun@1.4.5
 
 # Copy dependency files first for layer caching
 COPY web/package.json web/bun.lock ./

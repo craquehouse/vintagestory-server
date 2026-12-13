@@ -39,4 +39,10 @@ uv_tag=$(sed -nE 's|^ghcr\.io/astral-sh/uv:([^@]+)@.*|\1|p' <<<"$external")
 if [[ -n $mise_uv ]]; then pass; else fail ".mise.toml pins uv"; fi
 assert_eq "the uv image tag is the uv version .mise.toml pins" "$mise_uv" "$uv_tag"
 
+# Renovate does not update the Dockerfile's bun, so this fails until both are changed
+mise_bun=$(sed -nE 's/^bun[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$SCRIPTS_DIR/../.mise.toml")
+image_bun=$(sed -nE 's/^RUN npm install -g bun@([^[:space:]]+).*/\1/p' "$SCRIPTS_DIR/../Dockerfile")
+if [[ -n $mise_bun ]]; then pass; else fail ".mise.toml pins bun"; fi
+assert_eq "the Dockerfile installs the bun version .mise.toml pins" "$mise_bun" "$image_bun"
+
 finish
