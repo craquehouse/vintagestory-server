@@ -360,6 +360,32 @@ except httpx.HTTPError:
         raise HTTPException(503, "API unavailable and no cached data")
 ```
 
+## How the manager installs, and recovers an interrupted install
+
+`ServerService.install_server` works in `<data>/.server-staging-XXXX/`:
+
+1. download the archive, check its MD5, unpack it to `server/` and check the required files
+2. write the version into `server/.vsmanager-version` (the marker): from here on the files are known to be complete, and which version they are
+3. rename `<data>/server` to `backup/`, then `server/` to `<data>/server`
+4. write `vsmanager/current_version`
+5. rename the staging directory to `.server-discard-XXXX` and delete it
+
+`install_recovery.recover_interrupted_install` runs first in the API's lifespan. It does nothing unless a staging directory is left over. Then:
+
+| Found | Result |
+|-------|--------|
+| The live server is complete and has a marker | It stays; `current_version` is corrected to the marker |
+| The live server is complete, without a marker, and no server was moved to a `backup/` after `current_version` was written | It stays |
+| Otherwise, a complete `backup/` whose version is certain | It is put back |
+| Otherwise, a complete `server/` with a marker | It is put in place |
+| None of these | Nothing is moved or deleted; `install_recovery_incomplete` is logged |
+
+A `backup/` without a marker comes from a manager up to 0.3.0-rc.1. `current_version` is its version only if it was written before the staging directory last changed, and only for the first server moved away after that.
+
+Leftovers are deleted only with a working server in place: by the recovery, or after the next successful install. A failed install deletes its own staging directory, unless the previous server is still in `backup/`.
+
+A download may take any time while data arrives; it fails after `DOWNLOAD_STALL_SECONDS` without any. `install_errors.install_failure_reason` turns an exception into the text shown to users, without paths.
+
 ---
 
 _Last updated: 2026-01-12 (Epic 13 Technical Preparation - Story 13.0)_

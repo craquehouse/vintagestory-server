@@ -32,6 +32,8 @@ Releases are published as `ghcr.io/craquehouse/vintagestory-server`, tagged with
 
 5. Open `http://<host>:8080`, go to **Game Server → Installation** and install a VintageStory version (the item is called **Version** once a server is installed). Game data, mods and manager state live in `./data`. Mod archives copied into or deleted from `data/serverdata/Mods` by hand are picked up as described in [Mods added by hand](#mods-added-by-hand).
 
+**Interrupted installations.** An installation or update works in a hidden `.server-staging-*` folder in the data directory and replaces `data/server` only once the new version is complete. If the manager is stopped in the middle, the next start puts the earlier or the new version in place, with the right version shown, and then removes the folder. If it cannot tell which version a server is, it keeps the files and logs the reason (`install_recovery_incomplete`). Your world, configuration and mods in `data/serverdata` are never touched. A failed update keeps the installed version, and the **Version** page shows why it failed.
+
 ### Security
 
 The web UI receives its API key from the server at runtime (`/config.js`): the value of `VS_API_KEY`. There is no fallback: with `VS_API_KEY` unset, the page shows what to set instead of the app. **Anyone who can load the web UI receives that key.** Set it to the Monitor key for a read-only web UI (recommended). Setting it to the Admin key means everyone who can load the page has full access, including the game server password, and the API logs a warning at every start. Keep port 8080 on a trusted network or put it behind a reverse proxy with authentication, and terminate TLS there; that is the way to use the Admin key in the page safely. The image itself contains no key.
