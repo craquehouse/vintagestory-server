@@ -169,7 +169,7 @@ export function ModTable({ onRemoved, onToggled, filters, onClearFilters }: ModT
   const isTableLayout = useMediaQuery(LG_UP_QUERY);
   const { start: startVersionChange, isPending: isChangingVersion } = versionChange;
 
-  const mods = modsData?.data?.mods ?? [];
+  const mods = useMemo(() => modsData?.data?.mods ?? [], [modsData]);
 
   // VSS-j3c: Fetch compatibility status for all installed mods
   // VSS-qal: Also fetch side info for SideBadge display
@@ -412,6 +412,8 @@ export function ModTable({ onRemoved, onToggled, filters, onClearFilters }: ModT
     features,
     data: visibleData,
     columns,
+    // Rows keep their identity when sorting or filtering moves them
+    getRowId: (row) => row.slug,
     state: { sorting },
     onSortingChange,
     // The sort preference always names a column, so toggling must never clear it
