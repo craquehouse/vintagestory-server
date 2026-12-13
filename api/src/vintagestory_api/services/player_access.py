@@ -212,7 +212,7 @@ class PlayerAccessService:
             for p in self.playerdata.players()
             if p.name and p.last_joined
         ]
-        return sorted(players, key=lambda p: _join_order(p.last_joined), reverse=True)
+        return sorted(players, key=lambda p: join_order(p.last_joined), reverse=True)
 
     async def run(self, command: str, patterns: Sequence[re.Pattern[str]]) -> Reply | NoReply:
         """Send `command` once no other player command waits, and wait for its reply.
@@ -382,7 +382,7 @@ _JOIN_FORMATS = ("%m/%d/%Y %H:%M", "%m/%d/%Y %H:%M:%S")
 replies carry, in case a later version writes them (Story 27.5 review L2)."""
 
 
-def _join_order(last_joined: str) -> tuple[int, str]:
+def join_order(last_joined: str) -> tuple[int, str]:
     """A sort key for the game's join date; a date in another form sorts last."""
     for form in _JOIN_FORMATS:
         try:
