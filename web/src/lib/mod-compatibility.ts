@@ -29,10 +29,10 @@ export function formatGameVersions(gameVersions: readonly string[]): string {
  * one with a file, as a version can be uploaded again (the API's `select_install_release`).
  */
 function installRelease(
-  { installModId, releases }: Pick<ModLookupData, 'installModId' | 'releases'>,
+  { installModId, releases }: Partial<ModLookupData>,
   version: string
 ): ModRelease | undefined {
-  return releases.find(
+  return releases?.find(
     (release) =>
       release.modidstr === installModId && release.version === version && (release.fileId ?? 0) > 0
   );
@@ -46,17 +46,18 @@ function installRelease(
  * lists no verdict for `version` and it describes that version. Otherwise the release is
  * "not verified".
  *
- * @param entry - The lookup's answer; undefined while it is loading
+ * @param entry - The lookup's answer; undefined while it is loading. A malformed one that
+ *   lacks fields is "not verified" and must not crash the page.
  * @param version - The version to install; null when nothing can be installed
  */
 export function installCompatibility(
-  entry: Pick<ModLookupData, 'installModId' | 'releases' | 'compatibility'> | undefined,
+  entry: Partial<ModLookupData> | undefined,
   version: string | null | undefined
 ): ShownCompatibility {
   if (!entry || !version) return { status: 'not_verified' };
   const verdict =
     installRelease(entry, version)?.compatibility ??
-    (entry.compatibility.modVersion === version ? entry.compatibility : undefined);
+    (entry.compatibility?.modVersion === version ? entry.compatibility : undefined);
   if (!verdict) return { status: 'not_verified' };
   return { status: verdict.status, message: verdict.message ?? undefined };
 }

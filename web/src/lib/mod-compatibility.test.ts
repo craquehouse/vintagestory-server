@@ -69,6 +69,14 @@ describe('installCompatibility', () => {
     expect(installCompatibility(entry([]), '1.0.0')).toEqual({ status: 'not_verified' });
   });
 
+  it('is not verified, without an error, for an answer that lacks fields', () => {
+    expect(installCompatibility({}, '1.0.0')).toEqual({ status: 'not_verified' });
+    const { installModId, releases } = entry([release('2.0.0', COMPATIBLE)]);
+    expect(installCompatibility({ installModId, releases }, '1.0.0')).toEqual({
+      status: 'not_verified',
+    });
+  });
+
   it('is not verified while nothing is loaded or nothing can be installed', () => {
     expect(installCompatibility(undefined, undefined)).toEqual({ status: 'not_verified' });
     expect(installCompatibility(entry([]), null)).toEqual({ status: 'not_verified' });
