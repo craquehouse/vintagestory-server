@@ -54,8 +54,8 @@
   --sidebar-accent-foreground: #4c4f69;
   --sidebar-border: #bcc0cc;
   --sidebar-ring: #8839ef;
-  --font-sans:
-    ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  /* No system-ui: on Linux it can be a much wider font, and narrow layouts then overflow */
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-serif: Georgia, serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
   --radius: 0.35rem;

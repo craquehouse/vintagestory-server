@@ -497,7 +497,7 @@ In dark mode the text tokens equal the Mocha colours, which already pass. In the
 
 **Font Stack:**
 
-- UI: `ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`
+- UI: `-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif` (no `system-ui`: on Linux it can be a much wider font, and narrow layouts then overflow)
 - Code: `ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace`
 - Only fonts installed on the device: the Content Security Policy allows no font CDN, and the app ships no font files
 
