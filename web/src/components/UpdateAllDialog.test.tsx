@@ -119,6 +119,7 @@ describe('UpdateAllDialog', () => {
     expect(screen.getByText('Skipped: not verified for game version 1.22.7')).toBeInTheDocument();
     expect(screen.getByTestId('update-all-skipped')).toHaveTextContent('BETA v2.0.0 → v2.1.0');
     expect(screen.getByTestId('update-all-confirm')).toHaveTextContent('Update 2 mods');
+    expect(screen.getByTestId('update-all-lists')).toHaveClass('max-h-[50vh]', 'overflow-y-auto');
   });
 
   it('shows each outcome and the restart message once', async () => {
@@ -129,6 +130,7 @@ describe('UpdateAllDialog', () => {
     fireEvent.click(screen.getByTestId('update-all-confirm'));
 
     const results = await screen.findByTestId('update-all-results');
+    expect(results).toHaveClass('max-h-[50vh]', 'overflow-y-auto');
     expect(mockFetch.mock.calls[0][0]).toBe(
       'http://localhost:8080/api/v1alpha1/mods/updates/apply-all'
     );
@@ -266,6 +268,7 @@ describe('UpdateAllDialog', () => {
 
     fireEvent.click(screen.getByTestId('update-all-confirm'));
     await waitFor(() => expect(screen.getByTestId('update-all-confirm')).toBeDisabled());
+    expect(screen.getByTestId('update-all-confirm')).toHaveTextContent(/^Updating…$/);
     fireEvent.keyDown(screen.getByTestId('update-all-dialog'), { key: 'Escape' });
 
     expect(onOpenChange).not.toHaveBeenCalled();
