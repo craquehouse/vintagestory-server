@@ -1,6 +1,6 @@
 # Story 15.5: Release Workflow
 
-Status: review
+Status: done
 
 ## Story
 
@@ -54,14 +54,16 @@ so that **I can install a specific version and trust where it came from**.
   - [x] 3.1: Pin `actionlint` in `.mise.toml`; `just lint-workflows`; run it in CI's "Release scripts" job
   - [x] 3.2: Check in `scripts/tests/test-docker-context.sh`: every `uses:` in `.github/workflows/` is pinned to a 40-character SHA
 
-- [ ] Task 4: End-to-end check with a release candidate (AC: 1-4) — after this branch is merged, with the maintainer's approval
-  - [ ] 4.1: Maintainer approves; from `main`, `just release 0.1.0-rc.1`
-  - [ ] 4.2: Verify: workflow green; GHCR has `0.1.0-rc.1` only (no `0.1`, no `latest`); GitHub pre-release with generated notes and the SBOM; `gh attestation verify oci://ghcr.io/craquehouse/vintagestory-server:0.1.0-rc.1 --owner craquehouse` passes for provenance and the SBOM predicate; image labels; the image runs
-  - [ ] 4.3: Negative check without publishing: a tag/version mismatch fails in `verify` (covered by `release-notes.sh`/`version.sh` tests and the `verify` step logic; a real mismatched tag is not pushed)
+- [x] Task 4: End-to-end check with a release candidate (AC: 1-4) — after this branch is merged, with the maintainer's approval
+  - [x] 4.1: Maintainer approves; from `main`, `just release 0.1.0-rc.1`
+  - [x] 4.2: Verify: workflow green; GHCR has `0.1.0-rc.1` only (no `0.1`, no `latest`); GitHub pre-release with generated notes and the SBOM; `gh attestation verify oci://ghcr.io/craquehouse/vintagestory-server:0.1.0-rc.1 --owner craquehouse` passes for provenance and the SBOM predicate; image labels; the image runs
+  - [x] 4.3: Negative check without publishing: a tag/version mismatch fails in `verify` (covered by `release-notes.sh`/`version.sh` tests and the `verify` step logic; a real mismatched tag is not pushed)
 
-- [ ] Task 5: Validation
+- [x] Task 5: Validation
   - [x] 5.1: `just check`, `just lint-workflows`; update the Dev Agent Record and File List
-  - [ ] 5.2: After Task 4: AAR on `VSS-3es` ([CICD-005] Add release action) and close it
+  - [x] 5.2: After Task 4: AAR on `VSS-3es` ([CICD-005] Add release action) and close it
+
+**Closing evidence (2026-12-13):** `v0.1.0-rc.1` was released on 2026-11-10 (run 42919998443) and checked then: workflow, tags, attestations, labels and a running image (AAR on `VSS-3es`). 4.3 rests on the script tests, as the task says; no mismatched tag was ever pushed.
 
 ### Review Follow-ups (AI)
 
