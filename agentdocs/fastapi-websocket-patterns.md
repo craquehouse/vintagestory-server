@@ -214,7 +214,7 @@ async def console_websocket(websocket: WebSocket, api_key: str = Query(...)):
 
     # Auth check
     if not verify_admin_key(api_key):
-        logger.warning("WebSocket auth failed", client_ip=client_ip, key_prefix=api_key[:8])
+        logger.warning("WebSocket auth failed", client_ip=client_ip, reason="invalid_key")
         await websocket.accept()
         await websocket.close(code=4003, reason="Forbidden")
         return
@@ -305,8 +305,8 @@ def validate_command(command: str) -> tuple[bool, str]:
 # WRONG - logs the API key
 logger.warning(f"Auth failed with key: {api_key}")
 
-# CORRECT - logs only prefix
-logger.warning("Auth failed", key_prefix=api_key[:8] + "...")
+# CORRECT - logs the reason, no part of the key
+logger.warning("Auth failed", client_ip=client_ip, reason="invalid_key")
 ```
 
 ## Testing WebSocket Endpoints

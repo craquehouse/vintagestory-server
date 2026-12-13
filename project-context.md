@@ -343,7 +343,7 @@ def verify_key(provided: str, expected: str) -> bool:
 
 ### 3. Never Log Sensitive Data
 
-API keys, passwords, and tokens must NEVER appear in logs:
+API keys, passwords, and tokens must never appear in logs, not even in part (such as a prefix):
 
 ```python
 # WRONG - logs the actual key
@@ -351,7 +351,7 @@ logger.warning(f"Invalid API key: {api_key}")
 
 # CORRECT - logs metadata only
 logger.warning("Invalid API key attempt",
-    extra={"ip": client_ip, "key_prefix": api_key[:8] + "..."})
+    extra={"ip": client_ip, "reason": "invalid_key"})
 ```
 
 ### 4. Proxy-Aware Client IP Logging
@@ -423,7 +423,7 @@ logger.info(f"Server version {version} starting on port {port}")
 logger.warning(f"Auth failed for key: {api_key}")
 
 # CORRECT
-logger.warning("auth_failed", key_prefix=api_key[:8] + "...")
+logger.warning("auth_failed", client_ip=client_ip, reason="invalid_key")
 ```
 
 5. **Log levels**:
