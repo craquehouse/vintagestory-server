@@ -66,6 +66,10 @@ class ErrorCode:
     PLAYER_COMMAND_FAILED = "PLAYER_COMMAND_FAILED"
     PLAYER_COMMAND_NEEDS_RUNNING_SERVER = "PLAYER_COMMAND_NEEDS_RUNNING_SERVER"
     PLAYER_FILE_INVALID = "PLAYER_FILE_INVALID"
+    # Story 30.2 (Epic 30 ADR-1, ADR-4): the manager's own player records
+    PLAYER_NOTE_INVALID = "PLAYER_NOTE_INVALID"
+    PLAYER_RECORDS_INVALID = "PLAYER_RECORDS_INVALID"
+    PLAYER_RECORDS_WRITE_FAILED = "PLAYER_RECORDS_WRITE_FAILED"
 
     # API Settings (Story 6.3) - api-settings.json for management API configuration
     # These apply to API operational settings (auto_start, refresh intervals, etc.)
