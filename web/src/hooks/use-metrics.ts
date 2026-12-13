@@ -18,6 +18,12 @@ import type { ApiResponse, MetricsSnapshot, MetricsHistoryResponse } from '@/api
  */
 const METRICS_POLL_INTERVAL = 10000;
 
+/**
+ * Age at which the current metrics count as stale (`isStale`): three missed polls. Set
+ * here because useConfirmedRestart relies on it to tell an old player count.
+ */
+const CURRENT_METRICS_STALE_TIME = 3 * METRICS_POLL_INTERVAL;
+
 /** Snapshots the backend's MetricsBuffer keeps (MetricsBuffer.DEFAULT_CAPACITY). */
 const METRICS_BUFFER_CAPACITY = 360;
 
@@ -74,6 +80,7 @@ export function useCurrentMetrics({ enabled = true }: MetricsQueryOptions = {}) 
       return response;
     },
     enabled,
+    staleTime: CURRENT_METRICS_STALE_TIME,
     // Poll every 10 seconds (matches collection interval)
     refetchInterval: pollUnlessDenied(METRICS_POLL_INTERVAL),
     // Stop polling when window is not focused to save resources

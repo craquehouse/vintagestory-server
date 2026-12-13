@@ -308,10 +308,12 @@ describe('pages by key role', () => {
       ['loading', 0],
       ['monitor', 0],
     ])('%s: the status, and %i Restart Now button(s)', async (role, count) => {
-      await visit(<PendingRestartBanner />, role);
+      const urls = await visit(<PendingRestartBanner />, role);
 
       expect(screen.getByTestId('pending-restart-banner')).toHaveTextContent('Restart required');
       expect(screen.queryAllByTestId('restart-button')).toHaveLength(count);
+      // The player count, for the confirmation, is Admin-only
+      expect(adminOnly(urls).length > 0).toBe(role === 'admin');
     });
   });
 
