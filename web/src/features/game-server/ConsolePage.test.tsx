@@ -487,4 +487,53 @@ describe('ConsolePage', () => {
       expect(screen.getByRole('heading', { name: /server console/i })).toBeInTheDocument();
     });
   });
+
+  describe('a failed poll', () => {
+    const failed = (data: unknown, refetch = vi.fn()) =>
+      ({
+        ...mockServerStatus('running'),
+        data,
+        error: new Error('Service Unavailable'),
+        isError: true,
+        refetch,
+      }) as unknown as ReturnType<typeof serverStatusHook.useServerStatus>;
+
+    it('keeps the same console mounted and offers Retry', async () => {
+      const ok = mockServerStatus('running');
+      vi.mocked(serverStatusHook.useServerStatus).mockReturnValue(ok);
+      const ui = () => (
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter>
+            <ConsolePage />
+          </MemoryRouter>
+        </QueryClientProvider>
+      );
+      const queryClient = createTestQueryClient();
+      const { rerender } = render(ui());
+      const panel = screen.getByTestId('console-panel');
+
+      const refetch = vi.fn();
+      vi.mocked(serverStatusHook.useServerStatus).mockReturnValue(failed(ok.data, refetch));
+      rerender(ui());
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Connection lost — retrying...');
+      // The same element: a remount would lose the terminal's scrollback
+      expect(screen.getByTestId('console-panel')).toBe(panel);
+      await userEvent.click(screen.getByTestId('connection-lost-retry'));
+      expect(refetch).toHaveBeenCalledOnce();
+
+      vi.mocked(serverStatusHook.useServerStatus).mockReturnValue(ok);
+      rerender(ui());
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByTestId('console-panel')).toBe(panel);
+    });
+
+    it('shows the error page when there is no data', () => {
+      vi.mocked(serverStatusHook.useServerStatus).mockReturnValue(failed(undefined));
+      renderWithProviders(<ConsolePage />);
+
+      expect(screen.getByTestId('console-page-error')).toHaveTextContent('Service Unavailable');
+      expect(screen.queryByTestId('connection-lost-banner')).not.toBeInTheDocument();
+    });
+  });
 });

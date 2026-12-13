@@ -23,6 +23,7 @@
 import { useState } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { ConnectionLostBanner } from '@/components/ConnectionLostBanner';
 import { DiskSpaceWarningBanner } from '@/components/DiskSpaceWarningBanner';
 import { ModUpdatesNotice } from '@/components/ModUpdatesNotice';
 import { EmptyServerState } from '@/components/EmptyServerState';
@@ -47,7 +48,7 @@ import { TimeRangeSelector, DEFAULT_TIME_RANGE } from './TimeRangeSelector';
  * - Time-series chart for memory usage (Story 12.5)
  */
 export function Dashboard() {
-  const { data: statusResponse, isLoading, error } = useServerStatus();
+  const { data: statusResponse, isLoading, error, refetch } = useServerStatus();
   const serverStatus = statusResponse?.data;
 
   // Time range state for metrics chart (Story 12.5: AC 3)
@@ -72,7 +73,8 @@ export function Dashboard() {
     );
   }
 
-  if (error) {
+  // Only with nothing to show: a failed poll keeps the cards mounted
+  if (error && !statusResponse) {
     return (
       <div className="space-y-6">
         <h1 className="text-2xl font-bold">Dashboard</h1>
@@ -99,6 +101,7 @@ export function Dashboard() {
     return (
       <div className="space-y-6">
         <h1 className="text-2xl font-bold">Dashboard</h1>
+        {error && <ConnectionLostBanner error={error} onRetry={() => void refetch()} />}
         <EmptyServerState
           isInstalling={isInstalling}
           notInstalledMessage="Install a VintageStory server to get started."
@@ -113,6 +116,8 @@ export function Dashboard() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Dashboard</h1>
+
+      {error && <ConnectionLostBanner error={error} onRetry={() => void refetch()} />}
 
       {/* Disk space warning banner - shown when space is low */}
       <DiskSpaceWarningBanner diskSpace={serverStatus?.diskSpace} />

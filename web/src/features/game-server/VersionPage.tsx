@@ -17,6 +17,7 @@ import { useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { ConnectionLostBanner } from '@/components/ConnectionLostBanner';
 import { ServerInstallCard } from '@/components/ServerInstallCard';
 import { ServerStatusBadge } from '@/components/ServerStatusBadge';
 import { ChannelFilter, type ChannelFilterValue } from '@/components/ChannelFilter';
@@ -37,7 +38,7 @@ import type { ServerState, VersionInfo } from '@/api/types';
  * and version information when server is installed.
  */
 export function VersionPage() {
-  const { data: statusResponse, isLoading, error } = useServerStatus();
+  const { data: statusResponse, isLoading, error, refetch } = useServerStatus();
   const serverStatus = statusResponse?.data;
   const serverState = serverStatus?.state ?? 'not_installed';
 
@@ -102,7 +103,8 @@ export function VersionPage() {
     );
   }
 
-  if (error) {
+  // Only with nothing to show: a failed poll keeps the page (and an open dialog) mounted
+  if (error && !statusResponse) {
     return (
       <div data-testid="version-page-error">
         <h1 className="text-2xl font-bold mb-4">{pageTitle}</h1>
@@ -111,6 +113,10 @@ export function VersionPage() {
     );
   }
 
+  const connectionLost = error && (
+    <ConnectionLostBanner error={error} onRetry={() => void refetch()} className="mb-4" />
+  );
+
   // Installing state: Show progress card only
   if (isInstalling) {
     return (
@@ -118,6 +124,7 @@ export function VersionPage() {
         <h1 className="text-2xl font-bold mb-4" data-testid="version-page-title">
           {pageTitle}
         </h1>
+        {connectionLost}
         <ServerInstallCard isInstalling={isInstalling} installStatus={installStatus} />
       </div>
     );
@@ -128,6 +135,7 @@ export function VersionPage() {
       <h1 className="text-2xl font-bold mb-4" data-testid="version-page-title">
         {pageTitle}
       </h1>
+      {connectionLost}
 
       {/* Installed state: Show current version info */}
       {isInstalled && (

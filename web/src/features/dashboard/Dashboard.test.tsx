@@ -13,12 +13,13 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { type ReactNode } from 'react';
 import { Dashboard } from './Dashboard';
+import { queryKeys } from '@/api/query-keys';
 import type { ServerStatus, MetricsSnapshot } from '@/api/types';
 
 // Mock ResizeObserver for Recharts ResponsiveContainer
@@ -743,6 +744,38 @@ describe('Dashboard', () => {
       const notice = await screen.findByTestId('mod-updates-notice');
       expect(notice).toHaveTextContent('3 mod updates available');
       expect(notice).toHaveAttribute('href', '/game-server/mods/installed');
+    });
+  });
+
+  describe('a failed poll', () => {
+    it.each([
+      ['running', 'dashboard-stats-grid'],
+      ['not_installed', 'dashboard-empty'],
+    ] as const)('keeps the %s view with a warning', async (state, testId) => {
+      let down = false;
+      globalThis.fetch = vi.fn().mockImplementation(async (url: string) => {
+        if (url.includes('/metrics')) return mockMetricsHistory(sampleMetrics);
+        if (down) throw new Error('Network error');
+        return mockServerStatus(createServerStatus({ state, version: '1.21.3' }));
+      });
+      const queryClient = createTestQueryClient();
+      render(<Dashboard />, { wrapper: createWrapper(queryClient) });
+      const view = await screen.findByTestId(testId);
+
+      down = true;
+      await act(() => queryClient.refetchQueries({ queryKey: queryKeys.server.status }));
+
+      expect(await screen.findByTestId('connection-lost-banner')).toHaveTextContent(
+        'Connection lost — retrying...'
+      );
+      expect(screen.getByTestId(testId)).toBe(view);
+      expect(screen.queryByText('Error Loading Status')).not.toBeInTheDocument();
+
+      down = false;
+      await userEvent.click(screen.getByTestId('connection-lost-retry'));
+      await waitFor(() =>
+        expect(screen.queryByTestId('connection-lost-banner')).not.toBeInTheDocument()
+      );
     });
   });
 });
