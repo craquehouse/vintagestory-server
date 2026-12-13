@@ -4,6 +4,7 @@
  * Features:
  * - Shows when pendingRestart is true from mods endpoint
  * - Displays restart indicator with "Restart Now" button (the button for Admin keys only)
+ * - Asks first when players are online or their number is not known (useConfirmedRestart)
  * - Loading state during restart
  * - The result is reported by a toast from useRestartServer
  */
@@ -12,11 +13,13 @@ import { RefreshCw, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useIsAdmin } from '@/api/hooks/use-auth-me';
-import { useRestartServer } from '@/hooks/use-server-status';
+import { ConfirmDialog } from '@/features/settings/ConfirmDialog';
+import { useConfirmedRestart } from '@/hooks/use-confirmed-restart';
 import { useModsPendingRestart } from '@/hooks/use-mods';
+import { useServerStatus } from '@/hooks/use-server-status';
 
 interface PendingRestartBannerProps {
-  /** Callback when restart is initiated */
+  /** Callback after a successful restart */
   onRestart?: () => void;
   /** Additional CSS class names */
   className?: string;
@@ -34,15 +37,14 @@ interface PendingRestartBannerProps {
 export function PendingRestartBanner({ onRestart, className }: PendingRestartBannerProps) {
   const pendingRestart = useModsPendingRestart();
   const { isAdmin } = useIsAdmin();
-  const { mutate: restart, isPending: isRestarting } = useRestartServer();
-
-  const handleRestart = () => {
-    restart(undefined, {
-      onSuccess: () => {
-        onRestart?.();
-      },
-    });
-  };
+  // Shares the query the layout polls on every page
+  const { data: statusResponse, isError: isStatusError } = useServerStatus();
+  // The banner is mounted on every page: read the player count only while it is shown
+  const { requestRestart, isRestarting, dialogProps } = useConfirmedRestart({
+    enabled: isAdmin && pendingRestart,
+    serverState: isStatusError ? undefined : statusResponse?.data?.state,
+    onSuccess: onRestart,
+  });
 
   if (!pendingRestart) {
     return null;
@@ -67,7 +69,7 @@ export function PendingRestartBanner({ onRestart, className }: PendingRestartBan
         <Button
           variant="ghost"
           size="sm"
-          onClick={handleRestart}
+          onClick={requestRestart}
           disabled={isRestarting}
           className="h-11 px-3 text-xs max-md:ml-auto md:h-6 md:px-2 font-medium text-primary hover:bg-background/60 hover:text-primary"
           data-testid="restart-button"
@@ -82,6 +84,7 @@ export function PendingRestartBanner({ onRestart, className }: PendingRestartBan
           )}
         </Button>
       )}
+      <ConfirmDialog {...dialogProps} />
     </div>
   );
 }

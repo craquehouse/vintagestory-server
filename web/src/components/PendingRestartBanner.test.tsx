@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode } from 'react';
 
@@ -11,21 +12,34 @@ vi.mock('sonner', () => ({
 import { toast } from 'sonner';
 import { PendingRestartBanner } from './PendingRestartBanner';
 import { handleApiError } from '@/api/error-handler';
+import { queryKeys } from '@/api/query-keys';
+import { queryClient as appQueryClient } from '@/api/query-client';
 import { seedRole } from '../../tests/role';
+
+/** Answer the player count from the cache: nobody is online, so a restart is one click. */
+function seedNobodyOnline(queryClient: QueryClient) {
+  queryClient.setQueryData(queryKeys.metrics.current, {
+    status: 'ok',
+    data: { playersOnline: 0 },
+  });
+  return queryClient;
+}
 
 // Create a fresh QueryClient for each test
 function createTestQueryClient() {
-  return seedRole(
-    new QueryClient({
-      defaultOptions: {
-        queries: {
-          retry: false,
+  return seedNobodyOnline(
+    seedRole(
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            retry: false,
+          },
+          mutations: {
+            retry: false,
+          },
         },
-        mutations: {
-          retry: false,
-        },
-      },
-    })
+      })
+    )
   );
 }
 
@@ -282,6 +296,190 @@ describe('PendingRestartBanner', () => {
     });
   });
 
+  describe('confirmation', () => {
+    type Players = number | null | 'error' | 'pending';
+    let api: { players: Players; state: string; pendingRestart: boolean };
+    let posts: string[];
+    let metricsRequests: number;
+
+    beforeEach(() => {
+      api = { players: 0, state: 'running', pendingRestart: true };
+      posts = [];
+      metricsRequests = 0;
+      const answer = (data: unknown) =>
+        Promise.resolve({ ok: true, json: () => Promise.resolve({ status: 'ok', data }) });
+      globalThis.fetch = vi.fn().mockImplementation((url: string, options?: RequestInit) => {
+        if (options?.method === 'POST') {
+          posts.push(url.replace(/.*\/server\//, ''));
+          return answer({ message: 'ok' });
+        }
+        if (url.endsWith('/metrics/current')) {
+          metricsRequests += 1;
+          if (api.players === 'pending') return new Promise(() => {});
+          if (api.players === 'error') return Promise.reject(new Error('no metrics'));
+          return answer({ players_online: api.players });
+        }
+        if (url.endsWith('/server/status')) return answer({ state: api.state });
+        return answer({ mods: [], pending_restart: api.pendingRestart });
+      });
+    });
+
+    const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+
+    /** Renders with no player count in the cache, and waits for the requests to settle. */
+    async function renderBanner(role: 'admin' | 'monitor' = 'admin') {
+      const queryClient = seedRole(
+        new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+        role
+      );
+      const onRestart = vi.fn();
+      render(<PendingRestartBanner onRestart={onRestart} />, {
+        wrapper: createWrapper(queryClient),
+      });
+      if (api.pendingRestart) await screen.findByTestId('pending-restart-banner');
+      await settle();
+      return { queryClient, onRestart };
+    }
+
+    it('restarts with one click when nobody is online', async () => {
+      const user = userEvent.setup();
+      const { onRestart } = await renderBanner();
+
+      await user.click(screen.getByRole('button', { name: 'Restart Now' }));
+
+      await waitFor(() => expect(onRestart).toHaveBeenCalledTimes(1));
+      expect(posts).toEqual(['restart']);
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    });
+
+    it.each<[Players, string]>([
+      [1, '1 player is online and will be disconnected.'],
+      [3, '3 players are online and will be disconnected.'],
+      [null, 'Any connected players will be disconnected.'],
+      ['error', 'Any connected players will be disconnected.'],
+      ['pending', 'Any connected players will be disconnected.'],
+    ])('asks before a restart when the player count is %s', async (players, text) => {
+      api.players = players;
+      const user = userEvent.setup();
+      const { onRestart } = await renderBanner();
+
+      await user.click(screen.getByRole('button', { name: 'Restart Now' }));
+
+      const dialog = screen.getByRole('alertdialog', { name: 'Restart the server?' });
+      expect(dialog).toHaveTextContent(`The server will shut down and start again. ${text}`);
+      expect(posts).toEqual([]);
+
+      await user.click(screen.getByRole('button', { name: 'Restart Server' }));
+      await waitFor(() => expect(onRestart).toHaveBeenCalledTimes(1));
+      expect(posts).toEqual(['restart']);
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    });
+
+    it('does not restart when the dialog is cancelled', async () => {
+      api.players = 2;
+      const user = userEvent.setup();
+      await renderBanner();
+
+      await user.click(screen.getByRole('button', { name: 'Restart Now' }));
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Restart Now' })).toBeEnabled();
+      expect(posts).toEqual([]);
+    });
+
+    it('does not ask when the server is stopped', async () => {
+      Object.assign(api, { players: null, state: 'installed' });
+      const user = userEvent.setup();
+      await renderBanner();
+
+      await user.click(screen.getByRole('button', { name: 'Restart Now' }));
+
+      await waitFor(() => expect(posts).toEqual(['restart']));
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    });
+
+    it('drops the question when the restart is no longer pending', async () => {
+      api.players = 2;
+      const user = userEvent.setup();
+      const { queryClient } = await renderBanner();
+      await user.click(screen.getByRole('button', { name: 'Restart Now' }));
+
+      for (const pendingRestart of [false, true]) {
+        api.pendingRestart = pendingRestart;
+        await act(() => queryClient.refetchQueries({ queryKey: queryKeys.mods.all }));
+        await settle();
+        expect(screen.queryAllByTestId('pending-restart-banner')).toHaveLength(
+          pendingRestart ? 1 : 0
+        );
+        expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      }
+      expect(posts).toEqual([]);
+    });
+
+    it('never asks for the player count with a Monitor key', async () => {
+      await renderBanner('monitor');
+
+      expect(screen.getByTestId('pending-restart-banner')).toBeInTheDocument();
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+      expect(metricsRequests).toBe(0);
+    });
+
+    describe('over time', () => {
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      /** Renders with the app's query defaults. */
+      function renderWithAppDefaults() {
+        const queryClient = seedRole(
+          new QueryClient({ defaultOptions: appQueryClient.getDefaultOptions() })
+        );
+        return {
+          queryClient,
+          show: () => render(<PendingRestartBanner />, { wrapper: createWrapper(queryClient) }),
+        };
+      }
+
+      it('polls the player count only while a restart is pending', async () => {
+        api.pendingRestart = false;
+        const { queryClient, show } = renderWithAppDefaults();
+        show();
+        await act(() => vi.advanceTimersByTimeAsync(60_000));
+        expect(metricsRequests).toBe(0);
+
+        api.pendingRestart = true;
+        await act(() => queryClient.refetchQueries({ queryKey: queryKeys.mods.all }));
+        await act(() => vi.advanceTimersByTimeAsync(30_000));
+        expect(metricsRequests).toBeGreaterThan(1);
+
+        api.pendingRestart = false;
+        await act(() => queryClient.refetchQueries({ queryKey: queryKeys.mods.all }));
+        metricsRequests = 0;
+        await act(() => vi.advanceTimersByTimeAsync(60_000));
+        expect(metricsRequests).toBe(0);
+      });
+
+      it('asks when the last known count, nobody online, is old', async () => {
+        const { queryClient, show } = renderWithAppDefaults();
+        seedNobodyOnline(queryClient);
+        await vi.advanceTimersByTimeAsync(60_000);
+        api.players = 'pending';
+        show();
+        await act(() => vi.advanceTimersByTimeAsync(1000));
+
+        fireEvent.click(screen.getByTestId('restart-button'));
+
+        expect(screen.getByRole('alertdialog')).toHaveTextContent('Any connected players');
+        expect(posts).toEqual([]);
+      });
+    });
+  });
+
   describe('styling', () => {
     it('uses primary color for styling', async () => {
       globalThis.fetch = vi.fn().mockResolvedValue({
@@ -501,13 +699,15 @@ describe('PendingRestartBanner', () => {
         });
       });
       // Built like the app's query client: its default mutation onError shows a toast
-      const queryClient = seedRole(
-        new QueryClient({
-          defaultOptions: {
-            queries: { retry: false },
-            mutations: { retry: false, onError: (error) => handleApiError(error) },
-          },
-        })
+      const queryClient = seedNobodyOnline(
+        seedRole(
+          new QueryClient({
+            defaultOptions: {
+              queries: { retry: false },
+              mutations: { retry: false, onError: (error) => handleApiError(error) },
+            },
+          })
+        )
       );
       const onRestart = vi.fn();
       render(<PendingRestartBanner onRestart={onRestart} />, {

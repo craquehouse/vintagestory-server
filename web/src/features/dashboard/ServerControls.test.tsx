@@ -422,16 +422,32 @@ describe('ServerControls', () => {
       await waitFor(() => expect(posts).toEqual(['restart']));
     });
 
-    it('drops the question when the server stops meanwhile', async () => {
+    it('does not restart the server when the dialog is cancelled', async () => {
+      mockApi(2);
+      const user = userEvent.setup();
+      await renderRunning();
+
+      await user.click(screen.getByRole('button', { name: 'Restart server' }));
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      expect(screen.queryByTestId('restart-confirm-dialog')).not.toBeInTheDocument();
+      expect(posts).toEqual([]);
+    });
+
+    it.each([
+      ['stop', 'Stop server'],
+      ['restart', 'Restart server'],
+    ])('drops the %s question when the server stops meanwhile', async (action, button) => {
       mockApi(2);
       const user = userEvent.setup();
       const { rerender } = await renderRunning();
-      await user.click(screen.getByRole('button', { name: 'Stop server' }));
+      await user.click(screen.getByRole('button', { name: button }));
+      expect(screen.getByTestId(`${action}-confirm-dialog`)).toBeInTheDocument();
 
       rerender(<ServerControls serverState="installed" />);
-      expect(screen.queryByTestId('stop-confirm-dialog')).not.toBeInTheDocument();
+      expect(screen.queryByTestId(`${action}-confirm-dialog`)).not.toBeInTheDocument();
       rerender(<ServerControls serverState="running" />);
-      expect(screen.queryByTestId('stop-confirm-dialog')).not.toBeInTheDocument();
+      expect(screen.queryByTestId(`${action}-confirm-dialog`)).not.toBeInTheDocument();
     });
   });
 });
