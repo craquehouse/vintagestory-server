@@ -574,4 +574,17 @@ describe('Dialog', () => {
       expect(closeText.className).toContain('sr-only');
     });
   });
+
+  it('scrolls inside the viewport when it is too tall', () => {
+    render(
+      <Dialog open>
+        <DialogContent>
+          <DialogTitle>Title</DialogTitle>
+          <DialogDescription>Description</DialogDescription>
+        </DialogContent>
+      </Dialog>
+    );
+
+    expect(screen.getByRole('dialog')).toHaveClass('max-h-[calc(100dvh-2rem)]', 'overflow-y-auto');
+  });
 });

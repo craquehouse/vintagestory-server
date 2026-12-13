@@ -188,13 +188,13 @@ describe('StatCard', () => {
       expect(icon).toBeInTheDocument();
     });
 
-    it('has aria-live="polite" on value for live updates', () => {
+    it('does not announce every polled value', () => {
       render(
         <StatCard icon={MemoryStick} title="Memory Usage" value="128.5 MB" testId="memory-card" />
       );
 
       const value = screen.getByTestId('memory-card-value');
-      expect(value).toHaveAttribute('aria-live', 'polite');
+      expect(value).not.toHaveAttribute('aria-live');
     });
 
     it('title element has id for programmatic association', () => {

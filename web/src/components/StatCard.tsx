@@ -75,7 +75,6 @@ export function StatCard({
         <div
           className="text-2xl font-bold tabular-nums"
           data-testid={testId ? `${testId}-value` : undefined}
-          aria-live="polite"
         >
           {value}
         </div>

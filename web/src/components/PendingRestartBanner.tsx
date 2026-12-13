@@ -10,6 +10,7 @@
 
 import { RefreshCw, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { useRestartServer } from '@/hooks/use-server-status';
 import { useModsPendingRestart } from '@/hooks/use-mods';
@@ -17,6 +18,8 @@ import { useModsPendingRestart } from '@/hooks/use-mods';
 interface PendingRestartBannerProps {
   /** Callback when restart is initiated */
   onRestart?: () => void;
+  /** Additional CSS class names */
+  className?: string;
 }
 
 /**
@@ -28,7 +31,7 @@ interface PendingRestartBannerProps {
  * @example
  * <PendingRestartBanner onRestart={handleRestarted} />
  */
-export function PendingRestartBanner({ onRestart }: PendingRestartBannerProps) {
+export function PendingRestartBanner({ onRestart, className }: PendingRestartBannerProps) {
   const pendingRestart = useModsPendingRestart();
   const { isAdmin } = useIsAdmin();
   const { mutate: restart, isPending: isRestarting } = useRestartServer();
@@ -47,10 +50,18 @@ export function PendingRestartBanner({ onRestart }: PendingRestartBannerProps) {
 
   return (
     <div
-      className="flex items-center gap-2 rounded-md bg-primary/20 px-3 py-1.5 text-sm"
+      className={cn(
+        'flex items-center gap-2 rounded-md bg-primary/20 px-3 py-1.5 text-sm',
+        className
+      )}
+      role="status"
       data-testid="pending-restart-banner"
     >
-      <RefreshCw className="h-4 w-4 text-primary" aria-hidden="true" data-testid="restart-icon" />
+      <RefreshCw
+        className="h-4 w-4 shrink-0 text-primary"
+        aria-hidden="true"
+        data-testid="restart-icon"
+      />
       <span className="text-primary">Restart required</span>
       {isAdmin && (
         <Button
@@ -58,12 +69,12 @@ export function PendingRestartBanner({ onRestart }: PendingRestartBannerProps) {
           size="sm"
           onClick={handleRestart}
           disabled={isRestarting}
-          className="h-6 px-2 text-xs font-medium text-primary hover:bg-background/60 hover:text-primary"
+          className="h-11 px-3 text-xs max-md:ml-auto md:h-6 md:px-2 font-medium text-primary hover:bg-background/60 hover:text-primary"
           data-testid="restart-button"
         >
           {isRestarting ? (
             <>
-              <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+              <Loader2 className="mr-1 h-3 w-3 animate-spin" aria-hidden="true" />
               Restarting...
             </>
           ) : (

@@ -377,8 +377,8 @@ describe('ConsolePage', () => {
 
       const page = screen.getByTestId('console-page');
       expect(page).toBeInTheDocument();
-      // Uses viewport-relative height: calc(100vh - header - padding)
-      expect(page).toHaveClass('h-[calc(100vh-80px)]');
+      // Uses viewport-relative height: calc(100dvh - header - padding)
+      expect(page).toHaveClass('h-[calc(100dvh-80px-var(--restart-bar-height,0px))]');
       expect(page).toHaveClass('flex');
       expect(page).toHaveClass('flex-col');
     });
@@ -490,9 +490,9 @@ describe('ConsolePage', () => {
       renderWithProviders(<ConsolePage />);
 
       const page = screen.getByTestId('console-page');
-      // Mobile: calc(100vh - 80px), Desktop: calc(100vh - 96px)
-      expect(page).toHaveClass('h-[calc(100vh-80px)]');
-      expect(page).toHaveClass('md:h-[calc(100vh-96px)]');
+      // Mobile: calc(100dvh - 80px), Desktop: calc(100dvh - 96px)
+      expect(page).toHaveClass('h-[calc(100dvh-80px-var(--restart-bar-height,0px))]');
+      expect(page).toHaveClass('md:h-[calc(100dvh-96px)]');
     });
   });
 

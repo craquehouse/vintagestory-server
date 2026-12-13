@@ -2092,4 +2092,29 @@ describe('FileManagerPanel', () => {
       expect(screen.getAllByText('ModConfig/x.json')).toHaveLength(1);
     });
   });
+
+  it('shows the list or the file on phones, and both from md', async () => {
+    globalThis.fetch = vi.fn().mockImplementation(async (url: string) => ({
+      ok: true,
+      json: () =>
+        Promise.resolve(
+          url.includes('/files/serverconfig.json') ? mockFileContentResponse : mockFilesResponse
+        ),
+    }));
+    render(<FileManagerPanel />, { wrapper: createWrapper(createTestQueryClient()) });
+
+    const list = screen.getByTestId('file-manager-list-pane');
+    const viewer = screen.getByTestId('file-manager-viewer-pane');
+    expect(list).toHaveClass('flex', 'w-full', 'md:flex', 'md:w-56');
+    expect(viewer).toHaveClass('hidden', 'md:flex');
+
+    fireEvent.click(await screen.findByTestId('file-item-serverconfig.json'));
+    expect(await screen.findByTestId('file-viewer')).toBeInTheDocument();
+    expect(list).toHaveClass('hidden', 'md:flex');
+    expect(viewer).not.toHaveClass('hidden');
+
+    fireEvent.click(screen.getByRole('button', { name: 'All files' }));
+    expect(list).not.toHaveClass('hidden');
+    expect(viewer).toHaveClass('hidden');
+  });
 });

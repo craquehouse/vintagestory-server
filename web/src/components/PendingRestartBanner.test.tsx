@@ -333,6 +333,21 @@ describe('PendingRestartBanner', () => {
       });
     });
 
+    it('is a status region with a 44px button on phones', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve(mockModsWithPendingRestart),
+      });
+
+      const queryClient = createTestQueryClient();
+      render(<PendingRestartBanner className="h-full" />, { wrapper: createWrapper(queryClient) });
+
+      const banner = await screen.findByRole('status');
+      expect(banner).toHaveTextContent('Restart required');
+      expect(banner).toHaveClass('h-full');
+      expect(screen.getByTestId('restart-button')).toHaveClass('h-11', 'md:h-6');
+    });
+
     it('button is keyboard accessible', async () => {
       globalThis.fetch = vi.fn().mockResolvedValue({
         ok: true,
