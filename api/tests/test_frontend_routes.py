@@ -1,5 +1,6 @@
 """Tests for frontend file serving, run against the real route registration."""
 
+import gzip
 import json
 import re
 from pathlib import Path
@@ -354,3 +355,99 @@ class TestSecurityHeaders:
         assert response.status_code == 200
         assert not any(header in response.headers for header in POLICY_HEADERS)
         assert "x-frame-options" not in response.headers
+
+
+class TestAssetDelivery:
+    """Files under /assets are cached forever and compressed; nothing else is."""
+
+    IMMUTABLE = "public, max-age=31536000, immutable"
+    BIG = "console.log('app');" * 200
+
+    @pytest.fixture
+    def asset_client(self, static_dir: Path) -> TestClient:
+        assets = static_dir / "assets"
+        for name in ("big.js", "big.css", "big.svg", "big.json"):
+            (assets / name).write_text(self.BIG)
+        for name in ("big.webp", "big.png", "big.woff2"):
+            (assets / name).write_bytes(self.BIG.encode())
+        (static_dir / "index.html").write_text(INDEX + " " * 2000)
+        target = FastAPI()
+
+        async def big() -> dict[str, str]:
+            return {"data": self.BIG}
+
+        target.add_api_route("/api/big", big)
+        # A long key, so every body here is large enough to be compressed
+        settings = Settings(api_key_admin="admin", api_key="k" * 2000)
+        register_frontend(target, static_dir, settings)
+        return TestClient(target)
+
+    def test_assets_are_immutable(self, asset_client: TestClient) -> None:
+        response = asset_client.get("/assets/big.js")
+
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == self.IMMUTABLE
+
+    def test_a_revalidated_asset_stays_immutable(self, asset_client: TestClient) -> None:
+        etag = asset_client.get("/assets/big.js").headers["etag"]
+
+        response = asset_client.get("/assets/big.js", headers={"If-None-Match": etag})
+
+        assert response.status_code == 304
+        assert response.headers["cache-control"] == self.IMMUTABLE
+        assert response.headers["vary"] == "Accept-Encoding"
+        assert "content-encoding" not in response.headers
+
+    @pytest.mark.parametrize(
+        ("method", "path", "status"),
+        [
+            ("GET", "/assets/missing.js", 404),
+            ("POST", "/assets/big.js", 405),
+            ("GET", "/", 200),
+            ("GET", "/favicon.ico", 200),
+        ],
+    )
+    def test_nothing_else_is_immutable(
+        self, asset_client: TestClient, method: str, path: str, status: int
+    ) -> None:
+        response = asset_client.request(method, path)
+
+        assert response.status_code == status
+        assert "cache-control" not in response.headers
+
+    @pytest.mark.parametrize("name", ["big.js", "big.css", "big.svg", "big.json"])
+    def test_text_assets_are_compressed(self, asset_client: TestClient, name: str) -> None:
+        url = f"/assets/{name}"
+        with asset_client.stream("GET", url, headers={"Accept-Encoding": "gzip"}) as response:
+            raw = b"".join(response.iter_raw())
+
+        assert response.headers["content-encoding"] == "gzip"
+        assert response.headers["vary"] == "Accept-Encoding"
+        assert gzip.decompress(raw).decode() == self.BIG
+        assert len(raw) < len(self.BIG) / 5
+        assert response.headers["cache-control"] == self.IMMUTABLE
+        assert {k: response.headers[k] for k in FILE_SECURITY_HEADERS} == FILE_SECURITY_HEADERS
+
+    def test_a_client_without_gzip_gets_the_plain_file(self, asset_client: TestClient) -> None:
+        response = asset_client.get("/assets/big.js", headers={"Accept-Encoding": "identity"})
+
+        assert "content-encoding" not in response.headers
+        assert response.headers["vary"] == "Accept-Encoding"
+        assert response.text == self.BIG
+
+    @pytest.mark.parametrize("name", ["big.webp", "big.png", "big.woff2"])
+    def test_compressed_formats_are_left_alone(self, asset_client: TestClient, name: str) -> None:
+        response = asset_client.get(f"/assets/{name}", headers={"Accept-Encoding": "gzip"})
+
+        assert response.status_code == 200
+        assert "content-encoding" not in response.headers
+        assert response.headers["cache-control"] == self.IMMUTABLE
+
+    @pytest.mark.parametrize("path", ["/api/big", "/", "/config.js"])
+    def test_other_responses_are_not_compressed(self, asset_client: TestClient, path: str) -> None:
+        """Compressing API responses would expose them to BREACH."""
+        response = asset_client.get(path, headers={"Accept-Encoding": "gzip"})
+
+        assert response.status_code == 200
+        assert len(response.content) > 1000
+        assert "content-encoding" not in response.headers

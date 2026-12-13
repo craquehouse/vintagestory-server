@@ -5,7 +5,15 @@
  * All mutations include optimistic updates and proper cache invalidation.
  */
 
-import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMemo } from 'react';
+import {
+  useQuery,
+  useQueries,
+  useMutation,
+  useQueryClient,
+  type QueryClient,
+  type UseQueryResult,
+} from '@tanstack/react-query';
 import { queryKeys } from '@/api/query-keys';
 import { ApiError } from '@/api/errors';
 import { handleApiError } from '@/api/error-handler';
@@ -31,6 +39,7 @@ import type {
   ModsListData,
   CompatibilityStatus,
   ModCompatibility,
+  ModLookupData,
   ModSide,
 } from '@/api/types';
 
@@ -39,6 +48,42 @@ import type {
  * Less frequent than server status since mods change less often.
  */
 const MODS_POLL_INTERVAL = 10000;
+
+/**
+ * Refetch what a change to the installed mods affects: the list, the update status and the
+ * unused files.
+ *
+ * The other queries under `['mods']` (browse, tags, game versions and one lookup per
+ * installed mod) come from the mod database and do not change with the installed mods, so a
+ * prefix invalidation would only repeat a lookup for every mod. A new game version does
+ * change them; see `useRefreshModDataOnGameVersionChange`.
+ */
+export function invalidateInstalledMods(queryClient: QueryClient): void {
+  queryClient.invalidateQueries({ queryKey: queryKeys.mods.all, exact: true });
+  queryClient.invalidateQueries({ queryKey: queryKeys.mods.updateStatus });
+  queryClient.invalidateQueries({ queryKey: queryKeys.mods.unusedFiles });
+}
+
+/** Keys as short as a detail key (`['mods', slug]`) that are not a mod's details. */
+const NON_DETAIL_KEYS: ReadonlySet<unknown> = new Set([
+  queryKeys.mods.gameVersions[1],
+  queryKeys.mods.tags[1],
+  queryKeys.mods.updateStatus[1],
+  queryKeys.mods.unusedFiles[1],
+]);
+
+/**
+ * Refetch the open mod detail page, if any, and mark the cached ones stale.
+ *
+ * For changes to which mods are installed: an entry can hold several mod IDs, and the API
+ * judges the compatibility of the installed one (Epic 16 ADR-2).
+ */
+function invalidateModDetails(queryClient: QueryClient): void {
+  queryClient.invalidateQueries({
+    queryKey: queryKeys.mods.all,
+    predicate: ({ queryKey }) => queryKey.length === 2 && !NON_DETAIL_KEYS.has(queryKey[1]),
+  });
+}
 
 /**
  * Hook to fetch and poll installed mods list.
@@ -104,7 +149,8 @@ export function useInstallMod() {
       installMod(slug, version),
     onSuccess: () => {
       // Refetch mods list to include the new mod
-      queryClient.invalidateQueries({ queryKey: queryKeys.mods.all });
+      invalidateInstalledMods(queryClient);
+      invalidateModDetails(queryClient);
     },
     // The caller reports errors; skip the global toast so they are not shown twice.
     onError: () => {},
@@ -134,7 +180,7 @@ export function useEnableMod() {
     mutationFn: (slug: string) => enableMod(slug),
     onMutate: async (slug) => {
       // Cancel any outgoing refetches
-      await queryClient.cancelQueries({ queryKey: queryKeys.mods.all });
+      await queryClient.cancelQueries({ queryKey: queryKeys.mods.all, exact: true });
 
       // Snapshot the previous value
       const previous = queryClient.getQueryData<ApiResponse<ModsListData>>(queryKeys.mods.all);
@@ -165,7 +211,7 @@ export function useEnableMod() {
     },
     onSettled: () => {
       // Always refetch after error or success to ensure server state
-      queryClient.invalidateQueries({ queryKey: queryKeys.mods.all });
+      invalidateInstalledMods(queryClient);
     },
   });
 }
@@ -181,7 +227,7 @@ export function useDisableMod() {
   return useMutation({
     mutationFn: (slug: string) => disableMod(slug),
     onMutate: async (slug) => {
-      await queryClient.cancelQueries({ queryKey: queryKeys.mods.all });
+      await queryClient.cancelQueries({ queryKey: queryKeys.mods.all, exact: true });
 
       const previous = queryClient.getQueryData<ApiResponse<ModsListData>>(queryKeys.mods.all);
 
@@ -208,7 +254,7 @@ export function useDisableMod() {
       handleApiError(error);
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.mods.all });
+      invalidateInstalledMods(queryClient);
     },
   });
 }
@@ -224,7 +270,7 @@ export function useRemoveMod() {
   return useMutation({
     mutationFn: (slug: string) => removeMod(slug),
     onMutate: async (slug) => {
-      await queryClient.cancelQueries({ queryKey: queryKeys.mods.all });
+      await queryClient.cancelQueries({ queryKey: queryKeys.mods.all, exact: true });
 
       const previous = queryClient.getQueryData<ApiResponse<ModsListData>>(queryKeys.mods.all);
 
@@ -249,7 +295,8 @@ export function useRemoveMod() {
       handleApiError(error);
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.mods.all });
+      invalidateInstalledMods(queryClient);
+      invalidateModDetails(queryClient);
     },
   });
 }
@@ -261,6 +308,24 @@ export function useRemoveMod() {
 export function useModsPendingRestart() {
   const { data } = useMods();
   return data?.data?.pendingRestart ?? false;
+}
+
+/**
+ * What `useModsCompatibility` needs from its lookups, as plain data: TanStack Query then
+ * keeps `lookups` the same object until an answer really changes. Module level, since an
+ * inline `combine` runs on every render.
+ */
+function combineLookups(results: UseQueryResult<ApiResponse<ModLookupData>>[]) {
+  return {
+    lookups: results.map(({ data, isError }) => ({
+      compatibility: data?.data?.compatibility,
+      side: data?.data?.side,
+      isError,
+    })),
+    // Loading while any query is; fetched once every query has data or an error
+    isLoading: results.some((result) => result.isLoading),
+    isAllFetched: results.every((result) => result.isFetched),
+  };
 }
 
 /**
@@ -293,7 +358,7 @@ export function useModsPendingRestart() {
  * }
  */
 export function useModsCompatibility(mods: readonly { slug: string; version: string }[]) {
-  const queries = useQueries({
+  const { lookups, isLoading, isAllFetched } = useQueries({
     queries: mods.map(({ slug, version }) => ({
       queryKey: queryKeys.mods.lookup(slug, version),
       queryFn: () => lookupMod(slug, version),
@@ -304,44 +369,36 @@ export function useModsCompatibility(mods: readonly { slug: string; version: str
       // Allow individual failures without failing all queries
       retry: 1,
     })),
+    combine: combineLookups,
   });
 
-  // Build maps of slug -> compatibility status/details and slug -> side
-  const compatibilityMap = new Map<string, CompatibilityStatus>();
-  const compatibilityDetails = new Map<string, ModCompatibility>();
-  const sideMap = new Map<string, ModSide>();
+  // Maps of slug -> compatibility status/details and slug -> side, rebuilt only when the
+  // mods or an answer changed
+  const maps = useMemo(() => {
+    const compatibilityMap = new Map<string, CompatibilityStatus>();
+    const compatibilityDetails = new Map<string, ModCompatibility>();
+    const sideMap = new Map<string, ModSide>();
 
-  queries.forEach((query, index) => {
-    const slug = mods[index].slug;
-    const compatibility = query.data?.data?.compatibility;
-    if (compatibility?.status) {
-      compatibilityMap.set(slug, compatibility.status);
-      compatibilityDetails.set(slug, compatibility);
-    } else if (query.isError) {
-      // Story 24.7 review: a settled failure (a mod the database does not know answers
-      // 404) reads as not verified, as its badge shows, so it is no longer "loading"
-      compatibilityMap.set(slug, 'not_verified');
-    }
-    if (query.data?.data?.side) {
-      sideMap.set(slug, query.data.data.side);
-    }
-    // While loading there is no entry (the caller falls back and treats it as unknown)
-  });
+    mods.forEach(({ slug }, index) => {
+      const { compatibility, side, isError } = lookups[index];
+      if (compatibility?.status) {
+        compatibilityMap.set(slug, compatibility.status);
+        compatibilityDetails.set(slug, compatibility);
+      } else if (isError) {
+        // Story 24.7 review: a settled failure (a mod the database does not know answers
+        // 404) reads as not verified, as its badge shows, so it is no longer "loading"
+        compatibilityMap.set(slug, 'not_verified');
+      }
+      if (side) {
+        sideMap.set(slug, side);
+      }
+      // While loading there is no entry (the caller falls back and treats it as unknown)
+    });
 
-  // Consider loading if any query is still loading
-  const isLoading = queries.some((q) => q.isLoading);
+    return { compatibilityMap, compatibilityDetails, sideMap };
+  }, [mods, lookups]);
 
-  // Consider all fetched if all queries have either data or error
-  const isAllFetched = queries.every((q) => q.isFetched);
-
-  return {
-    compatibilityMap,
-    compatibilityDetails,
-    sideMap,
-    isLoading,
-    isAllFetched,
-    queries, // Expose raw queries for advanced usage
-  };
+  return { ...maps, isLoading, isAllFetched };
 }
 
 /**
@@ -403,13 +460,13 @@ export function useChangeModVersion() {
       confirm?: boolean;
     }) => changeModVersion(slug, version, confirm),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.mods.all });
+      invalidateInstalledMods(queryClient);
     },
     // The caller reports errors, so skip the global toast. A confirmation request
     // (409) changed nothing; after any other failure, refetch to show server state.
     onError: (error) => {
       if (!(error instanceof ApiError && error.code === 'MOD_CONFIRMATION_REQUIRED')) {
-        queryClient.invalidateQueries({ queryKey: queryKeys.mods.all });
+        invalidateInstalledMods(queryClient);
       }
     },
   });
@@ -428,7 +485,7 @@ export function useApplyAllModUpdates() {
     mutationFn: () => applyAllModUpdates(),
     onError: () => {},
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.mods.all });
+      invalidateInstalledMods(queryClient);
     },
   });
 }
@@ -459,7 +516,7 @@ export function useDeleteUnusedFile() {
     mutationFn: (name: string) => deleteUnusedFile(name),
     onError: () => {},
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.mods.all });
+      invalidateInstalledMods(queryClient);
     },
   });
 }
@@ -477,7 +534,8 @@ export function useRescanMods() {
     mutationFn: () => rescanMods(),
     onError: () => {},
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.mods.all });
+      invalidateInstalledMods(queryClient);
+      invalidateModDetails(queryClient);
     },
   });
 }
@@ -498,7 +556,8 @@ export function useAddModFromFileOrLink() {
         : installModFromUrl(request.url, request.replace),
     onError: () => {},
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.mods.all });
+      invalidateInstalledMods(queryClient);
+      invalidateModDetails(queryClient);
     },
   });
 }

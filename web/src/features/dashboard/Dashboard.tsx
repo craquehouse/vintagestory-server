@@ -36,7 +36,7 @@ import { MemoryCard } from './MemoryCard';
 import { DiskSpaceCard } from './DiskSpaceCard';
 import { UptimeCard } from './UptimeCard';
 import { PlayersCard } from './PlayersCard';
-import { MetricsChart } from './MetricsChart';
+import { LazyMetricsChart } from './LazyMetricsChart';
 import { TimeRangeSelector, DEFAULT_TIME_RANGE } from './TimeRangeSelector';
 
 /**
@@ -169,13 +169,13 @@ export function Dashboard() {
         <CardContent>
           {isHistoryLoading ? (
             <div
-              className="flex h-[300px] items-center justify-center text-muted-foreground"
+              className="flex h-[336px] items-center justify-center text-muted-foreground"
               data-testid="metrics-chart-loading"
             >
               Loading chart...
             </div>
           ) : (
-            <MetricsChart data={historyData?.data?.metrics ?? []} />
+            <LazyMetricsChart data={historyData?.data?.metrics ?? []} />
           )}
         </CardContent>
       </Card>

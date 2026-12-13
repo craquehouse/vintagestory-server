@@ -19,6 +19,9 @@ import {
   useCheckModUpdates,
   useChangeModVersion,
   useApplyAllModUpdates,
+  useDeleteUnusedFile,
+  useRescanMods,
+  useAddModFromFileOrLink,
 } from './use-mods';
 import { queryKeys } from '@/api/query-keys';
 import { handleApiError } from '@/api/error-handler';
@@ -355,9 +358,7 @@ describe('useInstallMod', () => {
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-      expect(invalidateSpy).toHaveBeenCalledWith({
-        queryKey: ['mods'],
-      });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['mods'], exact: true });
     });
 
     /**
@@ -617,9 +618,7 @@ describe('useEnableMod', () => {
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-      expect(invalidateSpy).toHaveBeenCalledWith({
-        queryKey: ['mods'],
-      });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['mods'], exact: true });
     });
 
     it('rolls back optimistic update on error', async () => {
@@ -860,9 +859,7 @@ describe('useDisableMod', () => {
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-      expect(invalidateSpy).toHaveBeenCalledWith({
-        queryKey: ['mods'],
-      });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['mods'], exact: true });
     });
   });
 });
@@ -1008,9 +1005,7 @@ describe('useRemoveMod', () => {
 
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-      expect(invalidateSpy).toHaveBeenCalledWith({
-        queryKey: ['mods'],
-      });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['mods'], exact: true });
     });
 
     it('rolls back optimistic update on error', async () => {
@@ -1211,6 +1206,42 @@ describe('useModsCompatibility', () => {
       expect(result.current.compatibilityMap.get('mod2')).toBe('incompatible');
     });
 
+    it('keeps the same maps until an answer changes', async () => {
+      const answer = (status: string) =>
+        vi.fn().mockImplementation(() =>
+          Promise.resolve({
+            ok: true,
+            json: () =>
+              Promise.resolve({
+                status: 'ok',
+                data: { slug: 'mod1', side: 'Both', compatibility: { status } },
+              }),
+          })
+        );
+      globalThis.fetch = answer('compatible');
+      const queryClient = createTestQueryClient();
+      const mods = installed('mod1');
+      const { result, rerender } = renderHook(() => useModsCompatibility(mods), {
+        wrapper: createWrapper(queryClient),
+      });
+      await waitFor(() => expect(result.current.isAllFetched).toBe(true));
+      const { compatibilityMap, compatibilityDetails, sideMap } = result.current;
+
+      rerender();
+      // A refetch with the same answer is no change either
+      await act(() => queryClient.refetchQueries());
+
+      expect(result.current.compatibilityMap).toBe(compatibilityMap);
+      expect(result.current.compatibilityDetails).toBe(compatibilityDetails);
+      expect(result.current.sideMap).toBe(sideMap);
+
+      globalThis.fetch = answer('incompatible');
+      await act(() => queryClient.refetchQueries());
+
+      await waitFor(() => expect(result.current.compatibilityMap.get('mod1')).toBe('incompatible'));
+      expect(result.current.compatibilityMap).not.toBe(compatibilityMap);
+    });
+
     it('returns empty map for empty slug array', async () => {
       const mockFetch = vi.fn();
       globalThis.fetch = mockFetch;
@@ -1260,8 +1291,7 @@ describe('useModsCompatibility', () => {
       // Wait for all queries to finish (either success or error after retries)
       await waitFor(
         () => {
-          const allDone = result.current.queries.every((q) => q.isSuccess || q.isError);
-          expect(allDone).toBe(true);
+          expect(result.current.isAllFetched).toBe(true);
         },
         { timeout: 5000 }
       );
@@ -1540,7 +1570,7 @@ describe('mod update hooks', () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(mockFetch.mock.calls[0][1].method).toBe('POST');
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['mods', '@updates'] });
-    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: ['mods'] });
+    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: ['mods'], exact: true });
   });
 
   it('useChangeModVersion puts the version and invalidates mod queries', async () => {
@@ -1569,7 +1599,7 @@ describe('mod update hooks', () => {
     expect(url).toBe('http://localhost:8080/api/v1alpha1/mods/carryon/version');
     expect(JSON.parse(options.body)).toEqual({ version: '1.14.3', confirm: true });
     expect(result.current.data?.data.pendingRestart).toBe(true);
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['mods'] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['mods'], exact: true });
   });
 
   function conflictWithGlobalHandler() {
@@ -1636,7 +1666,7 @@ describe('mod update hooks', () => {
     });
 
     await waitFor(() => expect(result.current.isError).toBe(true));
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['mods'] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['mods'], exact: true });
   });
 
   it('useApplyAllModUpdates posts and refetches mod queries even on failure', async () => {
@@ -1658,7 +1688,7 @@ describe('mod update hooks', () => {
     expect(url).toBe('http://localhost:8080/api/v1alpha1/mods/updates/apply-all');
     expect(options.method).toBe('POST');
     expect(globalOnError).not.toHaveBeenCalled();
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['mods'] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['mods'], exact: true });
   });
 
   it('useChangeModVersion leaves error reporting to its caller', async () => {
@@ -1788,3 +1818,103 @@ describe('enable, disable and remove report errors', () => {
     });
   }
 });
+
+describe('what a change to the installed mods refetches', () => {
+  const originalFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  const CATALOG_KEYS = [
+    queryKeys.mods.browse({ page: 1 }),
+    queryKeys.mods.lookup('carryon', '1.0.0'),
+    queryKeys.mods.lookup('smithingplus', '1.5.0'),
+    queryKeys.mods.tags,
+    queryKeys.mods.gameVersions,
+  ];
+  const INSTALLED_KEYS = [
+    queryKeys.mods.all,
+    queryKeys.mods.updateStatus,
+    queryKeys.mods.unusedFiles,
+  ];
+  const DETAIL_KEY = queryKeys.mods.detail('carryon');
+
+  // The details of a mod say which installed mod they were judged for, so they are
+  // refetched only when the set of installed mods changes
+  it.each<[string, boolean, () => { mutateAsync: () => Promise<unknown> }]>([
+    ['useEnableMod', false, () => bind(useEnableMod(), 'carryon')],
+    ['useDisableMod', false, () => bind(useDisableMod(), 'carryon')],
+    [
+      'useChangeModVersion',
+      false,
+      () => bind(useChangeModVersion(), { slug: 'carryon', version: '1.1.0' }),
+    ],
+    ['useApplyAllModUpdates', false, () => bind(useApplyAllModUpdates(), undefined)],
+    ['useDeleteUnusedFile', false, () => bind(useDeleteUnusedFile(), 'old.zip')],
+    ['useInstallMod', true, () => bind(useInstallMod(), { slug: 'carryon' })],
+    ['useRemoveMod', true, () => bind(useRemoveMod(), 'carryon')],
+    ['useRescanMods', true, () => bind(useRescanMods(), undefined)],
+    [
+      'useAddModFromFileOrLink',
+      true,
+      () => bind(useAddModFromFileOrLink(), { url: 'https://example.com/a.zip' }),
+    ],
+  ])('%s leaves the mod database queries alone', async (_name, details, useChange) => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ status: 'ok', data: {} }),
+    });
+    const queryClient = createTestQueryClient();
+    for (const key of [...CATALOG_KEYS, ...INSTALLED_KEYS, DETAIL_KEY]) {
+      queryClient.setQueryData(key, { status: 'ok', data: { mods: [] } });
+    }
+    const { result } = renderHook(useChange, { wrapper: createWrapper(queryClient) });
+
+    await act(async () => {
+      await result.current.mutateAsync();
+    });
+
+    const invalidated = (key: readonly unknown[]) => queryClient.getQueryState(key)?.isInvalidated;
+    expect(INSTALLED_KEYS.map(invalidated)).toEqual([true, true, true]);
+    expect(CATALOG_KEYS.map(invalidated)).toEqual([false, false, false, false, false]);
+    expect(invalidated(DETAIL_KEY)).toBe(details);
+  });
+
+  it.each([
+    ['useEnableMod', useEnableMod],
+    ['useDisableMod', useDisableMod],
+    ['useRemoveMod', useRemoveMod],
+  ])('%s does not cancel a running lookup', async (_name, useChange) => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ status: 'ok', data: {} }),
+    });
+    const queryClient = createTestQueryClient();
+    const key = queryKeys.mods.lookup('carryon', '1.0.0');
+    let finish: (value: string) => void = () => {};
+    const lookup = queryClient.fetchQuery({
+      queryKey: key,
+      // Reading the signal makes a cancelled query revert instead of finishing
+      queryFn: ({ signal }) =>
+        new Promise<string>((resolve, reject) => {
+          finish = resolve;
+          signal.addEventListener('abort', () => reject(new Error('cancelled')));
+        }),
+    });
+    const { result } = renderHook(() => useChange(), { wrapper: createWrapper(queryClient) });
+
+    await act(async () => {
+      await result.current.mutateAsync('carryon');
+    });
+    finish('done');
+
+    await expect(lookup).resolves.toBe('done');
+  });
+});
+
+function bind<T>(
+  mutation: { mutateAsync: (variables: T) => Promise<unknown> },
+  variables: T
+): { mutateAsync: () => Promise<unknown> } {
+  return { mutateAsync: () => mutation.mutateAsync(variables) };
+}

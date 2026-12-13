@@ -51,7 +51,7 @@
  * theme tokens, not by `prose` classes.
  */
 
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useParams, useNavigate, useLocation, Link } from 'react-router';
 import {
   ArrowLeft,
@@ -548,6 +548,13 @@ export function ModDetailPage() {
     navigate(browseTarget, { state: MOD_DETAIL_RETURN_STATE });
   };
 
+  // Sanitize HTML description for safe rendering (shared sanitizer, Story 16.4)
+  const description = data?.data?.description;
+  const sanitizedDescription = useMemo(
+    () => (description ? sanitizeModDescription(description) : null),
+    [description]
+  );
+
   if (isLoading) {
     return (
       <div className="mx-auto w-full max-w-4xl">
@@ -592,9 +599,6 @@ export function ModDetailPage() {
   const latestReleaseIndex = mod.releases.findIndex(
     (release) => release.modidstr === mod.installModId && release.version === mod.latestVersion
   );
-
-  // Sanitize HTML description for safe rendering (shared sanitizer, Story 16.4)
-  const sanitizedDescription = mod.description ? sanitizeModDescription(mod.description) : null;
 
   // Story 18.1: media are optional; a response without the list shows no gallery
   // instead of failing the page (the guard above covers only the required fields)
