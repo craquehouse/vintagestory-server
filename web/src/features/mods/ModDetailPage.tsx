@@ -557,7 +557,7 @@ export function ModDetailPage() {
 
   if (isLoading) {
     return (
-      <div className="container mx-auto py-6 max-w-4xl">
+      <div className="mx-auto w-full max-w-4xl">
         <ModDetailSkeleton />
       </div>
     );
@@ -565,7 +565,7 @@ export function ModDetailPage() {
 
   if (error) {
     return (
-      <div className="container mx-auto py-6 max-w-4xl">
+      <div className="mx-auto w-full max-w-4xl">
         <ModDetailError message={error.message} onBack={handleBack} />
       </div>
     );
@@ -574,7 +574,7 @@ export function ModDetailPage() {
   const mod = data?.data;
   if (!mod) {
     return (
-      <div className="container mx-auto py-6 max-w-4xl">
+      <div className="mx-auto w-full max-w-4xl">
         <ModDetailError message="Mod not found" onBack={handleBack} />
       </div>
     );
@@ -583,7 +583,7 @@ export function ModDetailPage() {
   // The API contract guarantees these fields, but a malformed response must not crash the page
   if (!mod.compatibility || !Array.isArray(mod.tags) || !Array.isArray(mod.releases)) {
     return (
-      <div className="container mx-auto py-6 max-w-4xl">
+      <div className="mx-auto w-full max-w-4xl">
         <ModDetailError message="The server returned incomplete mod details" onBack={handleBack} />
       </div>
     );
@@ -605,7 +605,7 @@ export function ModDetailPage() {
   const screenshots = Array.isArray(mod.screenshots) ? mod.screenshots : [];
 
   return (
-    <div className="container mx-auto py-6 max-w-4xl space-y-6" data-testid="mod-detail-page">
+    <div className="mx-auto w-full max-w-4xl space-y-6" data-testid="mod-detail-page">
       {/* Navigation: Back button and Breadcrumbs */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <BackToBrowseButton onClick={handleBack} />

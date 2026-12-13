@@ -60,7 +60,7 @@ export function PendingRestartBanner({ onRestart }: PendingRestartBannerProps) {
         size="sm"
         onClick={handleRestart}
         disabled={isRestarting}
-        className="h-6 px-2 text-xs font-medium text-primary hover:bg-primary/20 hover:text-primary"
+        className="h-6 px-2 text-xs font-medium text-primary hover:bg-background/60 hover:text-primary"
         data-testid="restart-button"
       >
         {isRestarting ? (

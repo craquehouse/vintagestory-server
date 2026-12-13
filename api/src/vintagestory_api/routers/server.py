@@ -46,7 +46,8 @@ async def install_server(
 
     Raises:
         HTTPException: 422 if version format is invalid
-        HTTPException: 409 if already installed (without force) or install in progress
+        HTTPException: 409 if already installed (without force), install in progress,
+            or server is running/starting/stopping
         HTTPException: 404 if version not found
     """
     version = request.version
@@ -86,6 +87,26 @@ async def install_server(
             },
         )
 
+    # Check if installation already in progress
+    if service.is_installing:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": ErrorCode.INSTALLATION_IN_PROGRESS,
+                "message": "Server installation is already in progress",
+            },
+        )
+
+    # Server must be stopped before installing or upgrading
+    if service.is_server_active:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": ErrorCode.SERVER_RUNNING,
+                "message": "Server must be stopped before installing.",
+            },
+        )
+
     if service.is_installed() and not request.force:
         installed_version = service.get_installed_version()
         raise HTTPException(
@@ -93,17 +114,6 @@ async def install_server(
             detail={
                 "code": ErrorCode.SERVER_ALREADY_INSTALLED,
                 "message": f"Server version {installed_version} is already installed",
-            },
-        )
-
-    # Check if installation already in progress
-    progress = service.get_install_progress()
-    if progress.state == ServerState.INSTALLING:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "code": ErrorCode.INSTALLATION_IN_PROGRESS,
-                "message": "Server installation is already in progress",
             },
         )
 
@@ -115,6 +125,25 @@ async def install_server(
             detail={
                 "code": ErrorCode.VERSION_NOT_FOUND,
                 "message": f"Version {version} not found in stable or unstable channels",
+            },
+        )
+
+    # Re-check conflicts after awaiting network availability check
+    if service.is_installing:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": ErrorCode.INSTALLATION_IN_PROGRESS,
+                "message": "Server installation is already in progress",
+            },
+        )
+
+    if service.is_server_active:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": ErrorCode.SERVER_RUNNING,
+                "message": "Server must be stopped before installing.",
             },
         )
 
@@ -207,7 +236,7 @@ async def start_server(
 
     Raises:
         HTTPException: 400 if server not installed
-        HTTPException: 409 if server already running
+        HTTPException: 409 if server already running or installation in progress
     """
     logger.debug("router_start_server_start")
     try:
@@ -224,7 +253,15 @@ async def start_server(
         )
     except RuntimeError as e:
         error_code = str(e)
-        if error_code == ErrorCode.SERVER_NOT_INSTALLED:
+        if error_code == ErrorCode.INSTALLATION_IN_PROGRESS:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": ErrorCode.INSTALLATION_IN_PROGRESS,
+                    "message": "Cannot start server while installation is in progress.",
+                },
+            )
+        elif error_code == ErrorCode.SERVER_NOT_INSTALLED:
             raise HTTPException(
                 status_code=400,
                 detail={
@@ -335,6 +372,7 @@ async def restart_server(
 
     Raises:
         HTTPException: 400 if server not installed
+        HTTPException: 409 if installation is in progress
         HTTPException: 500 if stop or start phase fails
     """
     logger.debug("router_restart_server_start")
@@ -352,7 +390,15 @@ async def restart_server(
         )
     except RuntimeError as e:
         error_code = str(e)
-        if error_code == ErrorCode.SERVER_NOT_INSTALLED:
+        if error_code == ErrorCode.INSTALLATION_IN_PROGRESS:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": ErrorCode.INSTALLATION_IN_PROGRESS,
+                    "message": "Cannot restart server while installation is in progress.",
+                },
+            )
+        elif error_code == ErrorCode.SERVER_NOT_INSTALLED:
             raise HTTPException(
                 status_code=400,
                 detail={
@@ -406,7 +452,7 @@ async def uninstall_server(
         ApiResponse with uninstall result
 
     Raises:
-        HTTPException: 409 if server is running
+        HTTPException: 409 if server is running or installation is in progress
         HTTPException: 404 if server not installed
     """
     logger.debug("router_uninstall_server_start")
@@ -422,7 +468,15 @@ async def uninstall_server(
         )
     except RuntimeError as e:
         error_code = str(e)
-        if error_code == ErrorCode.SERVER_NOT_INSTALLED:
+        if error_code == ErrorCode.INSTALLATION_IN_PROGRESS:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": ErrorCode.INSTALLATION_IN_PROGRESS,
+                    "message": "Cannot uninstall server while installation is in progress.",
+                },
+            )
+        elif error_code == ErrorCode.SERVER_NOT_INSTALLED:
             raise HTTPException(
                 status_code=404,
                 detail={

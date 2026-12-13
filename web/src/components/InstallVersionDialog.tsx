@@ -301,7 +301,7 @@ export function InstallVersionDialog({
                     <p className="text-sm font-medium text-destructive">
                       Warning: Downgrading Server Version
                     </p>
-                    <p className="text-sm text-destructive/80">
+                    <p className="text-sm text-destructive">
                       Downgrading may cause world corruption or data loss. Make sure you have
                       backups before proceeding.
                     </p>

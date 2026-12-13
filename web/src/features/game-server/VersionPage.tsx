@@ -17,6 +17,7 @@ import { useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { ConnectionLostBanner } from '@/components/ConnectionLostBanner';
 import { ServerInstallCard } from '@/components/ServerInstallCard';
 import { ServerStatusBadge } from '@/components/ServerStatusBadge';
 import { ChannelFilter, type ChannelFilterValue } from '@/components/ChannelFilter';
@@ -37,7 +38,7 @@ import type { ServerState, VersionInfo } from '@/api/types';
  * and version information when server is installed.
  */
 export function VersionPage() {
-  const { data: statusResponse, isLoading, error } = useServerStatus();
+  const { data: statusResponse, isLoading, error, refetch } = useServerStatus();
   const serverStatus = statusResponse?.data;
   const serverState = serverStatus?.state ?? 'not_installed';
 
@@ -95,39 +96,46 @@ export function VersionPage() {
 
   if (isLoading) {
     return (
-      <div className="p-4" data-testid="version-page-loading">
+      <div data-testid="version-page-loading">
         <h1 className="text-2xl font-bold mb-4">{pageTitle}</h1>
         <p className="text-muted-foreground">Loading server status...</p>
       </div>
     );
   }
 
-  if (error) {
+  // Only with nothing to show: a failed poll keeps the page (and an open dialog) mounted
+  if (error && !statusResponse) {
     return (
-      <div className="p-4" data-testid="version-page-error">
+      <div data-testid="version-page-error">
         <h1 className="text-2xl font-bold mb-4">{pageTitle}</h1>
         <p className="text-destructive">Error: {error.message}</p>
       </div>
     );
   }
 
+  const connectionLost = error && (
+    <ConnectionLostBanner error={error} onRetry={() => void refetch()} className="mb-4" />
+  );
+
   // Installing state: Show progress card only
   if (isInstalling) {
     return (
-      <div className="p-4" data-testid="version-page">
+      <div data-testid="version-page">
         <h1 className="text-2xl font-bold mb-4" data-testid="version-page-title">
           {pageTitle}
         </h1>
+        {connectionLost}
         <ServerInstallCard isInstalling={isInstalling} installStatus={installStatus} />
       </div>
     );
   }
 
   return (
-    <div className="p-4" data-testid="version-page">
+    <div data-testid="version-page">
       <h1 className="text-2xl font-bold mb-4" data-testid="version-page-title">
         {pageTitle}
       </h1>
+      {connectionLost}
 
       {/* Installed state: Show current version info */}
       {isInstalled && (

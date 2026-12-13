@@ -439,22 +439,31 @@ class TestInstallServerEdgeCases:
 
 
 class TestCleanupFailedInstall:
-    """Tests for _cleanup_failed_install edge cases (line 835)."""
+    """Tests for _cleanup_failed_install staging cleanup and live DLL preservation."""
 
-    def test_cleanup_failed_install_removes_required_files(self, test_settings: Settings) -> None:
-        """_cleanup_failed_install removes extracted server files (line 835)."""
+    def test_cleanup_failed_install_preserves_live_files_and_cleans_staging(
+        self, test_settings: Settings
+    ) -> None:
+        """_cleanup_failed_install removes staging artifacts while preserving live server files."""
         test_settings.server_dir.mkdir(parents=True, exist_ok=True)
+        staging_dir = test_settings.data_dir / ".server-staging-test"
+        staging_dir.mkdir(parents=True, exist_ok=True)
+        (staging_dir / "partial.tar.gz").write_bytes(b"partial")
 
-        # Create required files
-        (test_settings.server_dir / "VintagestoryServer.dll").write_text("test")
-        (test_settings.server_dir / "VintagestoryLib.dll").write_text("test")
+        # Existing live server files must never be removed by failed install cleanup
+        server_dll = test_settings.server_dir / "VintagestoryServer.dll"
+        lib_dll = test_settings.server_dir / "VintagestoryLib.dll"
+        server_dll.write_text("live-server")
+        lib_dll.write_text("live-lib")
 
         service = ServerService(test_settings)
-        service._cleanup_failed_install()
+        service._cleanup_failed_install(staging_dir)
 
-        # Files should be removed (line 835)
-        assert not (test_settings.server_dir / "VintagestoryServer.dll").exists()
-        assert not (test_settings.server_dir / "VintagestoryLib.dll").exists()
+        assert not staging_dir.exists()
+        assert server_dll.exists()
+        assert server_dll.read_text() == "live-server"
+        assert lib_dll.exists()
+        assert lib_dll.read_text() == "live-lib"
 
 
 class TestStartServerEdgeCases:

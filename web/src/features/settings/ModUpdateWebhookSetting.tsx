@@ -2,12 +2,22 @@
  * ModUpdateWebhookSetting - Set or clear the webhook for mod update alerts (Story 14.6).
  *
  * The URL is a secret: the API reports only whether one is configured, so the field
- * is never prefilled and shows only "Configured" or "Not configured".
+ * is never prefilled and shows only "Configured" or "Not configured". Enter saves; Clear
+ * asks first, since the cleared URL cannot be shown again.
  */
 
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useSetModUpdateWebhook } from '@/hooks/use-api-settings';
@@ -29,12 +39,14 @@ function isHttpUrl(value: string): boolean {
 export function ModUpdateWebhookSetting({ configured }: ModUpdateWebhookSettingProps) {
   const [url, setUrl] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [isClearOpen, setIsClearOpen] = useState(false);
   const { mutate, isPending } = useSetModUpdateWebhook();
 
   const save = (value: string | null) => {
     mutate(value, {
       onSuccess: () => {
         setUrl('');
+        setIsClearOpen(false);
         toast.success(value ? 'Webhook saved' : 'Webhook removed');
       },
       onError: (err) => {
@@ -43,8 +55,10 @@ export function ModUpdateWebhookSetting({ configured }: ModUpdateWebhookSettingP
     });
   };
 
-  const handleSave = () => {
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
     const value = url.trim();
+    if (isPending || value === '') return;
     if (!isHttpUrl(value)) {
       setError('Enter an http or https URL');
       return;
@@ -68,7 +82,8 @@ export function ModUpdateWebhookSetting({ configured }: ModUpdateWebhookSettingP
         </span>
         {isPending && <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />}
       </div>
-      <div className="flex flex-wrap gap-2">
+      {/* noValidate: the check above gives the message, not the browser's popup */}
+      <form className="flex flex-wrap gap-2" onSubmit={handleSubmit} noValidate>
         <Input
           id="mod_update_webhook_url"
           type="url"
@@ -88,7 +103,7 @@ export function ModUpdateWebhookSetting({ configured }: ModUpdateWebhookSettingP
           data-testid="mod-update-webhook-input"
         />
         <Button
-          onClick={handleSave}
+          type="submit"
           disabled={isPending || url.trim() === ''}
           data-testid="mod-update-webhook-save"
         >
@@ -96,15 +111,16 @@ export function ModUpdateWebhookSetting({ configured }: ModUpdateWebhookSettingP
         </Button>
         {configured && (
           <Button
+            type="button"
             variant="outline"
-            onClick={() => save(null)}
+            onClick={() => setIsClearOpen(true)}
             disabled={isPending}
             data-testid="mod-update-webhook-clear"
           >
             Clear
           </Button>
         )}
-      </div>
+      </form>
       {error && (
         <p className="text-xs text-destructive" role="alert">
           {error}
@@ -114,6 +130,35 @@ export function ModUpdateWebhookSetting({ configured }: ModUpdateWebhookSettingP
         Sends one message when a mod update becomes available. Discord webhooks are supported. The
         URL is stored on the server and never shown again.
       </p>
+      {/* As the other dialogs: it stays open until the request answers */}
+      <AlertDialog
+        open={isClearOpen}
+        onOpenChange={(open) => !open && !isPending && setIsClearOpen(false)}
+      >
+        <AlertDialogContent data-testid="mod-update-webhook-clear-dialog">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Clear the webhook URL?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Mod update alerts will stop. The URL is never shown again, so you need to enter it
+              again to turn them back on.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isPending} data-testid="mod-update-webhook-clear-cancel">
+              Cancel
+            </AlertDialogCancel>
+            {/* A plain button, not AlertDialogAction, which would close the dialog on click */}
+            <Button
+              variant="destructive"
+              onClick={() => save(null)}
+              disabled={isPending}
+              data-testid="mod-update-webhook-clear-confirm"
+            >
+              {isPending ? 'Clearing...' : 'Clear'}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
