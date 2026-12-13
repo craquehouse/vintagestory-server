@@ -208,6 +208,8 @@ With an Admin key, `POST /api/v1alpha1/players/whitelist` with `{"name": "..."}`
 
 ### Who played, and for how long
 
+The **Players** page lists everyone who has joined with when they were last seen and how long they played, sortable; a row opens to the recent sessions.
+
 The manager records when players join and leave, from the lines the game writes to its console. `GET /api/v1alpha1/players/history` (Admin or Monitor key) returns `recording_since` and, for each player, `uid`, `name`, `online`, `online_since`, `first_seen`, `last_seen`, `session_count`, `total_seconds` and the newest 20 `sessions` (`joined_at`, and `left_at`, which is null while the player is online). Times are UTC. `uid` is null until the player is in the game's `playerdata.json`. Nothing is known about the time before recording began.
 
 Sessions end when the player leaves and when the game server stops or crashes. If the manager itself is killed, they end at the last minute it was known to run, so a session can come out about a minute short.
@@ -219,6 +221,8 @@ The records are in `vsmanager/state/players/history.json` in the data volume, re
 `GET /api/v1alpha1/players/bans` (Admin or Monitor key) reads the game's bans (`data/serverdata/Playerdata/playersbanned.json`) at any time: each ban's `name`, `uid`, `until` (null for a permanent ban), `reason` and `expired`. With an Admin key, `POST /api/v1alpha1/players/bans` with `{"name": "...", "reason": "...", "days": 7}` bans a player through the running game; without `days` the ban is permanent (the game's `/ban` for 1000 years, as `/hardban`, keeping the reason). The reason is one line of at most 200 characters; the game requires one, so the manager sends "No reason given" when it is empty. `days` is 1 to 3650. Banning a player who is already banned replaces the until date and reason. The game disconnects a banned player who is online, and refuses to ban one whose role is as high as the console's. `DELETE /api/v1alpha1/players/bans/{name}` unbans. The manager's own logs hold no player name or reason, but the commands it sends, with both, appear on the **Console** page and in the game's own logs, like anything typed in the console. As for the whitelist, changes need the game server running and ready (409 otherwise), and a name the game cannot find answers 404.
 
 ### Private player notes
+
+On the **Players** page, an Admin key shows each player's private note in the players list, the whitelist and the bans, and adds, edits or removes it there. The ban dialog takes one too, next to the reason: the reason goes to the game, the note does not.
 
 With an Admin key, the manager keeps one private note per player, for example who they are or the story behind a ban. `GET /api/v1alpha1/players/notes` lists the notes (`uid`, `name`, `text`, `updated_at`) and `PUT /api/v1alpha1/players/notes` with `{"uid": "...", "name": "...", "text": "..."}` saves one; an empty or blank `text` removes it. A note is plain text of at most 2000 characters and several lines; control characters other than line breaks and tabs answer 422 `PLAYER_NOTE_INVALID`. It belongs to the player's UID, so it stays after an unban or a removal from the whitelist, and it works whether or not the game server runs.
 
