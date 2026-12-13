@@ -120,7 +120,11 @@ export function Dashboard() {
       <div className="grid gap-4 sm:grid-cols-2" data-testid="dashboard-stats-grid">
         {/* Server Status with controls (AC: 3) */}
         <StatCardErrorBoundary title="Server Status" testId="server-status-card">
-          <ServerStatusCard state={state} version={serverStatus?.version} />
+          <ServerStatusCard
+            state={state}
+            version={serverStatus?.version}
+            lastExitCode={serverStatus?.lastExitCode}
+          />
         </StatCardErrorBoundary>
 
         {/* Memory Usage with API/Game breakdown (AC: 2, 4) */}

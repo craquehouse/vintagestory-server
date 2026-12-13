@@ -286,4 +286,33 @@ describe('ServerStatusCard', () => {
       expect(screen.queryByTestId('server-status-card-version')).not.toBeInTheDocument();
     });
   });
+
+  describe('last exit code', () => {
+    function renderCard(state: ServerState, lastExitCode: number | null) {
+      render(<ServerStatusCard state={state} version="1.21.6" lastExitCode={lastExitCode} />, {
+        wrapper: createWrapper(createTestQueryClient()),
+      });
+      return screen.queryByTestId('server-status-card-exit-code');
+    }
+
+    it.each([1, 139, -9])('warns about exit code %i of a stopped server', (code) => {
+      const exitCode = renderCard('installed', code);
+      expect(exitCode).toHaveTextContent(`exited unexpectedly (exit code ${code})`);
+      expect(exitCode).toHaveClass('text-destructive');
+    });
+
+    it.each([143, -15])('shows exit code %i (SIGTERM) without a warning', (code) => {
+      const exitCode = renderCard('installed', code);
+      expect(exitCode).toHaveTextContent(`stop signal (exit code ${code})`);
+      expect(exitCode).not.toHaveClass('text-destructive');
+    });
+
+    it.each([0, null])('shows nothing for exit code %s', (code) => {
+      expect(renderCard('installed', code)).not.toBeInTheDocument();
+    });
+
+    it('shows nothing while the server runs', () => {
+      expect(renderCard('running', 1)).not.toBeInTheDocument();
+    });
+  });
 });
