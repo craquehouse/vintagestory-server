@@ -74,4 +74,13 @@ describe('FileList times', () => {
       'garbled.json file, press Enter to view'
     );
   });
+
+  it('is 44px tall only below lg', () => {
+    render(<FileSortControl value={{ column: 'name', direction: 'asc' }} onChange={vi.fn()} />);
+
+    for (const id of ['file-sort-column', 'file-sort-direction']) {
+      expect(screen.getByTestId(id)).toHaveClass('max-lg:min-h-11');
+      expect(screen.getByTestId(id)).not.toHaveClass('min-h-11');
+    }
+  });
 });

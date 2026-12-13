@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { type ReactNode } from 'react';
 import { toast } from 'sonner';
+import { setViewportWidth } from '../../../tests/viewport';
 import { ConfigHistoryPanel, formatSize, relativeTime } from './ConfigHistoryPanel';
 
 vi.mock('@/components/code-view/LazyCodeView', () => import('@/test/mocks/lazy-code-view'));
@@ -12,9 +13,6 @@ vi.mock(
   () => import('@/test/mocks/lazy-revision-compare')
 );
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-
-const media = vi.hoisted(() => ({ wide: true }));
-vi.mock('@/hooks/use-media-query', () => ({ useMediaQuery: () => media.wide }));
 
 const REVISIONS = [
   { id: 'r2', saved_at: '2026-11-19T11:00:00Z', saved_by: 'admin', size: 2048, sha256: 'b' },
@@ -93,7 +91,6 @@ describe('ConfigHistoryPanel (Story 23.7)', () => {
   const originalFetch = globalThis.fetch;
   afterEach(() => {
     globalThis.fetch = originalFetch;
-    media.wide = true;
   });
 
   it('lists the versions newest first with who saved them and their size', async () => {
@@ -120,23 +117,26 @@ describe('ConfigHistoryPanel (Story 23.7)', () => {
   });
 
   it('compares a chosen version side by side on a wide screen', async () => {
+    setViewportWidth(1280);
     stubApi();
     setup();
     await choose();
 
     const compare = screen.getByTestId('config-history-compare');
     expect(compare).toHaveAttribute('data-split', 'true');
+    expect(screen.getByText(/left: this version, right: the file now/)).toBeInTheDocument();
     expect(screen.getByTestId('compare-original')).toHaveTextContent('{"old": true}');
     expect(screen.getByTestId('compare-current')).toHaveTextContent('{"now": true}');
   });
 
   it('compares unified on a narrow screen', async () => {
-    media.wide = false;
+    setViewportWidth(1279);
     stubApi();
     setup();
     await choose();
 
     expect(screen.getByTestId('config-history-compare')).toHaveAttribute('data-split', 'false');
+    expect(screen.queryByText(/left: this version/)).not.toBeInTheDocument();
   });
 
   it('shows the version alone, and back', async () => {
