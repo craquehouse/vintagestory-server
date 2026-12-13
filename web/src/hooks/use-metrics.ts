@@ -6,7 +6,7 @@
  * Uses TanStack Query for data fetching with polling support.
  */
 
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { queryKeys } from '@/api/query-keys';
 import { apiClient } from '@/api/client';
 import type { ApiResponse, MetricsSnapshot, MetricsHistoryResponse } from '@/api/types';
@@ -16,6 +16,22 @@ import type { ApiResponse, MetricsSnapshot, MetricsHistoryResponse } from '@/api
  * Matches the metrics collection interval on the backend.
  */
 const METRICS_POLL_INTERVAL = 10000;
+
+/** Snapshots the backend's MetricsBuffer keeps (MetricsBuffer.DEFAULT_CAPACITY). */
+const METRICS_BUFFER_CAPACITY = 360;
+
+/** The backend's default seconds between metrics collections. */
+const DEFAULT_COLLECTION_INTERVAL = 10;
+
+/**
+ * How many minutes of metrics the backend keeps, given the seconds between collections.
+ *
+ * Uses the default interval (1 hour kept) when the interval is unknown, or when
+ * collection is off (0) and the buffer only holds what was collected before.
+ */
+export function getMetricsRetentionMinutes(intervalSeconds: number | undefined): number {
+  return (METRICS_BUFFER_CAPACITY * (intervalSeconds || DEFAULT_COLLECTION_INTERVAL)) / 60;
+}
 
 /**
  * Hook to fetch and poll current metrics.
@@ -60,7 +76,8 @@ export function useCurrentMetrics() {
  * Hook to fetch historical metrics.
  *
  * Used for time-series charts (Story 12.5).
- * Optional minutes parameter filters to recent metrics.
+ * Optional minutes parameter filters to recent metrics. While another range loads, the
+ * previous range's metrics are returned with `isPlaceholderData` set.
  *
  * @param minutes - Optional time filter in minutes (1-1440)
  *
@@ -84,6 +101,7 @@ export function useMetricsHistory(minutes?: number) {
       );
       return response;
     },
+    placeholderData: keepPreviousData,
     // Poll every 10 seconds to keep chart up-to-date with new data
     refetchInterval: METRICS_POLL_INTERVAL,
     // Stop polling when window is not focused to save resources

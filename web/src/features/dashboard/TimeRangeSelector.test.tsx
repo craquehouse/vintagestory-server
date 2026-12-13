@@ -8,7 +8,12 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { TimeRangeSelector, TIME_RANGES, DEFAULT_TIME_RANGE } from './TimeRangeSelector';
+import {
+  TimeRangeSelector,
+  TIME_RANGES,
+  DEFAULT_TIME_RANGE,
+  clampTimeRange,
+} from './TimeRangeSelector';
 
 describe('TimeRangeSelector', () => {
   describe('rendering', () => {
@@ -152,6 +157,65 @@ describe('TimeRangeSelector', () => {
       expect(screen.getByTestId('time-range-360')).toHaveAttribute('aria-pressed', 'false');
       expect(screen.getByTestId('time-range-1440')).toHaveAttribute('aria-pressed', 'false');
     });
+  });
+
+  describe('metrics retention', () => {
+    function enabledLabels(retentionMinutes: number) {
+      const { unmount } = render(
+        <TimeRangeSelector value={15} onChange={vi.fn()} retentionMinutes={retentionMinutes} />
+      );
+      const labels = screen
+        .getAllByRole<HTMLButtonElement>('button')
+        .filter((button) => !button.disabled)
+        .map((button) => button.textContent);
+      unmount();
+      return labels;
+    }
+
+    it.each([
+      [6, ['6m']], // collected every 1s
+      [30, ['15m', '30m']], // every 5s
+      [60, ['15m', '1h']], // every 10s, the default
+      [90, ['15m', '1h', '1.5h']], // every 15s
+      [360, ['15m', '1h', '6h']], // every minute
+      [21600, ['15m', '1h', '6h', '24h']], // every hour
+    ])('offers only ranges that add data when %i minutes are kept', (retention, labels) => {
+      expect(enabledLabels(retention)).toEqual(labels);
+    });
+
+    it('explains and blocks a range longer than the metrics are kept', async () => {
+      const onChange = vi.fn();
+      render(<TimeRangeSelector value={60} onChange={onChange} retentionMinutes={60} />);
+
+      const button = screen.getByTestId('time-range-360');
+      await userEvent.click(button);
+
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute('title', 'Not available: only the last 1h of metrics is kept');
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('clamps a selected range to the longest available one', () => {
+      expect(clampTimeRange(1440, 60)).toBe(60);
+      expect(clampTimeRange(60, 6)).toBe(15);
+      expect(clampTimeRange(15, 60)).toBe(15);
+      expect(clampTimeRange(360, 180)).toBe(360);
+    });
+  });
+
+  it('can be used with the keyboard, with a visible focus ring', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<TimeRangeSelector value={60} onChange={onChange} />);
+
+    await user.tab();
+    expect(screen.getByTestId('time-range-15')).toHaveFocus();
+    expect(screen.getByTestId('time-range-15')).toHaveClass(
+      'focus-visible:ring-[3px]',
+      'max-lg:min-h-11'
+    );
+    await user.keyboard('{Enter}');
+    expect(onChange).toHaveBeenCalledWith(15);
   });
 
   describe('exports', () => {

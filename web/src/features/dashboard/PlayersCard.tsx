@@ -10,6 +10,7 @@
 import { memo } from 'react';
 import { Users } from 'lucide-react';
 import { StatCard } from '@/components/StatCard';
+import { StatCardSkeleton } from '@/components/StatCardSkeleton';
 import { useCurrentMetrics } from '@/hooks/use-metrics';
 import { isValidNumeric } from '@/lib/numeric-utils';
 
@@ -28,30 +29,30 @@ function describePlayers(count: number): string {
 /**
  * PlayersCard displays the number of players online.
  *
- * A stopped game always reads Stopped, even while the metrics snapshot
- * still lags the server status by up to one poll.
+ * A stopped game always reads Stopped, even while the metrics load
+ * or their snapshot still lags the server status by up to one poll.
  * Memoized to prevent unnecessary re-renders when parent updates.
  */
 export const PlayersCard = memo(function PlayersCard({ isRunning }: PlayersCardProps) {
   const { data: metricsResponse, isLoading, error } = useCurrentMetrics();
   const playersOnline = metricsResponse?.data?.playersOnline;
 
-  // Loading state
-  if (isLoading) {
-    return <StatCard icon={Users} title="Players" value="Loading..." testId="players-card" />;
-  }
-
-  // Server not running
+  // Server not running: checked first, as this needs no metrics
   if (!isRunning) {
     return (
       <StatCard
         icon={Users}
         title="Players"
         value="Stopped"
-        subtitle="Server stopped"
+        subtitle="No players can join"
         testId="players-card"
       />
     );
+  }
+
+  // Loading state
+  if (isLoading) {
+    return <StatCardSkeleton testId="players-card" />;
   }
 
   // Error state

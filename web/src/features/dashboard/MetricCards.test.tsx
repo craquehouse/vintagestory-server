@@ -76,7 +76,7 @@ describe('MemoryCard', () => {
     render(<MemoryCard />, { wrapper: createWrapper(queryClient) });
 
     expect(screen.getByTestId('memory-card')).toBeInTheDocument();
-    expect(screen.getByText('Loading...')).toBeInTheDocument();
+    expect(screen.getByTestId('memory-card')).toHaveAttribute('aria-busy', 'true');
   });
 
   it('displays memory usage with game server running (AC: 2)', async () => {
@@ -235,7 +235,7 @@ describe('DiskSpaceCard', () => {
     render(<DiskSpaceCard diskSpace={null} isLoading={true} />);
 
     expect(screen.getByTestId('disk-card')).toBeInTheDocument();
-    expect(screen.getByText('Loading...')).toBeInTheDocument();
+    expect(screen.getByTestId('disk-card')).toHaveAttribute('aria-busy', 'true');
   });
 
   it('displays disk space data', () => {
@@ -267,7 +267,7 @@ describe('UptimeCard', () => {
     render(<UptimeCard uptimeSeconds={null} isRunning={false} isLoading={true} />);
 
     expect(screen.getByTestId('uptime-card')).toBeInTheDocument();
-    expect(screen.getByText('Loading...')).toBeInTheDocument();
+    expect(screen.getByTestId('uptime-card')).toHaveAttribute('aria-busy', 'true');
   });
 
   it('shows stopped state when server not running', () => {

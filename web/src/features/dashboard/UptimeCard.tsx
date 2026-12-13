@@ -10,6 +10,7 @@
 import { memo } from 'react';
 import { Clock } from 'lucide-react';
 import { StatCard } from '@/components/StatCard';
+import { StatCardSkeleton } from '@/components/StatCardSkeleton';
 import { isValidNumeric } from '@/lib/numeric-utils';
 
 export interface UptimeCardProps {
@@ -62,19 +63,31 @@ function formatUptime(seconds: number): string {
 }
 
 /**
- * Get a human-readable description of the uptime.
+ * Describe when the server started, from its uptime. The date is added when that was
+ * not today, and the year when it was not this year.
  */
-function getUptimeDescription(seconds: number): string {
-  if (seconds < 60) {
+function describeStart(uptimeSeconds: number): string {
+  if (uptimeSeconds < 60) {
     return 'Just started';
   }
-  if (seconds < 3600) {
-    return 'Running for minutes';
+
+  const now = new Date();
+  const started = new Date(now.getTime() - uptimeSeconds * 1000);
+  // Uptime too large for a date
+  if (Number.isNaN(started.getTime())) {
+    return 'Running';
   }
-  if (seconds < 86400) {
-    return 'Running for hours';
+
+  const time = started.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (started.toDateString() === now.toDateString()) {
+    return `Started at ${time}`;
   }
-  return 'Running for days';
+  const date = started.toLocaleDateString([], {
+    month: 'short',
+    day: 'numeric',
+    year: started.getFullYear() === now.getFullYear() ? undefined : 'numeric',
+  });
+  return `Started ${date}, ${time}`;
 }
 
 /**
@@ -90,7 +103,7 @@ export const UptimeCard = memo(function UptimeCard({
 }: UptimeCardProps) {
   // Loading state
   if (isLoading) {
-    return <StatCard icon={Clock} title="Uptime" value="Loading..." testId="uptime-card" />;
+    return <StatCardSkeleton testId="uptime-card" />;
   }
 
   // Server not running
@@ -124,7 +137,7 @@ export const UptimeCard = memo(function UptimeCard({
       icon={Clock}
       title="Uptime"
       value={formatUptime(uptimeSeconds)}
-      subtitle={getUptimeDescription(uptimeSeconds)}
+      subtitle={describeStart(uptimeSeconds)}
       testId="uptime-card"
     />
   );

@@ -97,6 +97,18 @@ function mockMetricsHistory(metrics: MetricsSnapshot[]) {
   };
 }
 
+// Mock API settings response with the seconds between metrics collections
+function mockApiSettings(metricsCollectionInterval: number) {
+  return {
+    ok: true,
+    json: () =>
+      Promise.resolve({
+        status: 'ok',
+        data: { settings: { metrics_collection_interval: metricsCollectionInterval } },
+      }),
+  };
+}
+
 // Sample metrics data for chart tests
 const sampleMetrics: MetricsSnapshot[] = [
   {
@@ -388,6 +400,10 @@ describe('Dashboard', () => {
       render(<Dashboard />, { wrapper: createWrapper(queryClient) });
 
       expect(screen.getByText('Loading server status...')).toBeInTheDocument();
+      // One skeleton per card, in the layout the cards will have
+      for (const id of ['server-status', 'memory', 'disk', 'uptime', 'players']) {
+        expect(screen.getByTestId(`${id}-card`)).toHaveAttribute('aria-busy', 'true');
+      }
     });
   });
 
@@ -482,7 +498,7 @@ describe('Dashboard', () => {
       await waitFor(() => {
         expect(screen.getByTestId('players-card-value')).toHaveTextContent('Stopped');
       });
-      expect(screen.getByTestId('players-card-subtitle')).toHaveTextContent('Server stopped');
+      expect(screen.getByTestId('players-card-subtitle')).toHaveTextContent('No players can join');
     });
 
     it('shows responsive grid layout (AC: 5)', async () => {
@@ -507,6 +523,9 @@ describe('Dashboard', () => {
       // Check for responsive grid classes (sm breakpoint at 640px)
       expect(grid.className).toContain('grid');
       expect(grid.className).toContain('sm:grid-cols-2');
+      expect(grid.className).toContain('lg:grid-cols-3');
+      // Server Status takes two columns, so the five cards leave no gap
+      expect(screen.getByTestId('server-status-card').parentElement).toHaveClass('sm:col-span-2');
     });
 
     it('does not show stats grid when server not installed', async () => {
@@ -613,6 +632,9 @@ describe('Dashboard', () => {
         if (url.includes('/metrics/history')) {
           return Promise.resolve(mockMetricsHistory([]));
         }
+        if (url.includes('/config/api')) {
+          return Promise.resolve(mockApiSettings(60));
+        }
         return Promise.reject(new Error(`Unexpected URL: ${url}`));
       });
       globalThis.fetch = mockFetch;
@@ -624,7 +646,10 @@ describe('Dashboard', () => {
         expect(screen.getByTestId('time-range-selector')).toBeInTheDocument();
       });
 
-      // Click 6h option
+      // Click 6h option, offered once the settings say 6 hours are kept
+      await waitFor(() => {
+        expect(screen.getByText('6h')).toBeEnabled();
+      });
       await user.click(screen.getByText('6h'));
 
       // Should now be selected
@@ -701,6 +726,87 @@ describe('Dashboard', () => {
       });
 
       expect(screen.getByText('No metrics data available')).toBeInTheDocument();
+    });
+
+    /** Answer status, history and settings; `history` may change between calls. */
+    function stubDashboard(
+      history: (url: string) => Promise<unknown>,
+      metricsCollectionInterval = 10
+    ) {
+      globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+        if (url.includes('/server/status')) {
+          return Promise.resolve(mockServerStatus(createServerStatus({ state: 'running' })));
+        }
+        if (url.includes('/metrics/history')) {
+          return history(url);
+        }
+        if (url.includes('/config/api')) {
+          return Promise.resolve(mockApiSettings(metricsCollectionInterval));
+        }
+        return Promise.reject(new Error(`Unexpected URL: ${url}`));
+      });
+      render(<Dashboard />, { wrapper: createWrapper(createTestQueryClient()) });
+    }
+
+    it('keeps the chart and its type while another time range loads', async () => {
+      const user = userEvent.setup();
+      let answer: (value: unknown) => void = () => {};
+      stubDashboard((url) =>
+        url.includes('minutes=60')
+          ? Promise.resolve(mockMetricsHistory(sampleMetrics))
+          : new Promise((resolve) => (answer = resolve))
+      );
+      await user.click(await screen.findByTestId('chart-type-stacked'));
+      expect(screen.queryByTestId('metrics-chart-updating')).not.toBeInTheDocument();
+
+      await user.click(screen.getByTestId('time-range-15'));
+
+      expect(screen.getByTestId('metrics-chart-updating')).toBeInTheDocument();
+      expect(screen.queryByTestId('metrics-chart-loading')).not.toBeInTheDocument();
+      expect(screen.getByTestId('chart-type-stacked')).toHaveAttribute('aria-pressed', 'true');
+
+      answer(mockMetricsHistory(sampleMetrics));
+      await waitFor(() => {
+        expect(screen.queryByTestId('metrics-chart-updating')).not.toBeInTheDocument();
+      });
+      expect(screen.getByTestId('chart-type-stacked')).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('shows the error and Retry, not the empty state, when the history fails to load', async () => {
+      const user = userEvent.setup();
+      let fails = true;
+      stubDashboard(() =>
+        fails
+          ? Promise.reject(new Error('History is down'))
+          : Promise.resolve(mockMetricsHistory(sampleMetrics))
+      );
+
+      const error = await screen.findByTestId('metrics-chart-error');
+      expect(error).toHaveTextContent('Error loading chart data');
+      expect(error).toHaveTextContent('History is down');
+      expect(screen.queryByText('No metrics data available')).not.toBeInTheDocument();
+
+      fails = false;
+      await user.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(await screen.findByTestId('metrics-chart')).toBeInTheDocument();
+      expect(screen.queryByTestId('metrics-chart-error')).not.toBeInTheDocument();
+    });
+
+    it('disables the ranges the default 10s interval keeps no metrics for', async () => {
+      stubDashboard(() => Promise.resolve(mockMetricsHistory(sampleMetrics)));
+
+      expect(await screen.findByTestId('time-range-60')).toBeEnabled();
+      expect(screen.getByTestId('time-range-360')).toBeDisabled();
+      expect(screen.getByTestId('time-range-1440')).toBeDisabled();
+      expect(screen.queryByTestId('metrics-collection-disabled')).not.toBeInTheDocument();
+    });
+
+    it('says so when metrics collection is turned off', async () => {
+      stubDashboard(() => Promise.resolve(mockMetricsHistory(sampleMetrics)), 0);
+
+      expect(await screen.findByTestId('metrics-collection-disabled')).toHaveTextContent(
+        'Metrics collection is turned off'
+      );
     });
 
     it('does not show chart when server not installed', async () => {

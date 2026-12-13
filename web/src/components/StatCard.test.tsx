@@ -205,4 +205,13 @@ describe('StatCard', () => {
       expect(title).toHaveTextContent('Server Status');
     });
   });
+
+  it('uses tabular figures, so polled values do not shift sideways', () => {
+    render(
+      <StatCard icon={MemoryStick} title="Memory" value="1 MB" subtitle="of 2 MB" testId="t" />
+    );
+
+    expect(screen.getByTestId('t-value')).toHaveClass('tabular-nums');
+    expect(screen.getByTestId('t-subtitle')).toHaveClass('tabular-nums');
+  });
 });

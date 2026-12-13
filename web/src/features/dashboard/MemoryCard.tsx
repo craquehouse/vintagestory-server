@@ -7,8 +7,10 @@
  * Game memory shows "N/A" when server is not running (AC: 4).
  */
 
+import { memo } from 'react';
 import { MemoryStick } from 'lucide-react';
 import { StatCard } from '@/components/StatCard';
+import { StatCardSkeleton } from '@/components/StatCardSkeleton';
 import { useCurrentMetrics } from '@/hooks/use-metrics';
 import { isValidNumeric, formatMemoryAdaptive } from '@/lib/numeric-utils';
 
@@ -17,16 +19,15 @@ import { isValidNumeric, formatMemoryAdaptive } from '@/lib/numeric-utils';
  *
  * Uses useCurrentMetrics hook with 10-second polling (AC: 2).
  * Shows "N/A" for game memory when server is not running (AC: 4).
+ * Memoized to prevent unnecessary re-renders when parent updates.
  */
-export function MemoryCard() {
+export const MemoryCard = memo(function MemoryCard() {
   const { data: metricsResponse, isLoading, error } = useCurrentMetrics();
   const metrics = metricsResponse?.data;
 
   // Loading state
   if (isLoading) {
-    return (
-      <StatCard icon={MemoryStick} title="Memory Usage" value="Loading..." testId="memory-card" />
-    );
+    return <StatCardSkeleton testId="memory-card" />;
   }
 
   // Error state
@@ -76,10 +77,10 @@ export function MemoryCard() {
       value={formatMemoryAdaptive(totalMemory)}
       testId="memory-card"
     >
-      <div className="mt-2 space-y-1 text-sm text-muted-foreground">
+      <div className="mt-2 space-y-1 text-sm text-muted-foreground tabular-nums">
         <div data-testid="memory-card-api">API: {formatMemoryAdaptive(apiMemory)}</div>
         <div data-testid="memory-card-game">Game: {formatMemoryAdaptive(gameMemory)}</div>
       </div>
     </StatCard>
   );
-}
+});
