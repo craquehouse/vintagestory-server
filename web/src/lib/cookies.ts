@@ -37,14 +37,3 @@ export function setCookie(name: string, value: string, maxAge: number = 31536000
   const encodedValue = encodeURIComponent(value);
   document.cookie = `${name}=${encodedValue}; path=/; max-age=${maxAge}; SameSite=Lax`;
 }
-
-/**
- * Delete a cookie by setting its max-age to 0.
- *
- * @param name - Cookie name to delete
- */
-export function deleteCookie(name: string): void {
-  if (typeof document === 'undefined') return;
-
-  document.cookie = `${name}=; path=/; max-age=0; SameSite=Lax`;
-}

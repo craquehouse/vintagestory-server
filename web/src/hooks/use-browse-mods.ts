@@ -16,7 +16,7 @@ import { useCallback, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/query-keys';
 import { fetchBrowseMods } from '@/api/mods';
-import type { BrowseParams, ModBrowseItem } from '@/api/types';
+import type { BrowseParams } from '@/api/types';
 
 /**
  * Cache time matches the API's 5-minute TTL for mod data.
@@ -190,46 +190,4 @@ export function useBrowseMods(params: BrowseParams = {}, options: UseBrowseModsO
     goToNextPage,
     goToPrevPage,
   };
-}
-
-/**
- * Filter mods by search term.
- *
- * Searches across name, author, summary, and tags.
- * Case-insensitive matching.
- *
- * @param mods - Array of mods to filter
- * @param search - Search term (empty or undefined returns all mods)
- * @returns Filtered array of mods
- */
-export function filterModsBySearch(mods: ModBrowseItem[], search?: string): ModBrowseItem[] {
-  if (!search?.trim()) {
-    return mods;
-  }
-
-  const searchLower = search.toLowerCase();
-
-  return mods.filter((mod) => {
-    // Check name
-    if (mod.name.toLowerCase().includes(searchLower)) {
-      return true;
-    }
-
-    // Check author
-    if (mod.author.toLowerCase().includes(searchLower)) {
-      return true;
-    }
-
-    // Check summary (may be null)
-    if (mod.summary?.toLowerCase().includes(searchLower)) {
-      return true;
-    }
-
-    // Check tags
-    if (mod.tags.some((tag) => tag.toLowerCase().includes(searchLower))) {
-      return true;
-    }
-
-    return false;
-  });
 }
