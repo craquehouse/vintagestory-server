@@ -5,7 +5,13 @@
  */
 
 import { useEffect, useRef } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { pollUnlessDenied } from '@/api/polling';
 import { queryKeys } from '@/api/query-keys';
@@ -18,7 +24,7 @@ import {
   fetchInstallStatus,
   uninstallServer,
 } from '@/api/server';
-import type { ServerState } from '@/api/types';
+import type { ActionMessage, ApiResponse, InstallStatus, ServerState } from '@/api/types';
 
 /**
  * Default polling interval for server status (5 seconds).
@@ -52,10 +58,78 @@ export function useServerStatus() {
   });
 }
 
+/** Set the state in the cached server status; does nothing until a status has loaded. */
+function setCachedServerState(queryClient: QueryClient, state: ServerState): void {
+  queryClient.setQueryData(queryKeys.server.status, (old: unknown) => {
+    if (old && typeof old === 'object' && 'data' in old) {
+      const oldData = old as { data: { state: string } };
+      return { ...old, data: { ...oldData.data, state } };
+    }
+    return old;
+  });
+}
+
+/** Marks start, stop and restart requests, so useServerStateToasts can tell them apart. */
+const LIFECYCLE_MUTATION_KEY = ['server', 'lifecycle'] as const;
+
+interface LifecycleMutationOptions {
+  mutationFn: () => Promise<ApiResponse<ActionMessage>>;
+  /** State shown while the request runs */
+  pendingState: ServerState;
+  success: { title: string; description: string };
+  errorTitle: string;
+}
+
+/**
+ * Shared start/stop/restart mutation: an optimistic transitional state, rolled back on
+ * an error, and a status refetch at the end.
+ *
+ * The API answers once the action is done, so the answer is the one place that reports
+ * it. The toasts are here and not in the callers, so they also show after the user has
+ * left the page.
+ */
+function useLifecycleMutation({
+  mutationFn,
+  pendingState,
+  success,
+  errorTitle,
+}: LifecycleMutationOptions) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationKey: LIFECYCLE_MUTATION_KEY,
+    mutationFn,
+    onMutate: async () => {
+      // Cancel any outgoing refetches
+      await queryClient.cancelQueries({ queryKey: queryKeys.server.status });
+
+      // Snapshot the previous value
+      const previousStatus = queryClient.getQueryData(queryKeys.server.status);
+      setCachedServerState(queryClient, pendingState);
+
+      return { previousStatus };
+    },
+    onSuccess: () => {
+      toast.success(success.title, { description: success.description });
+    },
+    onError: (error, _variables, context) => {
+      // Roll back on error
+      if (context?.previousStatus) {
+        queryClient.setQueryData(queryKeys.server.status, context.previousStatus);
+      }
+      toast.error(errorTitle, { description: error.message });
+    },
+    onSettled: () => {
+      // Refetch after mutation settles
+      queryClient.invalidateQueries({ queryKey: queryKeys.server.status });
+    },
+  });
+}
+
 /**
  * Hook to start the server.
  *
- * Automatically invalidates server status on success.
+ * Shows 'starting' at once, and reports the result with a toast; callers add none.
  *
  * @example
  * function StartButton() {
@@ -69,104 +143,39 @@ export function useServerStatus() {
  * }
  */
 export function useStartServer() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
+  return useLifecycleMutation({
     mutationFn: startServer,
-    onMutate: async () => {
-      // Cancel any outgoing refetches
-      await queryClient.cancelQueries({ queryKey: queryKeys.server.status });
-
-      // Snapshot the previous value
-      const previousStatus = queryClient.getQueryData(queryKeys.server.status);
-
-      // Optimistically update to 'starting' state
-      queryClient.setQueryData(queryKeys.server.status, (old: unknown) => {
-        if (old && typeof old === 'object' && 'data' in old) {
-          const oldData = old as { data: { state: string } };
-          return {
-            ...old,
-            data: { ...oldData.data, state: 'starting' },
-          };
-        }
-        return old;
-      });
-
-      return { previousStatus };
-    },
-    onError: (_err, _variables, context) => {
-      // Roll back on error
-      if (context?.previousStatus) {
-        queryClient.setQueryData(queryKeys.server.status, context.previousStatus);
-      }
-    },
-    onSettled: () => {
-      // Refetch after mutation settles
-      queryClient.invalidateQueries({ queryKey: queryKeys.server.status });
-    },
+    pendingState: 'starting',
+    success: { title: 'Server started', description: 'The server is now running.' },
+    errorTitle: 'Failed to start server',
   });
 }
 
 /**
  * Hook to stop the server.
  *
- * Automatically invalidates server status on success.
+ * Shows 'stopping' at once, and reports the result with a toast; callers add none.
  */
 export function useStopServer() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
+  return useLifecycleMutation({
     mutationFn: stopServer,
-    onMutate: async () => {
-      // Cancel any outgoing refetches
-      await queryClient.cancelQueries({ queryKey: queryKeys.server.status });
-
-      // Snapshot the previous value
-      const previousStatus = queryClient.getQueryData(queryKeys.server.status);
-
-      // Optimistically update to 'stopping' state
-      queryClient.setQueryData(queryKeys.server.status, (old: unknown) => {
-        if (old && typeof old === 'object' && 'data' in old) {
-          const oldData = old as { data: { state: string } };
-          return {
-            ...old,
-            data: { ...oldData.data, state: 'stopping' },
-          };
-        }
-        return old;
-      });
-
-      return { previousStatus };
-    },
-    onError: (_err, _variables, context) => {
-      // Roll back on error
-      if (context?.previousStatus) {
-        queryClient.setQueryData(queryKeys.server.status, context.previousStatus);
-      }
-    },
-    onSettled: () => {
-      // Refetch after mutation settles
-      queryClient.invalidateQueries({ queryKey: queryKeys.server.status });
-    },
+    pendingState: 'stopping',
+    success: { title: 'Server stopped', description: 'The server has stopped.' },
+    errorTitle: 'Failed to stop server',
   });
 }
 
 /**
  * Hook to restart the server.
  *
- * Automatically invalidates server status on success. Errors are not toasted
- * globally; pass `onError` to `mutate` to report them (Story 21.4).
+ * Shows 'stopping' at once, and reports the result with a toast; callers add none.
  */
 export function useRestartServer() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
+  return useLifecycleMutation({
     mutationFn: restartServer,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.server.status });
-    },
-    // The caller reports errors; skip the global toast so they are not shown twice.
-    onError: () => {},
+    pendingState: 'stopping',
+    success: { title: 'Server restarted', description: 'The server is running again.' },
+    errorTitle: 'Failed to restart server',
   });
 }
 
@@ -196,6 +205,9 @@ export function useInstallServer() {
   return useMutation({
     mutationFn: installServer,
     onSuccess: () => {
+      // Show 'installing' at once, so an installation that ends before the next poll is
+      // still seen to start, and its result is reported
+      setCachedServerState(queryClient, 'installing');
       // Invalidate server status to show new installed version
       queryClient.invalidateQueries({ queryKey: queryKeys.server.status });
       // Story 13.4: Also invalidate versions list to update "Installed" badges
@@ -209,64 +221,97 @@ export function useInstallServer() {
 /**
  * Hook to fetch installation status.
  *
- * Only enabled when server is in 'installing' state.
- * Polls every 2 seconds during installation.
+ * Polls every 2 seconds while enabled, unless `poll` is false: then it is fetched once,
+ * to read why an installation failed.
  *
  * @param enabled - Whether to enable the query (typically when state === 'installing')
  */
-export function useInstallStatus(enabled: boolean) {
+export function useInstallStatus(enabled: boolean, { poll = true }: { poll?: boolean } = {}) {
   return useQuery({
     queryKey: queryKeys.server.installStatus,
     queryFn: fetchInstallStatus,
     enabled,
+    refetchOnMount: poll ? true : 'always',
     // Poll more frequently during installation
-    refetchInterval: enabled ? 2000 : false,
+    refetchInterval: enabled && poll ? 2000 : false,
   });
+}
+
+/**
+ * Report how an installation ended.
+ *
+ * The server status alone cannot tell: after a failed upgrade it is 'installed', with
+ * the earlier version. Only the install status has the result and the error.
+ */
+async function reportInstallResult(queryClient: QueryClient, state: ServerState): Promise<void> {
+  let result: InstallStatus | undefined;
+  try {
+    const response = await fetchInstallStatus();
+    queryClient.setQueryData(queryKeys.server.installStatus, response);
+    result = response.data;
+  } catch {
+    // Reported below as far as the server status tells
+  }
+
+  if (state === 'error' || result?.state === 'error') {
+    toast.error('Installation failed', {
+      description: result?.error ?? result?.message ?? 'The server could not be installed.',
+    });
+  } else if (result?.state === 'installed') {
+    toast.success('Installation complete', {
+      description: 'The server has been installed successfully.',
+    });
+  } else if (result === undefined && state !== 'not_installed') {
+    // The install status could not be read (it needs the Admin role)
+    toast.info('Installation finished', {
+      description: 'The result could not be read. Check the installed version.',
+    });
+  }
 }
 
 /**
  * Hook to show toast notifications when server state transitions complete.
  *
- * Detects when the server transitions from a transitional state to a stable state:
- * - `starting` → `running`: Shows "Server started" toast
- * - `stopping` → `installed`: Shows "Server stopped" toast
- * - `installing` → `installed`: Shows "Installation complete" toast (Story 13.4)
+ * - `starting` → `running`: "Server started"
+ * - `stopping` → `installed`: "Server stopped"
+ * - `installing` → anything else, or a new `error`: the result from the install status
+ *
+ * A start, stop or restart requested in this tab is reported by its mutation, so the
+ * first two are for changes made elsewhere: those seen while such a request runs, and
+ * until the state has settled after it, are skipped.
+ *
+ * Call it once, in the layout.
  *
  * @param currentState - Current server state from useServerStatus
  */
 export function useServerStateToasts(currentState: ServerState | undefined) {
+  const queryClient = useQueryClient();
+  const ownRequestRunning = useIsMutating({ mutationKey: LIFECYCLE_MUTATION_KEY }) > 0;
   const previousStateRef = useRef<ServerState | undefined>(undefined);
+  const ownChangeRef = useRef(false);
 
   useEffect(() => {
     const previousState = previousStateRef.current;
+    previousStateRef.current = currentState;
+
+    const isOwnChange = ownRequestRunning || ownChangeRef.current;
+    const isSettled = currentState !== 'starting' && currentState !== 'stopping';
+    ownChangeRef.current = ownRequestRunning || (ownChangeRef.current && !isSettled);
 
     // Only check for transitions after we have a previous state
-    if (previousState && currentState) {
-      // Server finished starting
-      if (previousState === 'starting' && currentState === 'running') {
-        toast.success('Server started', {
-          description: 'The server is now running.',
-        });
-      }
+    if (!previousState || !currentState || previousState === currentState) return;
 
-      // Server finished stopping
-      if (previousState === 'stopping' && currentState === 'installed') {
-        toast.success('Server stopped', {
-          description: 'The server has stopped.',
-        });
-      }
-
-      // Story 13.4: Server finished installing
-      if (previousState === 'installing' && currentState === 'installed') {
-        toast.success('Installation complete', {
-          description: 'The server has been installed successfully.',
-        });
-      }
+    if (!isOwnChange && previousState === 'starting' && currentState === 'running') {
+      toast.success('Server started', { description: 'The server is now running.' });
     }
-
-    // Update the ref for next render
-    previousStateRef.current = currentState;
-  }, [currentState]);
+    if (!isOwnChange && previousState === 'stopping' && currentState === 'installed') {
+      toast.success('Server stopped', { description: 'The server has stopped.' });
+    }
+    // 'error' without 'installing' before it: the installation failed between two polls
+    if (previousState === 'installing' || currentState === 'error') {
+      void reportInstallResult(queryClient, currentState);
+    }
+  }, [currentState, ownRequestRunning, queryClient]);
 }
 
 /**

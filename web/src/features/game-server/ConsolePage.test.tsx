@@ -41,12 +41,18 @@ vi.mock('@/hooks/use-server-status', () => ({
   useStartServer: vi.fn(() => createMockMutation()),
   useStopServer: vi.fn(() => createMockMutation()),
   useRestartServer: vi.fn(() => createMockMutation()),
+  useInstallServer: vi.fn(() => createMockMutation()),
+  useInstallStatus: vi.fn(() => ({ data: undefined })),
 }));
 
 // Mock ConsolePanel to isolate ConsolePage tests
 vi.mock('@/components/ConsolePanel', () => ({
-  ConsolePanel: ({ className }: { className?: string }) => (
-    <div data-testid="console-panel" className={className}>
+  ConsolePanel: ({ className, hideTitle }: { className?: string; hideTitle?: boolean }) => (
+    <div
+      data-testid="console-panel"
+      data-hide-title={String(Boolean(hideTitle))}
+      className={className}
+    >
       ConsolePanel Mock
     </div>
   ),
@@ -155,15 +161,34 @@ describe('ConsolePage', () => {
   });
 
   describe('ServerControls behavior', () => {
-    it('renders ServerControls when server is in error state', () => {
-      vi.mocked(serverStatusHook.useServerStatus).mockReturnValue(mockServerStatus('error'));
+    it('shows why the installation failed, with no controls, in the error state', () => {
+      vi.mocked(serverStatusHook.useServerStatus).mockReturnValue(mockServerStatus('error', null));
+      vi.mocked(serverStatusHook.useInstallStatus).mockReturnValue({
+        data: {
+          status: 'ok',
+          data: {
+            state: 'error',
+            stage: null,
+            percentage: null,
+            version: '1.21.6',
+            error: 'Downloaded server file checksum verification failed',
+            errorCode: 'CHECKSUM_MISMATCH',
+            message: null,
+          },
+        },
+      } as ReturnType<typeof serverStatusHook.useInstallStatus>);
 
       renderWithProviders(<ConsolePage />);
 
-      // Error state is "installed" per isServerInstalled, so controls should render
-      expect(screen.getByRole('button', { name: 'Start server' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Stop server' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Restart server' })).toBeInTheDocument();
+      const card = screen.getByTestId('install-error-card');
+      expect(card).toHaveTextContent('Installation of 1.21.6 failed');
+      expect(card).toHaveTextContent('checksum verification failed');
+      expect(screen.getByRole('link', { name: 'Go to Installation' })).toHaveAttribute(
+        'href',
+        '/game-server/version'
+      );
+      expect(screen.queryByRole('button', { name: 'Start server' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('console-panel')).not.toBeInTheDocument();
     });
 
     it('renders ServerControls when server is starting (transitional state)', () => {
@@ -251,6 +276,8 @@ describe('ConsolePage', () => {
       renderWithProviders(<ConsolePage />);
 
       await user.click(screen.getByRole('button', { name: 'Stop server' }));
+      expect(mockMutate).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: 'Stop Server' }));
 
       expect(mockMutate).toHaveBeenCalledTimes(1);
     });
@@ -267,6 +294,8 @@ describe('ConsolePage', () => {
       renderWithProviders(<ConsolePage />);
 
       await user.click(screen.getByRole('button', { name: 'Restart server' }));
+      expect(mockMutate).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: 'Restart Server' }));
 
       expect(mockMutate).toHaveBeenCalledTimes(1);
     });
@@ -362,6 +391,15 @@ describe('ConsolePage', () => {
       const panel = screen.getByTestId('console-panel');
       expect(panel).toHaveClass('flex-1');
       expect(panel).toHaveClass('min-h-0');
+    });
+
+    it('passes hideTitle to ConsolePanel to avoid duplicate heading', () => {
+      vi.mocked(serverStatusHook.useServerStatus).mockReturnValue(mockServerStatus('running'));
+
+      renderWithProviders(<ConsolePage />);
+
+      expect(screen.getByTestId('console-panel')).toHaveAttribute('data-hide-title', 'true');
+      expect(screen.getAllByText('Server Console')).toHaveLength(1);
     });
   });
 
@@ -475,6 +513,55 @@ describe('ConsolePage', () => {
 
       expect(screen.getByTestId('console-page')).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: /server console/i })).toBeInTheDocument();
+    });
+  });
+
+  describe('a failed poll', () => {
+    const failed = (data: unknown, refetch = vi.fn()) =>
+      ({
+        ...mockServerStatus('running'),
+        data,
+        error: new Error('Service Unavailable'),
+        isError: true,
+        refetch,
+      }) as unknown as ReturnType<typeof serverStatusHook.useServerStatus>;
+
+    it('keeps the same console mounted and offers Retry', async () => {
+      const ok = mockServerStatus('running');
+      vi.mocked(serverStatusHook.useServerStatus).mockReturnValue(ok);
+      const ui = () => (
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter>
+            <ConsolePage />
+          </MemoryRouter>
+        </QueryClientProvider>
+      );
+      const queryClient = createTestQueryClient();
+      const { rerender } = render(ui());
+      const panel = screen.getByTestId('console-panel');
+
+      const refetch = vi.fn();
+      vi.mocked(serverStatusHook.useServerStatus).mockReturnValue(failed(ok.data, refetch));
+      rerender(ui());
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Connection lost — retrying...');
+      // The same element: a remount would lose the terminal's scrollback
+      expect(screen.getByTestId('console-panel')).toBe(panel);
+      await userEvent.click(screen.getByTestId('connection-lost-retry'));
+      expect(refetch).toHaveBeenCalledOnce();
+
+      vi.mocked(serverStatusHook.useServerStatus).mockReturnValue(ok);
+      rerender(ui());
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByTestId('console-panel')).toBe(panel);
+    });
+
+    it('shows the error page when there is no data', () => {
+      vi.mocked(serverStatusHook.useServerStatus).mockReturnValue(failed(undefined));
+      renderWithProviders(<ConsolePage />);
+
+      expect(screen.getByTestId('console-page-error')).toHaveTextContent('Service Unavailable');
+      expect(screen.queryByTestId('connection-lost-banner')).not.toBeInTheDocument();
     });
   });
 });

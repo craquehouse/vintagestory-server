@@ -51,6 +51,7 @@ vi.mock('@/hooks/use-mods', async (importOriginal) => {
 
 import { toast } from 'sonner';
 import { ModTable } from './ModTable';
+import { queryKeys } from '@/api/query-keys';
 import { PreferencesProvider } from '@/contexts/PreferencesContext';
 import { handleApiError } from '@/api/error-handler';
 import { getCookie, setCookie } from '@/lib/cookies';
@@ -2878,6 +2879,61 @@ describe('ModTable', () => {
       for (const chevron of chevrons) {
         expect(chevron).toHaveAttribute('aria-hidden', 'true');
       }
+    });
+  });
+
+  describe('a list that cannot be loaded', () => {
+    const refused = {
+      ok: false,
+      status: 503,
+      statusText: 'Service Unavailable',
+      json: () => Promise.resolve({ detail: 'Down' }),
+    };
+
+    it('shows an error, not the empty state, and Retry loads the list', async () => {
+      let down = true;
+      globalThis.fetch = vi
+        .fn()
+        .mockImplementation(async () =>
+          down ? refused : { ok: true, json: () => Promise.resolve(mockModsResponse) }
+        );
+      render(<ModTable />, { wrapper: createWrapper(createTestQueryClient()) });
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('Failed to load installed mods');
+      expect(screen.queryByText('No mods installed yet')).not.toBeInTheDocument();
+
+      down = false;
+      await userEvent.click(screen.getByTestId('mod-table-retry'));
+      expect(await screen.findByTestId('mod-row-smithingplus')).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['rows', mockModsResponse, 'mod-row-smithingplus'],
+      ['empty state', mockEmptyModsResponse, 'mod-table-empty'],
+    ])('keeps the %s with a warning when a later poll fails', async (_name, body, testId) => {
+      let down = false;
+      globalThis.fetch = vi
+        .fn()
+        .mockImplementation(async () =>
+          down ? refused : { ok: true, json: () => Promise.resolve(body) }
+        );
+      const queryClient = createTestQueryClient();
+      render(<ModTable />, { wrapper: createWrapper(queryClient) });
+      const view = await screen.findByTestId(testId);
+
+      down = true;
+      await act(() => queryClient.refetchQueries({ queryKey: queryKeys.mods.all, exact: true }));
+
+      expect(await screen.findByTestId('connection-lost-banner')).toBeInTheDocument();
+      expect(screen.getByTestId(testId)).toBe(view);
+
+      down = false;
+      await userEvent.click(screen.getByTestId('connection-lost-retry'));
+      await waitFor(() =>
+        expect(screen.queryByTestId('connection-lost-banner')).not.toBeInTheDocument()
+      );
     });
   });
 });

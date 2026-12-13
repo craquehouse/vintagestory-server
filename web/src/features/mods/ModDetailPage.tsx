@@ -54,7 +54,7 @@
  * and any offered update, with a note in place of the controls.
  */
 
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useParams, useNavigate, useLocation, Link } from 'react-router';
 import {
   ArrowLeft,
@@ -579,9 +579,16 @@ export function ModDetailPage() {
     navigate(browseTarget, { state: MOD_DETAIL_RETURN_STATE });
   };
 
+  // Sanitize HTML description for safe rendering (shared sanitizer, Story 16.4)
+  const description = data?.data?.description;
+  const sanitizedDescription = useMemo(
+    () => (description ? sanitizeModDescription(description) : null),
+    [description]
+  );
+
   if (isLoading) {
     return (
-      <div className="container mx-auto py-6 max-w-4xl">
+      <div className="mx-auto w-full max-w-4xl">
         <ModDetailSkeleton />
       </div>
     );
@@ -589,7 +596,7 @@ export function ModDetailPage() {
 
   if (error) {
     return (
-      <div className="container mx-auto py-6 max-w-4xl">
+      <div className="mx-auto w-full max-w-4xl">
         <ModDetailError message={error.message} onBack={handleBack} />
       </div>
     );
@@ -598,7 +605,7 @@ export function ModDetailPage() {
   const mod = data?.data;
   if (!mod) {
     return (
-      <div className="container mx-auto py-6 max-w-4xl">
+      <div className="mx-auto w-full max-w-4xl">
         <ModDetailError message="Mod not found" onBack={handleBack} />
       </div>
     );
@@ -607,7 +614,7 @@ export function ModDetailPage() {
   // The API contract guarantees these fields, but a malformed response must not crash the page
   if (!mod.compatibility || !Array.isArray(mod.tags) || !Array.isArray(mod.releases)) {
     return (
-      <div className="container mx-auto py-6 max-w-4xl">
+      <div className="mx-auto w-full max-w-4xl">
         <ModDetailError message="The server returned incomplete mod details" onBack={handleBack} />
       </div>
     );
@@ -624,15 +631,12 @@ export function ModDetailPage() {
     (release) => release.modidstr === mod.installModId && release.version === mod.latestVersion
   );
 
-  // Sanitize HTML description for safe rendering (shared sanitizer, Story 16.4)
-  const sanitizedDescription = mod.description ? sanitizeModDescription(mod.description) : null;
-
   // Story 18.1: media are optional; a response without the list shows no gallery
   // instead of failing the page (the guard above covers only the required fields)
   const screenshots = Array.isArray(mod.screenshots) ? mod.screenshots : [];
 
   return (
-    <div className="container mx-auto py-6 max-w-4xl space-y-6" data-testid="mod-detail-page">
+    <div className="mx-auto w-full max-w-4xl space-y-6" data-testid="mod-detail-page">
       {/* Navigation: Back button and Breadcrumbs */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <BackToBrowseButton onClick={handleBack} />

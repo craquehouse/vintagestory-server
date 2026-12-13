@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
@@ -69,6 +69,8 @@ const INSTALLED_MOD = {
 function answer(url: string, mods: unknown[], state: string): unknown {
   if (url.includes('/server/status'))
     return { state, version: '1.22.6', available_stable_version: '1.22.7', uptime_seconds: 5 };
+  if (url.includes('/server/install/status'))
+    return { state: 'error', version: '1.22.7', error: 'Checksum mismatch', error_code: 'E' };
   if (url.includes('/mods/updates'))
     return {
       game_version: '1.22.7',
@@ -388,6 +390,17 @@ describe('pages by key role', () => {
   });
 
   describe('VersionPage', () => {
+    it('offers only an Admin to retry a failed installation', async () => {
+      await visit(<VersionPage />, 'admin', { state: 'error' });
+      expect(screen.getByTestId('install-retry-button')).toHaveTextContent('Retry 1.22.7');
+      cleanup();
+
+      await visit(<VersionPage />, 'monitor', { state: 'error' });
+      expect(screen.getByTestId('install-error-card')).toHaveTextContent('Checksum mismatch');
+      expect(screen.queryByTestId('install-retry-button')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Choose a version below/)).not.toBeInTheDocument();
+    });
+
     const CONTROLS = [
       'remove-server-button',
       'quick-install-button',

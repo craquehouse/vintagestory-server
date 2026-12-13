@@ -11,13 +11,13 @@ export const catppuccinMocha: ITheme = {
   cursorAccent: '#181825',
   selectionBackground: '#585b70', // --secondary (dark)
   selectionForeground: '#cdd6f4',
-  black: '#45475a', // --popover (dark)
+  black: '#45475a', // surface1
   red: '#f38ba8', // --destructive (dark)
   green: '#a6e3a1', // --chart-3 (dark)
   yellow: '#f9e2af',
   blue: '#89b4fa',
   magenta: '#cba6f7', // --primary (dark)
-  cyan: '#89dceb', // --accent (dark)
+  cyan: '#89dceb', // --chart-2 (dark)
   white: '#bac2de',
   brightBlack: '#585b70',
   brightRed: '#f38ba8',
@@ -32,6 +32,8 @@ export const catppuccinMocha: ITheme = {
 /**
  * Catppuccin Latte theme for light mode.
  * Colors aligned with the app's CSS theme variables.
+ * Latte's own green, yellow, blue, cyan and whites are too pale to read as text on the light
+ * background, so those are darker shades of the same hues (WCAG AA, 4.5:1).
  */
 export const catppuccinLatte: ITheme = {
   background: '#eff1f5', // --background (light)
@@ -42,20 +44,20 @@ export const catppuccinLatte: ITheme = {
   selectionForeground: '#4c4f69',
   black: '#5c5f77',
   red: '#d20f39', // --destructive (light)
-  green: '#40a02b', // --chart-3 (light)
-  yellow: '#df8e1d',
-  blue: '#1e66f5',
+  green: '#2f7d20', // --chart-3 (light)
+  yellow: '#8f5c08',
+  blue: '#1a5ce0',
   magenta: '#8839ef', // --primary (light)
-  cyan: '#04a5e5', // --accent (light)
-  white: '#acb0be',
-  brightBlack: '#6c6f85', // --muted-foreground (light)
+  cyan: '#02709e', // --chart-2 (light)
+  white: '#696c82',
+  brightBlack: '#696c82',
   brightRed: '#d20f39',
-  brightGreen: '#40a02b',
-  brightYellow: '#df8e1d',
-  brightBlue: '#1e66f5',
+  brightGreen: '#2f7d20',
+  brightYellow: '#8f5c08',
+  brightBlue: '#1a5ce0',
   brightMagenta: '#8839ef',
-  brightCyan: '#04a5e5',
-  brightWhite: '#bcc0cc', // --border (light)
+  brightCyan: '#02709e',
+  brightWhite: '#5c5f77', // subtext1
 };
 
 /**

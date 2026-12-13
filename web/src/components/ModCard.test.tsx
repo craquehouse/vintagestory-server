@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ModCard } from './ModCard';
@@ -422,6 +422,19 @@ describe('ModCard', () => {
       expect(image).toHaveAttribute('alt', 'Mod With Logo thumbnail');
       // Story 19.6: the CDN gets no Referer
       expect(image).toHaveAttribute('referrerpolicy', 'no-referrer');
+      expect(image).toHaveAttribute('loading', 'lazy');
+    });
+
+    it('shows the placeholder when the logo fails to load, and tries a new URL', () => {
+      const { rerender } = render(<ModCard mod={mockModWithLogo} />, { wrapper: createWrapper() });
+
+      fireEvent.error(screen.getByTestId('mod-card-logo-modwithlogo'));
+
+      expect(screen.getByTestId('mod-card-placeholder-modwithlogo')).toBeInTheDocument();
+      expect(screen.queryByTestId('mod-card-logo-modwithlogo')).not.toBeInTheDocument();
+
+      rerender(<ModCard mod={{ ...mockModWithLogo, logoUrl: 'https://example.com/new.png' }} />);
+      expect(screen.getByTestId('mod-card-logo-modwithlogo')).toBeInTheDocument();
     });
 
     it('displays placeholder icon when logoUrl is null', () => {

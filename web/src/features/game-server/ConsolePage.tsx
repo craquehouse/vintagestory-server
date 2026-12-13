@@ -5,15 +5,17 @@
  *
  * Displays the game server console in a full-height layout with:
  * - Page header with title, server controls (Start/Stop/Restart), and status badge
- * - Empty state when server is not installed
+ * - Empty state when server is not installed, or the install error when that failed
  * - A note for a key that is not Admin: the API refuses it every console endpoint
  * - ConsolePanel with maximum vertical space for terminal output
  */
 
 import { Lock } from 'lucide-react';
 import { ServerStatusBadge } from '@/components/ServerStatusBadge';
+import { ConnectionLostBanner } from '@/components/ConnectionLostBanner';
 import { EmptyServerState } from '@/components/EmptyServerState';
 import { useIsAdmin } from '@/api/hooks/use-auth-me';
+import { InstallErrorCard } from '@/components/InstallErrorCard';
 import { useServerStatus } from '@/hooks/use-server-status';
 import { ConsolePanel } from '@/components/ConsolePanel';
 import { ServerControls } from '@/features/dashboard/ServerControls';
@@ -27,13 +29,13 @@ import { isServerInstalled } from '@/lib/server-utils';
  * with link to installation when no server is present.
  */
 export function ConsolePage() {
-  const { data: statusResponse, isLoading, error } = useServerStatus();
+  const { data: statusResponse, isLoading, error, refetch } = useServerStatus();
   const role = useIsAdmin();
   const adminNote = adminOnlyNote(role, 'use the server console');
   const serverStatus = statusResponse?.data;
   const serverState = serverStatus?.state ?? 'not_installed';
 
-  // Determine if server is installed (not in 'not_installed' or 'installing' state)
+  // Determine if server is installed (not in 'not_installed', 'installing' or 'error' state)
   const isInstalled = isServerInstalled(serverState);
   const isInstalling = serverState === 'installing';
 
@@ -47,8 +49,9 @@ export function ConsolePage() {
     );
   }
 
-  // Error state
-  if (error) {
+  // Error state, only with nothing to show: a failed poll must not unmount the terminal,
+  // which would lose its scrollback
+  if (error && !statusResponse) {
     return (
       <div className="p-4 lg:p-6 h-full flex flex-col" data-testid="console-page-error">
         <h1 className="text-2xl font-bold">Server Console</h1>
@@ -77,6 +80,14 @@ export function ConsolePage() {
         )}
       </div>
 
+      {error && (
+        <ConnectionLostBanner
+          error={error}
+          onRetry={() => void refetch()}
+          className="mb-4 flex-shrink-0"
+        />
+      )}
+
       {/* Content area */}
       {adminNote ? (
         <div
@@ -90,12 +101,14 @@ export function ConsolePage() {
       ) : isInstalled ? (
         // The panel connects and fetches as soon as it mounts, so the role comes first
         role.isAdmin ? (
-          <ConsolePanel className="flex-1 min-h-0" />
+          <ConsolePanel className="flex-1 min-h-0" hideTitle />
         ) : (
           <p className="text-muted-foreground" data-testid="console-page-role-loading">
             Loading console...
           </p>
         )
+      ) : serverState === 'error' ? (
+        <InstallErrorCard />
       ) : (
         <EmptyServerState
           isInstalling={isInstalling}

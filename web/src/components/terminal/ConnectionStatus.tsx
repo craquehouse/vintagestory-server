@@ -1,12 +1,21 @@
 import { cn } from '@/lib/utils';
 import type { ConnectionState } from '@/hooks/use-console-websocket';
+import type { LogConnectionState } from '@/hooks/use-log-stream';
 import type { ServerState } from '@/api/types';
+
+export type DisplayConnectionState = ConnectionState | LogConnectionState;
 
 export interface ConnectionStatusProps {
   /** Current WebSocket connection state */
-  state: ConnectionState;
+  state: DisplayConnectionState;
   /** Current game server state (optional - for showing server not running) */
   serverState?: ServerState;
+  /** Whether currently reconnecting */
+  isReconnecting?: boolean;
+  /** Current reconnection attempt number */
+  retryCount?: number;
+  /** Maximum reconnection attempts (default: 10) */
+  maxRetries?: number;
   /** Additional CSS classes */
   className?: string;
 }
@@ -19,9 +28,25 @@ interface StatusConfig {
 }
 
 /**
- * Get configuration for a connection state, considering server state.
+ * Get configuration for a connection state, considering server state and reconnection progress.
  */
-function getStatusConfig(state: ConnectionState, serverState?: ServerState): StatusConfig {
+function getStatusConfig(
+  state: DisplayConnectionState,
+  serverState?: ServerState,
+  isReconnecting?: boolean,
+  retryCount?: number,
+  maxRetries: number = 10
+): StatusConfig {
+  if (isReconnecting) {
+    const attempt = retryCount && retryCount > 0 ? retryCount : 1;
+    return {
+      label: `Reconnecting (${attempt}/${maxRetries})...`,
+      indicatorClass: 'bg-warning',
+      textClass: 'text-warning',
+      pulse: true,
+    };
+  }
+
   switch (state) {
     case 'connecting':
       return {
@@ -62,6 +87,18 @@ function getStatusConfig(state: ConnectionState, serverState?: ServerState): Sta
         indicatorClass: 'bg-destructive',
         textClass: 'text-destructive',
       };
+    case 'not_found':
+      return {
+        label: 'Log File Not Found',
+        indicatorClass: 'bg-destructive',
+        textClass: 'text-destructive',
+      };
+    case 'invalid':
+      return {
+        label: 'Invalid Log Request',
+        indicatorClass: 'bg-destructive',
+        textClass: 'text-destructive',
+      };
     default: {
       // TypeScript exhaustive check
       const _exhaustive: never = state;
@@ -87,8 +124,15 @@ function getStatusConfig(state: ConnectionState, serverState?: ServerState): Sta
  * <ConnectionStatus state={connectionState} serverState={serverStatus?.state} />
  * ```
  */
-export function ConnectionStatus({ state, serverState, className }: ConnectionStatusProps) {
-  const config = getStatusConfig(state, serverState);
+export function ConnectionStatus({
+  state,
+  serverState,
+  isReconnecting,
+  retryCount,
+  maxRetries = 10,
+  className,
+}: ConnectionStatusProps) {
+  const config = getStatusConfig(state, serverState, isReconnecting, retryCount, maxRetries);
 
   return (
     <div

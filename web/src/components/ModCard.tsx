@@ -93,6 +93,8 @@ export function ModCard({ mod, onClick, installedMods, gameVersion }: ModCardPro
   const { isAdmin } = useIsAdmin();
   const [isInstallDialogOpen, setIsInstallDialogOpen] = useState(false);
   const [shouldFetchDetails, setShouldFetchDetails] = useState(false);
+  // The logo that failed to load; another URL is tried again
+  const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
 
   // Check if this mod is already installed, under any of its mod IDs (Story 17.4)
   const isInstalled = findInstalledModByIds(installedMods, [mod.slug, ...mod.modIds]) !== undefined;
@@ -142,10 +144,12 @@ export function ModCard({ mod, onClick, installedMods, gameVersion }: ModCardPro
           className="relative aspect-video overflow-hidden rounded-t-lg bg-muted"
           data-testid={`mod-card-thumbnail-${mod.slug}`}
         >
-          {mod.logoUrl ? (
+          {mod.logoUrl && mod.logoUrl !== failedLogoUrl ? (
             <img
               src={mod.logoUrl}
+              loading="lazy"
               referrerPolicy="no-referrer"
+              onError={() => setFailedLogoUrl(mod.logoUrl)}
               alt={`${mod.name} thumbnail`}
               className="h-full w-full object-cover"
               data-testid={`mod-card-logo-${mod.slug}`}

@@ -7,7 +7,7 @@
  * width. The preference is persisted by PreferencesContext; mobile open state is transient.
  */
 
-import { createContext, useContext, useState, useCallback, type ReactNode } from 'react';
+import { createContext, useContext, useState, useCallback, useMemo, type ReactNode } from 'react';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { LG_UP_QUERY, useMediaQuery } from '@/hooks/use-media-query';
 import { isSidebarCollapsed } from '@/lib/sidebar-preference';
@@ -35,18 +35,12 @@ export function SidebarProvider({ children }: SidebarProviderProps) {
     setSidebarPreference(isCollapsed ? 'expanded' : 'collapsed');
   }, [isCollapsed, setSidebarPreference]);
 
-  return (
-    <SidebarContext.Provider
-      value={{
-        isCollapsed,
-        isMobileOpen,
-        toggleCollapse,
-        setMobileOpen,
-      }}
-    >
-      {children}
-    </SidebarContext.Provider>
+  const value = useMemo(
+    () => ({ isCollapsed, isMobileOpen, toggleCollapse, setMobileOpen }),
+    [isCollapsed, isMobileOpen, toggleCollapse]
   );
+
+  return <SidebarContext.Provider value={value}>{children}</SidebarContext.Provider>;
 }
 
 export function useSidebar() {
