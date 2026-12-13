@@ -527,9 +527,8 @@ describe('useUpdateGameSetting', () => {
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
       // Should invalidate mods query (for pending restart status)
-      expect(invalidateSpy).toHaveBeenCalledWith({
-        queryKey: ['mods'],
-      });
+      // and only it: not the mod database lookups under the same prefix
+      expect(invalidateSpy.mock.calls).toEqual([[{ queryKey: ['mods'], exact: true }]]);
       // But NOT game config
       expect(invalidateSpy).not.toHaveBeenCalledWith({
         queryKey: ['config', 'game'],
