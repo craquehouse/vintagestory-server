@@ -6,6 +6,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { requestWebSocketToken, WebSocketTokenError, type WebSocketTokenData } from './ws-token';
+import { ApiError, ForbiddenError, UnauthorizedError } from './errors';
 
 // Mock the apiClient module
 vi.mock('./client', () => ({
@@ -57,6 +58,49 @@ describe('requestWebSocketToken', () => {
 
     await expect(requestWebSocketToken()).rejects.toThrow(WebSocketTokenError);
     await expect(requestWebSocketToken()).rejects.toThrow('Failed to request WebSocket token');
+  });
+
+  it('forwards 401 status code from UnauthorizedError', async () => {
+    mockApiClient.mockRejectedValueOnce(new UnauthorizedError('Invalid API key'));
+
+    await expect(requestWebSocketToken()).rejects.toMatchObject({
+      name: 'WebSocketTokenError',
+      message: 'Invalid API key',
+      statusCode: 401,
+    });
+  });
+
+  it('forwards 403 status code from ForbiddenError', async () => {
+    mockApiClient.mockRejectedValueOnce(new ForbiddenError('Admin role required'));
+
+    await expect(requestWebSocketToken()).rejects.toMatchObject({
+      name: 'WebSocketTokenError',
+      message: 'Admin role required',
+      statusCode: 403,
+    });
+  });
+
+  it('forwards 5xx status code from ApiError', async () => {
+    mockApiClient.mockRejectedValueOnce(new ApiError('SERVER_ERROR', 'Service Unavailable', 503));
+
+    await expect(requestWebSocketToken()).rejects.toMatchObject({
+      name: 'WebSocketTokenError',
+      message: 'Service Unavailable',
+      statusCode: 503,
+    });
+  });
+
+  it('leaves statusCode undefined for plain Error network failures', async () => {
+    mockApiClient.mockRejectedValueOnce(new Error('Network error'));
+
+    try {
+      await requestWebSocketToken();
+      expect.unreachable('Expected requestWebSocketToken to throw');
+    } catch (error) {
+      expect(error).toBeInstanceOf(WebSocketTokenError);
+      expect((error as WebSocketTokenError).statusCode).toBeUndefined();
+      expect((error as WebSocketTokenError).message).toBe('Network error');
+    }
   });
 });
 
