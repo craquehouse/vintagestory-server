@@ -7,6 +7,7 @@ import { formatNumber } from '@/lib/utils';
 import * as useMods from '@/hooks/use-mods';
 import * as useModDetail from '@/hooks/use-mod-detail';
 import type { ModBrowseItem } from '@/api/types';
+import { seedRole } from '../../tests/role';
 
 // Mock useInstallMod hook - return default mock for all tests
 vi.mock('@/hooks/use-mods', async () => {
@@ -170,13 +171,16 @@ vi.mock('@/hooks/use-mod-detail', () => ({
 }));
 
 // Helper to create a QueryClient wrapper
-function createWrapper() {
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false },
-      mutations: { retry: false },
-    },
-  });
+function createWrapper(role: 'admin' | 'monitor' = 'admin') {
+  const queryClient = seedRole(
+    new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    }),
+    role
+  );
   return ({ children }: { children: React.ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
@@ -240,7 +244,7 @@ describe('formatNumber', () => {
 describe('ModCard', () => {
   describe('rendering', () => {
     it('renders the mod name', () => {
-      render(<ModCard mod={mockMod} />);
+      render(<ModCard mod={mockMod} />, { wrapper: createWrapper() });
 
       const nameSpan = screen.getByTestId('mod-card-name-carrycapacity');
       expect(nameSpan).toBeInTheDocument();
@@ -252,7 +256,7 @@ describe('ModCard', () => {
 
     it('renders the mod name as interactive when onClick provided', () => {
       const handleClick = vi.fn();
-      render(<ModCard mod={mockMod} onClick={handleClick} />);
+      render(<ModCard mod={mockMod} onClick={handleClick} />, { wrapper: createWrapper() });
 
       const nameSpan = screen.getByTestId('mod-card-name-carrycapacity');
       expect(nameSpan).toBeInTheDocument();
@@ -262,7 +266,7 @@ describe('ModCard', () => {
     });
 
     it('renders external link icon separately from mod name', () => {
-      render(<ModCard mod={mockMod} />);
+      render(<ModCard mod={mockMod} />, { wrapper: createWrapper() });
 
       const link = screen.getByTestId('mod-card-link-carrycapacity');
       expect(link).toBeInTheDocument();
@@ -279,7 +283,7 @@ describe('ModCard', () => {
     });
 
     it('renders the author name', () => {
-      render(<ModCard mod={mockMod} />);
+      render(<ModCard mod={mockMod} />, { wrapper: createWrapper() });
 
       const author = screen.getByTestId('mod-card-author-carrycapacity');
       expect(author).toBeInTheDocument();
@@ -287,7 +291,7 @@ describe('ModCard', () => {
     });
 
     it('renders the summary when present', () => {
-      render(<ModCard mod={mockMod} />);
+      render(<ModCard mod={mockMod} />, { wrapper: createWrapper() });
 
       const summary = screen.getByTestId('mod-card-summary-carrycapacity');
       expect(summary).toBeInTheDocument();
@@ -295,13 +299,13 @@ describe('ModCard', () => {
     });
 
     it('does not render summary when null', () => {
-      render(<ModCard mod={mockModNoSummary} />);
+      render(<ModCard mod={mockModNoSummary} />, { wrapper: createWrapper() });
 
       expect(screen.queryByTestId('mod-card-summary-testmod')).not.toBeInTheDocument();
     });
 
     it('renders download count', () => {
-      render(<ModCard mod={mockMod} />);
+      render(<ModCard mod={mockMod} />, { wrapper: createWrapper() });
 
       const downloads = screen.getByTestId('mod-card-downloads-carrycapacity');
       expect(downloads).toBeInTheDocument();
@@ -309,7 +313,7 @@ describe('ModCard', () => {
     });
 
     it('renders follower count', () => {
-      render(<ModCard mod={mockMod} />);
+      render(<ModCard mod={mockMod} />, { wrapper: createWrapper() });
 
       const follows = screen.getByTestId('mod-card-follows-carrycapacity');
       expect(follows).toBeInTheDocument();
@@ -317,7 +321,7 @@ describe('ModCard', () => {
     });
 
     it('renders trending points', () => {
-      render(<ModCard mod={mockMod} />);
+      render(<ModCard mod={mockMod} />, { wrapper: createWrapper() });
 
       const trending = screen.getByTestId('mod-card-trending-carrycapacity');
       expect(trending).toBeInTheDocument();
@@ -325,14 +329,14 @@ describe('ModCard', () => {
     });
 
     it('renders the card with correct test id', () => {
-      render(<ModCard mod={mockMod} />);
+      render(<ModCard mod={mockMod} />, { wrapper: createWrapper() });
 
       expect(screen.getByTestId('mod-card-carrycapacity')).toBeInTheDocument();
     });
 
     // VSS-qal: SideBadge integration test
     it('renders SideBadge with correct side value', () => {
-      render(<ModCard mod={mockMod} />);
+      render(<ModCard mod={mockMod} />, { wrapper: createWrapper() });
 
       const sideContainer = screen.getByTestId('mod-card-side-carrycapacity');
       expect(sideContainer).toBeInTheDocument();
@@ -343,7 +347,7 @@ describe('ModCard', () => {
 
     it('renders SideBadge for client-only mod', () => {
       const clientOnlyMod = { ...mockMod, side: 'client' as const };
-      render(<ModCard mod={clientOnlyMod} />);
+      render(<ModCard mod={clientOnlyMod} />, { wrapper: createWrapper() });
 
       expect(screen.getByTestId('side-badge-client')).toBeInTheDocument();
       expect(screen.queryByTestId('side-badge-server')).not.toBeInTheDocument();
@@ -351,7 +355,7 @@ describe('ModCard', () => {
 
     it('renders SideBadge for server-only mod', () => {
       const serverOnlyMod = { ...mockMod, side: 'server' as const };
-      render(<ModCard mod={serverOnlyMod} />);
+      render(<ModCard mod={serverOnlyMod} />, { wrapper: createWrapper() });
 
       expect(screen.queryByTestId('side-badge-client')).not.toBeInTheDocument();
       expect(screen.getByTestId('side-badge-server')).toBeInTheDocument();
@@ -368,7 +372,7 @@ describe('ModCard', () => {
         trendingPoints: 5000,
       };
 
-      render(<ModCard mod={popularMod} />);
+      render(<ModCard mod={popularMod} />, { wrapper: createWrapper() });
 
       expect(screen.getByTestId('mod-card-downloads-popular')).toHaveTextContent('2.5M');
       expect(screen.getByTestId('mod-card-follows-popular')).toHaveTextContent('15.0K');
@@ -384,7 +388,7 @@ describe('ModCard', () => {
         trendingPoints: 10,
       };
 
-      render(<ModCard mod={unpopularMod} />);
+      render(<ModCard mod={unpopularMod} />, { wrapper: createWrapper() });
 
       expect(screen.getByTestId('mod-card-downloads-new')).toHaveTextContent('50');
       expect(screen.getByTestId('mod-card-follows-new')).toHaveTextContent('5');
@@ -400,7 +404,7 @@ describe('ModCard', () => {
         trendingPoints: 0,
       };
 
-      render(<ModCard mod={noActivityMod} />);
+      render(<ModCard mod={noActivityMod} />, { wrapper: createWrapper() });
 
       expect(screen.getByTestId('mod-card-downloads-empty')).toHaveTextContent('0');
       expect(screen.getByTestId('mod-card-follows-empty')).toHaveTextContent('0');
@@ -410,7 +414,7 @@ describe('ModCard', () => {
 
   describe('thumbnail display (AC 1, 4)', () => {
     it('displays logo image when logoUrl is provided', () => {
-      render(<ModCard mod={mockModWithLogo} />);
+      render(<ModCard mod={mockModWithLogo} />, { wrapper: createWrapper() });
 
       const image = screen.getByTestId('mod-card-logo-modwithlogo');
       expect(image).toBeInTheDocument();
@@ -422,7 +426,7 @@ describe('ModCard', () => {
     });
 
     it('shows the placeholder when the logo fails to load, and tries a new URL', () => {
-      const { rerender } = render(<ModCard mod={mockModWithLogo} />);
+      const { rerender } = render(<ModCard mod={mockModWithLogo} />, { wrapper: createWrapper() });
 
       fireEvent.error(screen.getByTestId('mod-card-logo-modwithlogo'));
 
@@ -434,7 +438,7 @@ describe('ModCard', () => {
     });
 
     it('displays placeholder icon when logoUrl is null', () => {
-      render(<ModCard mod={mockMod} />);
+      render(<ModCard mod={mockMod} />, { wrapper: createWrapper() });
 
       const placeholder = screen.getByTestId('mod-card-placeholder-carrycapacity');
       expect(placeholder).toBeInTheDocument();
@@ -443,7 +447,7 @@ describe('ModCard', () => {
     });
 
     it('displays thumbnail in correct aspect ratio container', () => {
-      render(<ModCard mod={mockModWithLogo} />);
+      render(<ModCard mod={mockModWithLogo} />, { wrapper: createWrapper() });
 
       const thumbnail = screen.getByTestId('mod-card-thumbnail-modwithlogo');
       expect(thumbnail).toBeInTheDocument();
@@ -457,7 +461,7 @@ describe('ModCard', () => {
       const user = userEvent.setup();
       const handleClick = vi.fn();
 
-      render(<ModCard mod={mockMod} onClick={handleClick} />);
+      render(<ModCard mod={mockMod} onClick={handleClick} />, { wrapper: createWrapper() });
 
       const card = screen.getByTestId('mod-card-carrycapacity');
       await user.click(card);
@@ -469,7 +473,7 @@ describe('ModCard', () => {
       const user = userEvent.setup();
       const handleClick = vi.fn();
 
-      render(<ModCard mod={mockMod} onClick={handleClick} />);
+      render(<ModCard mod={mockMod} onClick={handleClick} />, { wrapper: createWrapper() });
 
       const nameSpan = screen.getByTestId('mod-card-name-carrycapacity');
       await user.click(nameSpan);
@@ -482,7 +486,7 @@ describe('ModCard', () => {
       const user = userEvent.setup();
       const handleClick = vi.fn();
 
-      render(<ModCard mod={mockMod} onClick={handleClick} />);
+      render(<ModCard mod={mockMod} onClick={handleClick} />, { wrapper: createWrapper() });
 
       const nameSpan = screen.getByTestId('mod-card-name-carrycapacity');
       nameSpan.focus();
@@ -495,7 +499,7 @@ describe('ModCard', () => {
       const user = userEvent.setup();
       const handleClick = vi.fn();
 
-      render(<ModCard mod={mockMod} onClick={handleClick} />);
+      render(<ModCard mod={mockMod} onClick={handleClick} />, { wrapper: createWrapper() });
 
       const nameSpan = screen.getByTestId('mod-card-name-carrycapacity');
       nameSpan.focus();
@@ -508,7 +512,7 @@ describe('ModCard', () => {
       const user = userEvent.setup();
 
       // Render without onClick handler
-      render(<ModCard mod={mockMod} />);
+      render(<ModCard mod={mockMod} />, { wrapper: createWrapper() });
 
       const nameSpan = screen.getByTestId('mod-card-name-carrycapacity');
 
@@ -521,7 +525,7 @@ describe('ModCard', () => {
 
     it('has cursor-pointer styling when onClick is provided', () => {
       const handleClick = vi.fn();
-      render(<ModCard mod={mockMod} onClick={handleClick} />);
+      render(<ModCard mod={mockMod} onClick={handleClick} />, { wrapper: createWrapper() });
 
       const card = screen.getByTestId('mod-card-carrycapacity');
       expect(card.className).toContain('cursor-pointer');
@@ -529,7 +533,7 @@ describe('ModCard', () => {
 
     it('has hover shadow transition when onClick is provided', () => {
       const handleClick = vi.fn();
-      render(<ModCard mod={mockMod} onClick={handleClick} />);
+      render(<ModCard mod={mockMod} onClick={handleClick} />, { wrapper: createWrapper() });
 
       const card = screen.getByTestId('mod-card-carrycapacity');
       expect(card.className).toContain('transition-shadow');
@@ -539,7 +543,7 @@ describe('ModCard', () => {
       const user = userEvent.setup();
       const handleClick = vi.fn();
 
-      render(<ModCard mod={mockMod} onClick={handleClick} />);
+      render(<ModCard mod={mockMod} onClick={handleClick} />, { wrapper: createWrapper() });
 
       const externalLink = screen.getByTestId('mod-card-link-carrycapacity');
       await user.click(externalLink);
@@ -549,7 +553,7 @@ describe('ModCard', () => {
     });
 
     it('does not have cursor-pointer when onClick is not provided', () => {
-      render(<ModCard mod={mockMod} />);
+      render(<ModCard mod={mockMod} />, { wrapper: createWrapper() });
 
       const card = screen.getByTestId('mod-card-carrycapacity');
       expect(card.className).not.toContain('cursor-pointer');
@@ -1018,7 +1022,7 @@ describe('ModCard', () => {
     const noRelease: ModBrowseItem = { ...mockMod, hasReleaseForGameVersion: false };
 
     it('shows a badge when the entry has a release for the game version', () => {
-      render(<ModCard mod={hasRelease} gameVersion="1.22.7" />);
+      render(<ModCard mod={hasRelease} gameVersion="1.22.7" />, { wrapper: createWrapper() });
 
       const indicator = screen.getByTestId('mod-card-game-version-carrycapacity');
       expect(indicator).toHaveTextContent('Has a release for 1.22.7');
@@ -1027,7 +1031,7 @@ describe('ModCard', () => {
     });
 
     it('shows muted text when the entry has no release for the game version', () => {
-      render(<ModCard mod={noRelease} gameVersion="1.22.7" />);
+      render(<ModCard mod={noRelease} gameVersion="1.22.7" />, { wrapper: createWrapper() });
 
       const indicator = screen.getByTestId('mod-card-game-version-carrycapacity');
       expect(indicator).toHaveTextContent('No release for 1.22.7');
@@ -1036,17 +1040,19 @@ describe('ModCard', () => {
     });
 
     it('shows nothing when the flag is not known', () => {
-      render(<ModCard mod={mockMod} gameVersion="1.22.7" />);
+      render(<ModCard mod={mockMod} gameVersion="1.22.7" />, { wrapper: createWrapper() });
 
       expect(screen.queryByTestId('mod-card-game-version-carrycapacity')).not.toBeInTheDocument();
     });
 
     it('shows nothing when the game version is null or not passed', () => {
-      const { unmount } = render(<ModCard mod={hasRelease} gameVersion={null} />);
+      const { unmount } = render(<ModCard mod={hasRelease} gameVersion={null} />, {
+        wrapper: createWrapper(),
+      });
       expect(screen.queryByTestId('mod-card-game-version-carrycapacity')).not.toBeInTheDocument();
       unmount();
 
-      render(<ModCard mod={hasRelease} />);
+      render(<ModCard mod={hasRelease} />, { wrapper: createWrapper() });
       expect(screen.queryByTestId('mod-card-game-version-carrycapacity')).not.toBeInTheDocument();
     });
 
@@ -1059,6 +1065,23 @@ describe('ModCard', () => {
         'Has a release for 1.22.7'
       );
       expect(screen.getByTestId('mod-card-install-carrycapacity')).toBeInTheDocument();
+    });
+  });
+
+  describe('a Monitor key', () => {
+    it('has no Install button, and no empty footer', () => {
+      render(<ModCard mod={mockMod} installedMods={[]} />, { wrapper: createWrapper('monitor') });
+
+      expect(screen.getByTestId('mod-card-name-carrycapacity')).toBeInTheDocument();
+      expect(screen.queryByTestId('mod-card-install-carrycapacity')).not.toBeInTheDocument();
+    });
+
+    it('still sees which mods are installed', () => {
+      render(<ModCard mod={mockMod} installedMods={[{ slug: 'carrycapacity' }]} />, {
+        wrapper: createWrapper('monitor'),
+      });
+
+      expect(screen.getByTestId('mod-card-installed-carrycapacity')).toBeInTheDocument();
     });
   });
 });

@@ -14,8 +14,9 @@ import {
   type QueryClient,
   type UseQueryResult,
 } from '@tanstack/react-query';
+import { pollUnlessDenied } from '@/api/polling';
 import { queryKeys } from '@/api/query-keys';
-import { ApiError } from '@/api/errors';
+import { ApiError, isClientError } from '@/api/errors';
 import { handleApiError } from '@/api/error-handler';
 import {
   fetchMods,
@@ -111,7 +112,7 @@ export function useMods() {
   return useQuery({
     queryKey: queryKeys.mods.all,
     queryFn: fetchMods,
-    refetchInterval: MODS_POLL_INTERVAL,
+    refetchInterval: pollUnlessDenied(MODS_POLL_INTERVAL),
     refetchIntervalInBackground: false,
   });
 }
@@ -366,8 +367,9 @@ export function useModsCompatibility(mods: readonly { slug: string; version: str
       staleTime: 5 * 60 * 1000,
       // Don't refetch on window focus
       refetchOnWindowFocus: false,
-      // Allow individual failures without failing all queries
-      retry: 1,
+      // Allow individual failures without failing all queries. One retry, and none for a
+      // 4xx: a mod the database does not know answers 404 every time
+      retry: (failureCount: number, error: Error) => failureCount < 1 && !isClientError(error),
     })),
     combine: combineLookups,
   });
@@ -414,7 +416,7 @@ export function useModUpdates() {
   return useQuery({
     queryKey: queryKeys.mods.updateStatus,
     queryFn: fetchModUpdates,
-    refetchInterval: MOD_UPDATES_POLL_INTERVAL,
+    refetchInterval: pollUnlessDenied(MOD_UPDATES_POLL_INTERVAL),
     refetchIntervalInBackground: false,
   });
 }

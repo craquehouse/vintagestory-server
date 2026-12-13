@@ -1151,6 +1151,32 @@ describe('useModsCompatibility', () => {
   });
 
   describe('query behavior', () => {
+    it.each([
+      [404, 1],
+      [500, 2],
+    ])('after a %i, asks %i time(s) in all', async (status, calls) => {
+      vi.useFakeTimers();
+      try {
+        const mockFetch = vi.fn().mockResolvedValue({
+          ok: false,
+          status,
+          statusText: 'Refused',
+          json: () => Promise.resolve({ detail: { code: 'X', message: 'Refused' } }),
+        });
+        globalThis.fetch = mockFetch;
+
+        const { result } = renderHook(() => useModsCompatibility(installed('localmod')), {
+          wrapper: createWrapper(createTestQueryClient()),
+        });
+        await act(() => vi.advanceTimersByTimeAsync(30_000));
+
+        expect(mockFetch).toHaveBeenCalledTimes(calls);
+        expect(result.current.compatibilityMap.get('localmod')).toBe('not_verified');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('fetches compatibility for all provided slugs', async () => {
       const mockFetch = vi.fn().mockImplementation(async (url: string) => {
         if (url.includes('/lookup/mod1')) {

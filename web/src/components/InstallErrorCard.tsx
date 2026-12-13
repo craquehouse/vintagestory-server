@@ -8,16 +8,18 @@ import { AlertCircle, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { useInstallServer, useInstallStatus } from '@/hooks/use-server-status';
 import { cn } from '@/lib/utils';
 
 interface InstallErrorCardProps {
-  /** On the Installation page: retry the same version instead of linking to the page */
+  /** On the Installation page: retry the same version (Admin only) instead of linking to the page */
   showRetry?: boolean;
   className?: string;
 }
 
 export function InstallErrorCard({ showRetry = false, className }: InstallErrorCardProps) {
+  const { isAdmin } = useIsAdmin();
   const { data } = useInstallStatus(true, { poll: false });
   const { mutate: install, isPending } = useInstallServer();
   // The cache can still hold the last progress until the fetch answers
@@ -55,7 +57,7 @@ export function InstallErrorCard({ showRetry = false, className }: InstallErrorC
           <Button asChild>
             <Link to="/game-server/version">Go to Installation</Link>
           </Button>
-        ) : version ? (
+        ) : !isAdmin ? null : version ? (
           <Button
             variant="outline"
             onClick={() => handleRetry(version)}

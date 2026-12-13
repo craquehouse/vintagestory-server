@@ -17,11 +17,13 @@
  *   dismissed while it runs; on an error it offers Remove again
  * - Story 24.7: `filters` narrow the rows before the table sorts them, so the table and
  *   the cards show the same mods; "Showing N of M mods" and a no-match state with Clear
+ * - Changing mods is Admin-only: another key sees a note, disabled switches, and no
+ *   Update or Remove
  * - A list that cannot be loaded is an error with Retry, never "No mods installed yet";
  *   when a later poll fails, the last list stays with a warning above it
  */
 
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useId } from 'react';
 import {
   hasFilters,
   matchesFilters,
@@ -74,6 +76,7 @@ import {
   SORT_COLUMN_LABELS,
 } from '@/components/InstalledModsSortControl';
 import { VersionChangeConfirmDialog } from '@/components/VersionChangeConfirmDialog';
+import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { useVersionChangeFlow } from '@/hooks/use-version-change-flow';
 import { useMediaQuery, LG_UP_QUERY } from '@/hooks/use-media-query';
 import {
@@ -86,6 +89,7 @@ import {
 } from '@/hooks/use-mods';
 import { usePreferences, type InstalledModsSort } from '@/contexts/PreferencesContext';
 import type { ModCompatibility as ModCompatibilityInfo, ModInfo } from '@/api/types';
+import { adminOnlyNote } from '@/lib/admin-only-note';
 import { compareVersions } from '@/lib/version-compare';
 import { ariaSort } from '@/lib/table-aria-sort';
 
@@ -157,6 +161,12 @@ function manualModCompatibility(mod: ModInfo): ModCompatibilityInfo {
 
 export function ModTable({ onRemoved, onToggled, filters, onClearFilters }: ModTableProps) {
   const [modToRemove, setModToRemove] = useState<ModInfo | null>(null);
+
+  const role = useIsAdmin();
+  const { isAdmin } = role;
+  const readOnlyNote = adminOnlyNote(role, 'change, update or remove mods');
+  const noteId = useId();
+  const readOnlyNoteId = readOnlyNote ? noteId : undefined;
 
   const { data: modsData, isLoading, error, refetch } = useMods();
   const { mutate: enableMod, isPending: isEnabling, variables: enablingSlug } = useEnableMod();
@@ -356,7 +366,7 @@ export function ModTable({ onRemoved, onToggled, filters, onClearFilters }: ModT
               source={row.original.source}
               sourceUrl={row.original.sourceUrl}
               gameVersion={gameVersion}
-              onUpdate={() => handleUpdate(row.original)}
+              onUpdate={isAdmin ? () => handleUpdate(row.original) : undefined}
               isUpdating={isChangingVersion(row.original.slug)}
             />
           ),
@@ -390,6 +400,8 @@ export function ModTable({ onRemoved, onToggled, filters, onClearFilters }: ModT
               mod={row.original}
               isToggling={isTogglingMod(row.original.slug)}
               onToggle={() => handleToggle(row.original)}
+              canChange={isAdmin}
+              readOnlyNoteId={readOnlyNoteId}
             />
           ),
           // Sort enabled mods first when ascending
@@ -399,16 +411,32 @@ export function ModTable({ onRemoved, onToggled, filters, onClearFilters }: ModT
             return a - b;
           },
         }),
-        columnHelper.display({
-          id: 'actions',
-          header: () => <span className="sr-only">Actions</span>,
-          cell: ({ row }) => (
-            <ModRemoveButton mod={row.original} onRemove={() => handleRemoveClick(row.original)} />
-          ),
-          meta: { className: 'w-[80px]' },
-        }),
+        ...(isAdmin
+          ? [
+              columnHelper.display({
+                id: 'actions',
+                header: () => <span className="sr-only">Actions</span>,
+                cell: ({ row }) => (
+                  <ModRemoveButton
+                    mod={row.original}
+                    onRemove={() => handleRemoveClick(row.original)}
+                  />
+                ),
+                meta: { className: 'w-[80px]' },
+              }),
+            ]
+          : []),
       ]),
-    [handleToggle, handleRemoveClick, isTogglingMod, gameVersion, handleUpdate, isChangingVersion]
+    [
+      handleToggle,
+      handleRemoveClick,
+      isTogglingMod,
+      gameVersion,
+      handleUpdate,
+      isChangingVersion,
+      isAdmin,
+      readOnlyNoteId,
+    ]
   );
 
   const table = useTable({
@@ -552,6 +580,16 @@ export function ModTable({ onRemoved, onToggled, filters, onClearFilters }: ModT
   return (
     <>
       {connectionLost}
+      {readOnlyNote && (
+        <p
+          id={noteId}
+          role="note"
+          className="text-sm text-muted-foreground"
+          data-testid="mods-read-only-note"
+        >
+          {readOnlyNote}
+        </p>
+      )}
       {filterStatus}
       {isTableLayout ? (
         <Table data-testid="mod-table">
@@ -600,6 +638,8 @@ export function ModTable({ onRemoved, onToggled, filters, onClearFilters }: ModT
                   gameVersion={gameVersion}
                   isToggling={isTogglingMod(mod.slug)}
                   isUpdating={isChangingVersion(mod.slug)}
+                  canChange={isAdmin}
+                  readOnlyNoteId={readOnlyNoteId}
                   onToggle={() => handleToggle(mod)}
                   onUpdate={() => handleUpdate(mod)}
                   onRemove={() => handleRemoveClick(mod)}

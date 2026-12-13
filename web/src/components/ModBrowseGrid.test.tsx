@@ -5,14 +5,17 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ModBrowseGrid } from './ModBrowseGrid';
 import * as useModDetail from '@/hooks/use-mod-detail';
 import type { ModBrowseItem } from '@/api/types';
+import { seedRole } from '../../tests/role';
 
 // Helper to create a QueryClient wrapper (queryClient created outside to prevent per-render recreation)
 function createWrapper() {
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false },
-    },
-  });
+  const queryClient = seedRole(
+    new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+      },
+    })
+  );
   const Wrapper = ({ children }: { children: React.ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
@@ -417,7 +420,7 @@ describe('ModBrowseGrid', () => {
         { ...mockMods[0], hasReleaseForGameVersion: true },
         { ...mockMods[1], hasReleaseForGameVersion: false },
       ];
-      render(<ModBrowseGrid mods={mods} gameVersion="1.22.7" />);
+      render(<ModBrowseGrid mods={mods} gameVersion="1.22.7" />, { wrapper: createWrapper() });
 
       expect(screen.getByTestId('mod-card-game-version-carrycapacity')).toHaveTextContent(
         'Has a release for 1.22.7'

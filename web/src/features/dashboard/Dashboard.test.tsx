@@ -21,6 +21,7 @@ import { type ReactNode } from 'react';
 import { Dashboard } from './Dashboard';
 import { queryKeys } from '@/api/query-keys';
 import type { ServerStatus, MetricsSnapshot } from '@/api/types';
+import { seedRole } from '../../../tests/role';
 
 // Mock ResizeObserver for Recharts ResponsiveContainer
 class MockResizeObserver {
@@ -32,16 +33,18 @@ globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserv
 
 // Create a fresh QueryClient for each test
 function createTestQueryClient() {
-  return new QueryClient({
-    defaultOptions: {
-      queries: {
-        retry: false,
+  return seedRole(
+    new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: false,
+        },
+        mutations: {
+          retry: false,
+        },
       },
-      mutations: {
-        retry: false,
-      },
-    },
-  });
+    })
+  );
 }
 
 // Wrapper component for rendering with providers (includes MemoryRouter for Link)

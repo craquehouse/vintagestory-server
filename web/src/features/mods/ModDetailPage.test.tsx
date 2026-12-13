@@ -12,16 +12,19 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Routes, Route, useLocation, type InitialEntry } from 'react-router';
 import { ModDetailPage } from './ModDetailPage';
+import { seedRole } from '../../../tests/role';
 
 // Create a fresh QueryClient for each test
 function createTestQueryClient() {
-  return new QueryClient({
-    defaultOptions: {
-      queries: {
-        retry: false,
+  return seedRole(
+    new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: false,
+        },
       },
-    },
-  });
+    })
+  );
 }
 
 /** Story 16.1: Shows where a link back into the browser landed, and with which state. */

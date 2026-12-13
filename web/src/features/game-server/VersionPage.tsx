@@ -12,6 +12,9 @@
  * - installing: Shows ServerInstallCard with installation progress
  * - error: Shows why the installation failed, with a retry, and the version browser
  * - installed/running/etc: Shows current version with status + Available Versions list
+ *
+ * Installing, updating and removing the server is Admin-only: another key sees the versions
+ * with a note in place of the controls.
  */
 
 import { useState, type ReactNode } from 'react';
@@ -27,8 +30,10 @@ import { VersionTable } from '@/components/VersionTable';
 import { InstallVersionDialog } from '@/components/InstallVersionDialog';
 import { UninstallConfirmDialog } from '@/components/UninstallConfirmDialog';
 import { QuickInstallButton } from '@/components/QuickInstallButton';
+import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { useServerStatus, useInstallStatus, useUninstallServer } from '@/hooks/use-server-status';
 import { useVersions } from '@/hooks/use-versions';
+import { adminOnlyNote } from '@/lib/admin-only-note';
 import { isServerInstalled } from '@/lib/server-utils';
 import { compareVersions } from '@/lib/version-compare';
 import type { ServerState, VersionInfo } from '@/api/types';
@@ -41,6 +46,9 @@ import type { ServerState, VersionInfo } from '@/api/types';
  */
 export function VersionPage() {
   const { data: statusResponse, isLoading, error, refetch } = useServerStatus();
+  const role = useIsAdmin();
+  const { isAdmin } = role;
+  const readOnlyNote = adminOnlyNote(role, 'install, update or remove the server');
   const serverStatus = statusResponse?.data;
   const serverState = serverStatus?.state ?? 'not_installed';
 
@@ -69,7 +77,7 @@ export function VersionPage() {
   const versions = versionsResponse?.data?.versions ?? [];
 
   // The install/update button offers the latest stable version whatever the list shows
-  const stableVersions = useVersions({ channel: 'stable', enabled: !isInstalling });
+  const stableVersions = useVersions({ channel: 'stable', enabled: isAdmin && !isInstalling });
 
   // Dialog state for install/upgrade confirmation
   const [selectedVersion, setSelectedVersion] = useState<VersionInfo | null>(null);
@@ -151,7 +159,7 @@ export function VersionPage() {
     );
   }
 
-  const quickInstallButton = (
+  const quickInstallButton = isAdmin && (
     <QuickInstallButton
       versions={stableVersions.data?.data?.versions ?? []}
       installedVersion={installedVersion}
@@ -171,12 +179,23 @@ export function VersionPage() {
       {/* A fresh installation failed: say why, and offer to try again */}
       {serverState === 'error' && <InstallErrorCard showRetry className="mb-6" />}
 
+      {readOnlyNote && (
+        <p
+          role="note"
+          className="mb-4 text-sm text-muted-foreground"
+          data-testid="version-read-only-note"
+        >
+          {readOnlyNote}
+        </p>
+      )}
+
       {/* Installed state: Show current version info */}
       {isInstalled ? (
         <InstalledVersionCard
           version={installedVersion ?? 'Unknown'}
           state={serverState}
           availableStableVersion={serverStatus?.availableStableVersion ?? null}
+          canRemove={isAdmin}
           onRemoveClick={() => setIsUninstallDialogOpen(true)}
           isRemovePending={uninstallMutation.isPending}
           updateButton={quickInstallButton}
@@ -202,7 +221,7 @@ export function VersionPage() {
             versions={versions}
             isLoading={isLoadingVersions}
             installedVersion={installedVersion}
-            onVersionSelect={handleVersionClick}
+            onVersionSelect={isAdmin ? handleVersionClick : undefined}
           />
         )}
       </div>
@@ -269,6 +288,8 @@ interface InstalledVersionCardProps {
   version: string;
   state: ServerState;
   availableStableVersion: string | null;
+  /** Whether the key may remove the server (Admin); hides the button otherwise */
+  canRemove: boolean;
   /** Story 13.7: Callback when Remove Server button clicked */
   onRemoveClick: () => void;
   /** Story 13.7: Whether uninstall is in progress */
@@ -290,6 +311,7 @@ function InstalledVersionCard({
   version,
   state,
   availableStableVersion,
+  canRemove,
   onRemoveClick,
   isRemovePending = false,
   updateButton,
@@ -320,17 +342,19 @@ function InstalledVersionCard({
       {/* The main action first; Story 13.7: Remove Server is the secondary one */}
       <div className="flex flex-wrap items-center gap-4">
         {updateButton}
-        <Button
-          variant="outline"
-          size="sm"
-          className="border-destructive text-destructive hover:bg-destructive/10"
-          disabled={isTransitional || isRemovePending}
-          onClick={onRemoveClick}
-          data-testid="remove-server-button"
-        >
-          <Trash2 className="h-4 w-4 mr-2" />
-          Remove Server
-        </Button>
+        {canRemove && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="border-destructive text-destructive hover:bg-destructive/10"
+            disabled={isTransitional || isRemovePending}
+            onClick={onRemoveClick}
+            data-testid="remove-server-button"
+          >
+            <Trash2 className="h-4 w-4 mr-2" />
+            Remove Server
+          </Button>
+        )}
       </div>
     </div>
   );

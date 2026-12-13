@@ -11,6 +11,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Routes, Route } from 'react-router';
 import { ConsolePage } from './ConsolePage';
 import * as serverStatusHook from '@/hooks/use-server-status';
+import { seedRole } from '../../../tests/role';
 
 // Type-safe mock return value helper
 function mockServerStatus(state: string, version: string | null = '1.21.3') {
@@ -59,13 +60,15 @@ vi.mock('@/components/ConsolePanel', () => ({
 
 // Helper to create a fresh QueryClient for each test
 function createTestQueryClient() {
-  return new QueryClient({
-    defaultOptions: {
-      queries: {
-        retry: false,
+  return seedRole(
+    new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: false,
+        },
       },
-    },
-  });
+    })
+  );
 }
 
 // Wrapper component with providers

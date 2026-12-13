@@ -49,7 +49,7 @@ interface VersionTableProps {
   isLoading?: boolean;
   /** Currently installed version string for highlighting */
   installedVersion?: string | null;
-  /** Click handler for version selection */
+  /** Click handler for version selection; omit for no Actions column (a read-only table) */
   onVersionSelect?: (version: string) => void;
 }
 
@@ -235,32 +235,35 @@ function createColumns(onVersionSelect?: (version: string) => void) {
         className: 'hidden sm:table-cell',
       },
     }),
-    columnHelper.display({
-      id: 'actions',
-      header: 'Actions',
-      cell: (info) => {
-        const version = info.row.original.version;
-        return (
-          <Button
-            variant="outline"
-            size="sm"
-            className="max-lg:h-11"
-            onClick={() => onVersionSelect?.(version)}
-            disabled={!onVersionSelect}
-            data-testid={`version-table-select-${version}`}
-          >
-            Select
-          </Button>
-        );
-      },
-    }),
+    ...(onVersionSelect
+      ? [
+          columnHelper.display({
+            id: 'actions',
+            header: 'Actions',
+            cell: (info) => {
+              const version = info.row.original.version;
+              return (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="max-lg:h-11"
+                  onClick={() => onVersionSelect(version)}
+                  data-testid={`version-table-select-${version}`}
+                >
+                  Select
+                </Button>
+              );
+            },
+          }),
+        ]
+      : []),
   ]);
 }
 
 /**
  * Skeleton row component for loading state.
  */
-function VersionTableSkeleton() {
+function VersionTableSkeleton({ hasActions }: { hasActions: boolean }) {
   return (
     <Table data-testid="version-table-loading">
       <TableHeader>
@@ -269,7 +272,7 @@ function VersionTableSkeleton() {
           <TableHead className="hidden sm:table-cell">Channel</TableHead>
           <TableHead className="hidden sm:table-cell">Size</TableHead>
           <TableHead className="hidden sm:table-cell">Status</TableHead>
-          <TableHead>Actions</TableHead>
+          {hasActions && <TableHead>Actions</TableHead>}
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -287,9 +290,11 @@ function VersionTableSkeleton() {
             <TableCell className="hidden sm:table-cell">
               <Skeleton className="h-5 w-16" />
             </TableCell>
-            <TableCell>
-              <Skeleton className="h-8 w-16" />
-            </TableCell>
+            {hasActions && (
+              <TableCell>
+                <Skeleton className="h-8 w-16" />
+              </TableCell>
+            )}
           </TableRow>
         ))}
       </TableBody>
@@ -340,7 +345,7 @@ export function VersionTable({
   });
 
   if (isLoading) {
-    return <VersionTableSkeleton />;
+    return <VersionTableSkeleton hasActions={onVersionSelect !== undefined} />;
   }
 
   if (versions.length === 0) {

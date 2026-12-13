@@ -3,13 +3,14 @@
  *
  * Features:
  * - Shows when pendingRestart is true from mods endpoint
- * - Displays restart indicator with "Restart Now" button
+ * - Displays restart indicator with "Restart Now" button (the button for Admin keys only)
  * - Loading state during restart
  * - The result is reported by a toast from useRestartServer
  */
 
 import { RefreshCw, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { useRestartServer } from '@/hooks/use-server-status';
 import { useModsPendingRestart } from '@/hooks/use-mods';
 
@@ -29,6 +30,7 @@ interface PendingRestartBannerProps {
  */
 export function PendingRestartBanner({ onRestart }: PendingRestartBannerProps) {
   const pendingRestart = useModsPendingRestart();
+  const { isAdmin } = useIsAdmin();
   const { mutate: restart, isPending: isRestarting } = useRestartServer();
 
   const handleRestart = () => {
@@ -50,23 +52,25 @@ export function PendingRestartBanner({ onRestart }: PendingRestartBannerProps) {
     >
       <RefreshCw className="h-4 w-4 text-primary" aria-hidden="true" data-testid="restart-icon" />
       <span className="text-primary">Restart required</span>
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={handleRestart}
-        disabled={isRestarting}
-        className="h-6 px-2 text-xs font-medium text-primary hover:bg-background/60 hover:text-primary"
-        data-testid="restart-button"
-      >
-        {isRestarting ? (
-          <>
-            <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-            Restarting...
-          </>
-        ) : (
-          'Restart Now'
-        )}
-      </Button>
+      {isAdmin && (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={handleRestart}
+          disabled={isRestarting}
+          className="h-6 px-2 text-xs font-medium text-primary hover:bg-background/60 hover:text-primary"
+          data-testid="restart-button"
+        >
+          {isRestarting ? (
+            <>
+              <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+              Restarting...
+            </>
+          ) : (
+            'Restart Now'
+          )}
+        </Button>
+      )}
     </div>
   );
 }

@@ -45,6 +45,16 @@ describe('queryClient', () => {
       expect(retry(2, error)).toBe(false);
     });
 
+    it.each([400, 404, 408, 409, 422, 429, 499])('does not retry a %i', (status) => {
+      const retry = queryClient.getDefaultOptions().queries?.retry;
+
+      if (typeof retry !== 'function') {
+        throw new Error('Expected retry to be a function');
+      }
+
+      expect(retry(0, new ApiError('REFUSED', 'Refused', status))).toBe(false);
+    });
+
     it('retries other errors up to 3 times', () => {
       const defaults = queryClient.getDefaultOptions();
       const retry = defaults.queries?.retry;

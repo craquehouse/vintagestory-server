@@ -12,16 +12,19 @@ import { MemoryCard } from './MemoryCard';
 import { DiskSpaceCard } from './DiskSpaceCard';
 import { UptimeCard } from './UptimeCard';
 import { ServerStatusCard } from './ServerStatusCard';
+import { seedRole } from '../../../tests/role';
 
 // Create a fresh QueryClient for each test
 function createTestQueryClient() {
-  return new QueryClient({
-    defaultOptions: {
-      queries: {
-        retry: false,
+  return seedRole(
+    new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: false,
+        },
       },
-    },
-  });
+    })
+  );
 }
 
 // Wrapper component for rendering components with QueryClientProvider

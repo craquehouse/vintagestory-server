@@ -38,6 +38,7 @@ import { useCheckModUpdates, useModUpdates, useMods, useRescanMods } from '@/hoo
  * - Enable/disable installed mods
  * - Remove installed mods
  * - Check for and apply updates (Story 14.3), or all compatible updates (Story 14.4)
+ * - Every change is Admin only: another key sees the list, its versions and its updates
  * - Rescan the mods folder and see files it does not use, Admin only (Story 24.6)
  * - Filter by name, compatibility and available update, kept in the URL (Story 24.7)
  * - Add a mod from a file or a link, Admin only (Story 28.4)
@@ -203,7 +204,7 @@ export function InstalledTab() {
               ? `Last checked ${new Date(lastChecked).toLocaleString()}`
               : 'Not checked yet'}
           </span>
-          {compatibleCount > 0 && (
+          {isAdmin && compatibleCount > 0 && (
             <Button
               size="sm"
               className="max-lg:h-11"
@@ -214,21 +215,23 @@ export function InstalledTab() {
               Update all ({compatibleCount})
             </Button>
           )}
-          <Button
-            variant="outline"
-            size="sm"
-            className="max-lg:h-11"
-            onClick={handleCheck}
-            disabled={isChecking}
-            data-testid="mod-updates-check"
-          >
-            {isChecking ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <RefreshCw className="mr-2 h-4 w-4" />
-            )}
-            Check for updates
-          </Button>
+          {isAdmin && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="max-lg:h-11"
+              onClick={handleCheck}
+              disabled={isChecking}
+              data-testid="mod-updates-check"
+            >
+              {isChecking ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCw className="mr-2 h-4 w-4" />
+              )}
+              Check for updates
+            </Button>
+          )}
           {isAdmin && (
             <Button
               variant="outline"
@@ -277,12 +280,14 @@ export function InstalledTab() {
         onClearFilters={handleClearFilters}
       />
       {isAdmin && <AddModDialog open={addOpen} onOpenChange={setAddOpen} />}
-      <UpdateAllDialog
-        open={updateAllOpen}
-        onOpenChange={setUpdateAllOpen}
-        updates={offeredUpdates}
-        gameVersion={updatesData?.data?.gameVersion ?? null}
-      />
+      {isAdmin && (
+        <UpdateAllDialog
+          open={updateAllOpen}
+          onOpenChange={setUpdateAllOpen}
+          updates={offeredUpdates}
+          gameVersion={updatesData?.data?.gameVersion ?? null}
+        />
+      )}
     </div>
   );
 }

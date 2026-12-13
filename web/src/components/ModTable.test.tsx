@@ -56,30 +56,35 @@ import { PreferencesProvider } from '@/contexts/PreferencesContext';
 import { handleApiError } from '@/api/error-handler';
 import { getCookie, setCookie } from '@/lib/cookies';
 import { setViewportWidth } from '../../tests/viewport';
+import { seedRole } from '../../tests/role';
 
 // Create a fresh QueryClient for each test
 function createTestQueryClient() {
-  return new QueryClient({
-    defaultOptions: {
-      queries: {
-        retry: false,
+  return seedRole(
+    new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: false,
+        },
+        mutations: {
+          retry: false,
+        },
       },
-      mutations: {
-        retry: false,
-      },
-    },
-  });
+    })
+  );
 }
 
 // Built like the app's query client (global mutation error handler), for tests that
 // count error toasts (Story 17.3, Story 21.4)
 function createAppLikeQueryClient() {
-  return new QueryClient({
-    defaultOptions: {
-      queries: { retry: false },
-      mutations: { retry: false, onError: (error) => handleApiError(error) },
-    },
-  });
+  return seedRole(
+    new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false, onError: (error) => handleApiError(error) },
+      },
+    })
+  );
 }
 
 // Wrapper component for rendering with QueryClientProvider and PreferencesProvider

@@ -5,11 +5,14 @@
  *
  * Shows memory usage metrics with separate API and Game breakdowns.
  * Game memory shows "N/A" when server is not running (AC: 4).
+ * The metrics are Admin-only in the API: another key sees "Admin only".
  */
 
 import { MemoryStick } from 'lucide-react';
 import { StatCard } from '@/components/StatCard';
+import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { useCurrentMetrics } from '@/hooks/use-metrics';
+import { adminOnlyNote } from '@/lib/admin-only-note';
 import { isValidNumeric, formatMemoryAdaptive } from '@/lib/numeric-utils';
 
 /**
@@ -19,11 +22,25 @@ import { isValidNumeric, formatMemoryAdaptive } from '@/lib/numeric-utils';
  * Shows "N/A" for game memory when server is not running (AC: 4).
  */
 export function MemoryCard() {
-  const { data: metricsResponse, isLoading, error } = useCurrentMetrics();
+  const role = useIsAdmin();
+  const { data: metricsResponse, isLoading, error } = useCurrentMetrics({ enabled: role.isAdmin });
   const metrics = metricsResponse?.data;
 
-  // Loading state
-  if (isLoading) {
+  const note = adminOnlyNote(role, 'see the memory usage');
+  if (note) {
+    return (
+      <StatCard
+        icon={MemoryStick}
+        title="Memory Usage"
+        value="Admin only"
+        subtitle={note}
+        testId="memory-card"
+      />
+    );
+  }
+
+  // Loading state (the metrics, or the role that decides whether they are fetched)
+  if (!role.isAdmin || isLoading) {
     return (
       <StatCard icon={MemoryStick} title="Memory Usage" value="Loading..." testId="memory-card" />
     );

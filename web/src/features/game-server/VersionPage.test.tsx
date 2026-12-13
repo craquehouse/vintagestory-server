@@ -7,6 +7,7 @@ import { type ReactNode } from 'react';
 import { VersionPage } from './VersionPage';
 import { queryKeys } from '@/api/query-keys';
 import { toast } from 'sonner';
+import { seedRole } from '../../../tests/role';
 
 // Mock sonner toast for verifying toast notifications
 vi.mock('sonner', () => ({
@@ -30,16 +31,18 @@ vi.mock('sonner', () => ({
 
 // Create a fresh QueryClient for each test
 function createTestQueryClient() {
-  return new QueryClient({
-    defaultOptions: {
-      queries: {
-        retry: false,
+  return seedRole(
+    new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: false,
+        },
+        mutations: {
+          retry: false,
+        },
       },
-      mutations: {
-        retry: false,
-      },
-    },
-  });
+    })
+  );
 }
 
 // Wrapper component for rendering with QueryClientProvider

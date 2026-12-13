@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Play, Square, RotateCcw, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { useStartServer, useStopServer, useRestartServer } from '@/hooks/use-server-status';
 import { useCurrentMetrics } from '@/hooks/use-metrics';
 import { isValidNumeric } from '@/lib/numeric-utils';
@@ -30,10 +31,14 @@ function describePlayers(playersOnline: number | null): string {
  *
  * All buttons disabled during transitional states (starting, stopping, installing).
  *
+ * Admin only: nothing is rendered for another key. While the role is loading the buttons
+ * are disabled, so an Admin does not see them appear.
+ *
  * Stop always asks for confirmation. Restart asks only when players are online, or when
  * their number is not known. The mutation hooks report the results with toasts.
  */
 export function ServerControls({ serverState }: ServerControlsProps) {
+  const { isAdmin, isKnown } = useIsAdmin();
   const startMutation = useStartServer();
   const stopMutation = useStopServer();
   const restartMutation = useRestartServer();
@@ -41,15 +46,18 @@ export function ServerControls({ serverState }: ServerControlsProps) {
   const isTransitional =
     serverState === 'starting' || serverState === 'stopping' || serverState === 'installing';
 
-  const canStart = serverState === 'installed' && !startMutation.isPending && !isTransitional;
+  const canStart =
+    isAdmin && serverState === 'installed' && !startMutation.isPending && !isTransitional;
 
   const canStop =
+    isAdmin &&
     serverState === 'running' &&
     !stopMutation.isPending &&
     !restartMutation.isPending &&
     !isTransitional;
 
   const canRestart =
+    isAdmin &&
     serverState === 'running' &&
     !restartMutation.isPending &&
     !stopMutation.isPending &&
@@ -62,7 +70,9 @@ export function ServerControls({ serverState }: ServerControlsProps) {
   }
 
   // null: not known (metrics loading, failing, or not collected yet)
-  const { data: metricsResponse, isError: isMetricsError } = useCurrentMetrics();
+  const { data: metricsResponse, isError: isMetricsError } = useCurrentMetrics({
+    enabled: isAdmin,
+  });
   const reportedPlayers = metricsResponse?.data?.playersOnline;
   const playersOnline = !isMetricsError && isValidNumeric(reportedPlayers) ? reportedPlayers : null;
 
@@ -73,6 +83,10 @@ export function ServerControls({ serverState }: ServerControlsProps) {
       setConfirming('restart');
     }
   };
+
+  if (isKnown && !isAdmin) {
+    return null;
+  }
 
   return (
     <div className="flex items-center gap-2">

@@ -12,6 +12,7 @@
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/errors';
+import { pollUnlessDenied } from '@/api/polling';
 import { queryKeys } from '@/api/query-keys';
 import {
   SCHEDULED_API_SETTINGS,
@@ -52,7 +53,7 @@ export function useApiSettings() {
   return useQuery({
     queryKey: queryKeys.config.api,
     queryFn: fetchApiSettings,
-    refetchInterval: API_SETTINGS_POLL_INTERVAL,
+    refetchInterval: pollUnlessDenied(API_SETTINGS_POLL_INTERVAL),
     refetchIntervalInBackground: false,
   });
 }
