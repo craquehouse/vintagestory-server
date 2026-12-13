@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 
 import { toast } from 'sonner';
 import { FakePlayersApi, ok, refused, renderWithApi } from '@/test/players-page';
@@ -250,6 +250,23 @@ describe('the private note in the ban dialog', () => {
     expect(bans()).toHaveLength(1);
   });
 
+  it('says that a note stays when the ban was for another player with that name', async () => {
+    api.answers['POST /players/bans'] = () =>
+      ok({ name: 'Griefer', changed: true, entry: ban('u9', 'Griefer') });
+    const { user, field } = await open();
+
+    await user.type(screen.getByTestId('ban-name'), 'Griefer');
+    await user.clear(field);
+    expect(screen.getByTestId('ban-note-removes')).toBeInTheDocument();
+    await user.click(screen.getByTestId('ban-confirm'));
+
+    await waitFor(() => expect(dialog()).not.toBeInTheDocument());
+    expect(toast.warning).toHaveBeenCalledWith('The note on Griefer is kept', {
+      description: 'The game banned another player with that name.',
+    });
+    expect(notes()).toEqual([]);
+  });
+
   it('asks before closing loses a typed note', async () => {
     const { user, field, button } = await open();
     await user.type(field, 'precious');
@@ -292,6 +309,47 @@ describe('the private note in the ban dialog', () => {
     expect(screen.getByTestId('ban-confirm')).toBeEnabled();
     fireEvent.change(field, { target: { value: '🙂'.repeat(2001) } });
     expect(screen.getByTestId('ban-confirm')).toBeDisabled();
+  });
+
+  it('does not save a kept note over one it cannot read', async () => {
+    const first = await open();
+    await first.user.type(screen.getByTestId('ban-name'), 'Griefer');
+    await first.user.clear(first.field);
+    await first.user.type(first.field, 'mine');
+    cleanup();
+    const readNotes = api.answers['GET /players/notes'];
+    api.answers['GET /players/notes'] = () => refused(502, 'PLAYER_RECORDS_INVALID', 'damaged');
+    api.answers['POST /players/bans'] = () =>
+      ok({ name: 'Griefer', changed: true, entry: ban('u2', 'Griefer') });
+
+    const user = userEvent.setup();
+    renderWithApi(<PlayersPage />);
+    await screen.findByTestId('players-notes-error');
+    await user.click(screen.getByTestId('ban-open'));
+    expect(screen.getByTestId('ban-note-unavailable')).toBeInTheDocument();
+    await user.click(screen.getByTestId('ban-confirm'));
+
+    expect(await screen.findByTestId('ban-note-problem')).toHaveTextContent(
+      'The notes cannot be read now, so the player may already have one.'
+    );
+    expect(screen.getByLabelText(/^Private note/)).toHaveValue('mine');
+    await user.click(screen.getByTestId('ban-confirm'));
+    expect(await screen.findByTestId('ban-note-problem')).toBeInTheDocument();
+    expect(notes()).toEqual([]);
+
+    // Once the notes can be read, the existing one is shown before it is replaced
+    api.answers['GET /players/notes'] = readNotes;
+    fireEvent(window, new Event('visibilitychange'));
+    await waitFor(() =>
+      expect(screen.queryByTestId('players-notes-error')).not.toBeInTheDocument()
+    );
+    await user.click(screen.getByTestId('ban-confirm'));
+    expect(await screen.findByTestId('ban-note-problem')).toHaveTextContent('already has another');
+    expect(within(dialog()!).getByTestId('player-note-text')).toHaveTextContent('burnt the barn');
+    expect(notes()).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Replace the note' }));
+    await waitFor(() => expect(notes()).toEqual([{ uid: 'u2', name: 'Griefer', text: 'mine' }]));
+    expect(bans()).toHaveLength(1);
   });
 
   it('bans without a note field while the notes cannot be read', async () => {

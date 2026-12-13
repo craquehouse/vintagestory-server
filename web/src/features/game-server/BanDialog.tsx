@@ -57,6 +57,8 @@ interface Banned {
   problem: string | null;
   /** A note the player has that was not shown before the ban, so it is not replaced unasked */
   unseen?: PlayerNote;
+  /** The notes could not be read, so a note the player has was not shown either */
+  notesUnread?: boolean;
 }
 
 interface BanForm {
@@ -186,8 +188,8 @@ export function BanDialog({
    */
   const keepNote = async (player: { name: string; uid: string | null }, seen?: string) => {
     const text = form.note ?? '';
-    const notSaved = (problem: string, unseen?: PlayerNote) =>
-      setForm({ ...form, banned: { ...player, problem, unseen } });
+    const notSaved = (problem: string, more: Pick<Banned, 'unseen' | 'notesUnread'> = {}) =>
+      setForm({ ...form, banned: { ...player, problem, ...more } });
 
     if (player.uid === null) {
       // Nothing to write and no note to remove
@@ -195,14 +197,29 @@ export function BanDialog({
       else notSaved('The game did not say yet which player ID it banned.');
       return;
     }
-    const current = notes?.get(player.uid);
     // An emptied field means "no note", not "remove one that was never shown"
-    if (!changesNote(text, current) || (isBlankNote(text) && player.uid !== seen)) {
+    if (isBlankNote(text) && player.uid !== seen) {
+      if (namedNote && namedNote.uid !== player.uid) {
+        toast.warning(`The note on ${namedNote.name} is kept`, {
+          description: 'The game banned another player with that name.',
+        });
+      }
+      close();
+      return;
+    }
+    if (!notes) {
+      notSaved('The notes cannot be read now, so the player may already have one.', {
+        notesUnread: true,
+      });
+      return;
+    }
+    const current = notes.get(player.uid);
+    if (!changesNote(text, current)) {
       close();
       return;
     }
     if (current && player.uid !== seen) {
-      notSaved('The player already has another note, which saving replaces.', current);
+      notSaved('The player already has another note, which saving replaces.', { unseen: current });
       return;
     }
     setBusy('note');
@@ -250,12 +267,12 @@ export function BanDialog({
   };
 
   /** The ban is in place: only the note is tried again. */
-  const retryNote = async ({ name, uid, unseen }: Banned) => {
+  const retryNote = async ({ name, uid, unseen, notesUnread }: Banned) => {
     if (noteTooLong) return;
     // Cleared first, so the same message is announced again
-    setForm({ ...form, banned: { name, uid, problem: null, unseen } });
+    setForm({ ...form, banned: { name, uid, problem: null, unseen, notesUnread } });
     if (uid !== null) {
-      await keepNote({ name, uid }, uid);
+      await keepNote({ name, uid }, notesUnread ? undefined : uid);
       return;
     }
     setBusy('note');

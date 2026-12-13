@@ -1,6 +1,6 @@
 # Story 30.3: The Players Page Shows Players, History and Notes
 
-Status: review
+Status: done
 
 <!-- Implements FR396 to FR398 and the web part of FR395, Epic 30 ADR-5. Beads: VSS-5ood (API-107) and VSS-l8q6 (API-111); both close with this story after merge. Branch t3/player-history-notes-ui, started from main with the open PRs #285 (30.2) and #286 (30.1) merged in; main was merged again after both landed. The PR targets main. Web only. -->
 
@@ -66,6 +66,11 @@ Not checked against a real game server: the E2E tests stub the joined players, t
 ### Completion Notes List
 
 ### Review
+
+Delegated review (opencode `zai-coding-plan/glm-5.3-flash`, variant high, read-only, 2026-12-13): **approved**, with two low findings in the ban dialog, both fixed with a test.
+
+- **L-1** Clearing a loaded note, when the game then bans another player with that name, closed the dialog without saying that the note stays. A message says so now.
+- **L-2** A note kept from an earlier visit was saved although the notes could not be read, so it could replace one unseen. It is not saved now; once the notes can be read, an existing one is shown first.
 
 ### File List
 

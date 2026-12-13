@@ -294,11 +294,11 @@ development_status:
   epic-29-retrospective: optional
   29-1-the-file-manager-sorts-its-files: done
   29-2-the-file-manager-is-a-game-server-page: done
-  epic-30: in-progress
+  epic-30: done
   epic-30-retrospective: optional
   30-1-the-api-records-player-sessions: done
   30-2-the-api-keeps-a-private-note-per-player: done
-  30-3-the-players-page-shows-players-history-and-notes: review
+  30-3-the-players-page-shows-players-history-and-notes: done
 # RETRO ACTION ITEMS
 # Action items from retrospectives are now tracked in beads with the RETRO label.
 # Run: bd list --label RETRO --status open
