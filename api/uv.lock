@@ -1640,7 +1640,7 @@ wheels = [
 
 [[package]]
 name = "vintagestory-api"
-version = "0.3.0rc1"
+version = "0.3.0rc2"
 source = { editable = "." }
 dependencies = [
     { name = "apscheduler" },
