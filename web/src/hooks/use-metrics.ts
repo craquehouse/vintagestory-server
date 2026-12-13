@@ -7,6 +7,7 @@
  */
 
 import { useQuery } from '@tanstack/react-query';
+import { pollUnlessDenied } from '@/api/polling';
 import { queryKeys } from '@/api/query-keys';
 import { apiClient } from '@/api/client';
 import type { ApiResponse, MetricsSnapshot, MetricsHistoryResponse } from '@/api/types';
@@ -17,9 +18,16 @@ import type { ApiResponse, MetricsSnapshot, MetricsHistoryResponse } from '@/api
  */
 const METRICS_POLL_INTERVAL = 10000;
 
+/** Options of the metrics hooks. */
+interface MetricsQueryOptions {
+  /** Pass false for a key that is not Admin: the API refuses it (default true) */
+  enabled?: boolean;
+}
+
 /**
  * Hook to fetch and poll current metrics.
  *
+ * Admin only: pass `enabled: false` for other keys, which the API refuses.
  * Polls every 10 seconds to keep metrics up-to-date (AC: 2).
  * Returns null for data if no metrics have been collected yet.
  * Game metrics (gameMemoryMb, gameCpuPercent) are null when server is not running (AC: 4).
@@ -40,7 +48,7 @@ const METRICS_POLL_INTERVAL = 10000;
  *   );
  * }
  */
-export function useCurrentMetrics() {
+export function useCurrentMetrics({ enabled = true }: MetricsQueryOptions = {}) {
   return useQuery({
     queryKey: queryKeys.metrics.current,
     queryFn: async () => {
@@ -49,8 +57,9 @@ export function useCurrentMetrics() {
       );
       return response;
     },
+    enabled,
     // Poll every 10 seconds (matches collection interval)
-    refetchInterval: METRICS_POLL_INTERVAL,
+    refetchInterval: pollUnlessDenied(METRICS_POLL_INTERVAL),
     // Stop polling when window is not focused to save resources
     refetchIntervalInBackground: false,
   });
@@ -60,9 +69,11 @@ export function useCurrentMetrics() {
  * Hook to fetch historical metrics.
  *
  * Used for time-series charts (Story 12.5).
+ * Admin only: pass `enabled: false` for other keys, which the API refuses.
  * Optional minutes parameter filters to recent metrics.
  *
  * @param minutes - Optional time filter in minutes (1-1440)
+ * @param options - `enabled`: whether to fetch and poll
  *
  * @example
  * function MetricsChart() {
@@ -74,7 +85,7 @@ export function useCurrentMetrics() {
  *   return <Chart data={data?.data?.metrics ?? []} />;
  * }
  */
-export function useMetricsHistory(minutes?: number) {
+export function useMetricsHistory(minutes?: number, { enabled = true }: MetricsQueryOptions = {}) {
   return useQuery({
     queryKey: queryKeys.metrics.history(minutes),
     queryFn: async () => {
@@ -84,8 +95,9 @@ export function useMetricsHistory(minutes?: number) {
       );
       return response;
     },
+    enabled,
     // Poll every 10 seconds to keep chart up-to-date with new data
-    refetchInterval: METRICS_POLL_INTERVAL,
+    refetchInterval: pollUnlessDenied(METRICS_POLL_INTERVAL),
     // Stop polling when window is not focused to save resources
     refetchIntervalInBackground: false,
   });

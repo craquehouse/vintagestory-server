@@ -8,6 +8,7 @@
  */
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { pollUnlessDenied } from '@/api/polling';
 import { queryKeys } from '@/api/query-keys';
 import { fetchGameConfig, fetchServerConfigPaths, updateGameSetting } from '@/api/config';
 import type { ApiResponse, GameConfigData, GameSetting } from '@/api/types';
@@ -44,7 +45,7 @@ export function useGameConfig() {
   return useQuery({
     queryKey: queryKeys.config.game,
     queryFn: fetchGameConfig,
-    refetchInterval: GAME_CONFIG_POLL_INTERVAL,
+    refetchInterval: pollUnlessDenied(GAME_CONFIG_POLL_INTERVAL),
     refetchIntervalInBackground: false,
   });
 }
@@ -59,7 +60,7 @@ export function useServerConfigPaths() {
   return useQuery({
     queryKey: queryKeys.config.gamePaths,
     queryFn: fetchServerConfigPaths,
-    refetchInterval: GAME_CONFIG_POLL_INTERVAL,
+    refetchInterval: pollUnlessDenied(GAME_CONFIG_POLL_INTERVAL),
     refetchIntervalInBackground: false,
     retry: false,
   });

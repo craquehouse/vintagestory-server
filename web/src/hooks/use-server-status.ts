@@ -7,6 +7,7 @@
 import { useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { pollUnlessDenied } from '@/api/polling';
 import { queryKeys } from '@/api/query-keys';
 import {
   fetchServerStatus,
@@ -45,7 +46,7 @@ export function useServerStatus() {
     queryKey: queryKeys.server.status,
     queryFn: fetchServerStatus,
     // Poll every 5 seconds to keep status current
-    refetchInterval: STATUS_POLL_INTERVAL,
+    refetchInterval: pollUnlessDenied(STATUS_POLL_INTERVAL),
     // Continue polling even when window is not focused
     refetchIntervalInBackground: false,
   });
