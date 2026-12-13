@@ -74,15 +74,35 @@ export interface ServerStatus {
 }
 
 /**
- * Installation status response from GET /api/v1alpha1/server/install/status.
+ * Installation states: the part of `ServerState` that describes an installation.
  */
-export type InstallState =
-  'idle' | 'downloading' | 'extracting' | 'configuring' | 'complete' | 'error';
+export type InstallState = Extract<
+  ServerState,
+  'not_installed' | 'installing' | 'installed' | 'error'
+>;
 
+/**
+ * Stage of a running installation.
+ */
+export type InstallStage = 'downloading' | 'extracting' | 'configuring';
+
+/**
+ * Installation status response from GET /api/v1alpha1/server/install/status.
+ *
+ * A failed upgrade is `error` here while the server status stays `installed`, because
+ * the earlier version is kept.
+ */
 export interface InstallStatus {
   state: InstallState;
-  progress: number;
-  message: string;
+  /** null unless `state` is 'installing' */
+  stage: InstallStage | null;
+  /** 0-100 while downloading a file of known size, otherwise null */
+  percentage: number | null;
+  version: string | null;
+  error: string | null;
+  /** e.g. INSTALLATION_FAILED, CHECKSUM_MISMATCH, VERSION_NOT_FOUND */
+  errorCode: string | null;
+  message: string | null;
 }
 
 /**

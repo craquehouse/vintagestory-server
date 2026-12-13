@@ -40,6 +40,8 @@ vi.mock('@/hooks/use-server-status', () => ({
   useStartServer: vi.fn(() => createMockMutation()),
   useStopServer: vi.fn(() => createMockMutation()),
   useRestartServer: vi.fn(() => createMockMutation()),
+  useInstallServer: vi.fn(() => createMockMutation()),
+  useInstallStatus: vi.fn(() => ({ data: undefined })),
 }));
 
 // Mock ConsolePanel to isolate ConsolePage tests
@@ -152,15 +154,34 @@ describe('ConsolePage', () => {
   });
 
   describe('ServerControls behavior', () => {
-    it('renders ServerControls when server is in error state', () => {
-      vi.mocked(serverStatusHook.useServerStatus).mockReturnValue(mockServerStatus('error'));
+    it('shows why the installation failed, with no controls, in the error state', () => {
+      vi.mocked(serverStatusHook.useServerStatus).mockReturnValue(mockServerStatus('error', null));
+      vi.mocked(serverStatusHook.useInstallStatus).mockReturnValue({
+        data: {
+          status: 'ok',
+          data: {
+            state: 'error',
+            stage: null,
+            percentage: null,
+            version: '1.21.6',
+            error: 'Downloaded server file checksum verification failed',
+            errorCode: 'CHECKSUM_MISMATCH',
+            message: null,
+          },
+        },
+      } as ReturnType<typeof serverStatusHook.useInstallStatus>);
 
       renderWithProviders(<ConsolePage />);
 
-      // Error state is "installed" per isServerInstalled, so controls should render
-      expect(screen.getByRole('button', { name: 'Start server' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Stop server' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Restart server' })).toBeInTheDocument();
+      const card = screen.getByTestId('install-error-card');
+      expect(card).toHaveTextContent('Installation of 1.21.6 failed');
+      expect(card).toHaveTextContent('checksum verification failed');
+      expect(screen.getByRole('link', { name: 'Go to Installation' })).toHaveAttribute(
+        'href',
+        '/game-server/version'
+      );
+      expect(screen.queryByRole('button', { name: 'Start server' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('console-panel')).not.toBeInTheDocument();
     });
 
     it('renders ServerControls when server is starting (transitional state)', () => {
@@ -248,6 +269,8 @@ describe('ConsolePage', () => {
       renderWithProviders(<ConsolePage />);
 
       await user.click(screen.getByRole('button', { name: 'Stop server' }));
+      expect(mockMutate).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: 'Stop Server' }));
 
       expect(mockMutate).toHaveBeenCalledTimes(1);
     });
@@ -264,6 +287,8 @@ describe('ConsolePage', () => {
       renderWithProviders(<ConsolePage />);
 
       await user.click(screen.getByRole('button', { name: 'Restart server' }));
+      expect(mockMutate).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: 'Restart Server' }));
 
       expect(mockMutate).toHaveBeenCalledTimes(1);
     });
