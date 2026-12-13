@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router';
 import type { ReactNode } from 'react';
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -56,7 +57,11 @@ function wrapper({ children }: { children: ReactNode }) {
       mutations: { retry: false, onError: (error) => handleApiError(error) },
     },
   });
-  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+  return (
+    <MemoryRouter>
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    </MemoryRouter>
+  );
 }
 
 describe('WhitelistSection (Story 27.6)', () => {
@@ -272,6 +277,70 @@ describe('WhitelistSection (Story 27.6)', () => {
 
     expect(await screen.findByTestId('whitelist-empty')).toHaveTextContent(
       'No players are whitelisted.'
+    );
+  });
+
+  it('shows which player is being removed', async () => {
+    const user = userEvent.setup();
+    let answer: (value: unknown) => void = () => {};
+    change = () => new Promise((resolve) => (answer = resolve));
+    render(<WhitelistSection canChange running />, { wrapper });
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Remove oldfriend from the whitelist' })
+    );
+    await user.click(
+      within(await screen.findByTestId('whitelist-remove-confirm')).getByRole('button', {
+        name: 'Remove',
+      })
+    );
+
+    const [first, second] = screen.getAllByTestId('whitelist-remove');
+    const [pending, other] = [second, first];
+    expect(pending).toHaveTextContent('Removing…');
+    expect(pending).toHaveAccessibleName('Removing oldfriend…');
+    expect(pending.querySelector('.animate-spin')).toBeInTheDocument();
+    expect(other).toHaveTextContent(/^Remove$/);
+    expect(other).toBeDisabled();
+
+    answer(ok({ name: 'oldfriend', changed: true, entry: null }));
+    await waitFor(() => expect(pending).toHaveTextContent(/^Remove$/));
+  });
+
+  it('counts and filters the players', async () => {
+    const user = userEvent.setup();
+    render(<WhitelistSection canChange={false} running />, { wrapper });
+
+    expect(await screen.findByTestId('whitelist-count')).toHaveTextContent('2 players');
+    await user.type(screen.getByLabelText('Filter whitelisted players'), ' OLD');
+
+    expect(screen.getByTestId('whitelist-count')).toHaveTextContent('1 of 2 players');
+    expect(screen.getAllByTestId('whitelist-entry')).toHaveLength(1);
+    expect(screen.getByTestId('whitelist-entry')).toHaveTextContent('oldfriend');
+
+    await user.type(screen.getByLabelText('Filter whitelisted players'), 'zzz');
+    expect(screen.getByTestId('whitelist-count')).toHaveTextContent('0 of 2 players');
+    expect(screen.queryByTestId('whitelist-entries')).not.toBeInTheDocument();
+  });
+
+  it('counts one player without a filter', async () => {
+    fetchMock.mockImplementation((url: string) =>
+      Promise.resolve(
+        url.endsWith('/whitelist') ? ok({ entries: [WHITELIST[0]] }) : ok({ players: [] })
+      )
+    );
+    render(<WhitelistSection canChange running />, { wrapper });
+
+    expect(await screen.findByTestId('whitelist-count')).toHaveTextContent('1 player');
+    expect(screen.queryByTestId('whitelist-filter')).not.toBeInTheDocument();
+  });
+
+  it('links to the server controls while the server is not running', async () => {
+    render(<WhitelistSection canChange running={false} />, { wrapper });
+
+    expect(await screen.findByRole('link', { name: 'Go to the server controls' })).toHaveAttribute(
+      'href',
+      '/'
     );
   });
 });

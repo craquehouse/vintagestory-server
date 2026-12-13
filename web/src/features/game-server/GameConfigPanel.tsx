@@ -26,7 +26,8 @@
  * changes, and on each status poll while the game has not reported the value yet.
  */
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
@@ -51,7 +52,7 @@ import { useIsAdmin } from '@/api/hooks/use-auth-me';
 interface SettingDefinition {
   key: string;
   label: string;
-  description?: string;
+  description?: ReactNode;
   validate?: Validator<SettingValue>;
   /** Story 16.8: mask the value (password) behind a show/hide toggle */
   masked?: boolean;
@@ -107,7 +108,17 @@ const PLAYER_SETTINGS: SettingDefinition[] = [
     // Story 27.3: the choice shows what each value means for joining
     key: 'WhitelistMode',
     label: 'Whitelist Mode',
-    description: 'Who may join; manage the list on the Players page',
+    description: (
+      <>
+        Who may join; manage the list on the{' '}
+        <Link
+          to="/game-server/players"
+          className="underline underline-offset-2 hover:text-foreground"
+        >
+          Players page
+        </Link>
+      </>
+    ),
   },
 ];
 
@@ -182,10 +193,10 @@ const READ_ONLY_NOTE_ID = 'game-config-read-only-note';
  * reported it and that it changes only while the server runs.
  */
 export function gameKeptDescription(
-  description: string | undefined,
+  description: ReactNode,
   setting: Pick<GameSetting, 'source' | 'observedAt'>,
   now: number = Date.now()
-): string | undefined {
+): ReactNode {
   if (setting.source === 'game') {
     return description;
   }

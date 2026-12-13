@@ -11,9 +11,13 @@
  * Story 23.2: paths are lists of directory names, joined only by the API client (FR312)
  * Story 23.5: an Admin key edits a file while the game server is stopped; leaving a file
  * with unsaved changes asks first (FR319)
+ *
+ * The folder and the open file are in the URL (file-location.ts), so a reload, the browser's
+ * Back button and a visit to the server controls come back to them.
  */
 
-import { useCallback, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react';
+import { useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, ArrowLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -31,8 +35,26 @@ import {
 } from '@/hooks/use-config-files';
 import { useServerStatus } from '@/hooks/use-server-status';
 import { queryKeys } from '@/api/query-keys';
-import { clearDraft, dropStaleDraft, getDraft } from './config-drafts';
-import { ConfigFileEditor, EditFileButton, ServerNotStoppedNote } from './ConfigFileEditor';
+import {
+  clearDraft,
+  getDraft,
+  getDraftPaths,
+  getStaleDraft,
+  subscribeToDrafts,
+} from './config-drafts';
+import {
+  ConfigFileEditor,
+  EditFileButton,
+  ServerNotStoppedNote,
+  StaleDraftNotice,
+} from './ConfigFileEditor';
+import {
+  fileLocationParams,
+  parseFileLocation,
+  rememberedFileLocation,
+  rememberFileLocation,
+  type FileLocation,
+} from './file-location';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ConfigHistoryPanel } from './ConfigHistoryPanel';
 import { History } from 'lucide-react';
@@ -81,10 +103,31 @@ export interface FileManagerPanelProps {
  * <FileManagerPanel />
  */
 export function FileManagerPanel({ className }: FileManagerPanelProps) {
-  const [selectedFile, setSelectedFile] = useState<SelectedFile | null>(null);
   const [wordWrap, setWordWrap] = useState(false);
-  // Story 9.7: Current directory; Story 23.2: a list of names ([] = root)
-  const [currentDirectory, setCurrentDirectory] = useState<string[]>([]);
+  // The URL is the source of truth for the folder (Story 23.2: a list of names, [] = root)
+  // and the file open in it
+  const [searchParams, setSearchParams] = useSearchParams();
+  const location = useMemo(() => parseFileLocation(searchParams), [searchParams]);
+  const currentDirectory = location.directory;
+  const selectedFile = useMemo<SelectedFile | null>(
+    () => (location.file === null ? null : { directory: location.directory, name: location.file }),
+    [location]
+  );
+  const openLocation = (next: FileLocation) => setSearchParams(fileLocationParams(next));
+
+  // Opened without a place (the Config Files link): go back to the last one. Declared before
+  // the effect that remembers, which would replace it with the root.
+  useEffect(() => {
+    const remembered = rememberedFileLocation();
+    const isRoot = currentDirectory.length === 0 && location.file === null;
+    if (isRoot && remembered.toString() !== '') {
+      setSearchParams(remembered, { replace: true });
+    }
+    // On mount only: later the root is a place the user chose
+  }, []);
+  useEffect(() => rememberFileLocation(location), [location]);
+
+  const draftPaths = useSyncExternalStore(subscribeToDrafts, getDraftPaths);
 
   // Story 19.1 (FR233): roles other than Admin are shown fewer folders by the API. Hidden
   // while the role is loading or could not be loaded (role undefined).
@@ -99,8 +142,12 @@ export function FileManagerPanel({ className }: FileManagerPanelProps) {
   };
 
   // Fetch directories for the current path (Story 9.7 - nested directory support)
-  const { data: directoriesData, isLoading: isLoadingDirectories } =
-    useConfigDirectories(currentDirectory);
+  const {
+    data: directoriesData,
+    isLoading: isLoadingDirectories,
+    error: directoriesError,
+    refetch: refetchDirectories,
+  } = useConfigDirectories(currentDirectory);
 
   // Fetch file list (with directory support - Story 9.7)
   const {
@@ -134,13 +181,18 @@ export function FileManagerPanel({ className }: FileManagerPanelProps) {
     if (filesData?.data?.files) {
       const times = filesData.data.modified ?? {};
       for (const file of filesData.data.files) {
-        result.push({ name: file, type: 'file', modified: times[file] });
+        result.push({
+          name: file,
+          type: 'file',
+          modified: times[file],
+          hasDraft: draftPaths.has(displayPath({ directory: currentDirectory, name: file })),
+        });
       }
     }
 
     // Story 29.1: the chosen order, folders first (Epic 29 ADR-2)
     return sortFileItems(result, sort);
-  }, [directoriesData, filesData, sort]);
+  }, [directoriesData, filesData, sort, draftPaths, currentDirectory]);
 
   // Story 23.5: editing (Epic 23 ADR-5)
   const queryClient = useQueryClient();
@@ -156,6 +208,7 @@ export function FileManagerPanel({ className }: FileManagerPanelProps) {
   const [showingHistory, setShowingHistory] = useState(false);
   const serverNoteId = useId();
   const editing = editBase !== null;
+  const selectedPath = selectedFile ? displayPath(selectedFile) : null;
 
   const stopEditing = () => {
     setEditBase(null);
@@ -163,13 +216,22 @@ export function FileManagerPanel({ className }: FileManagerPanelProps) {
     setShowingHistory(false);
   };
 
+  // Another file, also by the browser's Back button, ends the edit and the history view in
+  // the same render: the editor never shows one file's text under another's path. Unsaved
+  // text is kept as a draft.
+  const [shownPath, setShownPath] = useState(selectedPath);
+  if (shownPath !== selectedPath) {
+    setShownPath(selectedPath);
+    setPendingAction(null);
+    stopEditing();
+  }
+
   /** Run a navigation, asking first when the editor has unsaved changes. */
   const guard = (action: () => void) => {
     if (editing && dirty) {
       setPendingAction(() => action);
       return;
     }
-    stopEditing();
     action();
   };
 
@@ -177,31 +239,18 @@ export function FileManagerPanel({ className }: FileManagerPanelProps) {
 
   // Handle file selection
   const handleSelectFile = (filename: string) => {
-    if (
-      selectedFile &&
-      selectedFile.name === filename &&
-      selectedFile.directory.length === currentDirectory.length &&
-      selectedFile.directory.every((name, index) => name === currentDirectory[index])
-    ) {
-      return;
-    }
-    guard(() => setSelectedFile({ directory: [...currentDirectory], name: filename }));
+    if (selectedFile?.name === filename) return;
+    guard(() => openLocation({ directory: currentDirectory, file: filename }));
   };
 
   // Handle directory navigation (Story 9.7 - nested directory support)
   const handleSelectDirectory = (dirname: string) => {
-    guard(() => {
-      setCurrentDirectory([...currentDirectory, dirname]);
-      setSelectedFile(null); // Clear selection when changing directories
-    });
+    guard(() => openLocation({ directory: [...currentDirectory, dirname], file: null }));
   };
 
   // Breadcrumb navigation to the root ([]) or an ancestor of the current path (Story 16.7)
   const handleNavigate = (segments: string[]) => {
-    guard(() => {
-      setCurrentDirectory(segments);
-      setSelectedFile(null);
-    });
+    guard(() => openLocation({ directory: segments, file: null }));
   };
 
   const breadcrumb = (
@@ -211,17 +260,6 @@ export function FileManagerPanel({ className }: FileManagerPanelProps) {
       onNavigate={handleNavigate}
     />
   );
-
-  const selectedPath = selectedFile ? displayPath(selectedFile) : null;
-  // The list shows names in the current directory: highlight the selected file only there
-  // (Story 23.2; before, the full path was compared with the bare name, so a file in a
-  // subfolder was never highlighted)
-  const selectedNameHere =
-    selectedFile &&
-    selectedFile.directory.length === currentDirectory.length &&
-    selectedFile.directory.every((name, index) => name === currentDirectory[index])
-      ? selectedFile.name
-      : null;
 
   // The Edit button: Admin, a read with the text and a version (Story 23.5)
   const readText = contentData?.data?.text;
@@ -244,10 +282,7 @@ export function FileManagerPanel({ className }: FileManagerPanelProps) {
           disabled={!serverStopped}
           resume={getDraft(selectedPath, readVersion) !== undefined}
           describedBy={serverStopped ? undefined : serverNoteId}
-          onClick={() => {
-            dropStaleDraft(selectedPath, readVersion);
-            setEditBase({ text: readText, version: readVersion });
-          }}
+          onClick={() => setEditBase({ text: readText, version: readVersion })}
         />
       </div>
     ) : null;
@@ -256,6 +291,14 @@ export function FileManagerPanel({ className }: FileManagerPanelProps) {
       <div className="border-b px-3 py-1.5">
         <ServerNotStoppedNote id={serverNoteId} />
       </div>
+    ) : null;
+
+  // The file changed on disk since an edit of it was left unsaved
+  const staleDraftNotice =
+    !editing && selectedPath && getStaleDraft(selectedPath, readVersion) ? (
+      <StaleDraftNotice onDiscard={() => clearDraft(selectedPath)}>
+        They are kept: choose Edit to load them.
+      </StaleDraftNotice>
     ) : null;
 
   // Combined loading state
@@ -300,6 +343,7 @@ export function FileManagerPanel({ className }: FileManagerPanelProps) {
       )}
 
       {editNote}
+      {staleDraftNotice}
 
       <div className="flex min-h-0 flex-1">
         {/* File List - Left Side; on phones, hidden while a file is open */}
@@ -313,9 +357,28 @@ export function FileManagerPanel({ className }: FileManagerPanelProps) {
           <div className="border-b px-2 py-2">
             <FileSortControl value={sort} onChange={changeSort} />
           </div>
+          {directoriesError && (
+            <div
+              role="alert"
+              className="border-b px-3 py-2 text-xs text-destructive"
+              data-testid="file-manager-directories-error"
+            >
+              <p className="wrap-anywhere">
+                Folders could not be loaded: {directoriesError.message || 'unknown error'}
+              </p>
+              <button
+                type="button"
+                className="min-h-11 underline underline-offset-2 md:min-h-0"
+                onClick={() => void refetchDirectories()}
+                data-testid="file-manager-directories-retry"
+              >
+                Try again
+              </button>
+            </div>
+          )}
           <FileList
             items={items}
-            selectedFile={selectedNameHere}
+            selectedFile={location.file}
             isLoading={isLoading}
             onSelectFile={handleSelectFile}
             onSelectDirectory={handleSelectDirectory}
@@ -334,7 +397,7 @@ export function FileManagerPanel({ className }: FileManagerPanelProps) {
               variant="ghost"
               size="sm"
               className="min-h-11"
-              onClick={() => guard(() => setSelectedFile(null))}
+              onClick={() => handleNavigate(currentDirectory)}
               data-testid="file-manager-show-list"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -349,7 +412,10 @@ export function FileManagerPanel({ className }: FileManagerPanelProps) {
                 initialText={editBase.text}
                 version={editBase.version}
                 draft={getDraft(selectedPath, editBase.version)?.text}
+                staleDraft={getStaleDraft(selectedPath, editBase.version)?.text}
                 serverStopped={serverStopped}
+                wordWrap={wordWrap}
+                onWordWrapChange={setWordWrap}
                 onDone={stopEditing}
                 onDirtyChange={handleDirtyChange}
                 onRequestCancel={() => setPendingAction(() => () => {})}

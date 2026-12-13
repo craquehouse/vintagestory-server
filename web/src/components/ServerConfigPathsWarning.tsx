@@ -4,12 +4,13 @@
  * Shown above the Game Settings groups when the path check (Story 25.1,
  * GET /config/game/paths) finds a problem, or when the folder the manager installs mods
  * into is not in ModPaths (FR348, Epic 25 ADR-3). Each problem names the path as written
- * and as the game resolves it. An Admin key is told how to fix it; the file browser
- * cannot be linked to a file, so the warning names where to go. Renders nothing when
- * there is no problem, while loading, or when the check fails (ADR-3 decision 2).
+ * and as the game resolves it. An Admin key is told how to fix it, with a link
+ * to the file in Config Files. Renders nothing when there is no problem, while loading, or
+ * when the check fails (ADR-3 decision 2).
  */
 
 import { AlertTriangle } from 'lucide-react';
+import { Link } from 'react-router';
 import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import type { ServerConfigPathCheck, ServerConfigPathEntry } from '@/api/types';
 import { useServerConfigPaths } from '@/hooks/use-game-config';
@@ -112,9 +113,21 @@ export function ServerConfigPathsWarning() {
           ))}
         </ul>
         <p className="text-muted-foreground" data-testid="server-config-paths-fix">
-          {isAdmin
-            ? 'Use absolute paths such as /data/serverdata/Mods. Edit serverconfig.json on Game Server → Config Files while the game server is stopped.'
-            : 'Ask an administrator to correct serverconfig.json.'}
+          {isAdmin ? (
+            <>
+              Use absolute paths such as /data/serverdata/Mods. Edit serverconfig.json on Game
+              Server →{' '}
+              <Link
+                to="/game-server/files?file=serverconfig.json"
+                className="underline underline-offset-2 hover:text-foreground"
+              >
+                Config Files
+              </Link>{' '}
+              while the game server is stopped.
+            </>
+          ) : (
+            'Ask an administrator to correct serverconfig.json.'
+          )}
         </p>
       </div>
     </div>

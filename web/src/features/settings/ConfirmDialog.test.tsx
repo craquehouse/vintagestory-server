@@ -45,4 +45,43 @@ describe('ConfirmDialog (Story 23.5 review L-5)', () => {
 
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
+
+  // The caller clears the text's subject as it closes the dialog
+  it('keeps its text while the closing animation runs', () => {
+    // jsdom runs no animations: give each state one, so Radix waits for its end
+    const real = window.getComputedStyle.bind(window);
+    const spy = vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+      const style = real(element, pseudo);
+      return new Proxy(style, {
+        get: (target, key) =>
+          key === 'animationName'
+            ? `${element.getAttribute('data-state')}`
+            : Reflect.get(target, key, target),
+      });
+    });
+    const dialog = (player: string | null) => (
+      <ConfirmDialog
+        open={player !== null}
+        title="Remove?"
+        description={`${player ?? ''} can no longer join.`}
+        confirmLabel="Remove"
+        cancelLabel="Cancel"
+        onConfirm={() => {}}
+        onCancel={() => {}}
+      />
+    );
+    try {
+      const { rerender } = render(dialog('oldfriend'));
+      rerender(dialog(null));
+
+      const closing = screen.getByRole('alertdialog', { hidden: true });
+      expect(closing).toHaveAttribute('data-state', 'closed');
+      expect(closing).toHaveTextContent('oldfriend can no longer join.');
+
+      rerender(dialog('griefer'));
+      expect(screen.getByRole('alertdialog')).toHaveTextContent('griefer can no longer join.');
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

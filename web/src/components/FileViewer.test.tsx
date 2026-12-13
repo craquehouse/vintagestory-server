@@ -346,6 +346,21 @@ describe('FileViewer', () => {
       expect(handleChange).toHaveBeenCalledWith(false);
     });
 
+    it.each([true, false])('toggle button has a name and its state (%s)', (wordWrap) => {
+      render(
+        <FileViewer
+          filename="serverconfig.json"
+          content={mockContent}
+          wordWrap={wordWrap}
+          onWordWrapChange={vi.fn()}
+        />
+      );
+
+      const toggle = screen.getByRole('button', { name: 'Word wrap' });
+      expect(toggle).toHaveAttribute('aria-pressed', String(wordWrap));
+      expect(toggle).toHaveClass('max-lg:h-11', 'max-lg:w-11');
+    });
+
     it('toggle button shows active state when wordWrap is true', () => {
       render(
         <FileViewer

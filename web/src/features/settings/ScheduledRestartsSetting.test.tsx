@@ -258,13 +258,12 @@ describe('ScheduledRestartsSetting (Story 22.6)', () => {
     describe('counts only filled times toward 24 (review)', () => {
       const hourly23 = Array.from({ length: 23 }, (_, i) => `${String(i).padStart(2, '0')}:00`);
 
-      it('with 23 times and a new empty row, Add time stays enabled', () => {
+      it('with 23 times and a new empty row, the limit is not reached', () => {
         renderEcho(hourly23);
 
         fireEvent.click(addButton());
 
         expect(shownTimes()).toHaveLength(24);
-        expect(addButton()).not.toBeDisabled();
         expect(screen.queryByTestId('scheduled-restarts-max')).not.toBeInTheDocument();
       });
 
@@ -281,22 +280,26 @@ describe('ScheduledRestartsSetting (Story 22.6)', () => {
         );
       });
 
-      it('an empty row can never make 25: filling it is refused and nothing is sent', async () => {
-        const onSave = renderEcho(hourly23);
+      it('adds one empty row at a time', () => {
+        renderEcho(['04:00']);
 
         fireEvent.click(addButton());
+        expect(addButton()).toBeDisabled();
         fireEvent.click(addButton());
-        expect(shownTimes()).toHaveLength(25);
-        fireEvent.change(timeInput(24), { target: { value: '23:00' } });
-        fireEvent.blur(timeInput(24));
-        await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
-        await waitFor(() => expect(addButton()).toBeDisabled());
+        expect(shownTimes()).toEqual(['04:00', '']);
 
-        fireEvent.change(timeInput(25), { target: { value: '23:30' } });
-        fireEvent.blur(timeInput(25));
+        fireEvent.change(timeInput(2), { target: { value: '08:00' } });
+        expect(addButton()).not.toBeDisabled();
+      });
 
-        expect(screen.getByRole('alert')).toHaveTextContent('at most 24 times, got 25');
-        expect(onSave).toHaveBeenCalledTimes(1);
+      it('removing the empty row offers Add time again', () => {
+        renderEcho(['04:00']);
+
+        fireEvent.click(addButton());
+        fireEvent.click(screen.getByTestId('remove-restart-time-2'));
+
+        expect(shownTimes()).toEqual(['04:00']);
+        expect(addButton()).not.toBeDisabled();
       });
     });
 

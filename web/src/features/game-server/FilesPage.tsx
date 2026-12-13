@@ -3,8 +3,8 @@
  * pages instead of a VSManager tab.
  *
  * Shown whether or not a game server is installed, as the tab was: the files are the
- * manager's server data. Leaving the page reopens the root folder next time; an unsaved
- * edit is kept by config-drafts and offered again when the file is opened.
+ * manager's server data. The folder and the open file are in the URL and reopened next time;
+ * an unsaved edit is kept by config-drafts and offered again when the file is opened.
  */
 
 import { FileManagerPanel } from '@/features/settings/FileManagerPanel';

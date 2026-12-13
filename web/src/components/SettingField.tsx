@@ -15,7 +15,7 @@
  * description stays visible beside an error.
  */
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -90,7 +90,7 @@ export interface SettingFieldProps {
   /**
    * Optional description/help text.
    */
-  description?: string;
+  description?: ReactNode;
 
   /**
    * Mutation function to save the value.

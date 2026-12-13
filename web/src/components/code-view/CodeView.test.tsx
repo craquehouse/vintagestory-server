@@ -78,6 +78,42 @@ describe('CodeView (Story 23.5)', () => {
     expect(view.state.selection.main.head).toBe(view.state.doc.line(2).from + 2);
   });
 
+  /** Presses Cmd/Ctrl+S in the editor; returns whether the browser's dialog is prevented. */
+  function pressSave(container: HTMLElement): boolean {
+    const content = container.querySelector('.cm-content');
+    if (!content) throw new Error('no content');
+    const isMac = /Mac/.test(navigator.platform);
+    const event = new KeyboardEvent('keydown', {
+      key: 's',
+      code: 'KeyS',
+      keyCode: 83,
+      metaKey: isMac,
+      ctrlKey: !isMac,
+      bubbles: true,
+      cancelable: true,
+    });
+    content.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+
+  it('calls the latest onSave on Cmd/Ctrl+S instead of the browser', () => {
+    const first = vi.fn();
+    const latest = vi.fn();
+    const { container, rerender } = render(<CodeView value="{}" ariaLabel="t" onSave={first} />);
+    rerender(<CodeView value="{}" ariaLabel="t" onSave={latest} />);
+
+    expect(pressSave(container)).toBe(true);
+
+    expect(first).not.toHaveBeenCalled();
+    expect(latest).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves Cmd/Ctrl+S to the browser without onSave', () => {
+    const { container } = render(<CodeView value="{}" ariaLabel="t" readOnly />);
+
+    expect(pressSave(container)).toBe(false);
+  });
+
   it('starts with the dark styles in the dark theme', () => {
     mockResolvedTheme = 'dark';
     const { container } = render(<CodeView value="{}" ariaLabel="t" />);
