@@ -79,11 +79,11 @@ describe('MemoryCard', () => {
       );
     });
 
-    it('shows Loading, not the note, while the role loads', () => {
+    it('shows the skeleton, not the note, while the role loads', () => {
       mockUseIsAdmin.mockReturnValue({ isAdmin: false, isKnown: false, isError: false });
       mockUseCurrentMetrics.mockReturnValue(idle);
       render(<MemoryCard />);
-      expect(screen.getByTestId('memory-card-value')).toHaveTextContent('Loading...');
+      expect(screen.getByTestId('memory-card')).toHaveAttribute('aria-busy', 'true');
       expect(screen.queryByText(/Only an Admin key/)).not.toBeInTheDocument();
     });
 
@@ -108,9 +108,8 @@ describe('MemoryCard', () => {
       render(<MemoryCard />);
 
       expect(screen.getByTestId('memory-card')).toBeInTheDocument();
-      expect(screen.getByTestId('memory-card-title')).toHaveTextContent('Memory Usage');
-      expect(screen.getByTestId('memory-card-value')).toHaveTextContent('Loading...');
-      expect(screen.queryByTestId('memory-card-subtitle')).not.toBeInTheDocument();
+      expect(screen.getByTestId('memory-card')).toHaveAttribute('aria-busy', 'true');
+      expect(screen.queryByTestId('memory-card-value')).not.toBeInTheDocument();
     });
   });
 
@@ -496,11 +495,17 @@ describe('MemoryCard', () => {
     });
   });
 
+  describe('memoization', () => {
+    it('is a memoized component', () => {
+      expect(MemoryCard.$$typeof?.toString()).toBe('Symbol(react.memo)');
+    });
+  });
+
   describe('component structure', () => {
     it('uses MemoryStick icon', () => {
       mockUseCurrentMetrics.mockReturnValue({
-        data: undefined,
-        isLoading: true,
+        data: { status: 'ok', data: null },
+        isLoading: false,
         error: null,
       });
 
@@ -510,16 +515,6 @@ describe('MemoryCard', () => {
     });
 
     it('has consistent title in all states', () => {
-      // Loading
-      mockUseCurrentMetrics.mockReturnValue({
-        data: undefined,
-        isLoading: true,
-        error: null,
-      });
-      const { unmount: unmount1 } = render(<MemoryCard />);
-      expect(screen.getByTestId('memory-card-title')).toHaveTextContent('Memory Usage');
-      unmount1();
-
       // Error
       mockUseCurrentMetrics.mockReturnValue({
         data: undefined,

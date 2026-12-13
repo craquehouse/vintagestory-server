@@ -8,7 +8,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode } from 'react';
-import { useCurrentMetrics, useMetricsHistory } from './use-metrics';
+import { getMetricsRetentionMinutes, useCurrentMetrics, useMetricsHistory } from './use-metrics';
 
 // Create a fresh QueryClient for each test
 function createTestQueryClient() {
@@ -407,5 +407,41 @@ describe('useMetricsHistory', () => {
 
       expect(result.current.error).toBeDefined();
     });
+
+    it('keeps the previous range as placeholder data while another range loads', async () => {
+      let answerSecond: (value: unknown) => void = () => {};
+      const ok = { ok: true, json: () => Promise.resolve(mockHistoryResponse) };
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValueOnce(ok)
+        .mockImplementationOnce(() => new Promise((resolve) => (answerSecond = resolve)));
+
+      const { result, rerender } = renderHook(({ minutes }) => useMetricsHistory(minutes), {
+        wrapper: createWrapper(createTestQueryClient()),
+        initialProps: { minutes: 60 },
+      });
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+      rerender({ minutes: 15 });
+
+      expect(result.current.isLoading).toBe(false);
+      expect(result.current.isPlaceholderData).toBe(true);
+      expect(result.current.data?.data?.metrics).toHaveLength(2);
+
+      answerSecond(ok);
+      await waitFor(() => expect(result.current.isPlaceholderData).toBe(false));
+    });
+  });
+});
+
+describe('getMetricsRetentionMinutes', () => {
+  it('is 360 snapshots at the collection interval', () => {
+    expect(getMetricsRetentionMinutes(10)).toBe(60);
+    expect(getMetricsRetentionMinutes(60)).toBe(360);
+  });
+
+  it('assumes the default interval when it is unknown or collection is off', () => {
+    expect(getMetricsRetentionMinutes(undefined)).toBe(60);
+    expect(getMetricsRetentionMinutes(0)).toBe(60);
   });
 });

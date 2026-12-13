@@ -32,6 +32,7 @@ const API_SETTINGS_POLL_INTERVAL = 60000;
 /**
  * Hook to fetch and poll API settings.
  *
+ * Admin only: pass `enabled: false` for other keys, which the API refuses.
  * Polls every 60 seconds to keep data fresh.
  * Returns settings object with all API operational settings.
  *
@@ -49,10 +50,11 @@ const API_SETTINGS_POLL_INTERVAL = 60000;
  *   );
  * }
  */
-export function useApiSettings() {
+export function useApiSettings({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: queryKeys.config.api,
     queryFn: fetchApiSettings,
+    enabled,
     refetchInterval: pollUnlessDenied(API_SETTINGS_POLL_INTERVAL),
     refetchIntervalInBackground: false,
   });

@@ -18,22 +18,25 @@
  *
  * Layout (responsive breakpoints):
  * - Mobile (<sm): Single column, stacked (AC: 5)
- * - Tablet/small laptop (sm-lg): 2-column grid
- * - Desktop (lg+): 2-column grid (AC: 5)
+ * - Tablet/small laptop (sm-lg): 2 columns, Server Status across both
+ * - Desktop (lg+): 3 columns, Server Status across two (AC: 5)
  */
 
 import { useState } from 'react';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, Loader2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConnectionLostBanner } from '@/components/ConnectionLostBanner';
 import { DiskSpaceWarningBanner } from '@/components/DiskSpaceWarningBanner';
 import { ModUpdatesNotice } from '@/components/ModUpdatesNotice';
 import { EmptyServerState } from '@/components/EmptyServerState';
+import { StatCardSkeleton } from '@/components/StatCardSkeleton';
 import { InstallErrorCard } from '@/components/InstallErrorCard';
 import { StatCardErrorBoundary } from '@/components/StatCardErrorBoundary';
 import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { useServerStatus } from '@/hooks/use-server-status';
-import { useMetricsHistory } from '@/hooks/use-metrics';
+import { useApiSettings } from '@/hooks/use-api-settings';
+import { getMetricsRetentionMinutes, useMetricsHistory } from '@/hooks/use-metrics';
 import { adminOnlyNote } from '@/lib/admin-only-note';
 import { isServerInstalled } from '@/lib/server-utils';
 import { ServerStatusCard } from './ServerStatusCard';
@@ -42,7 +45,15 @@ import { DiskSpaceCard } from './DiskSpaceCard';
 import { UptimeCard } from './UptimeCard';
 import { PlayersCard } from './PlayersCard';
 import { LazyMetricsChart } from './LazyMetricsChart';
-import { TimeRangeSelector, DEFAULT_TIME_RANGE } from './TimeRangeSelector';
+import { TimeRangeSelector, DEFAULT_TIME_RANGE, clampTimeRange } from './TimeRangeSelector';
+import type { MetricsSnapshot } from '@/api/types';
+
+/** Five cards fill two rows at lg (2+1, 1+1+1) and three at sm (2, 1+1, 1+1) */
+const STATS_GRID = 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3';
+const WIDE_CARD = 'grid grid-cols-1 sm:col-span-2';
+
+/** One empty array, so MetricsChart's memo holds while there is no data */
+const NO_METRICS: MetricsSnapshot[] = [];
 
 /**
  * Dashboard component displaying server metrics in a card grid.
@@ -63,18 +74,37 @@ export function Dashboard() {
 
   // Time range state for metrics chart (Story 12.5: AC 3)
   const [timeRange, setTimeRange] = useState(DEFAULT_TIME_RANGE);
+  const { data: apiSettings } = useApiSettings({ enabled: role.isAdmin && isInstalled });
+  const collectionInterval = apiSettings?.data?.settings?.metricsCollectionInterval;
+  const retentionMinutes = getMetricsRetentionMinutes(collectionInterval);
+  const shownTimeRange = clampTimeRange(timeRange, retentionMinutes);
   const {
     data: historyData,
     isLoading: isHistoryLoading,
+    isFetching: isHistoryFetching,
+    isPlaceholderData: isPreviousRange,
     error: historyError,
-  } = useMetricsHistory(timeRange, { enabled: role.isAdmin && isInstalled });
+    refetch: refetchHistory,
+  } = useMetricsHistory(shownTimeRange, { enabled: role.isAdmin && isInstalled });
+  const metrics = historyData?.data?.metrics ?? NO_METRICS;
+  // Not on every poll, only while another time range loads
+  const isRangeLoading = isHistoryFetching && isPreviousRange;
 
   if (isLoading) {
     return (
       <div className="space-y-6">
         <h1 className="text-2xl font-bold">Dashboard</h1>
-        <div className="flex items-center justify-center py-12">
-          <div className="text-muted-foreground">Loading server status...</div>
+        <div className="sr-only" role="status">
+          Loading server status...
+        </div>
+        <div className={STATS_GRID} data-testid="dashboard-loading">
+          <div className={WIDE_CARD}>
+            <StatCardSkeleton testId="server-status-card" />
+          </div>
+          <StatCardSkeleton testId="memory-card" />
+          <DiskSpaceCard diskSpace={null} isLoading />
+          <UptimeCard uptimeSeconds={null} isRunning={false} isLoading />
+          <StatCardSkeleton testId="players-card" />
         </div>
       </div>
     );
@@ -136,16 +166,19 @@ export function Dashboard() {
 
       {/* Stat cards grid: responsive layout (AC: 1, 5)
           - Mobile (<640px): 1 column
-          - Tablet/sm laptop (640px+): 2 columns */}
-      <div className="grid gap-4 sm:grid-cols-2" data-testid="dashboard-stats-grid">
+          - Tablet/sm laptop (640px+): 2 columns
+          - Desktop (1024px+): 3 columns */}
+      <div className={STATS_GRID} data-testid="dashboard-stats-grid">
         {/* Server Status with controls (AC: 3) */}
-        <StatCardErrorBoundary title="Server Status" testId="server-status-card">
-          <ServerStatusCard
-            state={state}
-            version={serverStatus?.version}
-            lastExitCode={serverStatus?.lastExitCode}
-          />
-        </StatCardErrorBoundary>
+        <div className={WIDE_CARD}>
+          <StatCardErrorBoundary title="Server Status" testId="server-status-card">
+            <ServerStatusCard
+              state={state}
+              version={serverStatus?.version}
+              lastExitCode={serverStatus?.lastExitCode}
+            />
+          </StatCardErrorBoundary>
+        </div>
 
         {/* Memory Usage with API/Game breakdown (AC: 2, 4) */}
         <StatCardErrorBoundary title="Memory Usage" testId="memory-card">
@@ -172,14 +205,36 @@ export function Dashboard() {
       <Card data-testid="metrics-chart-card">
         <CardHeader className="pb-2">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <CardTitle className="text-lg">Memory Usage Over Time</CardTitle>
-            {!metricsNote && <TimeRangeSelector value={timeRange} onChange={setTimeRange} />}
+            <div className="flex items-center gap-2">
+              <CardTitle className="text-lg">Memory Usage Over Time</CardTitle>
+              {isRangeLoading && (
+                <Loader2
+                  className="size-4 animate-spin text-muted-foreground"
+                  aria-label="Updating chart"
+                  data-testid="metrics-chart-updating"
+                />
+              )}
+            </div>
+            {!metricsNote && (
+              <TimeRangeSelector
+                value={shownTimeRange}
+                onChange={setTimeRange}
+                retentionMinutes={retentionMinutes}
+              />
+            )}
           </div>
-          {historyError && (
-            <CardDescription className="text-destructive">Error loading chart data</CardDescription>
+          {collectionInterval === 0 && (
+            <CardDescription data-testid="metrics-collection-disabled">
+              Metrics collection is turned off, so this chart gets no new data.
+            </CardDescription>
+          )}
+          {historyError && metrics.length > 0 && (
+            <CardDescription className="text-destructive">
+              Could not update the chart: {historyError.message}
+            </CardDescription>
           )}
         </CardHeader>
-        <CardContent>
+        <CardContent aria-busy={isRangeLoading}>
           {metricsNote ? (
             <p
               role="note"
@@ -195,8 +250,25 @@ export function Dashboard() {
             >
               Loading chart...
             </div>
+          ) : historyError && metrics.length === 0 ? (
+            <div
+              className="flex h-[336px] flex-col items-center justify-center gap-3 text-center"
+              role="alert"
+              data-testid="metrics-chart-error"
+            >
+              <p className="font-medium text-destructive">Error loading chart data</p>
+              <p className="text-sm text-muted-foreground">{historyError.message}</p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="max-lg:min-h-11"
+                onClick={() => void refetchHistory()}
+              >
+                Retry
+              </Button>
+            </div>
           ) : (
-            <LazyMetricsChart data={historyData?.data?.metrics ?? []} />
+            <LazyMetricsChart data={metrics} />
           )}
         </CardContent>
       </Card>

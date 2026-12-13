@@ -34,7 +34,7 @@ vi.mock('@/components/ConsolePanel', () => ({
 
 type Role = 'admin' | 'monitor' | 'loading';
 
-const ADMIN_ONLY = /\/metrics\/|\/console\/|\/mods\/unused-files|\/jobs|\/debug/;
+const ADMIN_ONLY = /\/metrics\/|\/config\/api|\/console\/|\/mods\/unused-files|\/jobs|\/debug/;
 
 const RELEASE = {
   filename: 'a.zip',
@@ -136,6 +136,7 @@ function answer(url: string, mods: unknown[], state: string): unknown {
   if (url.includes('/metrics/current'))
     return { api_memory_mb: 100, game_memory_mb: 200, players_online: 3 };
   if (url.includes('/metrics/history')) return { metrics: [], count: 0 };
+  if (url.includes('/config/api')) return { settings: { metrics_collection_interval: 10 } };
   if (url.includes('/config/game')) return { settings: [] };
   if (url.includes('/players/')) return { entries: [{ uid: 'u', name: 'Ann', until: null }] };
   if (url.includes('/players')) return { players: [] };
@@ -248,7 +249,7 @@ describe('pages by key role', () => {
       const urls = await visit(<Dashboard />, 'loading');
 
       expect(screen.getByRole('button', { name: 'Stop server' })).toBeDisabled();
-      expect(screen.getByTestId('memory-card')).toHaveTextContent('Loading...');
+      expect(screen.getByTestId('memory-card')).toHaveAttribute('aria-busy', 'true');
       expect(screen.getByTestId('metrics-chart-loading')).toBeInTheDocument();
       expect(screen.queryByText(/Only an Admin key/)).not.toBeInTheDocument();
       expect(adminOnly(urls)).toEqual([]);

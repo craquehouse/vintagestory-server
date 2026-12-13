@@ -11,6 +11,7 @@
 import { memo } from 'react';
 import { Users } from 'lucide-react';
 import { StatCard } from '@/components/StatCard';
+import { StatCardSkeleton } from '@/components/StatCardSkeleton';
 import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { useCurrentMetrics } from '@/hooks/use-metrics';
 import { adminOnlyNote } from '@/lib/admin-only-note';
@@ -31,8 +32,8 @@ function describePlayers(count: number): string {
 /**
  * PlayersCard displays the number of players online.
  *
- * A stopped game always reads Stopped, even while the metrics snapshot
- * still lags the server status by up to one poll.
+ * A stopped game always reads Stopped, even while the metrics load
+ * or their snapshot still lags the server status by up to one poll.
  * Memoized to prevent unnecessary re-renders when parent updates.
  */
 export const PlayersCard = memo(function PlayersCard({ isRunning }: PlayersCardProps) {
@@ -41,19 +42,14 @@ export const PlayersCard = memo(function PlayersCard({ isRunning }: PlayersCardP
   const note = adminOnlyNote(role, 'see the number of players online');
   const playersOnline = metricsResponse?.data?.playersOnline;
 
-  // Loading state (the metrics, or the role that decides whether they are fetched)
-  if (isLoading || (!role.isAdmin && !note)) {
-    return <StatCard icon={Users} title="Players" value="Loading..." testId="players-card" />;
-  }
-
-  // Server not running
+  // Server not running: checked first, as this needs no metrics
   if (!isRunning) {
     return (
       <StatCard
         icon={Users}
         title="Players"
         value="Stopped"
-        subtitle="Server stopped"
+        subtitle="No players can join"
         testId="players-card"
       />
     );
@@ -69,6 +65,11 @@ export const PlayersCard = memo(function PlayersCard({ isRunning }: PlayersCardP
         testId="players-card"
       />
     );
+  }
+
+  // Loading state (the metrics, or the role that decides whether they are fetched)
+  if (isLoading || !role.isAdmin) {
+    return <StatCardSkeleton testId="players-card" />;
   }
 
   // Error state
