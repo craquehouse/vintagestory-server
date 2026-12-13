@@ -9,7 +9,7 @@ import { ModCard } from './ModCard';
 import { formatNumber } from '@/lib/utils';
 import * as useMods from '@/hooks/use-mods';
 import * as useModDetail from '@/hooks/use-mod-detail';
-import type { ModBrowseItem } from '@/api/types';
+import type { ModBrowseItem, ReleaseCompatibility } from '@/api/types';
 import { seedRole } from '../../tests/role';
 
 // The links need a router, and the Install button the key's role
@@ -863,6 +863,142 @@ describe('ModCard', () => {
 
       // Dialog should show fetched version
       expect(screen.getByTestId('install-dialog-mod-version')).toHaveTextContent('Version: 2.3.4');
+    });
+
+    describe('the dialog shows the verdict of the release it installs (VSS-uegj)', () => {
+      const compatible: ReleaseCompatibility = { status: 'compatible', message: null };
+      const incompatible: ReleaseCompatibility = {
+        status: 'incompatible',
+        message: 'Last supported game version: 1.20.4.',
+      };
+      const gameVersionUnknown: ReleaseCompatibility = {
+        status: 'not_verified',
+        message: 'Game server version unknown - cannot verify compatibility',
+      };
+
+      /** The lookup of an entry; like the API, its own verdict is the newest release's. */
+      function lookup(
+        latestVersion: string,
+        releases: [version: string, verdict: ReleaseCompatibility][],
+        gameVersion = '1.21.6'
+      ): ModDetailData {
+        const [newestVersion, newestVerdict] = releases[0];
+        return {
+          status: 'ok',
+          data: {
+            slug: 'carrycapacity',
+            urlalias: null,
+            assetId: 12345,
+            name: 'Carry Capacity',
+            author: 'copygirl',
+            description: null,
+            latestVersion,
+            installModId: 'carrycapacity',
+            downloads: 1,
+            follows: 0,
+            side: 'Both',
+            compatibility: {
+              status: newestVerdict.status,
+              gameVersion,
+              modVersion: newestVersion,
+              message: newestVerdict.message ?? '',
+              latestSupportedGameVersion: null,
+            },
+            logoUrl: null,
+            releases: releases.map(([version, compatibility], index) => ({
+              version,
+              filename: `carrycapacity_${version}.zip`,
+              fileId: index + 1,
+              downloads: 1,
+              gameVersions: [],
+              created: '2026-01-01 00:00:00',
+              changelog: null,
+              modidstr: 'carrycapacity',
+              compatibility,
+            })),
+            tags: [],
+            homepageUrl: null,
+            sourceUrl: null,
+            created: null,
+            lastReleased: null,
+            screenshots: [],
+            trailerUrl: null,
+          },
+        };
+      }
+
+      it.each<[string, ModDetailData, string, ReleaseCompatibility]>([
+        [
+          'the newest is a compatible pre-release',
+          lookup('1.0.0', [
+            ['2.0.0-rc.1', compatible],
+            ['1.0.0', incompatible],
+          ]),
+          '1.0.0',
+          incompatible,
+        ],
+        [
+          'the newest is an incompatible pre-release',
+          lookup('1.0.0', [
+            ['2.0.0-rc.1', incompatible],
+            ['1.0.0', compatible],
+          ]),
+          '1.0.0',
+          compatible,
+        ],
+        [
+          'the newest is stable',
+          lookup('2.0.0', [
+            ['2.0.0', compatible],
+            ['1.0.0', incompatible],
+          ]),
+          '2.0.0',
+          compatible,
+        ],
+        [
+          'no release is compatible',
+          lookup('1.0.0', [
+            ['2.0.0-rc.1', incompatible],
+            ['1.0.0', incompatible],
+          ]),
+          '1.0.0',
+          incompatible,
+        ],
+        [
+          'the game version is unknown',
+          lookup(
+            '1.0.0',
+            [
+              ['2.0.0-rc.1', gameVersionUnknown],
+              ['1.0.0', gameVersionUnknown],
+            ],
+            'unknown'
+          ),
+          '1.0.0',
+          gameVersionUnknown,
+        ],
+      ])('%s', async (_label, details, version, verdict) => {
+        const user = userEvent.setup();
+        vi.mocked(useModDetail.useModDetail).mockReturnValue(successModDetail(details));
+        render(<ModCard mod={mockMod} installedMods={[]} />);
+        await user.click(screen.getByTestId('mod-card-install-carrycapacity'));
+
+        expect(screen.getByTestId('install-dialog-mod-version')).toHaveTextContent(
+          `Version: ${version}`
+        );
+        const badge = screen.getByTestId('compatibility-badge');
+        expect(badge).toHaveAttribute('data-status', verdict.status);
+        expect(badge.getAttribute('title')).toBe(verdict.message);
+        expect(screen.queryAllByTestId('install-dialog-warning')).toHaveLength(
+          verdict.status === 'compatible' ? 0 : 1
+        );
+
+        await user.click(screen.getByTestId('install-dialog-confirm'));
+        expect(mockMutate).toHaveBeenCalledExactlyOnceWith(
+          { slug: 'carrycapacity', version },
+          expect.anything()
+        );
+      });
     });
 
     describe('Story 17.2: the install request follows the lookup', () => {

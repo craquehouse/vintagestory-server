@@ -2684,6 +2684,93 @@ class TestLookupInstallModId:
         assert looked_up.install_mod_id == downloaded.release["modidstr"]
 
 
+class TestLookupReleaseCompatibility:
+    """VSS-uegj: every listed release carries its own verdict."""
+
+    make = staticmethod(TestLookupLatestSupportedGameVersion.make)
+    lookup = staticmethod(TestLookupLatestSupportedGameVersion.lookup)
+
+    @pytest.mark.asyncio
+    async def test_prerelease_and_installed_release_have_their_own_verdicts(
+        self, tmp_path: Path
+    ) -> None:
+        mod = _synthetic_mod("mixed", [("2.0.0-rc.1", ["1.22.7"]), ("1.0.0", ["1.21.0"])])
+
+        result = await self.lookup(self.make(tmp_path), "mixed", mod)
+
+        assert result.latest_version == "1.0.0"
+        assert (result.compatibility.mod_version, result.compatibility.status) == (
+            "2.0.0-rc.1",
+            "compatible",
+        )
+        assert [(r.version, r.compatibility.model_dump()) for r in result.releases] == [
+            ("2.0.0-rc.1", {"status": "compatible", "message": None}),
+            (
+                "1.0.0",
+                {
+                    "status": "incompatible",
+                    "message": (
+                        "Version 1.0.0 is not tagged for 1.22.7; another release of this mod is."
+                    ),
+                },
+            ),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_no_compatible_release(self, tmp_path: Path) -> None:
+        mod = _synthetic_mod("old", [("2.0.0", ["1.21.0"]), ("1.0.0", ["1.20.0"])])
+
+        result = await self.lookup(self.make(tmp_path), "old", mod)
+
+        assert [(r.compatibility.status, r.compatibility.message) for r in result.releases] == [
+            ("incompatible", "Last supported game version: 1.21.0.")
+        ] * 2
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("game_version", ["", mods_module.UNKNOWN_VERSION])
+    async def test_unknown_game_version(self, tmp_path: Path, game_version: str) -> None:
+        mod = _synthetic_mod("mixed", [("2.0.0-rc.1", ["1.22.7"]), ("1.0.0", ["1.21.0"])])
+
+        result = await self.lookup(self.make(tmp_path, game_version), "mixed", mod)
+
+        assert [(r.compatibility.status, r.compatibility.message) for r in result.releases] == [
+            ("not_verified", "Game server version unknown - cannot verify compatibility")
+        ] * 2
+
+    @pytest.mark.asyncio
+    async def test_another_mod_id_does_not_change_a_verdict(self, tmp_path: Path) -> None:
+        """The messages use the releases of the release's own mod ID, not the whole entry."""
+        result = await self.lookup(
+            self.make(tmp_path, "1.20.0"), "instruments", _fixture_mod("instruments")
+        )
+
+        by_modid: dict[str, set[str]] = {}
+        for release in result.releases:
+            by_modid.setdefault(release.modidstr, set()).add(release.version)
+        assert len(by_modid) > 1
+        for modid in by_modid:
+            own = await self.lookup(
+                self.make(tmp_path, "1.20.0"), modid, _fixture_mod("instruments")
+            )
+            newest = next(r for r in result.releases if r.modidstr == modid)
+            assert newest.compatibility.status == own.compatibility.status
+            assert newest.compatibility.message == own.compatibility.message
+
+    @pytest.mark.asyncio
+    async def test_same_verdict_as_a_lookup_of_that_version(self, tmp_path: Path) -> None:
+        service = self.make(tmp_path)
+        mod = _fixture_mod("carryon")
+        result = await self.lookup(service, "carryon", mod)
+        statuses = {r.compatibility.status for r in result.releases}
+        assert len(statuses) > 1
+
+        for release in result.releases:
+            asked = await self.lookup(service, "carryon", mod, release.version)
+            assert asked.compatibility.mod_version == release.version
+            assert release.compatibility.status == asked.compatibility.status
+            assert release.compatibility.message == asked.compatibility.message
+
+
 class TestPrepareModFiles:
     """Story 19.4 (Epic 19 ADR-9, ADR-11): the start-up work on mods and the cache."""
 

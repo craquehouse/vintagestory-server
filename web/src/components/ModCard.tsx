@@ -8,7 +8,8 @@
  * Story 10.8: Added install button with confirmation dialog.
  * Story 17.2: Install sends the lookup's `installModId` and `latestVersion` (what a
  * plain install picks). When the details could not be loaded, or no release has a file,
- * a toast says so and nothing is offered to install.
+ * a toast says so and nothing is offered to install. The dialog shows the compatibility
+ * of that release, not the one of the newest release, which can be a pre-release.
  * Story 17.4: the card shows Installed when any of the entry's mod IDs is installed,
  * matched without case, with the same helper as the detail page.
  * Story 18.3: the card says whether the entry has a release tagged for the installed
@@ -33,6 +34,7 @@ import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { useModDetail } from '@/hooks/use-mod-detail';
 import { formatNumber } from '@/lib/utils';
 import { SideBadge } from '@/components/SideBadge';
+import { installCompatibility } from '@/lib/mod-compatibility';
 import { findInstalledModByIds } from '@/lib/mod-ids';
 import { OPENS_IN_NEW_TAB } from '@/lib/new-tab';
 import { BROWSE_PATH } from '@/lib/browse-search';
@@ -319,10 +321,7 @@ export function ModCard({ mod, onOpen, linkState, installedMods, gameVersion }: 
           logoUrl: mod.logoUrl,
           author: mod.author,
         }}
-        compatibility={{
-          status: modDetails?.data?.compatibility?.status ?? 'not_verified',
-          message: modDetails?.data?.compatibility?.message,
-        }}
+        compatibility={installCompatibility(modDetails?.data, modDetails?.data?.latestVersion)}
         open={isInstallDialogOpen}
         onOpenChange={handleDialogOpenChange}
       />

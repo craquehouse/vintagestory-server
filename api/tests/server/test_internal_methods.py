@@ -210,6 +210,8 @@ class TestReadStream:
             await service._read_stream(stream, "stdout")
 
         assert service.players_online == 2
+        # The player history is written on its own thread; done before the directory goes
+        await service.close()
         lines_in_buffer = service.console_buffer.get_history()
         assert _JOIN_LINE in lines_in_buffer
         assert _OTHER_JOIN_LINE in lines_in_buffer

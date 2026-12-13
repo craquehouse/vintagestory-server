@@ -3,6 +3,7 @@
 Story 27.2: The Whitelist Can Be Read and Changed Through the API (FR367 to FR372)
 Story 27.4: Bans Can Be Read and Changed Through the API (FR375 to FR377)
 Story 27.5: The API Lists the Players Who Have Joined (FR378)
+Story 30.1: The API Records Player Sessions (FR389 to FR392)
 
 Reading takes any role and works whether or not the game runs; a change takes Admin and
 a running, ready game (ADR-3). Player names and UIDs are returned to the caller and
@@ -31,6 +32,7 @@ from vintagestory_api.services.player_access import (
     PlayerNameInvalidError,
     PlayerNotFoundError,
 )
+from vintagestory_api.services.player_history import PlayerHistory
 from vintagestory_api.services.player_lists import (
     PlayerFileInvalidError,
     PlayerListEntry,
@@ -45,6 +47,10 @@ RequireAuth = Annotated[str, Depends(get_current_user)]
 
 def get_player_access() -> PlayerAccessService:
     return get_server_service().player_access
+
+
+def get_player_history() -> PlayerHistory:
+    return get_server_service().player_history
 
 
 class PlayerNameRequest(BaseModel):
@@ -148,6 +154,22 @@ async def get_players(
             ]
         },
     )
+
+
+@router.get("/history", response_model=ApiResponse, summary="List who played and for how long")
+async def get_history(
+    _: RequireAuth,
+    history: PlayerHistory = Depends(get_player_history),
+) -> ApiResponse:
+    """The sessions the manager recorded, per player (any role, FR391).
+
+    `recording_since` is null before anything was recorded. Each player has `uid` (null
+    while unknown), `name`, `online`, `online_since`, `first_seen`, `last_seen`,
+    `session_count`, `total_seconds` (an open session counts up to now) and `sessions`,
+    the newest 20 with `joined_at` and `left_at` (null while open). Times are UTC.
+    """
+    view = await history.read()
+    return ApiResponse(status="ok", data=view.model_dump(mode="json"))
 
 
 @router.get("/whitelist", response_model=ApiResponse, summary="List the whitelisted players")
