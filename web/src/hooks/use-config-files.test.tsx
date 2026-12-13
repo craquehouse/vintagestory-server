@@ -564,8 +564,12 @@ describe('useSaveConfigFile', () => {
       json: () => Promise.resolve({ status: 'ok', data: { filename: 'x.json', version: 'v2' } }),
     });
     const queryClient = createTestQueryClient();
+    const history = queryKeys.config.history('ModConfig/x.json');
+    const revision = queryKeys.config.revision('ModConfig/x.json', 'r1');
     queryClient.setQueryData(queryKeys.config.file('ModConfig/x.json'), { status: 'ok' });
     queryClient.setQueryData(queryKeys.config.gamePaths, { status: 'ok' });
+    queryClient.setQueryData(history, { status: 'ok' });
+    queryClient.setQueryData(revision, { status: 'ok' });
     const { result } = renderHook(() => useSaveConfigFile(), {
       wrapper: createWrapper(queryClient),
     });
@@ -581,6 +585,9 @@ describe('useSaveConfigFile', () => {
     expect(
       queryClient.getQueryState(queryKeys.config.file('ModConfig/x.json'))?.isInvalidated
     ).toBe(true);
+    // A save adds a revision; the earlier ones never change
+    expect(queryClient.getQueryState(history)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(revision)?.isInvalidated).toBe(false);
     // Story 25.2: only serverconfig.json refetches the game settings and the path check
     expect(queryClient.getQueryState(queryKeys.config.gamePaths)?.isInvalidated).toBe(false);
   });
@@ -677,6 +684,28 @@ describe('useConfigTextCheck', () => {
     ]);
   });
 
+  it('keeps only the check of the current text in the cache', async () => {
+    answer(true);
+    const queryClient = createTestQueryClient();
+    const { result, rerender } = renderHook(
+      ({ text }: { text: string }) => useConfigTextCheck(['x.json'], text, true),
+      { wrapper: createWrapper(queryClient), initialProps: { text: '1' } }
+    );
+    await waitFor(() => expect(result.current.check).toBeDefined());
+
+    rerender({ text: '2' });
+    await waitFor(() => expect(result.current.isPending).toBe(false));
+
+    await waitFor(() =>
+      expect(
+        queryClient
+          .getQueryCache()
+          .getAll()
+          .map(({ queryKey }) => queryKey)
+      ).toEqual([queryKeys.config.check('x.json', '2')])
+    );
+  });
+
   it('reports an invalid text with its position', async () => {
     answer(false);
     const { result } = renderHook(() => useConfigTextCheck(['x.json'], '{,}', true), {
@@ -758,7 +787,9 @@ describe('config history hooks', () => {
       json: () => Promise.resolve({ status: 'ok', data: { filename: 'x.json', version: 'v2' } }),
     });
     const queryClient = createTestQueryClient();
+    const revision = queryKeys.config.revision('x.json', 'r1');
     queryClient.setQueryData(['config', 'history', 'x.json'], { status: 'ok' });
+    queryClient.setQueryData(revision, { status: 'ok' });
     queryClient.setQueryData(queryKeys.config.file('x.json'), { status: 'ok' });
     const { result } = renderHook(() => useRestoreConfigRevision(), {
       wrapper: createWrapper(queryClient),
@@ -769,6 +800,7 @@ describe('config history hooks', () => {
     });
 
     expect(queryClient.getQueryState(['config', 'history', 'x.json'])?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(revision)?.isInvalidated).toBe(false);
     expect(queryClient.getQueryState(queryKeys.config.file('x.json'))?.isInvalidated).toBe(true);
   });
 

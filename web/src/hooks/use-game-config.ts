@@ -138,8 +138,9 @@ export function useUpdateGameSetting() {
       // Immediate invalidation can return stale data if server hasn't
       // persisted yet, causing the UI to "revert" briefly.
       // Polling (30s) handles eventual consistency.
-      // Only invalidate mods list in case pending restart status changed.
-      queryClient.invalidateQueries({ queryKey: queryKeys.mods.all });
+      // Only invalidate mods list in case pending restart status changed (`exact`, so the
+      // mod database lookups under the same prefix are not repeated).
+      queryClient.invalidateQueries({ queryKey: queryKeys.mods.all, exact: true });
     },
   });
 }

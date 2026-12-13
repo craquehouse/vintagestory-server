@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { type ReactNode } from 'react';
 import { VersionPage } from './VersionPage';
+import { queryKeys } from '@/api/query-keys';
 import { toast } from 'sonner';
 
 // Mock sonner toast for verifying toast notifications
@@ -1657,6 +1658,55 @@ describe('VersionPage', () => {
 
       expect(await screen.findByTestId('version-table-row-1.22.0-pre.1')).toBeInTheDocument();
       expect(screen.getByTestId('quick-install-button')).toHaveTextContent('Update to 1.21.6');
+    });
+  });
+
+  describe('a failed poll', () => {
+    it.each([
+      ['installed', mockInstalledStatus, 'installed-version-card'],
+      ['installing', mockInstallingStatus, 'version-page'],
+    ])('keeps the %s page with a warning', async (_state, status, testId) => {
+      let down = false;
+      globalThis.fetch = vi.fn().mockImplementation(async (url: string) => {
+        if (down) throw new Error('Network error');
+        return {
+          ok: true,
+          json: () => Promise.resolve(url.includes('/versions') ? mockVersionsList : status),
+        };
+      });
+      const queryClient = createTestQueryClient();
+      render(<VersionPage />, { wrapper: createWrapper(queryClient) });
+      const view = await screen.findByTestId(testId);
+
+      down = true;
+      await act(() => queryClient.refetchQueries({ queryKey: queryKeys.server.status }));
+
+      expect(await screen.findByTestId('connection-lost-banner')).toBeInTheDocument();
+      expect(screen.getByTestId(testId)).toBe(view);
+      expect(screen.queryByTestId('version-page-error')).not.toBeInTheDocument();
+
+      down = false;
+      fireEvent.click(screen.getByTestId('connection-lost-retry'));
+      await waitFor(() =>
+        expect(screen.queryByTestId('connection-lost-banner')).not.toBeInTheDocument()
+      );
+    });
+  });
+
+  describe('padding normalization', () => {
+    it('does not add duplicate outer p-4 padding', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve(mockInstalledStatus),
+      });
+
+      const queryClient = createTestQueryClient();
+      render(<VersionPage />, {
+        wrapper: createWrapper(queryClient),
+      });
+
+      const page = await screen.findByTestId('version-page');
+      expect(page).not.toHaveClass('p-4');
     });
   });
 });

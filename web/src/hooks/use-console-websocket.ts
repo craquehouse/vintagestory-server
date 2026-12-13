@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { requestWebSocketToken } from '../api/ws-token';
+import { requestWebSocketToken, WebSocketTokenError } from '../api/ws-token';
 
 /**
  * Debug logging helper - only logs in development mode, not during tests.
@@ -30,9 +30,21 @@ export const WS_CLOSE_CODES = {
 } as const;
 
 /**
+ * Whether an error from requestWebSocketToken represents an auth failure (401/403)
+ * that should not be retried automatically.
+ */
+function isAuthTokenError(error: unknown): boolean {
+  return (
+    error instanceof WebSocketTokenError && (error.statusCode === 401 || error.statusCode === 403)
+  );
+}
+
+/**
  * Options for the useConsoleWebSocket hook.
  */
 export interface UseConsoleWebSocketOptions {
+  /** Whether to connect (allows conditional connection, default: true) */
+  enabled?: boolean;
   /** Number of history lines to fetch on connect (default: 100) */
   historyLines?: number;
   /** Maximum number of reconnection attempts (default: 10) */
@@ -112,6 +124,7 @@ export function useConsoleWebSocket(
   options: UseConsoleWebSocketOptions = {}
 ): UseConsoleWebSocketResult {
   const {
+    enabled = true,
     historyLines = 100,
     maxRetries = 10,
     baseDelayMs = 1000,
@@ -122,14 +135,20 @@ export function useConsoleWebSocket(
     onClose,
   } = options;
 
-  const [connectionState, setConnectionState] = useState<ConnectionState>('connecting');
+  const [connectionState, setConnectionState] = useState<ConnectionState>(
+    enabled ? 'connecting' : 'disconnected'
+  );
   const [retryCount, setRetryCount] = useState(0);
+  const [isReconnectScheduled, setIsReconnectScheduled] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimeoutRef = useRef<number | null>(null);
   const shouldReconnectRef = useRef(true);
   // Use ref for retry count in reconnection logic to avoid recreating connect callback
   const retryCountRef = useRef(0);
+  // Monotonically increasing generation prevents stale token fetches or delayed onclose events from clobbering state
+  const generationRef = useRef(0);
+  const isActiveRef = useRef(enabled);
 
   // Store callbacks in refs to avoid recreating connect on callback changes
   const onOpenRef = useRef(onOpen);
@@ -149,19 +168,72 @@ export function useConsoleWebSocket(
     onStateChangeRef.current?.(state);
   }, []);
 
+  // Detach handlers before closing so delayed close events from old sockets cannot clobber newer sockets
+  const closeSocket = useCallback(() => {
+    if (wsRef.current) {
+      const oldWs = wsRef.current;
+      wsRef.current = null;
+      oldWs.onopen = null;
+      oldWs.onmessage = null;
+      oldWs.onerror = null;
+      oldWs.onclose = null;
+      oldWs.close(WS_CLOSE_CODES.NORMAL);
+    }
+  }, []);
+
+  // Schedule exponential backoff reconnection for a given connection generation
+  const scheduleReconnect = useCallback(
+    (generation: number, connectFn: () => void) => {
+      const currentRetry = retryCountRef.current;
+      if (shouldReconnectRef.current && currentRetry < maxRetries) {
+        const delay = Math.min(baseDelayMs * Math.pow(2, currentRetry), maxDelayMs);
+        const jitter = Math.random() * 1000;
+        const totalDelay = delay + jitter;
+        const nextRetry = currentRetry + 1;
+
+        retryCountRef.current = nextRetry;
+        setRetryCount(nextRetry);
+        setIsReconnectScheduled(true);
+
+        debugLog('Scheduling reconnection', {
+          attempt: nextRetry,
+          maxRetries,
+          delayMs: Math.round(totalDelay),
+        });
+
+        reconnectTimeoutRef.current = window.setTimeout(() => {
+          reconnectTimeoutRef.current = null;
+          if (generation !== generationRef.current || !shouldReconnectRef.current) {
+            return;
+          }
+          setIsReconnectScheduled(false);
+          connectFn();
+        }, totalDelay);
+      } else if (currentRetry >= maxRetries) {
+        setIsReconnectScheduled(false);
+        debugLog('Max retries reached, giving up');
+      }
+    },
+    [baseDelayMs, maxDelayMs, maxRetries]
+  );
+
   // Connect to WebSocket (requests token first, then establishes connection)
   const connect = useCallback(async () => {
+    if (!enabled) {
+      return;
+    }
+
+    const generation = ++generationRef.current;
+
     // Clear any existing reconnect timeout
-    if (reconnectTimeoutRef.current) {
+    if (reconnectTimeoutRef.current !== null) {
       window.clearTimeout(reconnectTimeoutRef.current);
       reconnectTimeoutRef.current = null;
     }
+    setIsReconnectScheduled(false);
 
     // Close existing connection if any
-    if (wsRef.current) {
-      wsRef.current.close(WS_CLOSE_CODES.NORMAL);
-      wsRef.current = null;
-    }
+    closeSocket();
 
     updateState('connecting');
 
@@ -170,11 +242,24 @@ export function useConsoleWebSocket(
     try {
       debugLog('Requesting WebSocket token');
       const tokenData = await requestWebSocketToken();
+      if (generation !== generationRef.current || !isActiveRef.current) {
+        debugLog('Aborting connection: stale generation or unmounted/disabled after token resolve');
+        return;
+      }
       token = tokenData.token;
       debugLog('Token acquired', { expiresInSeconds: tokenData.expiresInSeconds });
     } catch (error) {
+      if (generation !== generationRef.current || !isActiveRef.current) {
+        debugLog('Ignoring token error: stale generation or unmounted/disabled');
+        return;
+      }
       debugLog('Token request failed', { error: String(error) });
       updateState('token_error');
+      if (!isAuthTokenError(error)) {
+        scheduleReconnect(generation, () => {
+          void connect();
+        });
+      }
       return;
     }
 
@@ -185,18 +270,26 @@ export function useConsoleWebSocket(
     wsRef.current = ws;
 
     ws.onopen = () => {
+      if (generation !== generationRef.current) return;
       debugLog('Connected');
-      updateState('connected');
       retryCountRef.current = 0;
       setRetryCount(0);
+      setIsReconnectScheduled(false);
+      updateState('connected');
       onOpenRef.current?.(ws);
     };
 
     ws.onmessage = (event) => {
+      if (generation !== generationRef.current) return;
       onMessageRef.current?.(event.data);
     };
 
     ws.onclose = (event) => {
+      if (generation !== generationRef.current) return;
+      if (wsRef.current === ws) {
+        wsRef.current = null;
+      }
+
       debugLog('Connection closed', { code: event.code, reason: event.reason });
       onCloseRef.current?.(event);
 
@@ -222,35 +315,17 @@ export function useConsoleWebSocket(
 
       // Unexpected close - attempt reconnection
       updateState('disconnected');
-
-      const currentRetry = retryCountRef.current;
-      if (shouldReconnectRef.current && currentRetry < maxRetries) {
-        // Calculate delay with exponential backoff and jitter
-        const delay = Math.min(baseDelayMs * Math.pow(2, currentRetry), maxDelayMs);
-        const jitter = Math.random() * 1000;
-        const totalDelay = delay + jitter;
-
-        debugLog('Scheduling reconnection', {
-          attempt: currentRetry + 1,
-          maxRetries,
-          delayMs: Math.round(totalDelay),
-        });
-
-        reconnectTimeoutRef.current = window.setTimeout(() => {
-          retryCountRef.current += 1;
-          setRetryCount(retryCountRef.current);
-          connect();
-        }, totalDelay);
-      } else if (currentRetry >= maxRetries) {
-        debugLog('Max retries reached, giving up');
-      }
+      scheduleReconnect(generation, () => {
+        void connect();
+      });
     };
 
     ws.onerror = (event) => {
+      if (generation !== generationRef.current) return;
       debugLog('WebSocket error', { event: String(event) });
       // Error will trigger onclose
     };
-  }, [historyLines, maxRetries, baseDelayMs, maxDelayMs, updateState]);
+  }, [enabled, historyLines, updateState, closeSocket, scheduleReconnect]);
 
   // Send a command to the server
   const sendCommand = useCallback((command: string) => {
@@ -261,51 +336,65 @@ export function useConsoleWebSocket(
 
   // Manual reconnect
   const reconnect = useCallback(() => {
+    if (!enabled) {
+      return;
+    }
     shouldReconnectRef.current = true;
     retryCountRef.current = 0;
     setRetryCount(0);
-    connect();
-  }, [connect]);
+    setIsReconnectScheduled(false);
+    void connect();
+  }, [connect, enabled]);
 
   // Disconnect
   const disconnect = useCallback(() => {
+    generationRef.current += 1;
     shouldReconnectRef.current = false;
 
-    if (reconnectTimeoutRef.current) {
+    if (reconnectTimeoutRef.current !== null) {
       window.clearTimeout(reconnectTimeoutRef.current);
       reconnectTimeoutRef.current = null;
     }
 
-    if (wsRef.current) {
-      wsRef.current.close(WS_CLOSE_CODES.NORMAL);
-      wsRef.current = null;
+    setIsReconnectScheduled(false);
+    retryCountRef.current = 0;
+    setRetryCount(0);
+    closeSocket();
+    updateState('disconnected');
+  }, [closeSocket, updateState]);
+
+  // Connect when enabled, disconnect when disabled or unmounted
+  useEffect(() => {
+    isActiveRef.current = enabled;
+
+    if (enabled) {
+      shouldReconnectRef.current = true;
+      retryCountRef.current = 0;
+      setRetryCount(0);
+      setIsReconnectScheduled(false);
+      void connect();
+    } else {
+      disconnect();
     }
 
-    updateState('disconnected');
-  }, [updateState]);
-
-  // Connect on mount, disconnect on unmount
-  useEffect(() => {
-    shouldReconnectRef.current = true;
-    connect();
-
     return () => {
+      isActiveRef.current = false;
+      generationRef.current += 1;
       shouldReconnectRef.current = false;
 
-      if (reconnectTimeoutRef.current) {
+      if (reconnectTimeoutRef.current !== null) {
         window.clearTimeout(reconnectTimeoutRef.current);
+        reconnectTimeoutRef.current = null;
       }
 
-      if (wsRef.current) {
-        wsRef.current.close(WS_CLOSE_CODES.NORMAL);
-      }
+      closeSocket();
     };
-  }, [connect]);
+  }, [connect, disconnect, closeSocket, enabled]);
 
   return {
     connectionState,
     retryCount,
-    isReconnecting: retryCount > 0 && connectionState === 'connecting',
+    isReconnecting: isReconnectScheduled || (retryCount > 0 && connectionState === 'connecting'),
     wsRef,
     sendCommand,
     reconnect,

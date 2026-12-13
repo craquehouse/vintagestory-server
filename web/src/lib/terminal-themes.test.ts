@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { catppuccinMocha, catppuccinLatte, getTerminalTheme } from './terminal-themes';
+import { contrast } from '@/test/contrast';
 
 describe('terminal-themes', () => {
   describe('catppuccinMocha (dark theme)', () => {
@@ -145,7 +146,7 @@ describe('terminal-themes', () => {
 
     it('light theme defines cyan for command highlighting', () => {
       // Cyan should be defined for ANSI escape code rendering
-      expect(catppuccinLatte.cyan).toBe('#04a5e5');
+      expect(catppuccinLatte.cyan).toBe('#02709e');
     });
 
     it('dark theme cyan is distinct from default foreground', () => {
@@ -166,6 +167,29 @@ describe('terminal-themes', () => {
   });
 
   describe('theme contrast', () => {
+    it.each([
+      'foreground',
+      'black',
+      'red',
+      'green',
+      'yellow',
+      'blue',
+      'magenta',
+      'cyan',
+      'white',
+      'brightBlack',
+      'brightRed',
+      'brightGreen',
+      'brightYellow',
+      'brightBlue',
+      'brightMagenta',
+      'brightCyan',
+      'brightWhite',
+    ] as const)('light theme %s is readable on the background (WCAG AA)', (name) => {
+      const { background, [name]: color } = catppuccinLatte;
+      expect(contrast(color as string, background as string)).toBeGreaterThanOrEqual(4.5);
+    });
+
     it('has sufficient contrast between background and foreground in dark theme', () => {
       // Simple contrast check - foreground should be significantly lighter than background
       const bgHex = catppuccinMocha.background as string;

@@ -46,8 +46,12 @@ vi.mock('@/hooks/use-server-status', () => ({
 
 // Mock ConsolePanel to isolate ConsolePage tests
 vi.mock('@/components/ConsolePanel', () => ({
-  ConsolePanel: ({ className }: { className?: string }) => (
-    <div data-testid="console-panel" className={className}>
+  ConsolePanel: ({ className, hideTitle }: { className?: string; hideTitle?: boolean }) => (
+    <div
+      data-testid="console-panel"
+      data-hide-title={String(Boolean(hideTitle))}
+      className={className}
+    >
       ConsolePanel Mock
     </div>
   ),
@@ -385,6 +389,15 @@ describe('ConsolePage', () => {
       expect(panel).toHaveClass('flex-1');
       expect(panel).toHaveClass('min-h-0');
     });
+
+    it('passes hideTitle to ConsolePanel to avoid duplicate heading', () => {
+      vi.mocked(serverStatusHook.useServerStatus).mockReturnValue(mockServerStatus('running'));
+
+      renderWithProviders(<ConsolePage />);
+
+      expect(screen.getByTestId('console-panel')).toHaveAttribute('data-hide-title', 'true');
+      expect(screen.getAllByText('Server Console')).toHaveLength(1);
+    });
   });
 
   describe('not installed state (AC: 2)', () => {
@@ -497,6 +510,55 @@ describe('ConsolePage', () => {
 
       expect(screen.getByTestId('console-page')).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: /server console/i })).toBeInTheDocument();
+    });
+  });
+
+  describe('a failed poll', () => {
+    const failed = (data: unknown, refetch = vi.fn()) =>
+      ({
+        ...mockServerStatus('running'),
+        data,
+        error: new Error('Service Unavailable'),
+        isError: true,
+        refetch,
+      }) as unknown as ReturnType<typeof serverStatusHook.useServerStatus>;
+
+    it('keeps the same console mounted and offers Retry', async () => {
+      const ok = mockServerStatus('running');
+      vi.mocked(serverStatusHook.useServerStatus).mockReturnValue(ok);
+      const ui = () => (
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter>
+            <ConsolePage />
+          </MemoryRouter>
+        </QueryClientProvider>
+      );
+      const queryClient = createTestQueryClient();
+      const { rerender } = render(ui());
+      const panel = screen.getByTestId('console-panel');
+
+      const refetch = vi.fn();
+      vi.mocked(serverStatusHook.useServerStatus).mockReturnValue(failed(ok.data, refetch));
+      rerender(ui());
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Connection lost — retrying...');
+      // The same element: a remount would lose the terminal's scrollback
+      expect(screen.getByTestId('console-panel')).toBe(panel);
+      await userEvent.click(screen.getByTestId('connection-lost-retry'));
+      expect(refetch).toHaveBeenCalledOnce();
+
+      vi.mocked(serverStatusHook.useServerStatus).mockReturnValue(ok);
+      rerender(ui());
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByTestId('console-panel')).toBe(panel);
+    });
+
+    it('shows the error page when there is no data', () => {
+      vi.mocked(serverStatusHook.useServerStatus).mockReturnValue(failed(undefined));
+      renderWithProviders(<ConsolePage />);
+
+      expect(screen.getByTestId('console-page-error')).toHaveTextContent('Service Unavailable');
+      expect(screen.queryByTestId('connection-lost-banner')).not.toBeInTheDocument();
     });
   });
 });

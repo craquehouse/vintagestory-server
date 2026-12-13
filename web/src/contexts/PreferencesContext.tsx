@@ -7,7 +7,16 @@
  * Story: UI-017 - User preferences cookie persistence
  */
 
-import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+  type ReactNode,
+} from 'react';
 import { useTheme } from 'next-themes';
 import { getCookie, setCookie } from '@/lib/cookies';
 import { readSidebarPreference, type SidebarPreference } from '@/lib/sidebar-preference';
@@ -167,8 +176,12 @@ export function PreferencesProvider({ children }: PreferencesProviderProps) {
   const { setTheme: setNextTheme } = useTheme();
   const [preferences, setPreferences] = useState<UserPreferences>(loadPreferences);
 
-  // Persist preferences to cookie whenever they change
+  // Persist preferences to cookie whenever they change; on mount they are what was loaded.
+  // Compared with the last written object: StrictMode's second run defeats a "first run" flag.
+  const persisted = useRef(preferences);
   useEffect(() => {
+    if (persisted.current === preferences) return;
+    persisted.current = preferences;
     setCookie(PREFS_COOKIE_NAME, JSON.stringify(preferences));
   }, [preferences]);
 
@@ -198,20 +211,26 @@ export function PreferencesProvider({ children }: PreferencesProviderProps) {
     setPreferences((prev) => ({ ...prev, installedModsSort: sort }));
   }, []);
 
-  return (
-    <PreferencesContext.Provider
-      value={{
-        preferences,
-        setThemePreference,
-        setConsoleFontSize,
-        setSidebarPreference,
-        setGameServerNavExpanded,
-        setInstalledModsSort,
-      }}
-    >
-      {children}
-    </PreferencesContext.Provider>
+  const value = useMemo(
+    () => ({
+      preferences,
+      setThemePreference,
+      setConsoleFontSize,
+      setSidebarPreference,
+      setGameServerNavExpanded,
+      setInstalledModsSort,
+    }),
+    [
+      preferences,
+      setThemePreference,
+      setConsoleFontSize,
+      setSidebarPreference,
+      setGameServerNavExpanded,
+      setInstalledModsSort,
+    ]
   );
+
+  return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;
 }
 
 /**

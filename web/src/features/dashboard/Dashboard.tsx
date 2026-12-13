@@ -23,6 +23,7 @@
 import { useState } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { ConnectionLostBanner } from '@/components/ConnectionLostBanner';
 import { DiskSpaceWarningBanner } from '@/components/DiskSpaceWarningBanner';
 import { ModUpdatesNotice } from '@/components/ModUpdatesNotice';
 import { EmptyServerState } from '@/components/EmptyServerState';
@@ -36,7 +37,7 @@ import { MemoryCard } from './MemoryCard';
 import { DiskSpaceCard } from './DiskSpaceCard';
 import { UptimeCard } from './UptimeCard';
 import { PlayersCard } from './PlayersCard';
-import { MetricsChart } from './MetricsChart';
+import { LazyMetricsChart } from './LazyMetricsChart';
 import { TimeRangeSelector, DEFAULT_TIME_RANGE } from './TimeRangeSelector';
 
 /**
@@ -48,7 +49,7 @@ import { TimeRangeSelector, DEFAULT_TIME_RANGE } from './TimeRangeSelector';
  * - Time-series chart for memory usage (Story 12.5)
  */
 export function Dashboard() {
-  const { data: statusResponse, isLoading, error } = useServerStatus();
+  const { data: statusResponse, isLoading, error, refetch } = useServerStatus();
   const serverStatus = statusResponse?.data;
 
   // Time range state for metrics chart (Story 12.5: AC 3)
@@ -61,23 +62,30 @@ export function Dashboard() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-muted-foreground">Loading server status...</div>
+      <div className="space-y-6">
+        <h1 className="text-2xl font-bold">Dashboard</h1>
+        <div className="flex items-center justify-center py-12">
+          <div className="text-muted-foreground">Loading server status...</div>
+        </div>
       </div>
     );
   }
 
-  if (error) {
+  // Only with nothing to show: a failed poll keeps the cards mounted
+  if (error && !statusResponse) {
     return (
-      <Card className="border-destructive">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-destructive">
-            <AlertCircle className="size-5" />
-            Error Loading Status
-          </CardTitle>
-          <CardDescription>{error.message}</CardDescription>
-        </CardHeader>
-      </Card>
+      <div className="space-y-6">
+        <h1 className="text-2xl font-bold">Dashboard</h1>
+        <Card className="border-destructive">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-destructive">
+              <AlertCircle className="size-5" aria-hidden="true" />
+              Error Loading Status
+            </CardTitle>
+            <CardDescription>{error.message}</CardDescription>
+          </CardHeader>
+        </Card>
+      </div>
     );
   }
 
@@ -91,6 +99,7 @@ export function Dashboard() {
     return (
       <div className="space-y-6">
         <h1 className="text-2xl font-bold">Dashboard</h1>
+        {error && <ConnectionLostBanner error={error} onRetry={() => void refetch()} />}
         {state === 'error' ? (
           <InstallErrorCard />
         ) : (
@@ -109,6 +118,8 @@ export function Dashboard() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Dashboard</h1>
+
+      {error && <ConnectionLostBanner error={error} onRetry={() => void refetch()} />}
 
       {/* Disk space warning banner - shown when space is low */}
       <DiskSpaceWarningBanner diskSpace={serverStatus?.diskSpace} />
@@ -164,13 +175,13 @@ export function Dashboard() {
         <CardContent>
           {isHistoryLoading ? (
             <div
-              className="flex h-[300px] items-center justify-center text-muted-foreground"
+              className="flex h-[336px] items-center justify-center text-muted-foreground"
               data-testid="metrics-chart-loading"
             >
               Loading chart...
             </div>
           ) : (
-            <MetricsChart data={historyData?.data?.metrics ?? []} />
+            <LazyMetricsChart data={historyData?.data?.metrics ?? []} />
           )}
         </CardContent>
       </Card>

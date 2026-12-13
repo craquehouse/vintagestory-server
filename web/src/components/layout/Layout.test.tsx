@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { toast } from 'sonner';
@@ -185,6 +185,21 @@ describe('Layout', () => {
 
     // Close by clicking outside or triggering close
     // For now, we verify the Sheet component exists and can be opened
+  });
+
+  it('closes mobile Sheet on route change and avoids nested aside landmark', async () => {
+    const user = userEvent.setup();
+    renderLayout(<div>Test</div>, '/');
+
+    await user.click(await screen.findByRole('button', { name: /open menu/i }));
+    const dialog = await screen.findByRole('dialog', { name: 'Navigation menu' });
+    expect(within(dialog).queryByRole('complementary')).not.toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('link', { name: 'VSManager' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Navigation menu' })).not.toBeInTheDocument();
+    });
   });
 
   it('applies main content padding correctly', () => {

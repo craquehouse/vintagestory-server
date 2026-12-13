@@ -1144,6 +1144,12 @@ async function prefsCookie(page: Page): Promise<unknown> {
   return JSON.parse(decodeURIComponent(cookie.value));
 }
 
+/** The raw vs_ui_prefs cookie, or undefined: it is written only when a preference changes. */
+async function rawPrefsCookie(page: Page): Promise<string | undefined> {
+  const cookies = await page.context().cookies(BASE_URL);
+  return cookies.find((item) => item.name === 'vs_ui_prefs')?.value;
+}
+
 /** The cookie says `sidebar` and has no `sidebarCollapsed` key. */
 async function expectStoredSidebar(page: Page, sidebar: string) {
   await expect.poll(() => prefsCookie(page)).toMatchObject({ sidebar });
@@ -1186,7 +1192,7 @@ test.describe('Sidebar default and choice (Story 21.8)', () => {
       await openFresh(page, width);
 
       expect(await sidebarWidth(page)).toBe(expected);
-      await expectStoredSidebar(page, 'auto');
+      expect(await rawPrefsCookie(page)).toBeUndefined();
     });
   }
 
@@ -1199,7 +1205,7 @@ test.describe('Sidebar default and choice (Story 21.8)', () => {
     await page.setViewportSize({ width: 900, height: HEIGHT });
     await expectSidebarWidth(page, 64);
 
-    await expectStoredSidebar(page, 'auto');
+    expect(await rawPrefsCookie(page)).toBeUndefined();
   });
 
   test('a choice made with the toggle holds at every width and after a reload (AC 3)', async ({
@@ -1231,7 +1237,9 @@ test.describe('Sidebar default and choice (Story 21.8)', () => {
     await openFresh(page, 1440);
 
     expect(await sidebarWidth(page)).toBe(64);
-    await expectStoredSidebar(page, 'collapsed');
+    // The next change writes the new key in place of the old one
+    await page.getByRole('button', { name: 'Expand sidebar' }).click();
+    await expectStoredSidebar(page, 'expanded');
   });
 
   test('an old cookie with sidebarCollapsed: false follows the width (AC 5)', async ({ page }) => {
@@ -1241,7 +1249,9 @@ test.describe('Sidebar default and choice (Story 21.8)', () => {
     expect(await sidebarWidth(page)).toBe(64);
     await page.setViewportSize({ width: 1440, height: HEIGHT });
     await expectSidebarWidth(page, 160);
-    await expectStoredSidebar(page, 'auto');
+    // The next change writes the new key in place of the old one
+    await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+    await expectStoredSidebar(page, 'collapsed');
   });
 
   test('UI Preferences sets Automatic, Expanded or Collapsed (AC 7)', async ({ page }) => {
@@ -1284,8 +1294,9 @@ test.describe('Sidebar default and choice (Story 21.8)', () => {
       await expect(sheet.getByRole('link', { name: 'VSManager' })).toContainText('VSManager');
       // The sheet is 256px wide; the sidebar fills it but for the sheet's 1px border
       await expect.poll(async () => (await boxOf(sheet, 'sheet')).width).toBe(256);
-      const aside = await boxOf(sheet.locator('aside'), 'sheet sidebar');
-      expect(aside.width).toBeGreaterThanOrEqual(255);
+      await expect(sheet.locator('aside')).toHaveCount(0);
+      const sidebar = await boxOf(sheet.getByTestId('sidebar-root'), 'sheet sidebar');
+      expect(sidebar.width).toBeGreaterThanOrEqual(255);
       await expect(sheet.getByTestId('sidebar-toggle')).toHaveCount(0);
     });
   }

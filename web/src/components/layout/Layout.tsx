@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { matchPath, useLocation } from 'react-router';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
@@ -24,6 +24,10 @@ export function Layout({ children }: LayoutProps) {
   // Story 21.8 (ADR-15): every page but the console is at most 1280px wide, centered
   const { pathname } = useLocation();
   const fullWidth = FULL_WIDTH_ROUTES.some((path) => matchPath(path, pathname) !== null);
+
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [pathname, setMobileOpen]);
 
   return (
     <div
