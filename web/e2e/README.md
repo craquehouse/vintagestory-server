@@ -7,7 +7,7 @@ Playwright tests against a running Docker stack (the API serving the built web U
 - `just test-e2e-ci` runs the set CI runs on every pull request, in two passes, and removes
   everything it started afterwards, also after a failure. It never touches the dev stack,
   `./data` or `dev/`, and starts no game server.
-  - First pass: the tests with no tag (262) and the API's E2E tests, against a throwaway
+  - First pass: the tests with no tag (271) and the API's E2E tests, against a throwaway
     container (`vintagestory-manager-e2e` on `127.0.0.1:18080`) from the image, seeded with
     `fixtures/serverconfig.json`, the empty directory `Logs/Archive`, placeholder keys and
     no game server. It exports `E2E_CONTAINER` for the one spec that creates a directory in
@@ -47,7 +47,7 @@ test that carries `@moddb-live`, `@install` or `@game-server`:
 | `@install` | to install or remove a real mod (always with `@moddb`; local only) | the real-API block of `mod-install-release.spec.ts` |
 
 `@moddb-live` replaces `@moddb` on a test; the first pass's pattern `@moddb` leaves it out as
-well. Of the 296 tests, CI runs 289: 262 untagged and 27 `@moddb`. The seven that stay
+well. Of the 305 tests, CI runs 298: 271 untagged and 27 `@moddb`. The seven that stay
 local-only are the live test of `browse-game-version.spec.ts` (`@moddb-live`: on recorded
 answers and a stack with no game server its game version is null, so it would check
 nothing), the three `@install` tests in `installed-status.spec.ts` and
@@ -113,6 +113,10 @@ with `docker exec`. It runs only when `E2E_CONTAINER` is `vintagestory-manager-e
 skips with a message on any other stack, so it never changes a developer's data.
 `scripts/tests/test-e2e-ci.sh` checks that the script exports that name and that the spec
 names the same container, so CI cannot skip it.
+
+`player-records.spec.ts` (Story 30.3) writes private notes through the real API, each on a
+made-up player with a UID of the test's own, and removes them afterwards. It touches no other
+note, so it also runs on a developer's stack.
 
 ## Helpers (`config-js.ts`)
 
