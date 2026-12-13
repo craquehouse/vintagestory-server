@@ -58,8 +58,19 @@ def _version_file(settings: Settings) -> Path:
 
 def read_installed_version(settings: Settings) -> str | None:
     """The version on record as installed, or None."""
-    path = _version_file(settings)
-    return (path.read_text().strip() or None) if path.exists() else None
+    return _read_version(_version_file(settings))
+
+
+def _read_version(path: Path) -> str | None:
+    """The version a file holds. None without one, also for a damaged file that is not text:
+    the version is then unknown, and must not stop a recovery at every start."""
+    if not path.exists():
+        return None
+    try:
+        return path.read_text(encoding="utf-8").strip() or None
+    except UnicodeDecodeError:
+        logger.warning("version_file_damaged", file=path.name)
+        return None
 
 
 def save_installed_version(settings: Settings, version: str) -> None:
@@ -74,8 +85,7 @@ def write_version_marker(server_dir: Path, version: str) -> None:
 
 
 def _read_version_marker(server_dir: Path) -> str | None:
-    path = server_dir / VERSION_MARKER
-    return (path.read_text().strip() or None) if path.exists() else None
+    return _read_version(server_dir / VERSION_MARKER)
 
 
 def _write_atomically(path: Path, text: str) -> None:

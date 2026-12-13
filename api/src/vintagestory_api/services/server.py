@@ -1277,7 +1277,7 @@ class ServerService:
             self._cleanup_failed_install(staging_dir)
             self._installing_version = version
             self._set_install_error(
-                install_failure_reason(e, DOWNLOAD_STALL_SECONDS),
+                install_failure_reason(e),
                 ErrorCode.EXTERNAL_API_ERROR
                 if isinstance(e, DownloadServerError)
                 else ErrorCode.INSTALLATION_FAILED,

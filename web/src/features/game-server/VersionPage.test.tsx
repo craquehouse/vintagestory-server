@@ -1627,7 +1627,7 @@ describe('VersionPage', () => {
     });
 
     describe('a failed update of an installed server', () => {
-      const reason = 'The download stopped: no data arrived for 60 seconds.';
+      const reason = 'The download server stopped sending data.';
       const failedUpdate = (version: string | null = '1.21.6') => ({
         status: 'ok',
         data: {

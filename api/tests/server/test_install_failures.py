@@ -156,7 +156,7 @@ class TestStalledDownload:
             stalled.set()
             await service.close()
 
-        assert "no data arrived" in assert_readable(progress, service.settings)
+        assert "stopped sending data" in assert_readable(progress, service.settings)
         assert progress.error_code == ErrorCode.INSTALLATION_FAILED
         assert progress.version == NEW
         assert service.get_installed_version() == OLD
@@ -195,7 +195,7 @@ class TestFailureReasons:
     @pytest.mark.parametrize(
         ("error", "expected"),
         [
-            (httpx.ReadTimeout(""), "no data arrived for 60 seconds"),
+            (httpx.ReadTimeout(""), "stopped sending data"),
             (httpx.ConnectTimeout(""), "could not be reached"),
             (httpx.ConnectError("[Errno -2] Name or service not known"), "could not be reached"),
             (httpx.RemoteProtocolError(""), "connection to the download server was lost"),
@@ -224,7 +224,7 @@ class TestFailureReasons:
     def test_each_reason_is_readable_and_names_no_path(
         self, error: Exception, expected: str
     ) -> None:
-        reason = install_failure_reason(error, 60.0)
+        reason = install_failure_reason(error)
 
         assert expected in reason
         assert "/data" not in reason

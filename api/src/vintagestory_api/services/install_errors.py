@@ -27,7 +27,7 @@ _DISK_FULL = (errno.ENOSPC, errno.EDQUOT)
 _NOT_WRITABLE = (errno.EACCES, errno.EPERM, errno.EROFS)
 
 
-def install_failure_reason(error: Exception, stall_seconds: float) -> str:
+def install_failure_reason(error: Exception) -> str:
     """The reason to show for an exception that ended an installation."""
     match error:
         case DownloadServerError():
@@ -44,8 +44,8 @@ def install_failure_reason(error: Exception, stall_seconds: float) -> str:
             )
         case httpx.TimeoutException():
             return (
-                f"The download stopped: no data arrived for {stall_seconds:.0f} seconds. "
-                "Check the network connection and try again."
+                "The download server stopped sending data. Check the network connection and "
+                "try again."
             )
         case httpx.HTTPStatusError():
             return f"The download server answered with HTTP {error.response.status_code}."

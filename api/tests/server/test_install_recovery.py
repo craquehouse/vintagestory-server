@@ -599,6 +599,31 @@ class TestRecoveryThatCannotFinish:
         assert (elsewhere / VERSION_MARKER).exists()
 
 
+class TestDamagedVersionFile:
+    """A version file that is not text means an unknown version (PR #287 review)."""
+
+    def damage(self, settings: Settings) -> None:
+        (settings.vsmanager_dir / "current_version").write_bytes(b"\xff\xfe\x00")
+
+    def test_the_marker_of_a_lost_server_still_brings_it_back(self, settings: Settings) -> None:
+        self.damage(settings)
+        make_server(staging(settings) / "backup", OLD, marked=True)
+
+        recover_interrupted_install(settings)
+
+        assert_installed(settings, OLD)
+        assert leftovers(settings) == []
+
+    def test_a_lost_server_of_unknown_version_is_kept(self, settings: Settings) -> None:
+        self.damage(settings)
+        backup = make_server(staging(settings) / "backup", OLD, marked=False)
+
+        recover_interrupted_install(settings)
+
+        assert (backup / "VintagestoryLib.dll").read_text() == OLD
+        assert ServerService(settings).get_installed_version() is None
+
+
 class TestAtApiStart:
     """The step in the lifespan."""
 
