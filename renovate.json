@@ -34,6 +34,18 @@
       "commitMessagePrefix": "{{semanticCommitType}}({{semanticCommitScope}}):"
     },
     {
+      "description": "Development-only packages (the web's devDependencies and the API's dependency groups) are chore(deps), so an update adds no release note and does not raise the next version. The prefix drops the ! that the preset's major rule adds, because cliff.toml lists any breaking commit. No matchManagers: Renovate reads web/package.json with its bun manager, not npm. Runtime dependencies (dependencies, project.dependencies) keep the preset's types",
+      "matchDepTypes": ["devDependencies", "dependency-groups"],
+      "semanticCommitType": "chore",
+      "commitMessagePrefix": "{{semanticCommitType}}({{semanticCommitScope}}):"
+    },
+    {
+      "description": "semgrep (the custom manager above) is a CI scanner that no dependency type marks as development-only: chore(deps), with no breaking mark, as for the development-only packages",
+      "matchDepNames": ["semgrep"],
+      "semanticCommitType": "chore",
+      "commitMessagePrefix": "{{semanticCommitType}}({{semanticCommitScope}}):"
+    },
+    {
       "description": "A new digest of a Dockerfile image under the same tag (a base image rebuild) is chore(container), not the preset's fix(container), so it adds no release note. A new tag is a patch, minor or major update and keeps the preset's fix or feat (Epic 21 ADR-3)",
       "matchManagers": ["dockerfile"],
       "matchUpdateTypes": ["digest", "pinDigest"],
