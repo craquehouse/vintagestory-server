@@ -2,7 +2,7 @@
  * JobsTable - Table displaying scheduled jobs using TanStack Table.
  *
  * Features:
- * - Displays job name, schedule, next run time, and status badge
+ * - Displays job name, schedule, next run time with the time left, and trigger badge
  * - Empty state when no jobs are registered
  * - Uses TanStack Table for table management
  * - Below lg (1024px) each job is a card with the same four labelled values (Story 21.7)
@@ -10,7 +10,7 @@
  * Story 8.3: Job Configuration UI
  */
 
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { createColumnHelper, flexRender, tableFeatures, useTable } from '@tanstack/react-table';
 import { Clock } from 'lucide-react';
 import {
@@ -24,6 +24,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import type { JobInfo } from '@/hooks/use-jobs';
 import { LG_UP_QUERY, useMediaQuery } from '@/hooks/use-media-query';
+import { formatSchedule, jobLabel, nextRunCountdown } from '@/lib/job-display';
 
 interface JobsTableProps {
   /** Array of jobs to display */
@@ -34,38 +35,36 @@ const features = tableFeatures({});
 
 const columnHelper = createColumnHelper<typeof features, JobInfo>();
 
-/**
- * Format a job's next run time for display.
- * Returns a human-readable string or 'Never' if null.
- */
-function formatNextRunTime(value: string | null): string {
-  if (!value) return 'Never';
-  return new Date(value).toLocaleString();
+/** How often the time left until a run is brought up to date. */
+const COUNTDOWN_TICK_MS = 15_000;
+
+/** When a job next runs: the time in the browser's time zone, and how long until then. */
+function NextRun({ job }: { job: JobInfo }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), COUNTDOWN_TICK_MS);
+    return () => clearInterval(timer);
+  }, []);
+
+  if (!job.nextRunTime) return <span data-testid={`job-next-run-${job.id}`}>Never</span>;
+  return (
+    <time dateTime={job.nextRunTime} data-testid={`job-next-run-${job.id}`}>
+      {new Date(job.nextRunTime).toLocaleString()}{' '}
+      <span className="text-muted-foreground" data-testid={`job-countdown-${job.id}`}>
+        ({nextRunCountdown(job.nextRunTime, now)})
+      </span>
+    </time>
+  );
 }
 
-/**
- * Format trigger details into a more readable form.
- * Converts "every X seconds" to friendlier units.
- */
-function formatSchedule(details: string): string {
-  const match = details.match(/every (\d+) seconds/);
-  if (match) {
-    const seconds = parseInt(match[1], 10);
-    if (seconds >= 86400) {
-      const hours = Math.round(seconds / 3600);
-      return `every ${hours}h`;
-    }
-    if (seconds >= 3600) {
-      const hours = Math.round(seconds / 3600);
-      return `every ${hours}h`;
-    }
-    if (seconds >= 60) {
-      const minutes = Math.round(seconds / 60);
-      return `every ${minutes}m`;
-    }
-    return `every ${seconds}s`;
-  }
-  return details;
+/** Which clock each time is in: the schedules are the server's, the next runs the browser's. */
+function TimeZoneNote() {
+  return (
+    <p className="mt-3 text-xs text-muted-foreground" data-testid="jobs-time-zone-note">
+      Next Run is shown in your browser&apos;s local time. Schedules are server time (TZ, UTC unless
+      set).
+    </p>
+  );
 }
 
 /**
@@ -77,9 +76,11 @@ const FIELDS: { id: string; label: string; render: (job: JobInfo) => ReactNode }
     id: 'id',
     label: 'Job Name',
     render: (job) => (
-      <code className="text-sm font-mono" data-testid={`job-name-${job.id}`}>
-        {job.id}
-      </code>
+      <span className="block" data-testid={`job-name-${job.id}`}>
+        <span className="block font-medium">{jobLabel(job.id)}</span>
+        {/* The ID, as the logs and the API name the job */}
+        <code className="block break-all font-mono text-xs text-muted-foreground">{job.id}</code>
+      </span>
     ),
   },
   {
@@ -92,15 +93,13 @@ const FIELDS: { id: string; label: string; render: (job: JobInfo) => ReactNode }
   {
     id: 'nextRunTime',
     label: 'Next Run',
-    render: (job) => (
-      <span data-testid={`job-next-run-${job.id}`}>{formatNextRunTime(job.nextRunTime)}</span>
-    ),
+    render: (job) => <NextRun job={job} />,
   },
   {
     id: 'triggerType',
-    label: 'Status',
+    label: 'Trigger',
     render: (job) => (
-      <Badge variant="outline" className="gap-1" data-testid={`job-status-${job.id}`}>
+      <Badge variant="outline" className="gap-1" data-testid={`job-trigger-${job.id}`}>
         <Clock className="h-3 w-3" />
         {job.triggerType}
       </Badge>
@@ -171,35 +170,43 @@ export function JobsTable({ jobs }: JobsTableProps) {
   }
 
   if (!isTableLayout) {
-    return <JobCards jobs={jobs} />;
+    return (
+      <>
+        <JobCards jobs={jobs} />
+        <TimeZoneNote />
+      </>
+    );
   }
 
   return (
-    <Table data-testid="jobs-table">
-      <TableHeader>
-        {table.getHeaderGroups().map((headerGroup) => (
-          <TableRow key={headerGroup.id}>
-            {headerGroup.headers.map((header) => (
-              <TableHead key={header.id}>
-                {header.isPlaceholder
-                  ? null
-                  : flexRender(header.column.columnDef.header, header.getContext())}
-              </TableHead>
-            ))}
-          </TableRow>
-        ))}
-      </TableHeader>
-      <TableBody>
-        {table.getRowModel().rows.map((row) => (
-          <TableRow key={row.id} data-testid={`job-row-${row.original.id}`}>
-            {row.getAllCells().map((cell) => (
-              <TableCell key={cell.id}>
-                {flexRender(cell.column.columnDef.cell, cell.getContext())}
-              </TableCell>
-            ))}
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+    <>
+      <Table data-testid="jobs-table">
+        <TableHeader>
+          {table.getHeaderGroups().map((headerGroup) => (
+            <TableRow key={headerGroup.id}>
+              {headerGroup.headers.map((header) => (
+                <TableHead key={header.id}>
+                  {header.isPlaceholder
+                    ? null
+                    : flexRender(header.column.columnDef.header, header.getContext())}
+                </TableHead>
+              ))}
+            </TableRow>
+          ))}
+        </TableHeader>
+        <TableBody>
+          {table.getRowModel().rows.map((row) => (
+            <TableRow key={row.id} data-testid={`job-row-${row.original.id}`}>
+              {row.getAllCells().map((cell) => (
+                <TableCell key={cell.id}>
+                  {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                </TableCell>
+              ))}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      <TimeZoneNote />
+    </>
   );
 }

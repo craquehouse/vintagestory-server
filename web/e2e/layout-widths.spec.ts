@@ -950,11 +950,11 @@ test.describe('Scheduled Jobs below lg (Story 21.7, AC 6)', () => {
         await expect(cards).toHaveCount(JOBS.length);
         for (const job of JOBS) {
           const card = page.getByTestId(`job-card-${job.id}`);
-          for (const label of ['Job Name', 'Schedule', 'Next Run', 'Status']) {
+          for (const label of ['Job Name', 'Schedule', 'Next Run', 'Trigger']) {
             await expect(card.getByText(label, { exact: true })).toBeVisible();
           }
           const cardBox = await boxOf(card, `job-card-${job.id}`);
-          for (const prefix of ['job-name', 'job-schedule', 'job-next-run', 'job-status']) {
+          for (const prefix of ['job-name', 'job-schedule', 'job-next-run', 'job-trigger']) {
             const value = await boxOf(card.getByTestId(`${prefix}-${job.id}`), prefix);
             expect(value.x, `${prefix}-${job.id} left`).toBeGreaterThanOrEqual(cardBox.x);
             expect(value.x + value.width, `${prefix}-${job.id} right`).toBeLessThanOrEqual(
@@ -974,7 +974,7 @@ test.describe('Scheduled Jobs below lg (Story 21.7, AC 6)', () => {
       const table = page.getByTestId('jobs-table');
       await expect(table).toBeVisible({ timeout: 30_000 });
       await expect(page.getByTestId('job-cards')).toHaveCount(0);
-      for (const header of ['Job Name', 'Schedule', 'Next Run', 'Status']) {
+      for (const header of ['Job Name', 'Schedule', 'Next Run', 'Trigger']) {
         await expect(table.getByRole('columnheader', { name: header })).toBeVisible();
       }
     });

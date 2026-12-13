@@ -249,6 +249,8 @@ export function ScheduledRestartsSetting({ times, onSave }: ScheduledRestartsSet
 
   // Only filled times count: a new row left empty is not a time (AC 3)
   const isFull = listFrom(rows).length >= MAX_RESTART_TIMES;
+  // One empty input at a time, so repeated clicks cannot pile them up
+  const hasEmpty = rows.some((row) => row.value === '');
   const describedBy = message ? ERROR_ID : DESCRIPTION_ID;
 
   return (
@@ -345,7 +347,7 @@ export function ScheduledRestartsSetting({ times, onSave }: ScheduledRestartsSet
           size="sm"
           className="max-lg:min-h-11"
           data-testid="add-restart-time"
-          disabled={isPending || isFull}
+          disabled={isPending || isFull || hasEmpty}
           onClick={add}
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
