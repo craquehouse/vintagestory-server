@@ -19,6 +19,7 @@ from httpx import Response
 from vintagestory_api.config import Settings
 from vintagestory_api.models.errors import ErrorCode
 from vintagestory_api.models.server import InstallationStage, ServerState
+from vintagestory_api.services.install_errors import DownloadServerError
 from vintagestory_api.services.server import (
     VS_CDN_BASE,
     VS_STABLE_API,
@@ -126,17 +127,15 @@ class TestResolveVersionAliasEdgeCases:
 
     @respx.mock
     @pytest.mark.asyncio
-    async def test_resolve_version_alias_handles_http_error(
+    async def test_resolve_version_alias_reports_an_unreadable_version_list(
         self, server_service: ServerService
     ) -> None:
-        """resolve_version_alias handles HTTPError gracefully (lines 318-324)."""
+        """An HTTP error is not "no such version" (VSS-rx8q)."""
         # Mock API to raise HTTPError
         respx.get(VS_STABLE_API).mock(return_value=Response(500))
 
-        result = await server_service.resolve_version_alias("stable")
-
-        # Should return None and log warning (lines 318-324)
-        assert result is None
+        with pytest.raises(DownloadServerError, match="version list could not be read"):
+            await server_service.resolve_version_alias("stable")
 
 
 class TestGetAvailableVersionsEdgeCases:
