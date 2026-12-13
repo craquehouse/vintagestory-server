@@ -26,7 +26,7 @@ bd list --json                        # JSON output
 
 # Create issues
 bd create "[UI-NNN] Description" -t task -p 1 -l UI,size-m
-bd create "[API-NNN] Description" -t task -p 0 -l API,size-s
+bd create "[API-NNN] Description" -t task -p 2 -l API,size-s
 
 # Update issues
 bd update VSS-abc --status in_progress
@@ -74,9 +74,11 @@ bd comments VSS-abc                   # View all comments
 ### Priority (Numeric)
 | Value | Meaning |
 |-------|---------|
-| `0` | High - Impacts usability or correctness |
-| `1` | Medium - Noticeable improvement |
-| `2` | Low - Nice-to-have |
+| `0` | Critical |
+| `1` | High - Impacts usability or correctness |
+| `2` | Medium - Noticeable improvement (bd's default) |
+| `3` | Low - Nice-to-have |
+| `4` | Backlog - No plan to do it soon |
 
 ### Status
 | Status | Description |
@@ -295,6 +297,9 @@ bd close VSS-abc --reason "Added comprehensive test suite - 32 tests, all passin
 
 # For batch closures (multiple related beads):
 bd close VSS-abc VSS-def VSS-ghi --reason "Batch: Added test suites for 5 utility modules"
+
+# 3. Share the change through the git remote (once per batch)
+bd sync
 ```
 
 ### Finding Next ID for a Category
@@ -309,8 +314,8 @@ bd list --label UI --json | jq -r '.[].title' | grep -o '\[UI-[0-9]*\]' | sort -
 ### Reviewing Available Work
 
 ```bash
-# High priority items
-bd list --json | jq '.[] | select(.priority == 0)'
+# Critical and high priority items
+bd list --json | jq '.[] | select(.priority <= 1)'
 
 # API items that are open
 bd list --label API --status open
@@ -327,7 +332,7 @@ bd create "<title>" -t <type> -p <priority> -l <labels>
 
 - **title** (required): Include `[CATEGORY-NNN]` prefix for tracking
 - **-t type** (required): Usually `task`
-- **-p priority** (required): 0 (high), 1 (medium), or 2 (low)
+- **-p priority** (required): 0 (critical) to 4 (backlog); see Priority above
 - **-l labels** (optional): Comma-separated labels (category, effort)
 
 Examples:
@@ -339,23 +344,15 @@ bd create "[API-016] Add pagination" -t task -p 1
 # With category and effort labels
 bd create "[UI-046] Fix tooltip positioning" -t task -p 2 -l UI,size-s
 
-# High priority with notes in description
-bd create "[INFRA-008] Add health check retries" -t task -p 0 -l INFRA,size-m
+# High priority
+bd create "[INFRA-008] Add health check retries" -t task -p 1 -l INFRA,size-m
 ```
 
 ## File Location
 
-Beads data is stored in `.beads/`:
+Issues live in a local embedded Dolt database, `.beads/embeddeddolt/` (gitignored), and sync through `refs/dolt/data` on the git remote. All worktrees of a clone share that database.
 
-**Committed to git:**
-- `issues.jsonl` - All issue data (source of truth)
-- `config.yaml` - Repository configuration
-- `README.md` - Beads documentation
-
-**Gitignored (local only):**
-- `beads.db`, `beads.db-shm`, `beads.db-wal` - SQLite cache
-- `daemon.log`, `daemon.pid`, `daemon.lock`, `bd.sock` - Daemon runtime
-- `.local_version` - Version tracking
+`.beads/issues.jsonl` is a passive export, neither the source of truth nor a sync mechanism. `config.yaml`, `metadata.json` and `PRIME.md` (the text `bd prime` prints) are committed to git.
 
 ## Migration Note
 

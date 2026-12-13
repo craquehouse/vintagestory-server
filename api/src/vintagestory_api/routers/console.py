@@ -310,12 +310,10 @@ async def console_websocket(
             await websocket.accept()
             await websocket.close(code=4001, reason="Unauthorized: Invalid or expired token")
         else:
-            key_info = f"{api_key[:8]}..." if api_key else "none"
             logger.warning(
                 "websocket_auth_failed",
                 client_ip=client_ip,
-                key_prefix=key_info,
-                reason="invalid_key",
+                reason="invalid_key" if api_key else "missing_key",
             )
             await websocket.accept()
             await websocket.close(code=4001, reason="Unauthorized: Invalid API key")
@@ -479,12 +477,10 @@ async def logs_websocket(
             await websocket.accept()
             await websocket.close(code=4001, reason="Unauthorized: Invalid or expired token")
         else:
-            key_info = f"{api_key[:8]}..." if api_key else "none"
             logger.warning(
                 "logs_websocket_auth_failed",
                 client_ip=client_ip,
-                key_prefix=key_info,
-                reason="invalid_key",
+                reason="invalid_key" if api_key else "missing_key",
             )
             await websocket.accept()
             await websocket.close(code=4001, reason="Unauthorized: Invalid API key")

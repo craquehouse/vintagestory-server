@@ -7,7 +7,7 @@ This middleware:
 
 Security Note:
 - Never log sensitive data (API keys, passwords) in request context
-- Use key prefixes only: api_key[:8] + "..."
+- Never log part of a key either, such as a prefix
 
 Runtime Debug Toggle (FR48):
     Debug logging is controlled via internal state, not per-request env checks.

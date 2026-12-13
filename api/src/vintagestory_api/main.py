@@ -17,7 +17,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.types import Scope
 
 from vintagestory_api import __version__
-from vintagestory_api.access_log import install_player_name_filter
+from vintagestory_api.access_log import install_credential_filter, install_player_name_filter
 from vintagestory_api.config import (
     DEFAULT_MOD_DB_URL,
     Settings,
@@ -173,6 +173,8 @@ def lifespan_for(settings: Settings) -> Callable[[FastAPI], AbstractAsyncContext
         initialize_debug_state(settings.debug, settings.log_level)
         # Player names never reach the access log (Story 27.2, FR379)
         install_player_name_filter()
+        # Nor do API keys and WebSocket tokens in URLs reach uvicorn's logs
+        install_credential_filter()
 
         # Ensure data directories exist
         settings.ensure_data_directories()
