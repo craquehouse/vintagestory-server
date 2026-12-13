@@ -34,6 +34,7 @@ import { SettingField } from '@/components/SettingField';
 import { SettingGroup } from '@/components/SettingGroup';
 import { SecretSettingStatus } from '@/components/SecretSettingStatus';
 import { ServerConfigPathsWarning } from '@/components/ServerConfigPathsWarning';
+import { ConnectionLostBanner } from '@/components/ConnectionLostBanner';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useGameConfig, useUpdateGameSetting } from '@/hooks/use-game-config';
 import { useServerStatus } from '@/hooks/use-server-status';
@@ -212,7 +213,7 @@ export interface GameConfigPanelProps {
  * and provides auto-save on blur with validation.
  */
 export function GameConfigPanel({ className }: GameConfigPanelProps) {
-  const { data, isLoading, error } = useGameConfig();
+  const { data, isLoading, error, refetch } = useGameConfig();
   const updateMutation = useUpdateGameSetting();
   // Story 23.3 (Epic 23 ADR-6): saving is Admin-only in the API, so the fields are too
   const { isAdmin, isKnown, isError: roleError } = useIsAdmin();
@@ -281,8 +282,8 @@ export function GameConfigPanel({ className }: GameConfigPanelProps) {
     );
   }
 
-  // Error state
-  if (error) {
+  // Error state, only with nothing to show: a failed poll keeps the fields mounted
+  if (error && !data) {
     return (
       <div className={className} data-testid="game-config-error">
         <div
@@ -386,6 +387,7 @@ export function GameConfigPanel({ className }: GameConfigPanelProps) {
   return (
     <div className={className} data-testid="game-config-panel">
       <div className={`${PAGE_CONTENT_WIDTH} space-y-4`} data-testid="game-config-layout">
+        {error && <ConnectionLostBanner error={error} onRetry={() => void refetch()} />}
         {readOnlyNote && (
           <p
             id={READ_ONLY_NOTE_ID}

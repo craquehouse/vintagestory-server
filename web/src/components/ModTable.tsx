@@ -17,6 +17,8 @@
  *   dismissed while it runs; on an error it offers Remove again
  * - Story 24.7: `filters` narrow the rows before the table sorts them, so the table and
  *   the cards show the same mods; "Showing N of M mods" and a no-match state with Clear
+ * - A list that cannot be loaded is an error with Retry, never "No mods installed yet";
+ *   when a later poll fails, the last list stays with a warning above it
  */
 
 import { useState, useMemo, useCallback } from 'react';
@@ -25,7 +27,7 @@ import {
   matchesFilters,
   type InstalledModsFilters,
 } from '@/lib/installed-mods-filters';
-import { Loader2, ChevronUp, ChevronDown } from 'lucide-react';
+import { AlertCircle, Loader2, ChevronUp, ChevronDown } from 'lucide-react';
 import {
   createColumnHelper,
   createSortedRowModel,
@@ -54,6 +56,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { ConnectionLostBanner } from '@/components/ConnectionLostBanner';
 import { SideBadge } from '@/components/SideBadge';
 import {
   ModCompatibility,
@@ -155,7 +158,7 @@ function manualModCompatibility(mod: ModInfo): ModCompatibilityInfo {
 export function ModTable({ onRemoved, onToggled, filters, onClearFilters }: ModTableProps) {
   const [modToRemove, setModToRemove] = useState<ModInfo | null>(null);
 
-  const { data: modsData, isLoading } = useMods();
+  const { data: modsData, isLoading, error, refetch } = useMods();
   const { mutate: enableMod, isPending: isEnabling, variables: enablingSlug } = useEnableMod();
   const { mutate: disableMod, isPending: isDisabling, variables: disablingSlug } = useDisableMod();
   const {
@@ -426,6 +429,35 @@ export function ModTable({ onRemoved, onToggled, filters, onClearFilters }: ModT
     );
   }
 
+  if (error && !modsData) {
+    return (
+      <div
+        className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/50 bg-destructive/10 p-4"
+        role="alert"
+        data-testid="mod-table-error"
+      >
+        <AlertCircle className="h-5 w-5 shrink-0 text-destructive" aria-hidden="true" />
+        <div className="min-w-0 flex-1">
+          <p className="font-medium text-destructive">Failed to load installed mods</p>
+          <p className="text-sm text-muted-foreground">{error.message}</p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          className="max-lg:h-11"
+          onClick={() => void refetch()}
+          data-testid="mod-table-retry"
+        >
+          Retry
+        </Button>
+      </div>
+    );
+  }
+
+  const connectionLost = error && (
+    <ConnectionLostBanner error={error} onRetry={() => void refetch()} className="mb-4" />
+  );
+
   // Story 21.4: rendered beside the empty state too, so removing the last mod (which
   // empties the list at once) does not unmount the dialog while its DELETE runs
   const removeDialog = (
@@ -470,6 +502,7 @@ export function ModTable({ onRemoved, onToggled, filters, onClearFilters }: ModT
   if (mods.length === 0) {
     return (
       <>
+        {connectionLost}
         <div className="text-center py-8 text-muted-foreground" data-testid="mod-table-empty">
           No mods installed yet
         </div>
@@ -504,6 +537,7 @@ export function ModTable({ onRemoved, onToggled, filters, onClearFilters }: ModT
   if (isFiltered && visibleData.length === 0) {
     return (
       <>
+        {connectionLost}
         {filterStatus}
         <div className="text-center py-8 text-muted-foreground" data-testid="mod-filter-empty">
           No installed mods match these filters.
@@ -515,6 +549,7 @@ export function ModTable({ onRemoved, onToggled, filters, onClearFilters }: ModT
 
   return (
     <>
+      {connectionLost}
       {filterStatus}
       {isTableLayout ? (
         <Table data-testid="mod-table">

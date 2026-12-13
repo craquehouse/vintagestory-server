@@ -1460,4 +1460,39 @@ describe('GameConfigPanel', () => {
       );
     });
   });
+
+  describe('a failed poll', () => {
+    it('keeps the fields and text being typed, with a warning until Retry succeeds', async () => {
+      let down = false;
+      globalThis.fetch = vi.fn().mockImplementation(async () =>
+        down
+          ? {
+              ok: false,
+              status: 503,
+              statusText: 'Service Unavailable',
+              json: () => Promise.resolve({ detail: 'Down' }),
+            }
+          : { ok: true, json: () => Promise.resolve(mockGameConfig) }
+      );
+      const queryClient = createTestQueryClient();
+      render(<GameConfigPanel />, { wrapper: createWrapper(queryClient) });
+
+      const input = await screen.findByLabelText('Server Name');
+      fireEvent.change(input, { target: { value: 'Half typ' } });
+      down = true;
+      await act(() => queryClient.refetchQueries({ queryKey: queryKeys.config.game, exact: true }));
+
+      expect(await screen.findByTestId('connection-lost-banner')).toBeInTheDocument();
+      expect(screen.queryByTestId('game-config-error')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Server Name')).toBe(input);
+      expect(input).toHaveValue('Half typ');
+
+      down = false;
+      fireEvent.click(screen.getByTestId('connection-lost-retry'));
+      await waitFor(() =>
+        expect(screen.queryByTestId('connection-lost-banner')).not.toBeInTheDocument()
+      );
+      expect(input).toHaveValue('Half typ');
+    });
+  });
 });
