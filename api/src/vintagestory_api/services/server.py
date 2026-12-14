@@ -467,10 +467,12 @@ class ServerService:
             )
 
     def _clear_pending_restart(self) -> None:
-        """Clear the pending restart state after a successful start or restart.
+        """Clear the pending restart state: no running game waits for a restart.
 
         Called after the server has been successfully started (start_server, which the
-        Start button and auto-start use) or restarted (Story 22.2).
+        Start button and auto-start use) or restarted (Story 22.2), and when the game
+        process is gone (a stop, an exit by itself or a crash): the next start loads
+        every change, as for a change made while the game is stopped.
         """
         try:
             mod_module = _get_mod_service_module()
@@ -1631,6 +1633,7 @@ class ServerService:
 
             # Notify mod service that server is no longer running
             self._update_mod_service_server_state(False)
+            self._clear_pending_restart()
 
             return LifecycleResponse(
                 action=LifecycleAction.STOP,
@@ -1673,6 +1676,7 @@ class ServerService:
         self._console_replies.reset()
         self._entity_spawning.reset()
         self._update_mod_service_server_state(False)
+        self._clear_pending_restart()
 
     async def restart_server(self, timeout: float = 10.0) -> LifecycleResponse:
         """Restart the game server (stop then start).
@@ -1785,6 +1789,7 @@ class ServerService:
                 self._reapply_pending_config_edits("exit")
                 # Notify mod service that server is no longer running
                 self._update_mod_service_server_state(False)
+                self._clear_pending_restart()
                 if returncode == 0:
                     logger.info("server_exited_normally", returncode=returncode)
                 else:

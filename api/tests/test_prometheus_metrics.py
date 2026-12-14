@@ -307,9 +307,12 @@ async def test_pending_restart_from_a_game_setting_until_a_restart(
         pending_restart_state=config_router.get_pending_restart_state(),
     )
 
+    run(service, monkeypatch)
     await game_config.update_setting("Port", 42421)
     assert value(scrape(registry), "vintagestory_server_pending_restart") == 1
 
+    # Mocked: the fake game is the test process itself
+    monkeypatch.setattr(service, "_stop_server_locked", AsyncMock())
     monkeypatch.setattr(
         service,
         "_start_server_locked",

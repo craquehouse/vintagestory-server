@@ -103,103 +103,13 @@ def pending_everywhere(client: TestClient) -> tuple[bool, bool]:
     )
 
 
-def save_port(client: TestClient) -> None:
+def save_port(client: TestClient) -> dict[str, object]:
+    """Save a restart-required setting; returns the answer's data."""
     response = client.post(
         "/api/v1alpha1/config/game/settings/Port", json={"value": 42421}, headers=HEADERS
     )
     assert response.status_code == 200
-
-
-def test_config_router_state_is_the_mods_state() -> None:
-    assert config_router.get_pending_restart_state() is get_restart_state()
-
-
-def test_game_setting_change_shows_until_a_restart(
-    client: TestClient, service: ServerService, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    assert pending_everywhere(client) == (False, False)
-
-    save_port(client)
-    assert pending_everywhere(client) == (True, True)
-
-    # No dotnet: the start is mocked; the game is stopped, so nothing is stopped
-    monkeypatch.setattr(
-        service,
-        "_start_server_locked",
-        AsyncMock(return_value=lifecycle(LifecycleAction.START, ServerState.RUNNING)),
-    )
-    response = client.post("/api/v1alpha1/server/restart", headers=HEADERS)
-    assert response.status_code == 200
-    assert pending_everywhere(client) == (False, False)
-
-
-# Controller decision during validation: any successful start loads every pending
-# change, so it clears the shared flag (Start button, auto-start, restart).
-
-
-def test_start_after_a_game_setting_change_clears_the_flag(
-    client: TestClient, service: ServerService, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    save_port(client)
-    assert pending_everywhere(client) == (True, True)
-
-    monkeypatch.setattr(
-        service,
-        "_start_server_locked",
-        AsyncMock(return_value=lifecycle(LifecycleAction.START, ServerState.RUNNING)),
-    )
-    response = client.post("/api/v1alpha1/server/start", headers=HEADERS)
-    assert response.status_code == 200
-    assert pending_everywhere(client) == (False, False)
-
-
-def test_stop_then_start_after_a_mod_change_clears_the_flag(
-    client: TestClient,
-    service: ServerService,
-    mod_service: ModService,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    with zipfile.ZipFile(tmp_path / "mods" / "examplemod_1.0.0.zip", "w") as archive:
-        archive.writestr(
-            "modinfo.json",
-            json.dumps({"modid": "examplemod", "name": "Example Mod", "version": "1.0.0"}),
-        )
-    mod_service.state_manager.sync_state_with_disk()
-    mod_service.set_server_running(True)
-    mod_service.disable_mod("examplemod")
-    assert pending_everywhere(client) == (True, True)
-
-    monkeypatch.setattr(
-        service,
-        "_stop_server_locked",
-        AsyncMock(return_value=lifecycle(LifecycleAction.STOP, ServerState.INSTALLED)),
-    )
-    assert client.post("/api/v1alpha1/server/stop", headers=HEADERS).status_code == 200
-    # A stop loads nothing: the change still waits
-    assert pending_everywhere(client) == (True, True)
-
-    monkeypatch.setattr(
-        service,
-        "_start_server_locked",
-        AsyncMock(return_value=lifecycle(LifecycleAction.START, ServerState.RUNNING)),
-    )
-    assert client.post("/api/v1alpha1/server/start", headers=HEADERS).status_code == 200
-    assert pending_everywhere(client) == (False, False)
-
-
-def test_failed_start_keeps_the_flag(client: TestClient) -> None:
-    save_port(client)
-
-    # The real start path, with a spawn that fails
-    with patch("asyncio.create_subprocess_exec", side_effect=OSError("Cannot spawn process")):
-        response = client.post("/api/v1alpha1/server/start", headers=HEADERS)
-
-    assert response.status_code == 500
-    assert pending_everywhere(client) == (True, True)
-
-
-# Story 22.7: a restart-required change saved while a game process lives is recorded
+    return response.json()["data"]
 
 
 class _FakeStdin:
@@ -244,6 +154,86 @@ class _StoppableProcess(_LiveProcess):
         self.returncode = -9
 
 
+async def spawn(*args: object, **kwargs: object) -> _StoppableProcess:
+    """Stands in for asyncio.create_subprocess_exec."""
+    return _StoppableProcess()
+
+
+@pytest.fixture
+def running_game(
+    service: ServerService, mod_service: ModService, monkeypatch: pytest.MonkeyPatch
+) -> _StoppableProcess:
+    """A running game, known to the server and the mod service."""
+    # A start, stop or exit tells the mod service; never one built from Settings() (dev/)
+    monkeypatch.setattr(mods_module, "_mod_service", mod_service)
+    process = _StoppableProcess()
+    monkeypatch.setattr(service, "_process", process)
+    monkeypatch.setattr(service, "_server_state", ServerState.RUNNING)
+    mod_service.set_server_running(True)
+    return process
+
+
+def test_config_router_state_is_the_mods_state() -> None:
+    assert config_router.get_pending_restart_state() is get_restart_state()
+
+
+@pytest.mark.usefixtures("running_game")
+def test_game_setting_change_shows_until_a_restart(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert pending_everywhere(client) == (False, False)
+
+    save_port(client)
+    assert pending_everywhere(client) == (True, True)
+
+    monkeypatch.setattr("asyncio.create_subprocess_exec", spawn)
+    response = client.post("/api/v1alpha1/server/restart", headers=HEADERS)
+    assert response.status_code == 200
+    assert pending_everywhere(client) == (False, False)
+
+
+def test_game_setting_change_while_stopped_waits_for_no_restart(client: TestClient) -> None:
+    data = save_port(client)
+
+    assert data["method"] == "file_update"
+    assert data["pending_restart"] is False
+    assert pending_everywhere(client) == (False, False)
+
+
+# Controller decision during validation: any successful start loads every pending
+# change, so it clears the shared flag (Start button, auto-start, restart).
+
+
+def test_start_clears_the_flag(
+    client: TestClient, service: ServerService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    get_restart_state().require_restart("test")
+    assert pending_everywhere(client) == (True, True)
+
+    monkeypatch.setattr(
+        service,
+        "_start_server_locked",
+        AsyncMock(return_value=lifecycle(LifecycleAction.START, ServerState.RUNNING)),
+    )
+    response = client.post("/api/v1alpha1/server/start", headers=HEADERS)
+    assert response.status_code == 200
+    assert pending_everywhere(client) == (False, False)
+
+
+def test_failed_start_keeps_the_flag(client: TestClient) -> None:
+    get_restart_state().require_restart("test")
+
+    # The real start path, with a spawn that fails
+    with patch("asyncio.create_subprocess_exec", side_effect=OSError("Cannot spawn process")):
+        response = client.post("/api/v1alpha1/server/start", headers=HEADERS)
+
+    assert response.status_code == 500
+    assert pending_everywhere(client) == (True, True)
+
+
+# Story 22.7: a restart-required change saved while a game process lives is recorded
+
+
 def test_port_saved_while_running_is_recorded(
     client: TestClient,
     service: ServerService,
@@ -273,9 +263,6 @@ def test_port_saved_while_running_survives_the_game_write_through_stop_and_start
     config_path = settings.serverdata_dir / "serverconfig.json"
     process = _StoppableProcess()
 
-    async def spawn(*args: object, **kwargs: object) -> _StoppableProcess:
-        return _StoppableProcess()
-
     monkeypatch.setattr(service, "_process", process)
     monkeypatch.setattr(service, "_server_state", ServerState.RUNNING)
     save_port(client)
@@ -291,3 +278,71 @@ def test_port_saved_while_running_survives_the_game_write_through_stop_and_start
     health = client.get("/healthz")
     assert health.json()["data"]["game_server_pending_restart"] is False
     assert service.pending_config_edits.edits == {}
+
+
+# A change waits for a restart only while a game runs: once it is gone, the next start
+# loads the change, as for one made while the game is stopped
+
+
+@pytest.fixture
+def running_with_a_changed_mod(
+    client: TestClient,
+    running_game: _StoppableProcess,
+    mod_service: ModService,
+    tmp_path: Path,
+) -> _StoppableProcess:
+    """A running game whose mod was disabled after its start, so the flag is set."""
+    with zipfile.ZipFile(tmp_path / "mods" / "examplemod_1.0.0.zip", "w") as archive:
+        archive.writestr(
+            "modinfo.json",
+            json.dumps({"modid": "examplemod", "name": "Example Mod", "version": "1.0.0"}),
+        )
+    mod_service.state_manager.sync_state_with_disk()
+    mod_service.disable_mod("examplemod")
+    assert pending_everywhere(client) == (True, True)
+    return running_game
+
+
+@pytest.mark.usefixtures("running_with_a_changed_mod")
+def test_a_stop_after_a_mod_change_clears_the_flag(
+    client: TestClient, mod_service: ModService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert client.post("/api/v1alpha1/server/stop", headers=HEADERS).status_code == 200
+    assert pending_everywhere(client) == (False, False)
+
+    monkeypatch.setattr("asyncio.create_subprocess_exec", spawn)
+    assert client.post("/api/v1alpha1/server/start", headers=HEADERS).status_code == 200
+    assert pending_everywhere(client) == (False, False)
+
+    # The new run flags the next change again
+    mod_service.enable_mod("examplemod")
+    assert pending_everywhere(client) == (True, True)
+
+
+def test_a_stop_that_fails_while_the_game_lives_keeps_the_flag(
+    client: TestClient,
+    running_with_a_changed_mod: _StoppableProcess,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(sig: int) -> None:
+        raise PermissionError("not permitted")
+
+    monkeypatch.setattr(running_with_a_changed_mod, "send_signal", refuse)
+
+    assert client.post("/api/v1alpha1/server/stop", headers=HEADERS).status_code == 500
+    assert pending_everywhere(client) == (True, True)
+
+
+def test_a_stop_that_fails_after_the_game_exited_clears_the_flag(
+    client: TestClient,
+    running_with_a_changed_mod: _StoppableProcess,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def exit_and_fail(sig: int) -> None:
+        running_with_a_changed_mod.returncode = 0
+        raise ProcessLookupError("no such process")
+
+    monkeypatch.setattr(running_with_a_changed_mod, "send_signal", exit_and_fail)
+
+    assert client.post("/api/v1alpha1/server/stop", headers=HEADERS).status_code == 500
+    assert pending_everywhere(client) == (False, False)
