@@ -82,7 +82,7 @@ interface LifecycleMutationOptions {
 
 /**
  * Shared start/stop/restart mutation: an optimistic transitional state, rolled back on
- * an error, and a status refetch at the end.
+ * an error, and a refetch of the status and of the pending restart at the end.
  *
  * The API answers once the action is done, so the answer is the one place that reports
  * it. The toasts are here and not in the callers, so they also show after the user has
@@ -122,6 +122,9 @@ function useLifecycleMutation({
     onSettled: () => {
       // Refetch after mutation settles
       queryClient.invalidateQueries({ queryKey: queryKeys.server.status });
+      // The mods list says whether a restart is pending, which each of these can change;
+      // exact, as the other queries under ['mods'] do not depend on the server's state
+      queryClient.invalidateQueries({ queryKey: queryKeys.mods.all, exact: true });
     },
   });
 }

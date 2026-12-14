@@ -661,6 +661,37 @@ describe('useRestartServer', () => {
   });
 });
 
+describe('the pending restart after a lifecycle request', () => {
+  const originalFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it.each([
+    ['start', useStartServer],
+    ['stop', useStopServer],
+    ['restart', useRestartServer],
+  ])('is read again after a %s, without the mod database queries', async (_name, useLifecycle) => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ status: 'ok', data: { message: 'Done' } }),
+    });
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(queryKeys.mods.all, { data: { mods: [], pendingRestart: true } });
+    queryClient.setQueryData(queryKeys.mods.tags, { data: [] });
+
+    const { result } = renderHook(() => useLifecycle(), { wrapper: createWrapper(queryClient) });
+    await act(async () => {
+      result.current.mutate();
+    });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(queryClient.getQueryState(queryKeys.mods.all)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(queryKeys.mods.tags)?.isInvalidated).toBe(false);
+  });
+});
+
 describe('useInstallServer', () => {
   const originalFetch = globalThis.fetch;
 
