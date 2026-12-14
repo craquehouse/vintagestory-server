@@ -1221,8 +1221,13 @@ class GameConfigService:
             temp_path.write_text(json.dumps(config, indent=2))
             temp_path.rename(self.config_path)
 
-            # Track pending restart if needed
-            pending_restart = (
+            # Only a live game waits for a restart; a stopped one loads the file at its
+            # next start
+            game_lives = (
+                self._server_service is not None
+                and self._server_service.game_server_pid is not None
+            )
+            pending_restart = game_lives and (
                 setting_def.requires_restart if requires_restart is None else requires_restart
             )
             if pending_restart and self._pending_restart_state is not None:

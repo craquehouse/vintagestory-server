@@ -942,7 +942,7 @@ If trivial to implement:
 
 #### Pulled In (Story 22.2 validation, 2026-11-18)
 
-- FR306: A game setting change that needs a restart is a pending restart like a mod change: `/healthz`, the web's Restart required banner and `/metrics` show it, and a restart clears it
+- FR306: A game setting change that needs a restart is a pending restart like a mod change: `/healthz`, the web's Restart required banner and `/metrics` show it, and a restart clears it. Only a running game waits for a restart: the game's stop or exit clears it too, and a change made while the game is stopped sets none (maintainer, 2026-12-13)
 
 #### Fixed Inside the Epic (Matt, 2026-11-18, after Story 22.3)
 

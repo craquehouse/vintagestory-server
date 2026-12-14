@@ -244,6 +244,21 @@ class TestExit:
         assert line["trigger"] == "exit"
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("code", [0, 1])
+    async def test_exit_by_itself_clears_the_flag_and_keeps_the_edit(
+        self, service: ServerService, spawner: Spawner, config_path: Path, code: int
+    ) -> None:
+        """Nothing runs that could wait for a restart; the next start loads the edit."""
+        await start_with_the_edit_overwritten(service, config_path)
+        get_restart_state().require_restart("Setting 'Port' changed - requires server restart")
+
+        spawner.processes[0].exit(code)
+        await run_until(lambda: not get_restart_state().pending_restart)
+
+        assert service.get_server_status().state == ServerState.INSTALLED
+        assert service.pending_config_edits.edits["Port"].value == 42421
+
+    @pytest.mark.asyncio
     async def test_failed_stop_of_an_exited_process_writes_the_edit_back(
         self, service: ServerService, spawner: Spawner, config_path: Path
     ) -> None:
