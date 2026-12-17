@@ -49,7 +49,7 @@ RUN apt-get update \
 
 # Install uv for fast Python dependency installation. The version must equal the uv in
 # .mise.toml (scripts/tests/test-docker-context.sh checks it); Renovate moves both together
-COPY --from=ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f /uv /usr/local/bin/uv
 
 # Copy dependency files first for layer caching
 COPY api/pyproject.toml api/uv.lock ./
