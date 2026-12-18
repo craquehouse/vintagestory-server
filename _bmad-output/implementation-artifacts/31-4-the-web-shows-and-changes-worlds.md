@@ -1,6 +1,6 @@
 # Story 31.4: The Web Shows and Changes Worlds
 
-Status: review
+Status: done
 
 <!-- Implements Epic 31 ADR-7 (FR412, FR413; the web side of FR402 to FR410 and FR414) against the API of Stories 31.2 (merged, PR #303) and 31.3 (PR #304, open). Bead: epic VSS-7t7o. Branch story/31-4-the-web-shows-and-changes-worlds is stacked on story/31-3-the-api-creates-and-deletes-worlds: its PR targets main and is opened only after #304 is merged (then the 31.3 commits are already in main and the PR shows only this story's). Web only, plus the E2E script and the README: no API change. -->
 
