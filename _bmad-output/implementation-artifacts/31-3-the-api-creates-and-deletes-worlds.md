@@ -1,6 +1,6 @@
 # Story 31.3: The API Creates and Deletes Worlds
 
-Status: ready-for-dev
+Status: review
 
 <!-- Implements Epic 31 ADR-4 and ADR-5 decisions 4 and 5, with ADR-6's remaining codes (FR404 to FR408, FR410, FR411, FR414). Builds on Story 31.2 (merged in PR #303, 93ef7a3c). Bead: epic VSS-7t7o. Branch story/31-3-the-api-creates-and-deletes-worlds; the PR targets main. API only: the web comes in Story 31.4. -->
 
@@ -59,10 +59,10 @@ so that **I can test without touching the primary world**.
   - [x] Tests: each leftover kind is cleaned; a `creating` world becomes `failed` with `interrupted`; a `.deleting-x` whose entry is still listed is removed from the list; nothing is touched with an invalid registry; a hand-made folder `data_dir/worlds/other` that is not a leftover is never touched.
 - [x] Task 5: The README (AC 9)
   - [x] README "Worlds": creating (the three kinds, what each copies, whitelist on, `ServerName` marked, the seed, free space), deleting (the confirm, what cannot be deleted, main's id retired), what happens if the manager stops part way, and the new error codes.
-- [ ] Task 6: Validation (AC 9)
-  - [ ] `just check` green; record the counts in the Debug Log.
-  - [ ] Mutation checks, **restoring each file from a copy, never `git checkout`** (31.2's lesson): drop the path rewrite of `/data/serverdata/Mods`; drop the disk space check; skip removing `.incoming-*` on failure; skip the `creating` → `failed` recovery; allow deleting the active world. A test fails each time.
-  - [ ] Docker check (record in the Debug Log, times in ET): rebuild the dev stack from the branch; create a `blank` world, a `mods` world from main while main runs, and a `copy` of main after stopping it; for each, read its `serverconfig.json` (`ModPaths`, `WhitelistMode` 2, `ServerName`, `WorldName`), switch to it, start the game (`--dataPath worlds/<id>`, the mods it should have are loaded, the copy loads main's world), stop. Delete each, then switch back to main and start it. The dev data already has the hand-made world `test` from Story 31.2; delete it through the API as part of the check.
+- [x] Task 6: Validation (AC 9)
+  - [x] `just check` green; record the counts in the Debug Log.
+  - [x] Mutation checks, **restoring each file from a copy, never `git checkout`** (31.2's lesson): drop the path rewrite of `/data/serverdata/Mods`; drop the disk space check; skip removing `.incoming-*` on failure; skip the `creating` → `failed` recovery; allow deleting the active world. A test fails each time.
+  - [x] Docker check (record in the Debug Log, times in ET): rebuild the dev stack from the branch; create a `blank` world, a `mods` world from main while main runs, and a `copy` of main after stopping it; for each, read its `serverconfig.json` (`ModPaths`, `WhitelistMode` 2, `ServerName`, `WorldName`), switch to it, start the game (`--dataPath worlds/<id>`, the mods it should have are loaded, the copy loads main's world), stop. Delete each, then switch back to main and start it. The dev data already has the hand-made world `test` from Story 31.2; delete it through the API as part of the check.
 
 ## Dev Notes
 
@@ -131,6 +131,10 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 ### Debug Log References
 
+- `just check` (2026-12-18, at `537beb9c`): exit 0; API 5168 passed (5083 before the story), web 4612 passed, every script test passed, lint and typecheck clean. With Task 6's race test, API 5169.
+- Mutation checks (2026-12-18), each file restored from a copy: a `ModPaths` entry inside the source kept instead of rewritten (17 tests fail); no disk space check (1); `.incoming-*` not removed on failure (1); no `creating` → `failed` at start (1); the active world deletable (1). Dropping the second round of checks after the size measurement first failed no test; `test_two_creations_racing_through_the_size_check_make_one_world` (Task 6) now fails without it.
+- Docker check (2026-12-18, 8:36 to 8:40 AM ET, dev stack rebuilt from this branch at `be341c8f`, game 1.22.7). With main running: `mods` "Mods Test" became `ready` with main's 7 mod archives, `mods.json`, the modinfo cache and `ModConfig`, no save; `blank` "Blank Test" with `copy_players_from: main` and a seed became `ready` with only its config and the three player files; `copy` of main answered 409 `WORLD_SOURCE_RUNNING`. Their configs: `ServerName` "<main's> - <name>", `WhitelistMode` 2, `ModPaths` `["Mods", "/data/worlds/<id>/Mods"]`, `WorldName` the name, the seed given or null, port 42420. Main stopped: `copy` "Copy Test" was created; a start during it answered 409 `WORLD_BUSY`; it became `ready` with the save, `Mods`, `ModConfig`, `Playerdata`, `Macros`, `WorldEdit` and no `Logs`/`Cache`/`Backups`/`BackupSaves`; config as main's with only `ServerName`, `WhitelistMode` and the mods path changed. Each was switched to and started: `--dataPath worlds/<id>`, "now running"; "Found 10 mods" for the mods world and the copy (7 of main's plus the game's 3), 3 for the blank world, which made a new save. Deleting the active world and main (primary) answered 409 `WORLD_PROTECTED`, a wrong confirm 422 `WORLD_CONFIRM_MISMATCH`; the three new worlds and Story 31.2's hand-made `test` were deleted, leaving `data/worlds` empty and `vsmanager/worlds` with only `main`. Main was switched back to and started (`--dataPath serverdata`, 10 mods), then stopped.
+
 ### Implementation decisions
 
 - **Task 1** (`refactor`: nothing reaches it until Task 2's route). `services/world_create.py` holds `new_world_id`, `build_new_config`, `build_copy_config`, `rewrite_paths`, `check_new_config` and `write_config`. The path logic is shared with the switch check: `world_service.py`'s `find_shared_path` is split into `WorldFolders` (whose data folder a path is in), `config_paths` and `shared_path_in`, and `_realpath` became the public `resolve_path`; the 31.2 switch tests pass unchanged. `ConfigInitService.build_config()` returns the template with its `VS_CFG_*` overrides, and `initialize_config` uses the same code.
@@ -147,8 +151,12 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 ### Completion Notes List
 
+- Every acceptance criterion has its tests: AC 1, 5, 8 (`test_world_create.py` `TestBlank`, `test_world_create_config.py`), AC 2 (`TestMods`), AC 3 (`TestCopy`), AC 4 (`test_world_create_config.py` `TestRewritePaths`, `TestBuildNewConfig`), AC 6 (`TestRefusalsAndFailures`, the racing test, `test_world_registry.py` `TestRecoveryAtStart`), AC 7 (`test_world_delete.py`, recovery), AC 9 (`just check`).
+- The dev data no longer has Story 31.2's hand-made world `test`: the Docker check deleted it through the API.
+
 ### File List
 
+- Task 6: `api/tests/test_world_create.py`
 - Task 5: `README.md`
 - Task 4: `api/src/vintagestory_api/services/world_registry.py`, `services/worlds.py`, `services/world_create.py`; `api/tests/test_world_registry.py`
 - Task 3: `api/src/vintagestory_api/services/world_create.py`, `routers/worlds.py` (`DELETE /worlds/{id}`); `api/tests/test_world_delete.py` (new)
