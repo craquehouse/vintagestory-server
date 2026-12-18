@@ -79,7 +79,7 @@ class ModStateManager:
     lookup without re-extracting from zip files.
 
     Attributes:
-        state_dir: Directory containing state files (/data/vsmanager/state).
+        state_dir: The world's manager state (/data/vsmanager/worlds/<world>).
         mods_dir: Directory containing mod zip files (/data/serverdata/mods).
         state_file: Path to the mods.json state index file.
     """

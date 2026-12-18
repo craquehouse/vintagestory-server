@@ -247,7 +247,9 @@ def test_port_saved_while_running_is_recorded(
     save_port(client)
 
     assert service.pending_config_edits.edits["Port"].value == 42421
-    stored = json.loads((settings.state_dir / "pending-config-edits.json").read_text())
+    stored = json.loads(
+        (active_world(settings).state_dir / "pending-config-edits.json").read_text()
+    )
     assert stored["edits"]["Port"]["value"] == 42421
 
 

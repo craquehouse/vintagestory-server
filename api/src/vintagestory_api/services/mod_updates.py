@@ -734,6 +734,14 @@ def drop_mod_update_service() -> None:
     _mod_update_service = None
 
 
+def mod_update_running() -> bool:
+    """Whether an update check or update all runs; never builds the service to ask.
+
+    A world switch is refused meanwhile (Epic 31 ADR-3 decision 1).
+    """
+    return _mod_update_service is not None and _mod_update_service.is_running
+
+
 def get_mod_update_service() -> ModUpdateService:
     """Get or create the mod update service singleton."""
     global _mod_update_service

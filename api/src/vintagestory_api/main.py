@@ -42,6 +42,7 @@ from vintagestory_api.routers import (
     server,
     test_rbac,
     versions,
+    worlds,
     ws_token,
 )
 from vintagestory_api.services.install_recovery import recover_interrupted_install
@@ -51,6 +52,7 @@ from vintagestory_api.services.server import (
     reapply_pending_config_edits_at_api_start,
     stop_game_server_for_api_shutdown,
 )
+from vintagestory_api.services.worlds import prepare_worlds
 
 logger = structlog.get_logger()
 
@@ -175,6 +177,14 @@ def lifespan_for(settings: Settings) -> Callable[[FastAPI], AbstractAsyncContext
         install_player_name_filter()
         # Nor do API keys and WebSocket tokens in URLs reach uvicorn's logs
         install_credential_filter()
+
+        # The worlds registry and the active world, before anything builds a per-world
+        # service and before the data directories, which include only the active world's
+        # (Story 31.2, Epic 31 ADR-1, ADR-2 decision 5); the API always starts, with main
+        try:
+            prepare_worlds(settings)
+        except Exception as e:
+            logger.error("worlds_startup_failed", error_type=type(e).__name__, error=str(e))
 
         # Ensure data directories exist
         settings.ensure_data_directories()
@@ -516,6 +526,7 @@ def create_app(settings: Settings, static_dir: Path = STATIC_DIR) -> FastAPI:
     api_v1.include_router(player_notes.router)
     api_v1.include_router(server.router)
     api_v1.include_router(versions.router)
+    api_v1.include_router(worlds.router)
     api_v1.include_router(ws_token.router)
 
     # Test RBAC endpoints - only exposed in DEBUG mode for development/testing

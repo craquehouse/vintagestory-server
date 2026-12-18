@@ -32,12 +32,16 @@ from vintagestory_api.services.prometheus_metrics import (
     get_metrics_registry,
 )
 from vintagestory_api.services.server import ServerService
-from vintagestory_api.services.worlds import active_world
+from vintagestory_api.services.worlds import active_world, set_active_world_id, set_registry
 
 # Placeholder names only (Story 22.1)
 PLAYERS = {"ExamplePlayer", "AnotherPlayer"}
 
 HELP_AND_TYPE = {
+    "vintagestory_active_world_info": (
+        "The world the VintageStory server runs; always 1.",
+        "gauge",
+    ),
     "vintagestory_server_info": (
         "The installed VintageStory server version; always 1.",
         "gauge",
@@ -514,7 +518,8 @@ def test_labels_and_body_hold_no_personal_data(
     for family in text_string_to_metric_families(body):
         for sample in family.samples:
             if sample.name.startswith("vintagestory_"):
-                assert set(sample.labels) <= {"version", "state"}
+                # A world id is not personal data (Epic 31 ADR-1 decision 7)
+                assert set(sample.labels) <= {"version", "state", "world"}
     for name in PLAYERS:
         assert name not in body
     assert str(tmp_path) not in body
@@ -547,3 +552,44 @@ def test_metrics_registry_is_one_object(monkeypatch: pytest.MonkeyPatch) -> None
 
     # Not scraped: the singleton reads Settings() from the environment
     assert get_metrics_registry() is get_metrics_registry()
+
+
+class TestActiveWorld:
+    """Story 31.2 AC 10 (Epic 31 ADR-6 decision 5)."""
+
+    def test_main_by_default(
+        self, service: ServerService, restart_state: PendingRestartState
+    ) -> None:
+        samples = scrape(registry_for(service, restart_state))
+
+        assert samples["vintagestory_active_world_info"] == [
+            Sample("vintagestory_active_world_info", {"world": "main"}, 1.0)
+        ]
+
+    def test_the_active_world_after_a_switch(
+        self, service: ServerService, restart_state: PendingRestartState
+    ) -> None:
+        set_active_world_id("test")
+
+        samples = scrape(registry_for(service, restart_state))
+
+        assert samples["vintagestory_active_world_info"] == [
+            Sample("vintagestory_active_world_info", {"world": "test"}, 1.0)
+        ]
+
+    def test_main_with_an_invalid_registry(
+        self, service: ServerService, restart_state: PendingRestartState
+    ) -> None:
+        set_registry(None, invalid="does not parse (1 errors)")
+
+        samples = scrape(registry_for(service, restart_state))
+
+        assert samples["vintagestory_active_world_info"][0].labels == {"world": "main"}
+
+    def test_no_other_series_has_a_world_label(
+        self, service: ServerService, restart_state: PendingRestartState
+    ) -> None:
+        samples = scrape(registry_for(service, restart_state))
+
+        labelled = {name for name, found in samples.items() for s in found if "world" in s.labels}
+        assert labelled == {"vintagestory_active_world_info"}

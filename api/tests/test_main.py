@@ -54,6 +54,7 @@ from vintagestory_api.services.server import (
     ServerService,
     reapply_pending_config_edits_at_api_start,
 )
+from vintagestory_api.services.worlds import active_world
 
 
 class TestGetSchedulerService:
@@ -451,8 +452,9 @@ class TestLifespanAutoStart:
     ) -> None:
         """AC 7: a real temp-dir service whose state file is not JSON."""
         settings = Settings(data_dir=tmp_path / "data", api_key_admin="test-admin-key")
-        settings.state_dir.mkdir(parents=True)
-        (settings.state_dir / PENDING_CONFIG_EDITS_FILENAME).write_text("not json")
+        main_state_dir = active_world(settings).state_dir
+        main_state_dir.mkdir(parents=True)
+        (main_state_dir / PENDING_CONFIG_EDITS_FILENAME).write_text("not json")
         service = ServerService(settings)
         monkeypatch.setattr("vintagestory_api.services.server.get_server_service", lambda: service)
         monkeypatch.setattr(

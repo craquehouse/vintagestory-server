@@ -3,7 +3,7 @@
 The game rewrites `serverconfig.json` with its own in-memory values after a live
 `/serverconfig` command, so a `Port` or `Ip` change written to the file while the game
 runs can be lost before the next start. This store keeps such edits in
-`vsmanager/state/pending-config-edits.json`; `reapply_edits` writes them to
+`vsmanager/worlds/<world>/pending-config-edits.json`; `reapply_edits` writes them to
 `serverconfig.json` again (after an exit, before every start and at API start).
 
 Story 22.7: Restart-required settings survive a live change (FR307)

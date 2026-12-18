@@ -17,6 +17,7 @@ from vintagestory_api.services.pending_config_edits import (
     reapply_edits,
 )
 from vintagestory_api.services.server import ServerService
+from vintagestory_api.services.worlds import active_world
 
 T0 = datetime(2026, 11, 19, 12, 0, 0, tzinfo=UTC)
 T1 = datetime(2026, 11, 19, 12, 5, 0, tzinfo=UTC)
@@ -111,7 +112,7 @@ class TestOwner:
     def test_server_service_construction_reads_no_state_file(self, tmp_path: Path) -> None:
         """Controller decision: building the owner (dev/ in `just test-api`) reads nothing."""
         settings = Settings(data_dir=tmp_path / "data")
-        path = write_state(settings.state_dir, "not json")
+        path = write_state(active_world(settings).state_dir, "not json")
         with capture_logs() as logs:
             service = ServerService(settings)
         assert not [log for log in logs if str(log["event"]).startswith("pending_config_edit")]

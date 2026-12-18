@@ -20,15 +20,15 @@ def _settings(data_dir: Path) -> Settings:
 class TestWorldFor:
     """The folder layout of Epic 31 ADR-1 decision 3."""
 
-    def test_main_keeps_the_existing_folders(self, tmp_path: Path) -> None:
-        """Main's game data is serverdata/; its state stays in state/ until Story 31.2."""
+    def test_main_keeps_its_game_data_and_has_its_own_state(self, tmp_path: Path) -> None:
+        """Main's game data stays serverdata/; its state is vsmanager/worlds/main (31.2)."""
         settings = _settings(tmp_path)
 
         assert world_for(settings, MAIN_WORLD_ID) == World(
             id="main",
             name="main",
             data_dir=tmp_path / "serverdata",
-            state_dir=tmp_path / "vsmanager" / "state",
+            state_dir=tmp_path / "vsmanager" / "worlds" / "main",
         )
 
     def test_another_world_has_its_own_folders(self, tmp_path: Path) -> None:

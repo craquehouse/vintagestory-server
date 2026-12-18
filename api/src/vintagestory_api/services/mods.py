@@ -96,6 +96,14 @@ def get_restart_state() -> PendingRestartState:
     return _restart_state
 
 
+def mod_operation_running() -> bool:
+    """Whether any mod's lock is held; never builds the service to ask.
+
+    A world switch is refused meanwhile (Epic 31 ADR-3 decision 1).
+    """
+    return _mod_service is not None and bool(_mod_service.busy_mod_ids)
+
+
 def get_mod_service() -> ModService:
     """Get or create the mod service singleton.
 
