@@ -212,6 +212,37 @@ describe('WorldsPage', () => {
     expect(screen.getByTestId('world-new')).toBeDisabled();
   });
 
+  it('drops the notes of a world being created read earlier when the list turns out damaged', async () => {
+    let invalid = false;
+    stubApi(() =>
+      invalid
+        ? Promise.resolve(refusal(502, 'WORLDS_INVALID', 'The worlds list cannot be read'))
+        : Promise.resolve(
+            worldsResponse([
+              ...twoWorlds(),
+              world({
+                id: 'new',
+                state: 'creating',
+                source: { startFrom: 'copy', worldId: 'main' },
+              }),
+            ])
+          )
+    );
+    const { queryClient } = renderPage('admin');
+    expect(await screen.findByTestId('worlds-copying-active')).toBeInTheDocument();
+    expect(screen.getByTestId('worlds-one-at-a-time')).toBeInTheDocument();
+    expect(screen.getByTestId('worlds-creating-note')).toBeInTheDocument();
+
+    invalid = true;
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.worlds.all }));
+
+    expect(await screen.findByTestId('worlds-invalid')).toBeInTheDocument();
+    expect(screen.queryByTestId('worlds-copying-active')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('worlds-one-at-a-time')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('worlds-creating-note')).not.toBeInTheDocument();
+    expect(screen.getByTestId('world-new')).not.toHaveAccessibleDescription();
+  });
+
   it('shows another error and keeps the last list', async () => {
     let fail = false;
     stubApi(() =>

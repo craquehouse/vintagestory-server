@@ -136,6 +136,9 @@ function WorldRow({ world, worlds, actions }: WorldRowProps) {
   );
 }
 
+/** One empty list, so the toasts' effect does not run again on every render. */
+const NO_WORLDS: World[] = [];
+
 export function WorldsPage() {
   const role = useIsAdmin();
   const { isAdmin } = role;
@@ -157,7 +160,10 @@ export function WorldsPage() {
   const creatingNoteId = useId();
   const newWorldNoteId = useId();
 
-  const worlds = worldsQuery.data?.data?.worlds ?? [];
+  const { error } = worldsQuery;
+  const invalid = error instanceof ApiError && error.code === 'WORLDS_INVALID';
+  // A damaged list shows no world, so nothing read before it (a world being created) counts
+  const worlds = (invalid ? undefined : worldsQuery.data?.data?.worlds) ?? NO_WORLDS;
   const isCreating = worlds.some((w) => w.state === 'creating');
   const activeId = worldsQuery.data?.data?.active;
   // Story 31.3: the game cannot start while its own world is being copied (WORLD_BUSY)
@@ -253,8 +259,6 @@ export function WorldsPage() {
     ].filter(Boolean);
     return buttons.length > 0 ? buttons : null;
   };
-  const { error } = worldsQuery;
-  const invalid = error instanceof ApiError && error.code === 'WORLDS_INVALID';
   const readOnlyNote = adminOnlyNote(role, 'create, switch, rename or delete worlds');
 
   return (
