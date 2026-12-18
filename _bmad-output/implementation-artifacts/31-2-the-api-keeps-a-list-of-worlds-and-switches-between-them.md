@@ -1,0 +1,190 @@
+# Story 31.2: The API Keeps a List of Worlds and Switches Between Them
+
+Status: ready-for-dev
+
+<!-- Implements Epic 31 ADR-1, ADR-3, ADR-5 decisions 1 to 3 and ADR-6 (FR400 to FR403, FR408 to FR411). Builds on Story 31.1 (merged in PR #302, 1f1c2788). Bead: epic VSS-7t7o. Branch story/31-2-the-api-keeps-a-list-of-worlds-and-switches-between-them; the PR targets main. API only: the web comes in Story 31.4, creating and deleting worlds in Story 31.3. -->
+
+## Story
+
+As an **administrator**,
+I want **to switch the server between worlds**,
+so that **I can run a test world and go back to the main one**.
+
+## Acceptance Criteria
+
+1. **Given** the first start after an upgrade, **then** `worlds.json` lists `main`, active and primary, and main's per-world state is moved into `vsmanager/worlds/main` as ADR-1 decision 5 says, also after a start interrupted at any point; `players/notes.json` does not move (FR400, FR411).
+2. **Given** `GET /worlds`, **then** it answers as ADR-6 decision 2 for Admin and Monitor (FR401).
+3. **Given** `POST /worlds/{id}/activate` while the game runs, starts, stops or installs, a mod operation runs, or a world is being created, **then** 409 `WORLD_SWITCH_BLOCKED` with the reason, and nothing changes (FR402; ADR-3 decision 1).
+4. **Given** a successful switch, **then** the game is still stopped, the pending-restart state is clear, the console has the switch line, and mods, game settings, config files, files, players and logs answer for the new world (FR402, FR403). Tested with two worlds made by hand in the test data folder.
+5. **Given** a world whose `serverconfig.json` names another world's folder, **then** activating it is refused with 409 `WORLD_PATHS_SHARED` (FR408; ADR-3 decision 6).
+6. **Given** `PATCH /worlds/{id}`, **then** a rename changes the name only, and `{"primary": true}` moves the primary; `{"primary": false}` answers 422 (FR409, FR410; ADR-5 decisions 1 and 3).
+7. **Given** a restart of the manager, **then** the active and primary worlds are kept.
+8. **Given** an unreadable or newer-version `worlds.json`, **then** it is not overwritten, `main` runs, and every world change and `GET /worlds` answer 502 `WORLDS_INVALID` (ADR-1 decision 6).
+9. **Given** a Monitor key, **then** every change answers 403; without a key, 401.
+10. `vintagestory_active_world_info` names the active world (ADR-6 decision 5).
+11. **(Quality gates.)** `just check` green.
+
+## Tasks / Subtasks
+
+- [ ] Task 1: The registry, `worlds.json` + tests (AC 1, 7, 8)
+  - [ ] New `services/world_registry.py`: the file's model (below), read, validate, write durably (temporary file, fsync, replace, fsync of the directory, mode 0600, as `services/config_history.py`'s `_write_atomically`; reuse it or move it to a shared helper, no third copy).
+  - [ ] A missing file is created with `main` only: active, primary, name `Main`, state `ready`, `created_at` now, source `{"start_from": "existing", "world_id": null}`, sizes `null`.
+  - [ ] An unreadable file (bad JSON, failed validation, a broken invariant below) or a `version` above 1 is **never written**. The registry is then "invalid": the active world is `main`, an error is logged once at start (`worlds_registry_invalid`, with the reason, no file contents), and every world route answers 502 `WORLDS_INVALID` (Task 5).
+  - [ ] Invariants checked on read: ids match `[a-z0-9][a-z0-9-]{0,31}` and are unique; names are 1 to 64 characters, no control characters, unique ignoring case; `active` and `primary` name listed worlds; the active world is `ready`; `main`, if listed, is the only world with `start_from: existing`.
+  - [ ] The registry lives in memory in the worlds module after start; `active_world(settings)` takes the active id **and name** from it. Writes go through one `asyncio.Lock` (switch, rename, primary, size updates).
+  - [ ] `World.name` comes from the registry; `world_for(settings, "main")` now gives `state_dir = vsmanager_dir / "worlds" / "main"` (ADR-1 decision 3; Story 31.1 kept `settings.state_dir` for main).
+  - [ ] Tests: created when missing; read back after a restart (active and primary kept, AC 7); each invariant broken, bad JSON, `version: 2`: not rewritten (bytes and mtime unchanged), main active; a failed write (patch `os.replace`) leaves the old file and the in-memory registry unchanged.
+- [ ] Task 2: Move main's per-world state, once + tests (AC 1)
+  - [ ] New `move_main_state(settings, registry)` (in `world_registry.py` or its own module): for each of `mods.json`, `mods/`, `mod-updates.json`, `config-history/`, `pending-config-edits.json`, `entity_spawning.json`, `players/history.json`, rename `state_dir/<item>` to `vsmanager/worlds/main/<item>` (create parents). A missing source is skipped. A destination that exists already: when the source is gone it was moved; when both exist neither is touched and `worlds_state_move_conflict` is logged as an error with the item name. `api-settings.json` and `players/notes.json` stay.
+  - [ ] Order, so an interruption anywhere is safe: write the registry (when missing) → move each item → record `main_state_moved_at` in the registry. A registry that has `main_state_moved_at` skips the move. An invalid registry: the move still runs (each rename is safe on its own) and nothing is recorded.
+  - [ ] Only the listed items move. `players/history.unreadable-*.json` (Story 30.1 keeps damaged history beside it) and temporary files stay where they are; say so in the module docstring.
+  - [ ] Tests: a fresh upgrade (every item present) moves all and keeps notes and api settings; each item missing; both present (nothing moved, error logged); interrupted after k of n renames (simulate by moving some by hand, no `main_state_moved_at`) then run again → all moved once; a second start moves nothing; the move uses rename, not copy (same inode).
+- [ ] Task 3: Start-up + tests (AC 1, 7, 8)
+  - [ ] `prepare_worlds(settings)` in the lifespan (`main.py`) right after `settings.ensure_data_directories()` and **before** anything builds a per-world service: before `recover_interrupted_install`, `prepare_mod_files()`, `reapply_pending_config_edits_at_api_start()` and the auto-start. It loads or creates the registry, runs the move, sets the active world and creates the active world's data folder (ADR-2 decision 5). Any failure is logged and start continues with `main` (the API always starts).
+  - [ ] Check that nothing builds `ServerService`, `ModService` or `ModUpdateService` before `prepare_worlds` (module imports, `create_app`, the debug setup). If something does, it captured main's old paths: call `reset_world_services()` at the end of `prepare_worlds` only if a service was built, or move the build.
+  - [ ] Tests: through `lifespan_for(settings)` with a temporary data folder: first start creates the registry and moves the state; a registry with another world active starts with that world (`active_world(settings).id`, and `get_mod_service()` reads its folders); an invalid registry starts with `main`.
+- [ ] Task 4: The switch + tests (AC 3, 4, 5)
+  - [ ] `ServerService.world_switch()`: an async context manager like `config_write()` that refuses **without waiting** and holds the lifecycle lock for the switch. Refusal raises `WorldSwitchBlockedError(reason)`, checked in this order: `install_running` (`is_installing`), `lifecycle_busy` (a lifecycle lock held, or state `starting` / `stopping`), `game_running` (a game process lives or state `running`). Inside the lock, the worlds service adds `mod_operation` (the mod service exists and has a busy mod, or the mod update service exists and `busy`; do not build either to ask: add small `mod_operation_running()` helpers in `mods.py` / `mod_updates.py` that look at the module singletons) and `world_creating` (a registry world in state `creating`; none exist until Story 31.3, tests set one).
+  - [ ] Activate (`WorldsService.activate(id)`): unknown id 404 `WORLD_NOT_FOUND`; the active world 200, nothing changes, no console line; a target not `ready` 409 `WORLD_SWITCH_BLOCKED` reason `world_not_ready`. Then under `world_switch()`: the `WORLD_PATHS_SHARED` check → write the registry with the new active id (a failure answers 500 `WORLDS_WRITE_FAILED` and changes nothing) → `set_active_world_id` → `reset_world_services()` → console line `Switched to world "<name>"` (`console_buffer.append`) → log `world_switched` with both ids. The game is never started (ADR-3 decision 3).
+  - [ ] `WORLD_PATHS_SHARED` (ADR-3 decision 6): read the target's `serverconfig.json` with `parse_config_text` (lenient). Resolve each `ModPaths` entry (relative against `settings.server_dir`, the game install, as game 1.22.7 does) and `SaveFileLocation` (relative against the target's data folder; `null` is the world's own save). Refuse when any resolves (`Path.resolve()`, so `..` and links count) inside another world's data folder: any registered world other than the target, and also anything under `data_dir/worlds/` that is not the target's folder, and `data_dir/serverdata` when the target is not `main`. A missing or unparseable file is not refused (the game reports it). The error names the setting and the world it points into.
+  - [ ] After the switch, the old world's size is measured in the background (`asyncio.to_thread`, its data folder plus its state folder) and stored as `size_bytes` / `size_at` under the registry lock (ADR-6 decision 2); a failure is logged and leaves the old values. Keep the task so tests can await it.
+  - [ ] Tests (AC 4), with two worlds made by hand in `tmp_path` (`serverdata/` and `worlds/test/`, each with its own `serverconfig.json`, `Mods/` with one zip, `Playerdata/playerswhitelisted.json`, `Logs/server-main.log`, and its own `mods.json` in its state folder): after `POST /worlds/test/activate` 200, `GET /mods`, `GET /config/game` (game settings), `GET /config/files` and a file read, `GET /config/directories`, `GET /players/whitelist`, `GET /players/history` and `GET /console/logs` all answer with `test`'s data; the server status is still stopped; `pending_restart` is false after being true; the console buffer's last line is the switch line. Switch back to `main` and the same routes answer with main's data again.
+  - [ ] Tests (AC 3): each reason, with the service state set as the existing lifecycle tests do (a fake live process, a held lifecycle lock, a held install lock, a busy mod id, a busy update check, a `creating` world): 409 with `detail.reason`, and the registry bytes, the active id and the mod service object are unchanged.
+  - [ ] Tests (AC 5): `ModPaths` with `/data/serverdata/Mods` (as the template), with `../serverdata/Mods` relative to the server folder, with another world's absolute path, `SaveFileLocation` inside another world: each refused; `["Mods"]`, an entry inside the target and an unrelated absolute path: allowed.
+- [ ] Task 5: The Worlds API + tests (AC 2, 3, 5, 6, 8, 9)
+  - [ ] New `routers/worlds.py`, `prefix="/worlds"`, included in `api_v1` in `main.py`. `GET /worlds` any role (`get_current_user`), the changes `RequireAdmin`.
+  - [ ] `GET /worlds` → `ApiResponse` `data` exactly as ADR-6 decision 2 (`active`, `primary`, `worlds[]` with `id`, `name`, `active`, `primary`, `state`, `error`, `created_at`, `source`, `size_bytes`, `size_at`). It measures nothing.
+  - [ ] `POST /worlds/{id}/activate` → 200 with the same `data` as `GET /worlds` after the switch.
+  - [ ] `PATCH /worlds/{id}` body `{"name"?: str, "primary"?: true}`, at least one field (422 otherwise). The name is stripped of leading and trailing spaces, then 1 to 64 characters with no control characters (422 `WORLD_NAME_INVALID`) and unique ignoring case among the other worlds (409 `WORLD_NAME_TAKEN`). `{"primary": false}` answers 422 `WORLD_PRIMARY_INVALID` ("the primary is moved by making another world primary"). `primary: true` moves the primary whatever is running (ADR-5 decision 1). A rename changes nothing but `name` (id, folders, `serverconfig.json` untouched; ADR-5 decision 3). Answers 200 with the `GET /worlds` data. Unknown id 404 `WORLD_NOT_FOUND`.
+  - [ ] Error codes in `models/errors.py`: `WORLD_NOT_FOUND`, `WORLD_NAME_INVALID`, `WORLD_NAME_TAKEN`, `WORLD_SWITCH_BLOCKED`, `WORLD_PATHS_SHARED`, `WORLDS_INVALID`, `WORLD_PRIMARY_INVALID`, `WORLDS_WRITE_FAILED`. (The others of ADR-6 decision 3 come with Story 31.3.) `WORLD_SWITCH_BLOCKED`'s detail is `{"code", "message", "reason"}`.
+  - [ ] An invalid registry (Task 1): every route here answers 502 `WORLDS_INVALID`, the file untouched.
+  - [ ] Tests: the shape for Admin and Monitor; 401 without a key and 403 for Monitor on every change (AC 9, see `routers/test_rbac.py` and existing RBAC tests); rename (and its 422 and 409 cases, including a name differing only in case from another world's, and renaming a world to its own name in other case is allowed); primary move and `false`; 502 on each route with an invalid registry.
+- [ ] Task 6: Metric + tests (AC 10)
+  - [ ] `GameServerCollector` in `services/prometheus_metrics.py` gains `_active_world`: `vintagestory_active_world_info{world="<id>"} 1` through `_guarded`, like the other sources. No other series gets a world label (ADR-6 decision 5).
+  - [ ] Tests: `main` by default; the other id after a switch; `main` with an invalid registry.
+- [ ] Task 7: Tests' setup and the README (AC 1, 11)
+  - [ ] Tests that put per-world state at `settings.state_dir / ...` (mods.json, config-history, pending config edits, entity spawning, player history; about 34 files use `state_dir`) now use `active_world(settings).state_dir`: setup only, as in Story 31.1. Global files (api-settings, player notes) keep `settings.state_dir`. Change no assertion about behaviour.
+  - [ ] The `restore_active_world` fixture in `tests/conftest.py` also resets the in-memory registry.
+  - [ ] README: `vsmanager/state/entity_spawning.json`, `pending-config-edits.json`, `config-history/` and `players/history.json` (lines ~101, 103, 171, 219) become `vsmanager/worlds/<world>/...`, with one sentence where worlds are first introduced (main's are in `vsmanager/worlds/main`, moved there once at the first start of this version). `players/notes.json` (line ~231) stays. A short "Worlds" section: the list, switching (only while stopped, the game stays stopped), primary, rename, `WORLDS_INVALID`; that creating worlds comes later is not said (31.3 adds it before release).
+- [ ] Task 8: Validation (AC 11)
+  - [ ] `just check` green; record the counts in the Debug Log.
+  - [ ] Mutation checks: drop the `mod_operation` check, or the `WORLD_PATHS_SHARED` check of `SaveFileLocation`, or the "both exist" guard of the move: a test fails each time. Record them.
+  - [ ] Docker check (record in the Debug Log): rebuild the dev stack from the branch (`just docker restart`). After start, `data/vsmanager/state/` holds only `api-settings.json`, `worlds.json` and `players/notes.json` (if any), and `data/vsmanager/worlds/main/` holds the rest. Make a second world by hand: stop the stack, copy `data/serverdata/serverconfig.json` to `data/worlds/test/serverconfig.json` with `ModPaths` `["Mods", "/data/worlds/test/Mods"]` and its own `WorldName`, add `test` to `worlds.json`, start. `GET /worlds` lists both; activate `test` (curl with the Admin key); start the game: `--dataPath worlds/test`, a new save in `data/worlds/test/Saves`; stop; activate `main`; start: main's world loads as before; stop. Also: activate while running answers 409 `game_running`.
+
+## Dev Notes
+
+### What this story is and is not
+
+It adds the registry, the one-time move of main's state, switching, rename, moving the primary, the API for those and the metric. It does **not** create or delete worlds (Story 31.3: `POST /worlds`, `DELETE /worlds/{id}`, `WORLD_BUSY`, `WORLD_SOURCE_RUNNING`, `WORLD_SAVE_OUTSIDE`, `WORLD_DISK_SPACE`, `WORLD_PROTECTED`, `.incoming-*` and `.deleting-*` recovery) and has no web UI (Story 31.4). Worlds other than `main` exist only when made by hand, as the tests and the Docker check do.
+
+Commit types: `feat(story-31.2/task-N)` for what an admin can notice: the Worlds API (Task 5), the switch (Task 4), the metric (Task 6), and the move of main's state, since the folder changes (Task 2: write the subject for users, e.g. "keep the main world's manager state in vsmanager/worlds/main"). `refactor` or `test` for the rest, `docs` for the README, `chore` for validation. Tests in the same commit as the code.
+
+### The registry file (ADR-1 decisions 1, 2, 6; ADR-6 decision 2)
+
+```json
+{
+  "version": 1,
+  "active": "main",
+  "primary": "main",
+  "main_state_moved_at": "2026-12-18T15:00:00Z",
+  "retired_ids": [],
+  "worlds": [
+    {
+      "id": "main", "name": "Main",
+      "state": "ready", "error": null,
+      "created_at": "2026-12-18T15:00:00Z",
+      "source": { "start_from": "existing", "world_id": null },
+      "size_bytes": null, "size_at": null
+    }
+  ]
+}
+```
+
+- `retired_ids` is in version 1 now so Story 31.3's delete ("its id is never used again", ADR-5 decision 4) needs no version change. Nothing writes to it in this story.
+- Pydantic models with `extra="forbid"`; `state` is `creating | ready | failed`, `start_from` is `existing | blank | mods | copy`, `error` a string code or null. Times in UTC, ISO 8601 with `Z`, as the other state files.
+- `active` and `primary` in each world of the API answer are computed from the top-level fields, not stored per world.
+- The name of `main` is `Main` at first (rename it in the UI later). `World.name` for a world not in the registry (an invalid registry) is its id.
+
+### Switch sequence (ADR-3 decisions 1 to 4)
+
+```
+activate(id):
+  404 / 200 no-op / 409 world_not_ready      (no lock needed: reads only)
+  async with server.world_switch():          # refuses at once: install_running, lifecycle_busy, game_running
+      refuse mod_operation, world_creating   # inside the lock, before any await
+      refuse WORLD_PATHS_SHARED
+      async with registry lock:
+          write registry(active=id)          # failure: 500 WORLDS_WRITE_FAILED, nothing changed
+          set_active_world_id(id)
+      await reset_world_services()           # closes the mod service, drops the update service,
+                                             # clears pending restart, rebinds ServerService
+      console line, log
+  start background size of the old world
+```
+
+- `reset_world_services()` can only raise for a game process, which `world_switch()` already excluded under the lock. Anything else it raises after the registry is written is logged (`world_switch_reset_failed`) and the switch stands: the services build again on next use from the active world.
+- A mod request that got the old `ModService` before the switch and is still awaiting the mod database (installs mark the mod busy only after the lookup) keeps main's paths: it can only write into the old world, never the new one. Accepted; note it in the module docstring. Do not add a flag to `ModService` for it.
+- The pending-restart state is per world (ADR-1 decision 4) and lives in memory: the reset clears it.
+
+### Locks and the refusal order
+
+- `config_write()` (`services/server.py` ~455) is the pattern: check `_lifecycle_lock.locked() or _install_lock.locked()` without awaiting, then `async with self._lifecycle_lock` (a free asyncio lock is taken without yielding). Lock order invariant: `_install_lock` before `_lifecycle_lock`; the switch takes only the lifecycle lock.
+- `is_installing`, `lifecycle_busy`, `is_server_active`, `game_server_pid` and `_get_runtime_state()` already exist (~430 to 490). `install_running` is checked first because an install holds the install lock, which `lifecycle_busy` also reports.
+- Mod operations: `ModService._busy` (`busy_mod_ids`), and `ModUpdateService.busy` (check and apply locks, `services/mod_updates.py` ~395). Neither singleton may be built just to ask.
+
+### Where things live
+
+- `services/worlds.py` (Story 31.1): `World`, `world_for`, `active_world`, `active_world_id`, `set_active_world_id`, `reset_world_services`. Keep it importing only `config` at module level; it gains the in-memory registry and the names.
+- New: `services/world_registry.py` (model, read, validate, write, move), a `WorldsService` (list, activate, rename, set primary; in `services/worlds.py` or `services/world_switch.py`, your call, but keep import cycles lazy as 31.1 did), `routers/worlds.py`.
+- `ServerService.world_switch()` and `WorldSwitchBlockedError` in `services/server.py` beside `config_write()` and `GameServerNotStoppedError`.
+- The error response shape: `{"detail": {"code": ..., "message": ...}}` (`routers/player_notes.py` `_refused` is a compact example; `routers/config.py` ~807 maps `GameServerNotStoppedError` reasons to codes).
+
+### Out of scope, and a hole to know about
+
+A world made by hand **without** a `serverconfig.json` gets one from the template at its first start (`ConfigInitService`), and the template's `ModPaths` holds `/data/serverdata/Mods`, so that world would load main's mods. `WORLD_PATHS_SHARED` is checked at activation, when the file does not exist yet. Story 31.3 rewrites these paths when it creates a world (ADR-4 decision 6), which is the only supported way to make one. In this story the Docker check and the tests write each world's `serverconfig.json` by hand. Recorded as a question for the maintainer below.
+
+### Guardrails
+
+- No suppressions (`# pyright: ignore`, `# type: ignore`, `# noqa`); tests call public functions (`set_active_world_id`, the registry's loader) rather than private globals.
+- The registry is never overwritten when invalid: every write path checks the in-memory "invalid" state first.
+- No route other than `/worlds` takes a world id (ADR-6 decision 4).
+- World ids and names may be logged (ADR-1 decision 7). No file contents in logs.
+- `GET /worlds` does no disk work beyond the in-memory registry (sizes are stored, ADR-6 decision 2).
+
+### Testing
+
+- `just test-api -k world` while working; `just check` before review.
+- The two-world test of AC 4 is the guard for FR403: it must fail if any route still answers with main's data after the switch.
+- Story 31.1's `tests/test_world_reset.py` already checks `reset_world_services()` per service; this story's tests go through the route.
+- Docker check in Task 8. No E2E (no UI) and no manual browser check.
+
+### Previous story (31.1) learnings
+
+- Mocked `Settings` objects must set `data_dir` and `state_dir` (and now `vsmanager_dir`, which main's state uses); about 150 tests failed in 31.1 until they did.
+- Pyright's private-usage check covers tests: make test hooks public with a docstring instead.
+- The review found test gaps, not code bugs: build each service before the switch in a test, so dropping it is noticed, and feed console lines through `ServerService.player_tracker` with the `[Server Event]` prefix.
+- Mutation checks were worth doing and are expected in the Debug Log.
+
+### References
+
+- `_bmad-output/planning-artifacts/architecture/epic-31-world-profiles.md` (ADR-1, ADR-3, ADR-5 decisions 1 to 3, ADR-6; "Facts Checked in the Code")
+- `_bmad-output/planning-artifacts/prd.md` FR399 to FR414
+- `_bmad-output/implementation-artifacts/31-1-the-api-reads-every-world-path-from-the-active-world.md` (Dev Agent Record)
+- `project-context.md` (tests in the same commit; commit format; no suppressions; error shape)
+- `services/server.py` `config_write()`; `services/config_history.py` durable write; `services/player_notes.py` invalid-file handling (502 and not overwritten), the pattern for `WORLDS_INVALID`
+
+### Questions for the maintainer (do not block the story)
+
+1. Main's first name is `Main`. Would you rather it start as the game's `WorldConfig.WorldName` from `serverconfig.json`?
+2. A world made by hand without `serverconfig.json` would get the template's `/data/serverdata/Mods` (see "Out of scope"). Fine to leave to Story 31.3, or should this story also refuse to start a non-main world whose config names another world's folder?
+3. Three additions to ADR-6 decision 3: reason `world_not_ready` (switching to a world that is `creating` or `failed`), `WORLD_PRIMARY_INVALID` (422, `{"primary": false}`) and `WORLDS_WRITE_FAILED` (500, the registry could not be written). OK?
+
+## Dev Agent Record
+
+### Agent Model Used
+
+### Debug Log References
+
+### Completion Notes List
+
+### File List
