@@ -1,6 +1,6 @@
 # Story 31.2: The API Keeps a List of Worlds and Switches Between Them
 
-Status: ready-for-dev
+Status: review
 
 <!-- Implements Epic 31 ADR-1, ADR-3, ADR-5 decisions 1 to 3 and ADR-6 (FR400 to FR403, FR408 to FR411). Builds on Story 31.1 (merged in PR #302, 1f1c2788). Bead: epic VSS-7t7o. Branch story/31-2-the-api-keeps-a-list-of-worlds-and-switches-between-them; the PR targets main. API only: the web comes in Story 31.4, creating and deleting worlds in Story 31.3. -->
 
@@ -66,10 +66,10 @@ so that **I can run a test world and go back to the main one**.
   - [x] Tests that put per-world state at `settings.state_dir / ...` (mods.json, config-history, pending config edits, entity spawning, player history; about 34 files use `state_dir`) now use `active_world(settings).state_dir`: setup only, as in Story 31.1. Global files (api-settings, player notes) keep `settings.state_dir`. Change no assertion about behaviour.
   - [x] The `restore_active_world` fixture in `tests/conftest.py` also resets the in-memory registry.
   - [x] README: `vsmanager/state/entity_spawning.json`, `pending-config-edits.json`, `config-history/` and `players/history.json` (lines ~101, 103, 171, 219) become `vsmanager/worlds/<world>/...`, with one sentence where worlds are first introduced (main's are in `vsmanager/worlds/main`, moved there once at the first start of this version). `players/notes.json` (line ~231) stays. A short "Worlds" section: the list, switching (only while stopped, the game stays stopped), primary, rename, `WORLDS_INVALID`; that creating worlds comes later is not said (31.3 adds it before release).
-- [ ] Task 8: Validation (AC 11)
-  - [ ] `just check` green; record the counts in the Debug Log.
-  - [ ] Mutation checks: drop the `mod_operation` check, or the `WORLD_PATHS_SHARED` check of `SaveFileLocation`, or the "both exist" guard of the move: a test fails each time. Record them.
-  - [ ] Docker check (record in the Debug Log): rebuild the dev stack from the branch (`just docker restart`). After start, `data/vsmanager/state/` holds only `api-settings.json`, `worlds.json` and `players/notes.json` (if any), and `data/vsmanager/worlds/main/` holds the rest. Make a second world by hand: stop the stack, copy `data/serverdata/serverconfig.json` to `data/worlds/test/serverconfig.json` with `ModPaths` `["Mods", "/data/worlds/test/Mods"]` and its own `WorldName`, add `test` to `worlds.json`, start. `GET /worlds` lists both; activate `test` (curl with the Admin key); start the game: `--dataPath worlds/test`, a new save in `data/worlds/test/Saves`; stop; activate `main`; start: main's world loads as before; stop. Also: activate while running answers 409 `game_running`.
+- [x] Task 8: Validation (AC 11)
+  - [x] `just check` green; record the counts in the Debug Log.
+  - [x] Mutation checks: drop the `mod_operation` check, or the `WORLD_PATHS_SHARED` check of `SaveFileLocation`, or the "both exist" guard of the move: a test fails each time. Record them.
+  - [x] Docker check (record in the Debug Log): rebuild the dev stack from the branch (`just docker restart`). After start, `data/vsmanager/state/` holds only `api-settings.json`, `worlds.json` and `players/notes.json` (if any), and `data/vsmanager/worlds/main/` holds the rest. Make a second world by hand: stop the stack, copy `data/serverdata/serverconfig.json` to `data/worlds/test/serverconfig.json` with `ModPaths` `["Mods", "/data/worlds/test/Mods"]` and its own `WorldName`, add `test` to `worlds.json`, start. `GET /worlds` lists both; activate `test` (curl with the Admin key); start the game: `--dataPath worlds/test`, a new save in `data/worlds/test/Saves`; stop; activate `main`; start: main's world loads as before; stop. Also: activate while running answers 409 `game_running`.
 
 ## Dev Notes
 
@@ -187,6 +187,10 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 ### Debug Log References
 
+- `just check` (2026-12-18, at `3f4474e5`): exit 0; API 5066 passed (4949 before the story), web 4612 passed, every script test passed, lint and typecheck clean.
+- Mutation checks (2026-12-18), each failing its tests: the switch without the `mod_operation` check (`test_world_switch.py`); `find_shared_path` without the `SaveFileLocation` refusal (`test_world_switch.py`, `test_worlds_router.py`); `move_main_state` without the "both exist" guard (`test_world_registry.py`); `activate` without `reset_world_services()` (`test_worlds_router.py`, the AC 4 check).
+- Docker check (2026-12-18, 7:21 to 7:25 AM ET, dev stack rebuilt from this branch at `3f4474e5`, game 1.22.7). `data/vsmanager/state` was copied first to the session scratchpad, since an older build would not find main's state after the move. First start: `worlds_registry_created`, `worlds_state_moved` for `mods.json`, `mods`, `mod-updates.json`, `entity_spawning.json` (the others did not exist), `worlds_main_state_moved`, `mod_service_initialized state_dir=/data/vsmanager/worlds/main`; `vsmanager/state` then held only `api-settings.json` and `worlds.json`; `GET /mods` listed main's 7 mods. A world `test` made by hand (`data/worlds/test/serverconfig.json` copied from main's with `ModPaths` `["Mods", "/data/worlds/test/Mods"]`, and an entry added to `worlds.json`), then a container restart: `GET /worlds` listed both. `POST /worlds/test/activate` 200; start: `--dataPath worlds/test`, "Dedicated Server now running on Port 42420", a new `data/worlds/test/Saves/default.vcdbs`; the console had `Switched to world "Test world"`. `POST /worlds/main/activate` while running: 409 `WORLD_SWITCH_BLOCKED` `game_running`. Stop, activate `main`, start: `--dataPath serverdata`, main's world loaded and ran; stop. Sizes measured after each switch (`main` 280378627, `test` 11554907 bytes); `/metrics` had `vintagestory_active_world_info{world="main"} 1.0`.
+
 ### Implementation decisions
 
 - **Tasks 1 to 3 are one commit.** Main's state folder changes in Task 1 (`world_for`), and only Task 2's move and Task 3's start-up carry the old files there: a commit with the path change alone would start an upgraded manager without main's mods state. The test setup this needs (Task 7's first item) is in the same commit, so every commit is green.
@@ -205,6 +209,10 @@ Claude Opus 5.5 (claude-opus-5-5).
 - Tests stub the lifespan's `prepare_worlds` (autouse `prepare_worlds_recorder`, as the other start-up steps), so an app start in a test never reads the data volume.
 
 ### Completion Notes List
+
+- Every acceptance criterion has its tests: AC 1 and 7 (`test_world_registry.py`, `test_worlds_startup.py`), AC 2, 4, 6, 8, 9 (`test_worlds_router.py`), AC 3 and 5 (`test_world_switch.py`, `test_worlds_router.py`), AC 10 (`test_prometheus_metrics.py`), AC 11 (`just check`).
+- The dev stack's data volume now has the moved state and a hand-made world `test` (`data/worlds/test`, and its entry in `worlds.json`). The pre-move state is kept in the session scratchpad (`dev-state-backup-before-31.2`) in case an older build must run on this data.
+- The three questions in Dev Notes were answered with their defaults (`Main`; the template hole left to Story 31.3; the three added codes) and wait for the maintainer.
 
 ### File List
 
