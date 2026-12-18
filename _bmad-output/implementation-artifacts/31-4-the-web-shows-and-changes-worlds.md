@@ -1,0 +1,261 @@
+# Story 31.4: The Web Shows and Changes Worlds
+
+Status: ready-for-dev
+
+<!-- Implements Epic 31 ADR-7 (FR412, FR413; the web side of FR402 to FR410 and FR414) against the API of Stories 31.2 (merged, PR #303) and 31.3 (PR #304, open). Bead: epic VSS-7t7o. Branch story/31-4-the-web-shows-and-changes-worlds is stacked on story/31-3-the-api-creates-and-deletes-worlds: its PR targets main and is opened only after #304 is merged (then the 31.3 commits are already in main and the PR shows only this story's). Web only, plus the E2E script and the README: no API change. -->
+
+## Story
+
+As an **administrator**,
+I want **to see which world is running and manage the worlds from the web UI**,
+so that **I never mistake the test world for the main one**.
+
+## Acceptance Criteria
+
+1. **Given** any page, **then** the header shows the active world, in the warning colour and marked "Not primary" when it is not the primary, and links to the Worlds page (FR412; ADR-7 decision 1).
+2. **Given** the Worlds tab, **then** it lists the worlds as ADR-7 decision 2 says; Monitor sees no change controls and sends no change request (FR413).
+3. **Given** a switch while the game runs, **then** the dialog offers "Stop and switch" with the players online, stops the game, switches, and leaves it stopped. A refusal shows its reason (ADR-7 decision 3).
+4. **Given** the New world dialog, **then** it creates each kind of world with the options ADR-7 decision 4 lists, shows the world while it is being created, and shows the reason when creation fails.
+5. **Given** Rename, Make primary and Delete, **then** they work as ADR-7 decision 5 says; the primary and the active world have no Delete.
+6. **Given** a switch, **then** every page shows the new world's data without a reload (ADR-7 decision 6).
+7. Phone width as ADR-7 decision 7: no sideways scrolling, controls at least 44px.
+8. **(Quality gates.)** `just check` green; E2E for creating a world and switching to it in the CI set.
+
+## Tasks / Subtasks
+
+- [ ] Task 1: The worlds API client, hooks, and the refresh after a switch + tests (AC 3, 4, 5, 6)
+  - [ ] Types in `web/src/api/types.ts` (camelCase, as the client gives them; see "The API, as the web sees it"): `WorldState`, `WorldStartFrom`, `World`, `WorldsData`, `CreateWorldRequest`, `WorldSwitchReason`.
+  - [ ] `web/src/api/worlds.ts` (new; pattern: `api/players.ts`): `fetchWorlds()`, `createWorld(body)`, `activateWorld(id)`, `updateWorld(id, {name?, primary?})`, `deleteWorld(id)` (sends `?confirm=<id>`). Ids go through `encodeURIComponent`.
+  - [ ] `queryKeys.worlds.all = ['worlds']` in `web/src/api/query-keys.ts`.
+  - [ ] `web/src/hooks/use-worlds.ts` (new):
+    - `useWorlds()`: `refetchInterval` is `false` after a 401/403 (as `pollUnlessDenied`), `WORLDS_CREATING_POLL_INTERVAL` (2 000 ms) while any world is `creating`, otherwise `WORLDS_POLL_INTERVAL` (15 000 ms). Write it as one function of `query.state` that tolerates `data` being `null` or lacking `worlds` (the denied-polling test answers `data: null`).
+    - `useCreateWorld()`, `useActivateWorld()`, `useUpdateWorld()`, `useDeleteWorld()`: each answer is the full list, so `onSuccess` writes it into `queryKeys.worlds.all` with `setQueryData` (for create, without `worldId`), then invalidates `queryKeys.worlds.all`, not awaited. Each has `onError: () => {}` with a comment: the dialogs show the error themselves, so the global toast would be a second one (project-context "Mutation errors"); every caller passes `onError` to `mutate`.
+    - `useRefreshOnWorldChange()`: remembers the last `active` id it saw in the worlds query; when a later answer names another id, it calls `queryClient.resetQueries({ predicate })` for every query except `queryKeys.auth.me` and `queryKeys.worlds.all`. The first answer (nothing remembered yet) resets nothing. Model it on `useRefreshModDataOnGameVersionChange` in `hooks/use-server-status.ts`. Call it once, in `Layout.tsx`, beside that hook. This one mechanism serves a switch from this page (the mutation's `setQueryData` changes `active`) and a switch made elsewhere (the next poll sees it).
+  - [ ] `usePlayersOnline({ enabled, serverState }): number | null`, exported from `hooks/use-confirmed-restart.ts`: the player count logic now inside `useConfirmedRestart` (0 when the game is not active, the metrics' count when fresh, `null` when unknown), moved out unchanged; `useConfirmedRestart` calls it. Its existing tests must pass unchanged.
+  - [ ] Move `formatFileSize` from `components/UnusedFilesNotice.tsx` to `web/src/lib/file-size.ts` with one more step: from 1 GiB, `"1.7 GiB"`. `UnusedFilesNotice` imports it; its existing cases move to `lib/file-size.test.ts` unchanged, plus GiB cases.
+  - [ ] Tests: `api/worlds.test.ts` (URL, method, snake_case body, `confirm` query, encoded ids); `hooks/use-worlds.test.tsx` (the three poll intervals by state, the cache written from each mutation's answer, no global toast on a failed mutation); `useRefreshOnWorldChange` (a seeded `['mods']`, `['config','game']` and `['server','status']` query are reset and the active ones fetched again when `active` changes; nothing is reset on the first answer, on an answer with the same `active`, or for `auth.me` and `worlds`); `hooks/denied-polling.test.tsx` gains `useWorlds` (stops after 401/403); `usePlayersOnline` cases (stopped 0, running fresh count, stale or failed `null`).
+- [ ] Task 2: The header badge and the Worlds page (list, Monitor view) + tests (AC 1, 2, 7)
+  - [ ] `web/src/components/layout/WorldBadge.tsx` (new), placed in `Header.tsx` after the `ServerStatusBadge`. It reads `useWorlds()`; renders nothing while loading, on any error (as the status badge does, "an old state would mislead"), or when the answer has no active world it can find. Otherwise a react-router `Link` to `/game-server/worlds`:
+    - primary active: neutral (`variant="outline"` look, muted text), the name only;
+    - another world active: warning colour (`border-warning/50 text-warning`, as the "Expired" badge in `BansSection`), a `TriangleAlert` icon (`aria-hidden`), the name and the text "Not primary";
+    - the name `truncate` with `min-w-0` and a cap (start at `max-w-[10rem] md:max-w-[16rem]`, adjust in the browser check), `title` the full name, and an accessible name `Active world: <name>` (plus `, not primary`), so the full name stays available when cut;
+    - `min-h-11` below `md` (44px target in the 48px header), `md:min-h-8`; `shrink` so the server name and this badge share the room and nothing pushes the theme button out.
+  - [ ] Route `worlds` under `/game-server` in `App.tsx` (lazy, like the other pages: `WorldsPage` from `@/features/game-server/WorldsPage`). Sidebar item `{ to: '/game-server/worlds', icon: Globe, label: 'Worlds' }` right after Version in `gameServerSubItems` (`Sidebar.tsx`); `['/game-server/worlds', 'Worlds']` in `PAGE_TITLES` (`hooks/use-document-title.ts`).
+  - [ ] `web/src/features/game-server/WorldsPage.tsx` (new; layout and role handling as `PlayersPage.tsx`): heading "Worlds"; the Admin-only note `adminOnlyNote(role, 'create, switch, rename or delete worlds')`; for an Admin (and, disabled, while the role loads) a "New world" button (opens Task 4's dialog). No `EmptyServerState` gate: worlds exist whether or not a game server is installed.
+  - [ ] The list (`<ul>`, one `<li>` per world, `data-testid="world-row-<id>"`, wrapping like `BansSection`'s rows): the name; "Active" and "Primary" badges; the state ("Creating…" with `Loader2 animate-spin` and `role="status"`; "Failed" with the reason from `worldErrorText`; nothing for `ready`); created date (`toLocaleDateString()`, `title` = `toLocaleString()`); the source (`worldSourceText`); the size (`formatFileSize(sizeBytes)`, or "Not measured yet" for `null`; `title` "Measured <relativeTime(sizeAt)>" when set). Row actions are Tasks 3 and 5; leave a slot.
+  - [ ] `web/src/features/game-server/world-display.ts` (new): `worldSourceText(world, worlds)` ("Existing world", "Blank", "Mods from <name>", "Copy of <name>"; the source's id when it is no longer listed), `worldErrorText(code)` (table in Dev Notes), `findWorld(data, id)`.
+  - [ ] Page states: loading; `WORLDS_INVALID` (502) shows its own text, "The worlds list (worlds.json) cannot be read, so worlds cannot be shown or changed. The manager runs the main world until it is repaired; see the README, Worlds." with the API's message under it; any other error shows "Could not read the worlds: <message>" and keeps the last list if there is one (as `BansSection`).
+  - [ ] Monitor: the list only. No New world, no row action is rendered, so no change request can be sent.
+  - [ ] Phone (390px and 320px): no sideways scroll; rows wrap; every button `min-h-11`.
+  - [ ] Tests: `WorldBadge.test.tsx` (neutral for the primary; warning class, "Not primary" and the accessible name for another; links to `/game-server/worlds`; nothing while loading, on a network error and on 502; `title` holds a 64-character name); `Header.test.tsx` (its `stubApi` must now answer `/worlds`: today it answers every other URL with the mods data, which would reach `WorldBadge`); `WorldsPage.test.tsx` (each column for each kind and state, the failed reasons, "Not measured yet", the 502 text, the role-loading state, Admin vs Monitor controls); `world-display.test.ts`; `Sidebar.test.tsx` and `use-document-title.test.ts` (the new item and title); `App.test.tsx` (the route renders the page). `features/key-roles.test.tsx`: add `/worlds` to `answer()` (two worlds, the active one not primary), record each request's method in `visit` (its `fetch` stub receives `(url, init)`), and add a `WorldsPage` block: Admin sees New world and the row actions; Monitor sees the rows, none of the controls, the note, and **no request other than GET** in the watched minute; loading shows New world disabled and no note. Any other test whose fetch stub now receives `/worlds` through `Layout` or `Header` answers it.
+- [ ] Task 3: The Switch dialog, with Stop and switch + tests (AC 3, 6)
+  - [ ] Row action "Switch" (Admin) on every `ready` world that is not active. Disabled, with an `aria-describedby` note "A world is being created; switch when it is done.", while any world is `creating` (the API would refuse `world_creating`).
+  - [ ] `web/src/features/game-server/SwitchWorldDialog.tsx` (new; `Dialog` from `components/ui/dialog`, as `BanDialog`): title "Switch to <target>?"; text "From <active> to <target>. The game server stays stopped after the switch; start it when you are ready." When the target is not the primary, also "<target> is not the primary world; the header will show it in the warning colour."
+  - [ ] Its button by the server state (`useServerStatus()`):
+    - not active (`installed`, `not_installed`, `error`): "Switch" → `activateWorld`.
+    - `running`: "Stop and switch", with `describePlayers(usePlayersOnline({ enabled: open && isAdmin, serverState }))` above it. Click: `useStopServer().mutate()`; on its success, `activateWorld`. A failed stop: `useStopServer` already shows its toast; the dialog adds "The game server did not stop, so the world was not switched." and stays open. A refused switch after a stop that worked: the reason, plus "The game server is stopped."
+    - `starting`, `stopping`, `installing`: the button disabled, with "The game server is starting or stopping (or installing); switch when it is stopped."
+  - [ ] Success: close the dialog, `toast.success('Switched to world "<target>"')`. The cache refresh is Task 1's `useRefreshOnWorldChange`; nothing else to do here.
+  - [ ] A refusal is shown in the dialog (`role="alert"`), with the API's message (table "Errors and what the web shows"). The dialog stays open; its button can be pressed again.
+  - [ ] Tests (`SwitchWorldDialog.test.tsx`, and the row action in `WorldsPage.test.tsx`): Switch when stopped sends one `POST /worlds/<id>/activate`; running: the label "Stop and switch", "3 players are online and will be disconnected." from a stubbed metrics answer, the stop request before the activate request (assert the order of the fetch calls), and no activate when the stop fails; transitional states disable the button; each `WORLD_SWITCH_BLOCKED` reason and `WORLD_PATHS_SHARED` show their message; the toast and closing on success. One page-level test: with a seeded game settings query, after a switch answer the query is fetched again and shows the new world's `ServerName` (AC 6 end to end in the unit tests).
+- [ ] Task 4: The New world dialog, creating and failed + tests (AC 4)
+  - [ ] `web/src/features/game-server/NewWorldDialog.tsx` (new). Fields, each with a `<label>`, controls `min-h-11`:
+    - **Name**: required; trimmed; 1 to 64 characters; Create disabled with "Another world has this name." when another listed world has the same name ignoring case (the API decides in the end: `WORLD_NAME_TAKEN`, `WORLD_NAME_INVALID`).
+    - **Start from**: three radio inputs in a `fieldset` with the legend "Start from": "Blank" (default), "Mods from…", "Copy of…".
+    - **Source world** (Mods and Copy only): the app's `Select` (as `SettingField`), listing `ready` worlds; default the active world for Mods, the primary for Copy when it can be picked. For Copy, the active world is disabled in the list while the game server is active (`isServerActive`), marked "(running)", with the note "A full copy needs a stopped world." under the field.
+    - **Seed** (Blank and Mods): optional text; sent trimmed, left out when empty ("Leave empty for a random seed").
+    - **Copy mod settings (ModConfig)** (Mods only): the app's `Switch`, on by default.
+    - **Copy whitelist, bans and roles from…** (Blank and Mods): a `Select` of `ready` worlds plus "None" (default), with the note "Without this, the new world's whitelist is on and empty."
+    - For every kind, one line: "New worlds have the whitelist on, and their server name ends in \" - <name>\" so players can see which world they joined."
+  - [ ] `createRequestFrom(form)` in `world-display.ts` builds the body: only the fields of the chosen kind (the API answers 422 to a field of another kind, and the client then shows only "Unprocessable Entity", since that 422 is FastAPI's list form). `copyModConfig` only for Mods; `seed` and `copyPlayersFrom` only for Blank and Mods and only when set; `source` only for Mods and Copy.
+  - [ ] Create: `useCreateWorld().mutate(body)`; on success close the dialog and `toast.success('Creating world "<name>"')`; the list shows the new row as "Creating…" at once (the answer is written into the cache) and polls every 2 s until it is `ready` or `failed`. A refusal stays in the dialog with the API's message and keeps the form.
+  - [ ] On the page: New world is disabled with "A world is being created; one at a time." while any world is `creating`. When a full copy of the active world is running (a `creating` world whose source is the active world and whose kind is `copy`), the page shows "The game server cannot be started until the copy is done." (the API answers a start with 409 `WORLD_BUSY`).
+  - [ ] When a world's state turns from `creating` to `ready` or `failed` while the page is open, a toast says so (`World "<name>" is ready` / `World "<name>" could not be created: <worldErrorText>`), once per world (remember the states seen, as `useServerStateToasts` does).
+  - [ ] Tests (`NewWorldDialog.test.tsx`, `world-display.test.ts`): the body for each kind with and without each option (exact objects, snake_case on the wire through the API client test); the fields shown per kind; the running active world disabled for Copy and allowed for Mods; the name checks; each refusal message (`WORLD_NAME_TAKEN`, `WORLD_BUSY`, `WORLD_SOURCE_RUNNING`, `WORLD_SAVE_OUTSIDE`, `WORLD_DISK_SPACE`, `WORLDS_WRITE_FAILED`) in the dialog with the form kept; on the page: the creating row with its spinner, polling at 2 s until `ready` (fake timers), the failed row with each `worldErrorText`, the ready/failed toast once, New world disabled while creating.
+- [ ] Task 5: Rename, Make primary and Delete + tests (AC 5)
+  - [ ] Row actions (Admin), all `min-h-11`, wrapping: "Rename" on every world that is not `creating`; "Make primary" on `ready` worlds that are not primary; "Delete" only on worlds that are neither primary, active nor `creating` (so `failed` worlds can be deleted).
+  - [ ] `RenameWorldDialog.tsx` (new): the name field prefilled; Save disabled while the trimmed text is empty, over 64 characters, unchanged, or another world's name ignoring case (renaming to the same name in other letter case is allowed). Sends `PATCH {name}`. "Only the name shown here changes; the world's folders and its serverconfig.json (WorldName, ServerName) stay as they are." Errors in the dialog.
+  - [ ] Make primary: `ConfirmDialog` (`features/settings/ConfirmDialog.tsx`), title "Make <name> the primary world?", text "New blank and mods worlds take their settings from the primary world, it cannot be deleted, and the header warns while another world is active. <current primary> stops being primary." Confirm sends `PATCH {primary: true}`. A refusal (`WORLD_BUSY`: not ready) is shown next to the list (`role="alert"`, as `BansSection`'s unban error), since `ConfirmDialog` closes on confirm.
+  - [ ] `DeleteWorldDialog.tsx` (new): title "Delete <name>?"; lists what is removed: "its game data: the save, mods, mod settings, serverconfig.json, whitelist, bans and roles, logs and backups" and "its manager state: the mod list, config history, pending game settings and player history"; then "Player notes stay: they are shared by every world. This cannot be undone." A text field "Type <name> to confirm"; Delete (destructive variant) is enabled only when the field equals the world's name exactly. Sends `DELETE /worlds/<id>?confirm=<id>`. On success close and `toast.success('World "<name>" deleted')`. Refusals (`WORLD_PROTECTED`, `WORLD_BUSY`, `WORLD_CONFIRM_MISMATCH`) in the dialog.
+  - [ ] Tests: which actions each kind of row has (primary, active, creating, failed, ready; the primary and the active world have no Delete); rename body, its checks and errors; Make primary's body and its refusal; Delete enabled only on the exact name (not with other case, not with extra text), the request's `confirm`, the refusals, and the row gone after the answer.
+- [ ] Task 6: E2E in the CI set, README, validation and the browser check + tests (AC 1 to 8)
+  - [ ] `web/e2e/worlds.spec.ts` (new), one `test.describe` with `{ tag: '@worlds' }` and `test.describe.configure({ mode: 'serial' })`, a comment saying why (it changes the active world, which every other spec reads). Every test starts with `test.skip(process.env.E2E_CONTAINER !== 'vintagestory-manager-e2e', ...)`, as `file-browser-new-directory.spec.ts`, so it never changes a developer's stack. Admin key through `serveConfigKey(page, ADMIN_KEY)`.
+    - **Create and switch (AC 4, 6, 1):** read `GET /api/v1alpha1/worlds` for the primary's name (in the CI container it is the fixture's `WorldName`, "A new world"; do not hard-code it). Open `/game-server/worlds`; the header badge shows the primary's name without "Not primary". New world, name `E2E world <8 hex>`, Blank, Create; the row shows "Creating…" or goes straight to ready (do not require the spinner: a blank world can be ready before the first poll), then has no state text within 30 s. Switch → Switch (the CI container has no game server, so the plain button). Without `page.reload()`: the header badge shows the new name and "Not primary", and the header's server name becomes "E2E Fixture Server - E2E world <hex>" (the new world's `ServerName`, fetched again after the switch). Then switch back to the primary from its row, and delete the E2E world (type its name); its row is gone.
+    - **Phone (AC 7):** at 390×844, `/game-server/worlds` with the E2E world listed: `document.documentElement.scrollWidth <= clientWidth`, and each visible button in the list and New world is at least 44px high (`boundingBox()`); the header badge is visible.
+    - **Monitor (AC 2):** `serveConfigKey(page, MONITOR_KEY)`; the rows are shown, no button named New world, Switch, Rename, Make primary or Delete; record `page.on('request')` and assert no request to `/api/v1alpha1/worlds` with a method other than GET.
+    - `test.afterEach` cleans up through the API with the Admin key: activate the primary if another world is active; wait until no `E2E world` entry is `creating`; delete every world whose name starts with `E2E world ` with its id as `confirm`.
+  - [ ] `scripts/e2e-ci.sh`: `TAGS='@moddb|@game-server|@install|@worlds'`; after the first (untagged) web pass and before the API's E2E tests, against the same first container: `(cd web && bun run test:e2e --grep '@worlds' --workers=1 "${no_tests[@]}" "$@") || failed=1`. Update the header comment (three runs of Playwright now). `scripts/tests/test-e2e-ci.sh`: the pinned `TAGS` value, a check that the `@worlds` run exists and comes before the API E2E tests, and that `web/e2e/worlds.spec.ts` names the script's container (as the new-directory check). `web/e2e/README.md`: the `@worlds` row in the tag table ("changes the active world, so it runs alone, after the untagged tests, in the first container"), the pass description, and the test counts. Run `just test-scripts` and `just lint-scripts`.
+  - [ ] README "Worlds": a paragraph on the web UI: the header badge (warning colour and "Not primary" for any other world), the Worlds page under Game Server (Admin: New world, Switch with "Stop and switch", Rename, Make primary, Delete with the typed name; Monitor: the list), and that every page shows the new world's data after a switch.
+  - [ ] `just check` green; record the counts in the Debug Log. `just test-e2e-ci` green (both the untagged pass and the `@worlds` pass); record the counts.
+  - [ ] Mutation checks, **restoring each file from a copy, never `git checkout`** (Story 31.2's lesson): drop the `resetQueries` call in `useRefreshOnWorldChange`; render Delete for the active world; send the activate without waiting for the stop; render the New world button for a Monitor. A test fails each time; record which.
+  - [ ] Manual browser check on the Docker dev stack (`just docker restart`, http://localhost:9080), times in ET in the Debug Log; marked done only when the maintainer confirms. The dev data has only `main` (Story 31.3's check deleted the others). With main running: create a Mods world from main ("Copy mod settings" on); try a Copy of main (main is disabled in the list); switch to the Mods world with "Stop and switch" (the player count, the game stops, the header turns to the warning colour); visit Mods, Game Settings, Config Files, Players and Console without reloading: each shows the Mods world's data (its `ServerName` ends in " - <name>"). Create a Copy of main (main is stopped now; while it is created, starting the game shows the `WORLD_BUSY` toast), and a Blank world with "Copy whitelist… from main". Rename one, make one primary and back, delete each new world by typing its name, switch back to main, start it. At 390px (devtools): the header badge cut with an ellipsis and its full name on hover, the page with no sideways scroll, the dialogs usable. No console errors. `just docker stop` when done.
+
+## Dev Notes
+
+### What this story is and is not
+
+The web UI for Epic 31: the header badge, the Worlds page and its dialogs, the refresh of every page after a switch, and an E2E test in the CI set. No API change: if the API seems to need one, stop and ask. Promoting a mod list onto an existing world stays deferred (maintainer, 2026-12-17).
+
+Commit types (project-context "Commit Message Format"; feat subjects are release notes, written for users):
+
+- Task 1: `feat(story-31.4/task-1): pages show the new world's data after a world switch` (the refresh also serves a switch made through the API).
+- Task 2: `feat(story-31.4/task-2): show the active world in the header and list the worlds on a Worlds page`
+- Task 3: `feat(story-31.4/task-3): switch worlds from the Worlds page, stopping the game first if it runs`
+- Task 4: `feat(story-31.4/task-4): create worlds from the Worlds page`
+- Task 5: `feat(story-31.4/task-5): rename, make primary and delete worlds from the Worlds page`
+- Task 6: `test(story-31.4/task-6)` for the E2E test and the script, `docs(story-31.4/task-6)` for the README, `chore(story-31.4/task-6)` for validation and moving to review.
+
+Tests go in the same commit as their code. Run `just format-web` on every web file you change.
+
+### Decisions made here (review them)
+
+1. **One refresh mechanism, in the layout** (ADR-7 decision 6). `useRefreshOnWorldChange` resets every query but the role and the worlds list whenever the active world id changes, whoever switched. `resetQueries`, not `invalidateQueries`: invalidation keeps the old world's data on screen until the new answer arrives, and pages not open would show it on their next mount (TanStack Query v5 docs: reset returns a query to its pre-loaded state and refetches the active ones).
+2. **The worlds list polls everywhere**: every 15 s (the header is on every page, and that is how a switch made elsewhere is noticed), every 2 s while a world is `creating`.
+3. **The header badge is hidden while the list cannot be read**, `WORLDS_INVALID` included, as the status badge is hidden on a failed poll. The Worlds page says why.
+4. **The E2E test runs in a pass of its own** (`@worlds`, `--workers=1`, the first container, after the untagged tests). A switch changes what every page reads, and a local `just test-e2e-ci` runs the untagged tests in parallel; inside that pass it would make other specs flaky.
+5. **Worlds sits after Version** in the Game Server navigation, and the page shows whether or not a game server is installed.
+6. **Make primary asks first** (ADR-7 names no dialog for it): it changes what new worlds copy and what the header warns about.
+7. **The switch button is disabled in transitional states** (starting, stopping, installing) instead of sending a request that would be refused.
+8. **Delete compares the typed text with the name exactly**, letter case included.
+9. **The player count comes from the metrics**, as the Dashboard's stop dialog does (`useConfirmedRestart`, now `usePlayersOnline`), not from the server status, which has no count. The metrics are Admin-only, and only an Admin sees the dialog.
+
+### The API, as the web sees it
+
+Routes under `/api/v1alpha1/worlds` (`api/src/vintagestory_api/routers/worlds.py`). Reading takes any key; every change takes Admin (Monitor 403, none 401). **Every answer is `{status: "ok", data}` with the full list as `GET` gives it**, so the web never needs a second request after a change.
+
+`GET /worlds`, after the client's snake_case to camelCase:
+
+```ts
+type WorldState = 'creating' | 'ready' | 'failed';
+type WorldStartFrom = 'existing' | 'blank' | 'mods' | 'copy';
+interface World {
+  id: string;            // [a-z0-9][a-z0-9-]{0,31}, never changes
+  name: string;          // 1 to 64 characters, unique ignoring case
+  active: boolean;
+  primary: boolean;
+  state: WorldState;
+  error: string | null;  // a code when failed (table below)
+  createdAt: string;     // ISO 8601 UTC with Z
+  source: { startFrom: WorldStartFrom; worldId: string | null }; // worldId: the source for mods and copy
+  sizeBytes: number | null; // measured in the background; null until then
+  sizeAt: string | null;
+}
+interface WorldsData { active: string; primary: string; worlds: World[] }
+```
+
+- `POST /worlds` → **202**, `data` = the list plus `worldId` (the new id). Body (camelCase in the web, the client converts): `name` (required), `startFrom` (`blank | mods | copy`), `source` (required for mods and copy, refused for blank), `seed` (blank, mods), `copyModConfig` (mods only; the API defaults it to true), `copyPlayersFrom` (blank, mods). A field for the wrong kind or an unknown field is FastAPI's own 422, whose `detail` is a list: the client then has no code and shows the status text, so the form must never send one.
+- `POST /worlds/{id}/activate` → 200; activating the active world is 200 and changes nothing.
+- `PATCH /worlds/{id}` with `{name}` and/or `{primary: true}` → 200. `{primary: false}` is 422 `WORLD_PRIMARY_INVALID`; the web never sends it. Neither field: 422 `VALIDATION_ERROR`.
+- `DELETE /worlds/{id}?confirm=<id>` → 200; the folders are removed in the background after the answer.
+- Server lifecycle: `POST /api/v1alpha1/server/stop` answers once the game has stopped (`useStopServer`). During a full copy of the active world, a start or restart answers 409 `WORLD_BUSY` "A copy of this world is being made; start it when that is done." (`routers/server.py`); the existing lifecycle toast shows it.
+
+**Error details are raw JSON.** `web/src/api/client.ts` `handleApiError` does not convert error bodies: an `ApiError`'s `details` holds the detail's other keys as the API sent them, so read `error.details?.reason`, `error.details?.setting` and `error.details?.world_id` (snake_case).
+
+### Errors and what the web shows
+
+Show the API's `message` (`error.message`) in the dialog or next to the list: the API writes them for people. The messages, from the code, for tests:
+
+| Code (status) | When | Message |
+|---|---|---|
+| `WORLD_SWITCH_BLOCKED` (409), `reason` `game_running` | switch | "Stop the game server before switching worlds" |
+| … `lifecycle_busy` | | "The game server is starting or stopping; try again when it is stopped" |
+| … `install_running` | | "The game server is being installed; try again when it is done" |
+| … `mod_operation` | | "A mod operation is running; try again when it is done" |
+| … `world_creating` | | "A world is being created; try again when it is done" |
+| … `world_not_ready` | | "That world is being created or failed, so it cannot be switched to" |
+| `WORLD_PATHS_SHARED` (409), `setting`, `world_id` | switch | "<setting> in this world's serverconfig.json points into the folder of world '<id>'; change it so each world uses its own folders" |
+| `WORLD_NOT_FOUND` (404) | any change | "There is no world '<id>'" (deleted meanwhile; the list refetches) |
+| `WORLD_NAME_INVALID` (422) | create, rename | from `check_name` (1 to 64 characters, no control characters) |
+| `WORLD_NAME_TAKEN` (409) | create, rename | "Another world is already named '<name>'" |
+| `WORLD_BUSY` (409) | create | "A world is being created; try again when it is done", "A mod operation is running on the source world; try again later", "World '<id>' is being created or failed", "The active or primary world changed meanwhile; try again", "The worlds changed meanwhile; try again" |
+| `WORLD_BUSY` (409) | primary | "A world that is being created or failed cannot be primary" |
+| `WORLD_BUSY` (409) | delete | "This world's last delete is still being cleaned up; try again soon" |
+| `WORLD_SOURCE_RUNNING` (409) | create copy | "Stop the game server to make a full copy of the world it runs" |
+| `WORLD_SAVE_OUTSIDE` (409) | create copy | "The source world's save (WorldConfig.SaveFileLocation) is outside its folder, so it cannot be copied; use a world whose save is in its own folder" |
+| `WORLD_DISK_SPACE` (409) | create | "The new world needs <n> MiB with a 1 GiB margin; <m> MiB is free" |
+| `WORLD_PROTECTED` (409) | delete | "The primary world cannot be deleted; make another primary", "The active world cannot be deleted; switch to another", "A world that is being created cannot be deleted", "A world that a new world is copied from cannot be deleted" |
+| `WORLD_CONFIRM_MISMATCH` (422) | delete | "To delete a world, send its id as confirm" |
+| `WORLDS_WRITE_FAILED` (500) | any change | "The worlds list could not be saved; nothing was changed" |
+| `WORLDS_INVALID` (502) | everything, `GET` too | "The worlds list cannot be read (<reason>); it is left as it is" (the page adds its own text, Task 2) |
+
+A failed world's `error` code, shown by `worldErrorText` (the API sets these; `interrupted` comes from recovery at start):
+
+| `error` | Text |
+|---|---|
+| `copy_failed` | "Copying failed. Nothing was left behind; delete this entry and try again." |
+| `no_space` | "The disk filled up while copying. Free some space, delete this entry and try again." |
+| `source_changed` | "The source world's mods changed during the copy. Delete this entry and try again." |
+| `paths_shared` | "Its serverconfig.json would have pointed into another world's folder." |
+| `interrupted` | "The manager stopped while the world was being created." |
+| anything else | "Failed (<code>)." |
+
+### Where things live (web)
+
+- Routes: `web/src/App.tsx` (lazy pages under `/game-server`). The Game Server "tabs" are the sidebar's `gameServerSubItems` in `components/layout/Sidebar.tsx`. Titles: `hooks/use-document-title.ts`.
+- Header: `components/layout/Header.tsx` (server name from `useGameSetting('ServerName')`, `ServerStatusBadge`, `PendingRestartBanner` from md up, 48px tall). Layout: `components/layout/Layout.tsx` (where the app-wide hooks run).
+- Data: `api/client.ts` (key header, snake/camel conversion, typed errors), `api/query-keys.ts` (keys only here), `api/query-client.ts` (default mutation `onError` toasts; 4xx not retried), `api/polling.ts` (`pollUnlessDenied`).
+- Role: `useIsAdmin()` in `api/hooks/use-auth-me.ts`; `adminOnlyNote` in `lib/admin-only-note.ts`. Pattern for list + dialogs + Admin/Monitor: `features/game-server/PlayersPage.tsx`, `BansSection.tsx`, `BanDialog.tsx`. Confirmations: `features/settings/ConfirmDialog.tsx` (44px buttons, closes on confirm).
+- Server state and players: `hooks/use-server-status.ts` (`useServerStatus`, `useStopServer`; the lifecycle mutations toast their own results), `hooks/use-confirmed-restart.ts` (`describePlayers`, the player count), `lib/server-utils.ts` (`isServerActive`: starting, running, stopping).
+- UI parts: `components/ui/` (`badge`, `button`, `dialog`, `alert-dialog`, `input`, `select`, `switch`). Warning colour: `text-warning`, `border-warning/50` (`styles/`, Catppuccin `--warning`). Icons: `lucide-react` (`Globe`, `TriangleAlert`, `Loader2`).
+- Sizes and times: `lib/relative-time.ts`; `formatFileSize` (moved to `lib/file-size.ts` in Task 1).
+
+### Guardrails
+
+- No suppressions (`eslint-disable`, `@ts-ignore`, `@ts-expect-error`, `it.skip`). A precondition `test.skip(...)` inside an E2E test body is allowed.
+- API data stays in TanStack Query; no Context for worlds (project-context "State in the Web UI").
+- Query keys only in `query-keys.ts`.
+- Each world mutation hook silences the global toast and every caller reports the error, never both and never neither.
+- A Monitor key must not render a change control at all (not just disabled), so no change request can be sent; while the role loads, controls are disabled, not hidden, so an Admin does not see them jump in.
+- Never send a create field that does not belong to the kind.
+- World ids go into URLs through `encodeURIComponent`.
+
+### Testing
+
+- `just test-web` while working (`just test-web src/features/game-server/WorldsPage.test.tsx` for one file); `just check` before review; `just test-e2e-ci` for the E2E pass (it builds the image).
+- Web tests sit next to what they test. Browser stubs: `tests/setup.ts` (ResizeObserver, matchMedia, scrollIntoView), `setViewportWidth` from `tests/viewport.ts` for phone layouts, `vi.stubGlobal('fetch', ...)` with `vi.unstubAllGlobals()` in `afterEach`.
+- The fetch stubs of `Header.test.tsx`, `Layout.test.tsx`, `App.test.tsx` and `key-roles.test.tsx` answer by URL; once the header reads `/worlds`, each must answer it (key-roles' `answer()` throws on an unknown URL). `WorldBadge` must render nothing, not throw, on an answer without `worlds`.
+- Fake timers for polling (`vi.advanceTimersByTimeAsync`), as `key-roles.test.tsx` does.
+- E2E helpers: `web/e2e/config-js.ts` (`serveConfigKey`, `pretendServerInstalled`). Keys: `process.env.VS_API_KEY_ADMIN` / `VS_API_KEY_MONITOR` (the script exports placeholders). The CI container has no game server, `fixtures/serverconfig.json` as `serverdata/serverconfig.json`, and `worlds.json` made at its first start with `main` named after the fixture's `WorldName`. A blank world copies only the config, so the 1 GiB margin needs only 1 GiB free on the runner.
+- If the header's server name is not shown on the CI stack (no game server), check the new world's `ServerName` on Game Settings with `pretendServerInstalled` instead, and say so in the spec.
+
+### Previous stories (31.2, 31.3) learnings
+
+- Restore files from a copy for mutation checks; `git checkout` lost uncommitted fixes in 31.2.
+- Reviews found races where something was checked and then waited on. Here: the stop then the switch (the switch can still be refused after the stop, so show the reason and leave the game stopped), and a world deleted or switched elsewhere while a dialog is open (`WORLD_NOT_FOUND`, the list refetches).
+- A test that looks for a short word in output can match something else (31.2: "test" in `tmp_path`); look for specific test ids and texts.
+- 31.3 decided a full copy of the active world blocks starting the game (`WORLD_BUSY`), only `main`'s id is retired on delete, and a world that is not `ready` cannot be made primary. The web reflects each (Tasks 4 and 5).
+- The dev stack's data: `main` only, `worlds.json` in `data/vsmanager/state/`, main's state in `data/vsmanager/worlds/main/`.
+
+### Git
+
+Branch `story/31-4-the-web-shows-and-changes-worlds`, stacked on `story/31-3-the-api-creates-and-deletes-worlds` (PR #304, not merged yet). Commit per task on this branch. Pushing and the PR need the maintainer's request; the PR targets `main` and waits for #304 (merged, not squashed, so the 31.3 commits are in `main` and drop out of this PR's diff).
+
+### References
+
+- `_bmad-output/planning-artifacts/architecture/epic-31-world-profiles.md` (ADR-7; ADR-6 for the contract; ADR-3 decision 1 and ADR-4 for the refusals; ADR-5 for primary, rename and delete)
+- `_bmad-output/planning-artifacts/epics.md` Epic 31, Story 31.4; `_bmad-output/planning-artifacts/prd.md` FR412, FR413
+- `_bmad-output/implementation-artifacts/31-2-the-api-keeps-a-list-of-worlds-and-switches-between-them.md`, `31-3-the-api-creates-and-deletes-worlds.md` (Dev Agent Records, decisions, reviews)
+- `api/src/vintagestory_api/routers/worlds.py`, `services/world_service.py`, `services/world_create.py`, `services/server.py` (`WorldSwitchBlockedError.MESSAGES`, `world_copy_running`), `routers/server.py` (`WORLD_BUSY` on start)
+- `README.md` "Worlds"; `web/e2e/README.md` (tags, passes); `project-context.md`
+- TanStack Query v5 `QueryClient.resetQueries` / `invalidateQueries` (context7, `/tanstack/query` 5.90)
+
+### Questions for the maintainer (do not block the story)
+
+1. **VSS-n2fn.1** (Epic 26) would show the last known server status in the header while the API is unreachable. The world badge follows today's rule (hidden on a failed read). Fold that bead into this story so both badges change together, or leave it?
+2. **The `@worlds` E2E pass** (decision 4) adds a third Playwright run and a tag to `scripts/e2e-ci.sh`. The alternative is running the whole untagged pass with one worker, which is slower for every local run. Is the extra pass acceptable?
+3. Should **"Not primary"** stay as visible text at phone width, or shrink to the warning icon with the text for screen readers only, if the header is too crowded at 320px? The story keeps the text (AC 1 says "marked"); the browser check will show whether it fits.
+4. **Nav position**: Worlds right after Version, or last in Game Server?
+
+## Dev Agent Record
+
+### Agent Model Used
+
+{{agent_model_name_version}}
+
+### Debug Log References
+
+### Completion Notes List
+
+- Ultimate context engine analysis completed - comprehensive developer guide created.
+
+### File List
