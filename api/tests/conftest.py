@@ -26,7 +26,7 @@ from fastapi.testclient import TestClient
 import vintagestory_api.main as main_module
 from vintagestory_api.config import Settings
 from vintagestory_api.main import app
-from vintagestory_api.services.worlds import MAIN_WORLD_ID, set_active_world_id
+from vintagestory_api.services.worlds import set_registry
 
 # Shared test API keys - use these instead of defining locally in test files
 TEST_ADMIN_KEY = "test-admin-key-12345"
@@ -65,13 +65,13 @@ def reset_structlog_for_tests() -> Generator[None]:
 
 @pytest.fixture(autouse=True)
 def restore_active_world() -> Generator[None]:
-    """Put `main` back as the active world after each test (Story 31.1).
+    """Put `main` back as the active world, with no registry, after each test (Story 31.1).
 
     The active world's id is module state in `services/worlds.py`; a test that makes
     another world active must not leave it active for the next.
     """
     yield
-    set_active_world_id(MAIN_WORLD_ID)
+    set_registry(None)
 
 
 class PrepareModFilesRecorder:
@@ -121,6 +121,28 @@ class RecoverInterruptedInstallRecorder:
         self.settings.append(settings)
         if self.error is not None:
             raise self.error
+
+
+class PrepareWorldsRecorder:
+    """Records the lifespan's prepare_worlds calls instead of reading the data volume."""
+
+    def __init__(self) -> None:
+        self.calls: list[Settings] = []
+
+    def __call__(self, settings: Settings) -> None:
+        self.calls.append(settings)
+
+
+@pytest.fixture(autouse=True)
+def prepare_worlds_recorder(monkeypatch: pytest.MonkeyPatch) -> PrepareWorldsRecorder:
+    """Keep app starts in tests from reading or writing `worlds.json` (Story 31.2).
+
+    The lifespan imports `prepare_worlds` by name, so it is replaced in `main`; tests of
+    the real step call it from `services.worlds` with their own settings.
+    """
+    recorder = PrepareWorldsRecorder()
+    monkeypatch.setattr(main_module, "prepare_worlds", recorder)
+    return recorder
 
 
 @pytest.fixture(autouse=True)

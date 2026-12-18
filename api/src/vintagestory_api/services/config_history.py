@@ -15,15 +15,15 @@ absolute path or file content.
 from __future__ import annotations
 
 import hashlib
-import os
 import re
-import secrets
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import structlog
 from pydantic import BaseModel, Field, ValidationError
+
+from vintagestory_api.services.durable_files import create_file, sync_directory, write_atomically
 
 logger = structlog.get_logger()
 
@@ -80,45 +80,7 @@ class RevisionIndex(BaseModel):
     revisions: list[Revision] = Field(default_factory=list[Revision])
 
 
-_FILE_MODE = 0o600
-"""History files hold config text (secrets included): readable by the manager only
-(Story 23.6 review M2)."""
-
-
-def _create_file(path: Path, data: bytes) -> None:
-    """Create `path` exclusively with mode 0600 and write `data` durably."""
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, _FILE_MODE)
-    try:
-        view = memoryview(data)
-        while view:
-            view = view[os.write(fd, view) :]
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-
-
-def _sync_directory(directory: Path) -> None:
-    """Make a create, replace or delete in `directory` durable; a failure is logged."""
-    try:
-        fd = os.open(directory, os.O_RDONLY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-    except OSError as e:
-        logger.warning("config_history_directory_not_synced", errno=e.errno)
-
-
-def _write_atomically(path: Path, data: bytes) -> None:
-    """Write through a temporary file in the same directory, then replace."""
-    temp = path.parent / f".{path.name}.{secrets.token_hex(6)}.tmp"
-    try:
-        _create_file(temp, data)
-        os.replace(temp, path)
-    except OSError:
-        temp.unlink(missing_ok=True)
-        raise
-    _sync_directory(path.parent)
+_SYNC_FAILED = "config_history_directory_not_synced"
 
 
 class ConfigHistory:
@@ -155,8 +117,10 @@ class ConfigHistory:
             return RevisionIndex()
 
     def _save(self, directory: Path, index: RevisionIndex) -> None:
-        _write_atomically(
-            directory / INDEX_FILENAME, index.model_dump_json(indent=2).encode("utf-8")
+        write_atomically(
+            directory / INDEX_FILENAME,
+            index.model_dump_json(indent=2).encode("utf-8"),
+            event=_SYNC_FAILED,
         )
 
     def _new_id(self, directory: Path, index: RevisionIndex) -> str:
@@ -190,7 +154,7 @@ class ConfigHistory:
                 sha256=hashlib.sha256(data).hexdigest(),
             )
             revision_path = directory / f"{revision.id}.json"
-            _create_file(revision_path, data)
+            create_file(revision_path, data)
             self._save(directory, RevisionIndex(revisions=[revision, *index.revisions]))
         except OSError as e:
             if revision_path is not None:
@@ -278,6 +242,6 @@ class ConfigHistory:
         self._save(directory, RevisionIndex(revisions=kept))
         for revision_id in removed:
             (directory / f"{revision_id}.json").unlink(missing_ok=True)
-        _sync_directory(directory)
+        sync_directory(directory, event=_SYNC_FAILED)
         logger.info("config_history_pruned", relative=relative, removed=len(removed))
         return removed

@@ -51,6 +51,7 @@ from vintagestory_api.services.server import (
     reapply_pending_config_edits_at_api_start,
     stop_game_server_for_api_shutdown,
 )
+from vintagestory_api.services.worlds import prepare_worlds
 
 logger = structlog.get_logger()
 
@@ -178,6 +179,12 @@ def lifespan_for(settings: Settings) -> Callable[[FastAPI], AbstractAsyncContext
 
         # Ensure data directories exist
         settings.ensure_data_directories()
+        # The worlds registry and the active world, before anything builds a per-world
+        # service (Story 31.2, Epic 31 ADR-1); the API always starts, with main if need be
+        try:
+            prepare_worlds(settings)
+        except Exception as e:
+            logger.error("worlds_startup_failed", error_type=type(e).__name__, error=str(e))
         log_web_api_key_state(settings)
         log_mod_db_url(settings)
         debug_enabled = is_debug_enabled()

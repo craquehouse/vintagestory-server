@@ -26,23 +26,23 @@ so that **I can run a test world and go back to the main one**.
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: The registry, `worlds.json` + tests (AC 1, 7, 8)
-  - [ ] New `services/world_registry.py`: the file's model (below), read, validate, write durably (temporary file, fsync, replace, fsync of the directory, mode 0600, as `services/config_history.py`'s `_write_atomically`; reuse it or move it to a shared helper, no third copy).
-  - [ ] A missing file is created with `main` only: active, primary, name `Main`, state `ready`, `created_at` now, source `{"start_from": "existing", "world_id": null}`, sizes `null`.
-  - [ ] An unreadable file (bad JSON, failed validation, a broken invariant below) or a `version` above 1 is **never written**. The registry is then "invalid": the active world is `main`, an error is logged once at start (`worlds_registry_invalid`, with the reason, no file contents), and every world route answers 502 `WORLDS_INVALID` (Task 5).
-  - [ ] Invariants checked on read: ids match `[a-z0-9][a-z0-9-]{0,31}` and are unique; names are 1 to 64 characters, no control characters, unique ignoring case; `active` and `primary` name listed worlds; the active world is `ready`; `main`, if listed, is the only world with `start_from: existing`.
-  - [ ] The registry lives in memory in the worlds module after start; `active_world(settings)` takes the active id **and name** from it. Writes go through one `asyncio.Lock` (switch, rename, primary, size updates).
-  - [ ] `World.name` comes from the registry; `world_for(settings, "main")` now gives `state_dir = vsmanager_dir / "worlds" / "main"` (ADR-1 decision 3; Story 31.1 kept `settings.state_dir` for main).
-  - [ ] Tests: created when missing; read back after a restart (active and primary kept, AC 7); each invariant broken, bad JSON, `version: 2`: not rewritten (bytes and mtime unchanged), main active; a failed write (patch `os.replace`) leaves the old file and the in-memory registry unchanged.
-- [ ] Task 2: Move main's per-world state, once + tests (AC 1)
-  - [ ] New `move_main_state(settings, registry)` (in `world_registry.py` or its own module): for each of `mods.json`, `mods/`, `mod-updates.json`, `config-history/`, `pending-config-edits.json`, `entity_spawning.json`, `players/history.json`, rename `state_dir/<item>` to `vsmanager/worlds/main/<item>` (create parents). A missing source is skipped. A destination that exists already: when the source is gone it was moved; when both exist neither is touched and `worlds_state_move_conflict` is logged as an error with the item name. `api-settings.json` and `players/notes.json` stay.
-  - [ ] Order, so an interruption anywhere is safe: write the registry (when missing) → move each item → record `main_state_moved_at` in the registry. A registry that has `main_state_moved_at` skips the move. An invalid registry: the move still runs (each rename is safe on its own) and nothing is recorded.
-  - [ ] Only the listed items move. `players/history.unreadable-*.json` (Story 30.1 keeps damaged history beside it) and temporary files stay where they are; say so in the module docstring.
-  - [ ] Tests: a fresh upgrade (every item present) moves all and keeps notes and api settings; each item missing; both present (nothing moved, error logged); interrupted after k of n renames (simulate by moving some by hand, no `main_state_moved_at`) then run again → all moved once; a second start moves nothing; the move uses rename, not copy (same inode).
-- [ ] Task 3: Start-up + tests (AC 1, 7, 8)
-  - [ ] `prepare_worlds(settings)` in the lifespan (`main.py`) right after `settings.ensure_data_directories()` and **before** anything builds a per-world service: before `recover_interrupted_install`, `prepare_mod_files()`, `reapply_pending_config_edits_at_api_start()` and the auto-start. It loads or creates the registry, runs the move, sets the active world and creates the active world's data folder (ADR-2 decision 5). Any failure is logged and start continues with `main` (the API always starts).
-  - [ ] Check that nothing builds `ServerService`, `ModService` or `ModUpdateService` before `prepare_worlds` (module imports, `create_app`, the debug setup). If something does, it captured main's old paths: call `reset_world_services()` at the end of `prepare_worlds` only if a service was built, or move the build.
-  - [ ] Tests: through `lifespan_for(settings)` with a temporary data folder: first start creates the registry and moves the state; a registry with another world active starts with that world (`active_world(settings).id`, and `get_mod_service()` reads its folders); an invalid registry starts with `main`.
+- [x] Task 1: The registry, `worlds.json` + tests (AC 1, 7, 8)
+  - [x] New `services/world_registry.py`: the file's model (below), read, validate, write durably (temporary file, fsync, replace, fsync of the directory, mode 0600, as `services/config_history.py`'s `_write_atomically`; reuse it or move it to a shared helper, no third copy).
+  - [x] A missing file is created with `main` only: active, primary, name `Main`, state `ready`, `created_at` now, source `{"start_from": "existing", "world_id": null}`, sizes `null`.
+  - [x] An unreadable file (bad JSON, failed validation, a broken invariant below) or a `version` above 1 is **never written**. The registry is then "invalid": the active world is `main`, an error is logged once at start (`worlds_registry_invalid`, with the reason, no file contents), and every world route answers 502 `WORLDS_INVALID` (Task 5).
+  - [x] Invariants checked on read: ids match `[a-z0-9][a-z0-9-]{0,31}` and are unique; names are 1 to 64 characters, no control characters, unique ignoring case; `active` and `primary` name listed worlds; the active world is `ready`; `main`, if listed, is the only world with `start_from: existing`.
+  - [x] The registry lives in memory in the worlds module after start; `active_world(settings)` takes the active id **and name** from it. Writes go through one `asyncio.Lock` (switch, rename, primary, size updates).
+  - [x] `World.name` comes from the registry; `world_for(settings, "main")` now gives `state_dir = vsmanager_dir / "worlds" / "main"` (ADR-1 decision 3; Story 31.1 kept `settings.state_dir` for main).
+  - [x] Tests: created when missing; read back after a restart (active and primary kept, AC 7); each invariant broken, bad JSON, `version: 2`: not rewritten (bytes and mtime unchanged), main active; a failed write (patch `os.replace`) leaves the old file and the in-memory registry unchanged.
+- [x] Task 2: Move main's per-world state, once + tests (AC 1)
+  - [x] New `move_main_state(settings, registry)` (in `world_registry.py` or its own module): for each of `mods.json`, `mods/`, `mod-updates.json`, `config-history/`, `pending-config-edits.json`, `entity_spawning.json`, `players/history.json`, rename `state_dir/<item>` to `vsmanager/worlds/main/<item>` (create parents). A missing source is skipped. A destination that exists already: when the source is gone it was moved; when both exist neither is touched and `worlds_state_move_conflict` is logged as an error with the item name. `api-settings.json` and `players/notes.json` stay.
+  - [x] Order, so an interruption anywhere is safe: write the registry (when missing) → move each item → record `main_state_moved_at` in the registry. A registry that has `main_state_moved_at` skips the move. An invalid registry: the move still runs (each rename is safe on its own) and nothing is recorded.
+  - [x] Only the listed items move. `players/history.unreadable-*.json` (Story 30.1 keeps damaged history beside it) and temporary files stay where they are; say so in the module docstring.
+  - [x] Tests: a fresh upgrade (every item present) moves all and keeps notes and api settings; each item missing; both present (nothing moved, error logged); interrupted after k of n renames (simulate by moving some by hand, no `main_state_moved_at`) then run again → all moved once; a second start moves nothing; the move uses rename, not copy (same inode).
+- [x] Task 3: Start-up + tests (AC 1, 7, 8)
+  - [x] `prepare_worlds(settings)` in the lifespan (`main.py`) right after `settings.ensure_data_directories()` and **before** anything builds a per-world service: before `recover_interrupted_install`, `prepare_mod_files()`, `reapply_pending_config_edits_at_api_start()` and the auto-start. It loads or creates the registry, runs the move, sets the active world and creates the active world's data folder (ADR-2 decision 5). Any failure is logged and start continues with `main` (the API always starts).
+  - [x] Check that nothing builds `ServerService`, `ModService` or `ModUpdateService` before `prepare_worlds` (module imports, `create_app`, the debug setup). If something does, it captured main's old paths: call `reset_world_services()` at the end of `prepare_worlds` only if a service was built, or move the build.
+  - [x] Tests: through `lifespan_for(settings)` with a temporary data folder: first start creates the registry and moves the state; a registry with another world active starts with that world (`active_world(settings).id`, and `get_mod_service()` reads its folders); an invalid registry starts with `main`.
 - [ ] Task 4: The switch + tests (AC 3, 4, 5)
   - [ ] `ServerService.world_switch()`: an async context manager like `config_write()` that refuses **without waiting** and holds the lifecycle lock for the switch. Refusal raises `WorldSwitchBlockedError(reason)`, checked in this order: `install_running` (`is_installing`), `lifecycle_busy` (a lifecycle lock held, or state `starting` / `stopping`), `game_running` (a game process lives or state `running`). Inside the lock, the worlds service adds `mod_operation` (the mod service exists and has a busy mod, or the mod update service exists and `busy`; do not build either to ask: add small `mod_operation_running()` helpers in `mods.py` / `mod_updates.py` that look at the module singletons) and `world_creating` (a registry world in state `creating`; none exist until Story 31.3, tests set one).
   - [ ] Activate (`WorldsService.activate(id)`): unknown id 404 `WORLD_NOT_FOUND`; the active world 200, nothing changes, no console line; a target not `ready` 409 `WORLD_SWITCH_BLOCKED` reason `world_not_ready`. Then under `world_switch()`: the `WORLD_PATHS_SHARED` check → write the registry with the new active id (a failure answers 500 `WORLDS_WRITE_FAILED` and changes nothing) → `set_active_world_id` → `reset_world_services()` → console line `Switched to world "<name>"` (`console_buffer.append`) → log `world_switched` with both ids. The game is never started (ADR-3 decision 3).
@@ -183,8 +183,25 @@ A world made by hand **without** a `serverconfig.json` gets one from the templat
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5).
+
 ### Debug Log References
+
+### Implementation decisions
+
+- **Tasks 1 to 3 are one commit.** Main's state folder changes in Task 1 (`world_for`), and only Task 2's move and Task 3's start-up carry the old files there: a commit with the path change alone would start an upgraded manager without main's mods state. The test setup this needs (Task 7's first item) is in the same commit, so every commit is green.
+- `services/durable_files.py` holds the durable write that `config_history.py` had (`create_file`, `sync_directory`, `write_atomically`, each sync failure logged under the caller's event name, so `config_history_directory_not_synced` is unchanged). `player_notes.py` keeps its own fixed-name temporary file, which is deliberate there.
+- The registry in use lives in `services/worlds.py` (`set_registry`, `current_registry`, `registry_invalid_reason`); `world_registry.py` only reads, checks and writes the file and moves main's state.
+- A registry with `version` 0 or another unknown lower version is invalid too (`unknown version`); above 1 is `newer version N`, also when its shape no longer parses.
+- A move with a conflict (both copies exist) is not recorded, so the next start tries again and logs the conflict again until someone resolves it.
+- If the new registry cannot be written at the first start, `main` runs from the in-memory registry and the next start writes it.
+- Tests stub the lifespan's `prepare_worlds` (autouse `prepare_worlds_recorder`, as the other start-up steps), so an app start in a test never reads the data volume.
 
 ### Completion Notes List
 
 ### File List
+
+- `api/src/vintagestory_api/services/durable_files.py` (new), `services/world_registry.py` (new)
+- `api/src/vintagestory_api/services/worlds.py`, `services/config_history.py`, `main.py`
+- `api/tests/test_world_registry.py` (new), `api/tests/test_worlds_startup.py` (new)
+- `api/tests/conftest.py`, `test_worlds.py`, `test_main.py`, `test_mod_service.py`, `test_pending_config_edits.py`, `test_routers_config_history.py`, `test_shared_pending_restart.py`, `server/test_pending_config_edits_lifecycle.py`, `server/test_player_history_lifecycle.py` (setup only: main's state is `active_world(settings).state_dir`)

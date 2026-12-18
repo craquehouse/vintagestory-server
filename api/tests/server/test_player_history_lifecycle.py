@@ -84,7 +84,7 @@ class Game:
         return player
 
     def saved(self) -> dict[str, Any]:
-        path = self.settings.state_dir / "players" / "history.json"
+        path = active_world(self.settings).state_dir / "players" / "history.json"
         return json.loads(path.read_text())
 
 
@@ -246,7 +246,7 @@ async def test_a_failed_stop_of_a_live_game_keeps_the_session_open(game: Game) -
 
 async def test_an_unusable_state_directory_leaves_the_game_alone(game: Game) -> None:
     """AC 7: the count, the console and the stop work, and nothing personal is logged."""
-    state_dir: Path = game.settings.state_dir
+    state_dir: Path = active_world(game.settings).state_dir
     state_dir.parent.mkdir(parents=True, exist_ok=True)
     state_dir.write_text("a file, not a directory")
 

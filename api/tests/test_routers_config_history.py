@@ -226,7 +226,7 @@ class TestRefusals:
     ) -> None:
         path = active_world(settings).data_dir / "ModConfig" / "x.json"
         path.write_bytes(b'{"a": 1}')
-        history_root = settings.state_dir / "config-history"
+        history_root = active_world(settings).state_dir / "config-history"
         history_root.parent.mkdir(parents=True, exist_ok=True)
         history_root.write_text("not a directory")
 

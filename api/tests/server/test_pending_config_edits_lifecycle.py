@@ -162,7 +162,9 @@ def events(logs: Sequence[Mapping[str, object]], name: str) -> list[Mapping[str,
 
 
 def stored_edits(settings: Settings) -> object:
-    return json.loads((settings.state_dir / PENDING_CONFIG_EDITS_FILENAME).read_text())
+    return json.loads(
+        (active_world(settings).state_dir / PENDING_CONFIG_EDITS_FILENAME).read_text()
+    )
 
 
 async def run_until(condition: Callable[[], bool]) -> None:
