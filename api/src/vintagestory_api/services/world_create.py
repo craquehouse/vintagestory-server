@@ -617,3 +617,113 @@ def _set_state(world_id: str, state: WorldState, error: str | None) -> None:
         save_registry(registry.model_copy(update={"worlds": worlds}))
     except WorldsWriteError:
         logger.error("world_create_state_not_saved", world=world_id, state=state)
+
+
+# --- Deleting a world (ADR-5 decisions 4 and 5) ---
+
+DELETING_PREFIX = ".deleting-"
+"""A deleted world's folders, renamed before they are removed (ADR-5 decision 5)."""
+
+
+class WorldProtectedError(Exception):
+    """The primary, the active world, or one being created or copied from (ADR-5 dec. 4)."""
+
+
+class WorldConfirmMismatchError(Exception):
+    """`confirm` is not the world's id (ADR-5 decision 4)."""
+
+    def __init__(self) -> None:
+        super().__init__("To delete a world, send its id as confirm")
+
+
+_deletion_tasks: set[asyncio.Task[None]] = set()
+
+
+def _deleting(settings: Settings, world_id: str) -> tuple[Path, Path]:
+    return (
+        settings.data_dir / WORLDS_DIRNAME / f"{DELETING_PREFIX}{world_id}",
+        settings.vsmanager_dir / WORLDS_DIRNAME / f"{DELETING_PREFIX}{world_id}",
+    )
+
+
+def delete_world(world_id: str, confirm: str | None) -> None:
+    """Remove a world from the list and its folders from the disk (ADR-5 decisions 4, 5).
+
+    The folders are renamed to `.deleting-<id>` first, then the entry leaves the registry,
+    then the folders are removed in the background. A crash between the two is finished
+    at the next start (`recover_worlds`). Deleting `main` retires its id.
+
+    Raises:
+        WorldsInvalidError, WorldNotFoundError, WorldProtectedError,
+        WorldConfirmMismatchError, WorldBusyError, WorldsWriteError.
+    """
+    settings = _settings()
+    registry = require_registry()
+    entry = registry.get(world_id)
+    if entry is None:
+        raise WorldNotFoundError(world_id)
+    if world_id == registry.primary:
+        raise WorldProtectedError("The primary world cannot be deleted; make another primary")
+    if world_id == registry.active:
+        raise WorldProtectedError("The active world cannot be deleted; switch to another")
+    if entry.state == "creating":
+        raise WorldProtectedError("A world that is being created cannot be deleted")
+    if world_id == creation_source():
+        raise WorldProtectedError("A world that is being copied cannot be deleted")
+    if confirm != world_id:
+        raise WorldConfirmMismatchError()
+
+    world = world_for(settings, world_id)
+    moves = list(zip((world.data_dir, world.state_dir), _deleting(settings, world_id), strict=True))
+    if any(target.exists() for _, target in moves):
+        raise WorldBusyError("This world's last delete is still being cleaned up; try again soon")
+    moved: list[tuple[Path, Path]] = []
+    try:
+        for folder, target in moves:
+            if folder.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                folder.rename(target)
+                moved.append((folder, target))
+    except OSError as e:
+        _put_back(moved)
+        logger.error("world_delete_failed", world=world_id, error_type=type(e).__name__)
+        raise WorldsWriteError() from None
+
+    retired = (
+        [*registry.retired_ids, world_id] if world_id == MAIN_WORLD_ID else registry.retired_ids
+    )
+    worlds = [w for w in registry.worlds if w.id != world_id]
+    try:
+        save_registry(registry.model_copy(update={"worlds": worlds, "retired_ids": retired}))
+    except WorldsWriteError:
+        _put_back(moved)
+        raise
+    logger.info("world_deleted", world=world_id)
+
+    task = asyncio.create_task(
+        asyncio.to_thread(_remove_deleting, settings, world_id), name=f"delete-{world_id}"
+    )
+    _deletion_tasks.add(task)
+    task.add_done_callback(_deletion_tasks.discard)
+
+
+def _put_back(moved: list[tuple[Path, Path]]) -> None:
+    for folder, target in reversed(moved):
+        try:
+            target.rename(folder)
+        except OSError as e:
+            logger.error("world_delete_undo_failed", error_type=type(e).__name__)
+
+
+def _remove_deleting(settings: Settings, world_id: str) -> None:
+    for folder in _deleting(settings, world_id):
+        shutil.rmtree(folder, ignore_errors=True)
+    logger.info("world_delete_finished", world=world_id)
+
+
+async def wait_for_deletions() -> None:
+    """Wait for the deleted worlds' folders to be removed on this event loop; for tests."""
+    loop = asyncio.get_running_loop()
+    while pending := [t for t in _deletion_tasks if not t.done() and t.get_loop() is loop]:
+        await asyncio.gather(*pending, return_exceptions=True)
+    _deletion_tasks.difference_update({t for t in _deletion_tasks if t.done()})

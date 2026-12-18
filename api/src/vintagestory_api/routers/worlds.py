@@ -22,10 +22,13 @@ from vintagestory_api.models.responses import ApiResponse
 from vintagestory_api.services.server import WorldSwitchBlockedError
 from vintagestory_api.services.world_create import (
     CreateRequest,
+    WorldConfirmMismatchError,
     WorldDiskSpaceError,
+    WorldProtectedError,
     WorldSaveOutsideError,
     WorldSourceRunningError,
     create_world,
+    delete_world,
 )
 from vintagestory_api.services.world_registry import NAME_MAX, WorldNameInvalidError
 from vintagestory_api.services.world_service import (
@@ -154,6 +157,10 @@ def _translate(error: Exception) -> HTTPException:
         return _refused(409, ErrorCode.WORLD_SAVE_OUTSIDE, error)
     if isinstance(error, WorldDiskSpaceError):
         return _refused(409, ErrorCode.WORLD_DISK_SPACE, error)
+    if isinstance(error, WorldProtectedError):
+        return _refused(409, ErrorCode.WORLD_PROTECTED, error)
+    if isinstance(error, WorldConfirmMismatchError):
+        return _refused(422, ErrorCode.WORLD_CONFIRM_MISMATCH, error)
     if isinstance(error, WorldsWriteError):
         return _refused(500, ErrorCode.WORLDS_WRITE_FAILED, error)
     raise error
@@ -172,6 +179,8 @@ _REFUSALS = (
     WorldSourceRunningError,
     WorldSaveOutsideError,
     WorldDiskSpaceError,
+    WorldProtectedError,
+    WorldConfirmMismatchError,
 )
 
 
@@ -235,6 +244,20 @@ async def patch_world(world_id: str, body: WorldUpdateRequest, _: RequireAdmin) 
         )
     try:
         update_world(world_id, name=body.name, primary=body.primary)
+        view = list_worlds()
+    except _REFUSALS as e:
+        raise _translate(e) from None
+    return ApiResponse(status="ok", data=_data(view))
+
+
+@router.delete("/{world_id}", response_model=ApiResponse, summary="Delete a world")
+async def remove_world(world_id: str, _: RequireAdmin, confirm: str | None = None) -> ApiResponse:
+    """Delete a world that is neither primary, active nor being created; `confirm` is its id.
+
+    Its game data and manager state are removed (ADR-5 decisions 4 and 5).
+    """
+    try:
+        delete_world(world_id, confirm)
         view = list_worlds()
     except _REFUSALS as e:
         raise _translate(e) from None
