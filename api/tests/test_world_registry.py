@@ -27,6 +27,7 @@ from vintagestory_api.services.worlds import (
     MAIN_WORLD_ID,
     active_world,
     current_registry,
+    main_world_name,
     prepare_worlds,
     registry_invalid_reason,
     registry_path,
@@ -418,3 +419,68 @@ class TestPrepareWorlds:
         assert not registry_path(settings).exists()
         assert any(log["event"] == "worlds_registry_write_failed" for log in logs)
         assert not any(log["event"] == "worlds_registry_created" for log in logs)
+
+
+class TestMainWorldName:
+    """Main's first name is the game's WorldName (maintainer, 2026-12-18), else Main."""
+
+    def _write_config(self, settings: Settings, text: str) -> None:
+        data_dir = settings.data_dir / "serverdata"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        (data_dir / "serverconfig.json").write_text(text)
+
+    def test_the_first_registry_names_main_after_world_name(self, tmp_path: Path) -> None:
+        settings = _settings(tmp_path)
+        self._write_config(settings, json.dumps({"WorldConfig": {"WorldName": " Spring 2026 "}}))
+
+        prepare_worlds(settings, now=lambda: T0)
+
+        registry = read_registry(registry_path(settings))
+        assert registry is not None
+        main = registry.get("main")
+        assert main is not None
+        assert main.name == "Spring 2026"
+        assert active_world(settings).name == "Spring 2026"
+
+    def test_json5_with_comments_is_read(self, tmp_path: Path) -> None:
+        settings = _settings(tmp_path)
+        self._write_config(
+            settings, '{\n // the game\'s file\n WorldConfig: {WorldName: "Old",},\n}'
+        )
+
+        assert main_world_name(settings) == "Old"
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            None,
+            "not json",
+            json.dumps(["a list"]),
+            json.dumps({}),
+            json.dumps({"WorldConfig": None}),
+            json.dumps({"WorldConfig": {"WorldName": None}}),
+            json.dumps({"WorldConfig": {"WorldName": 7}}),
+            json.dumps({"WorldConfig": {"WorldName": "   "}}),
+            json.dumps({"WorldConfig": {"WorldName": "x" * 65}}),
+            json.dumps({"WorldConfig": {"WorldName": "bad\nname"}}),
+        ],
+    )
+    def test_otherwise_main_is_named_main(self, tmp_path: Path, text: str | None) -> None:
+        settings = _settings(tmp_path)
+        if text is not None:
+            self._write_config(settings, text)
+
+        assert main_world_name(settings) == "Main"
+
+    def test_an_existing_registry_keeps_its_name(self, tmp_path: Path) -> None:
+        settings = _settings(tmp_path)
+        prepare_worlds(settings, now=lambda: T0)
+        self._write_config(settings, json.dumps({"WorldConfig": {"WorldName": "Renamed in game"}}))
+
+        prepare_worlds(settings, now=lambda: T1)
+
+        registry = read_registry(registry_path(settings))
+        assert registry is not None
+        main = registry.get("main")
+        assert main is not None
+        assert main.name == "Main"

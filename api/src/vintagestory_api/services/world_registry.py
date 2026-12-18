@@ -34,7 +34,7 @@ REGISTRY_FILENAME = "worlds.json"
 REGISTRY_VERSION = 1
 MAIN_WORLD_ID = "main"
 MAIN_WORLD_NAME = "Main"
-"""Main's name until an Admin renames it."""
+"""Main's name when the game's `WorldConfig.WorldName` gives none it can use."""
 
 WORLD_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 """A world id (ADR-1 decision 2), matched whole with `fullmatch`; it names folders, so
@@ -127,8 +127,13 @@ def check_name(name: str) -> str:
     return name
 
 
-def new_registry(now: datetime) -> WorldsRegistry:
-    """The registry of a manager that had no worlds yet: `main`, active and primary."""
+def new_registry(now: datetime, main_name: str = MAIN_WORLD_NAME) -> WorldsRegistry:
+    """The registry of a manager that had no worlds yet: `main`, active and primary.
+
+    Args:
+        now: When the registry is made; main's `created_at`.
+        main_name: Main's display name, a name `check_name` accepts.
+    """
     return WorldsRegistry(
         version=REGISTRY_VERSION,
         active=MAIN_WORLD_ID,
@@ -138,7 +143,7 @@ def new_registry(now: datetime) -> WorldsRegistry:
         worlds=[
             WorldEntry(
                 id=MAIN_WORLD_ID,
-                name=MAIN_WORLD_NAME,
+                name=main_name,
                 state="ready",
                 error=None,
                 created_at=now,

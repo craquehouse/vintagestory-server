@@ -22,15 +22,20 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 import structlog
 
 from vintagestory_api.config import Settings
+from vintagestory_api.services.config_parse import ConfigParseError, parse_config_text
 from vintagestory_api.services.world_registry import (
     MAIN_WORLD_ID,
+    MAIN_WORLD_NAME,
     REGISTRY_FILENAME,
     RegistryInvalidError,
+    WorldNameInvalidError,
     WorldsRegistry,
+    check_name,
     move_main_state,
     new_registry,
     read_registry,
@@ -46,6 +51,7 @@ __all__ = [
     "active_world",
     "active_world_id",
     "current_registry",
+    "main_world_name",
     "prepare_worlds",
     "registry_invalid_reason",
     "registry_path",
@@ -150,7 +156,7 @@ def prepare_worlds(settings: Settings, *, now: Callable[[], datetime] = _utc_now
         return
 
     if registry is None:
-        registry = new_registry(now())
+        registry = new_registry(now(), main_world_name(settings))
         if _write_at_start(path, registry):
             logger.info("worlds_registry_created")
     if registry.main_state_moved_at is None and move_main_state(settings.state_dir, main_state_dir):
@@ -162,6 +168,31 @@ def prepare_worlds(settings: Settings, *, now: Callable[[], datetime] = _utc_now
     world = active_world(settings)
     world.data_dir.mkdir(parents=True, exist_ok=True)
     logger.info("worlds_ready", active=world.id, worlds=len(registry.worlds))
+
+
+def main_world_name(settings: Settings) -> str:
+    """Main's first name: the game's `WorldConfig.WorldName`, or `Main` (maintainer, 2026-12-18).
+
+    Read from main's `serverconfig.json` when the registry is first made. A missing or
+    unreadable file, no `WorldName`, or one the name rules refuse gives `Main`.
+    """
+    path = world_for(settings, MAIN_WORLD_ID).data_dir / "serverconfig.json"
+    try:
+        config = parse_config_text(path.read_text(encoding="utf-8-sig"))
+    except OSError, UnicodeDecodeError, ConfigParseError:
+        return MAIN_WORLD_NAME
+    if not isinstance(config, dict):
+        return MAIN_WORLD_NAME
+    world_config = cast(dict[str, object], config).get("WorldConfig")
+    if not isinstance(world_config, dict):
+        return MAIN_WORLD_NAME
+    name = cast(dict[str, object], world_config).get("WorldName")
+    if not isinstance(name, str):
+        return MAIN_WORLD_NAME
+    try:
+        return check_name(name)
+    except WorldNameInvalidError:
+        return MAIN_WORLD_NAME
 
 
 def _write_at_start(path: Path, registry: WorldsRegistry) -> bool:
