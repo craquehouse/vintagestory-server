@@ -4,15 +4,17 @@
  * It names both worlds and says the game server stays stopped. While the game runs, its
  * button is "Stop and switch", with the players online: it stops the game, and only once
  * that worked, switches. The switch can still be refused after the stop (something else
- * started meanwhile); the dialog then says why, and that the game is stopped. Refusals
- * stay in the dialog, whose button can be pressed again.
+ * started meanwhile); the dialog then says why, and that the game is stopped, unless the
+ * refusal says the game runs or is starting again. Refusals stay in the dialog, whose
+ * button can be pressed again.
  */
 
 import { useId, useState } from 'react';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { useIsAdmin } from '@/api/hooks/use-auth-me';
-import type { World } from '@/api/types';
+import { ApiError } from '@/api/errors';
+import type { World, WorldSwitchReason } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -25,6 +27,14 @@ import {
 import { describePlayers, usePlayersOnline } from '@/hooks/use-confirmed-restart';
 import { useServerStatus, useStopServer } from '@/hooks/use-server-status';
 import { useActivateWorld } from '@/hooks/use-worlds';
+
+/** Refusals that say the game runs, or is starting, again: started after this dialog's stop. */
+const GAME_NOT_STOPPED: readonly WorldSwitchReason[] = ['game_running', 'lifecycle_busy'];
+
+function saysGameNotStopped(failure: Error): boolean {
+  if (!(failure instanceof ApiError) || failure.code !== 'WORLD_SWITCH_BLOCKED') return false;
+  return GAME_NOT_STOPPED.some((reason) => reason === failure.details?.reason);
+}
 
 /** The API's messages have no final stop; another sentence follows this one. */
 function asSentence(text: string): string {
@@ -64,7 +74,9 @@ export function SwitchWorldDialog({ target, active, onClose }: SwitchWorldDialog
       },
       onError: (failure) =>
         setError(
-          afterStop ? `${asSentence(failure.message)} The game server is stopped.` : failure.message
+          afterStop && !saysGameNotStopped(failure)
+            ? `${asSentence(failure.message)} The game server is stopped.`
+            : failure.message
         ),
     });
   };

@@ -181,6 +181,27 @@ describe('SwitchWorldDialog', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['game_running', 'Stop the game server before switching worlds'],
+    ['lifecycle_busy', 'The game server is starting or stopping; try again when it is stopped'],
+  ])(
+    'does not say the game is stopped when it was started again after the stop (%s)',
+    async (reason, message) => {
+      state = 'running';
+      activateAnswer = () => refusal(409, 'WORLD_SWITCH_BLOCKED', message, { reason });
+      const user = userEvent.setup();
+      renderDialog();
+
+      await user.click(confirmButton());
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(new RegExp(`^${message}$`));
+      expect(calls).toEqual([
+        'POST /api/v1alpha1/server/stop',
+        'POST /api/v1alpha1/worlds/test/activate',
+      ]);
+    }
+  );
+
   it.each<ServerState>(['starting', 'stopping', 'installing'])(
     'waits while the game is %s',
     (current) => {
