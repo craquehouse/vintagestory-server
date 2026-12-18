@@ -1,7 +1,7 @@
 """Earlier versions of config files saved through the API (Story 23.6, Epic 23 ADR-7).
 
 Each save through `PUT /config/files/{path}` (or a restore) keeps the text it replaces as
-a revision in `vsmanager/state/config-history/<path relative to serverdata>/`: the bytes
+a revision in `vsmanager/worlds/<world>/config-history/<path in its data folder>/`: the bytes
 exactly as they were in `<id>.json`, and `index.json` listing the revisions newest first
 (id, saved_at, saved_by, size, sha256). The store is outside `serverdata`, so neither the
 game nor mods load it. Only saves made through the API are recorded.

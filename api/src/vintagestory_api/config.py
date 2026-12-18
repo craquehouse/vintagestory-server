@@ -281,7 +281,7 @@ class Settings(BaseSettings):
         - the active world's game data folder (serverdata/ for main)
         - vsmanager/: API manager state
         - vsmanager/cache/: Cached downloads
-        - vsmanager/state/: State files
+        - vsmanager/state/: State every world shares (api-settings.json, worlds.json)
         - vsmanager/logs/: Application logs (if file logging enabled)
 
         Raises:

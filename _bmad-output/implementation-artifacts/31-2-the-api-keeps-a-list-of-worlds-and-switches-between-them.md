@@ -62,10 +62,10 @@ so that **I can run a test world and go back to the main one**.
 - [x] Task 6: Metric + tests (AC 10)
   - [x] `GameServerCollector` in `services/prometheus_metrics.py` gains `_active_world`: `vintagestory_active_world_info{world="<id>"} 1` through `_guarded`, like the other sources. No other series gets a world label (ADR-6 decision 5).
   - [x] Tests: `main` by default; the other id after a switch; `main` with an invalid registry.
-- [ ] Task 7: Tests' setup and the README (AC 1, 11)
-  - [ ] Tests that put per-world state at `settings.state_dir / ...` (mods.json, config-history, pending config edits, entity spawning, player history; about 34 files use `state_dir`) now use `active_world(settings).state_dir`: setup only, as in Story 31.1. Global files (api-settings, player notes) keep `settings.state_dir`. Change no assertion about behaviour.
-  - [ ] The `restore_active_world` fixture in `tests/conftest.py` also resets the in-memory registry.
-  - [ ] README: `vsmanager/state/entity_spawning.json`, `pending-config-edits.json`, `config-history/` and `players/history.json` (lines ~101, 103, 171, 219) become `vsmanager/worlds/<world>/...`, with one sentence where worlds are first introduced (main's are in `vsmanager/worlds/main`, moved there once at the first start of this version). `players/notes.json` (line ~231) stays. A short "Worlds" section: the list, switching (only while stopped, the game stays stopped), primary, rename, `WORLDS_INVALID`; that creating worlds comes later is not said (31.3 adds it before release).
+- [x] Task 7: Tests' setup and the README (AC 1, 11)
+  - [x] Tests that put per-world state at `settings.state_dir / ...` (mods.json, config-history, pending config edits, entity spawning, player history; about 34 files use `state_dir`) now use `active_world(settings).state_dir`: setup only, as in Story 31.1. Global files (api-settings, player notes) keep `settings.state_dir`. Change no assertion about behaviour.
+  - [x] The `restore_active_world` fixture in `tests/conftest.py` also resets the in-memory registry.
+  - [x] README: `vsmanager/state/entity_spawning.json`, `pending-config-edits.json`, `config-history/` and `players/history.json` (lines ~101, 103, 171, 219) become `vsmanager/worlds/<world>/...`, with one sentence where worlds are first introduced (main's are in `vsmanager/worlds/main`, moved there once at the first start of this version). `players/notes.json` (line ~231) stays. A short "Worlds" section: the list, switching (only while stopped, the game stays stopped), primary, rename, `WORLDS_INVALID`; that creating worlds comes later is not said (31.3 adds it before release).
 - [ ] Task 8: Validation (AC 11)
   - [ ] `just check` green; record the counts in the Debug Log.
   - [ ] Mutation checks: drop the `mod_operation` check, or the `WORLD_PATHS_SHARED` check of `SaveFileLocation`, or the "both exist" guard of the move: a test fails each time. Record them.
@@ -201,12 +201,14 @@ Claude Opus 5.5 (claude-opus-5-5).
 - The switch's AC 4 check through every route is Task 5's (`tests/test_worlds_router.py`), since the routes come there; Task 4's tests drive the service.
 - **Task 5:** every change answers with the `GET /worlds` data. A PATCH with neither field answers 422 `VALIDATION_ERROR`; an unknown field is FastAPI's 422. `WORLD_PATHS_SHARED`'s detail adds `setting` and `world_id` (the world it points into), so the web can say which. Its AC 4 test drives `GET /mods`, `/config/game`, `/config/files` (also of `ModConfig`), a file read, `/players/whitelist` and `/console/logs` across a switch and back, with two worlds made in `tmp_path`.
 - **Task 6:** `test_labels_and_body_hold_no_personal_data` now allows the `world` label besides `version` and `state`: a world id is not personal data (ADR-1 decision 7), and ADR-6 decision 5 adds the label. That is the one assertion changed on purpose.
+- **Task 7:** the test setup was done with Task 1 (only 17 tests needed it, fewer than the 34 files the story counted: most build their own state folders). This commit is the README ("Worlds" section before "Logs and disk use"; the four per-world paths; the metric's row) and the docstrings that named `vsmanager/state` for per-world files. The README says nothing of creating, deleting or the web page, which come with Stories 31.3 and 31.4.
 - Tests stub the lifespan's `prepare_worlds` (autouse `prepare_worlds_recorder`, as the other start-up steps), so an app start in a test never reads the data volume.
 
 ### Completion Notes List
 
 ### File List
 
+- Task 7: `README.md`; docstrings in `api/src/vintagestory_api/config.py`, `services/mod_state.py`, `services/config_history.py`, `services/pending_config_edits.py`
 - Task 6: `api/src/vintagestory_api/services/prometheus_metrics.py`; `api/tests/test_prometheus_metrics.py`
 - Task 5: `api/src/vintagestory_api/routers/worlds.py` (new), `models/errors.py`, `main.py`; `api/tests/test_worlds_router.py` (new)
 - Task 4: `api/src/vintagestory_api/services/world_service.py` (new), `services/server.py` (`world_switch()`, `WorldSwitchBlockedError`), `services/mods.py` (`mod_operation_running`), `services/mod_updates.py` (`mod_update_running`); `api/tests/test_world_switch.py` (new)
