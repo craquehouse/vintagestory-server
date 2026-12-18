@@ -312,14 +312,15 @@ describe('NewWorldDialog', () => {
 
     it('chooses None again to copy no players', async () => {
       const user = userEvent.setup();
-      renderDialog();
+      const { onOpenChange } = renderDialog();
       await user.type(nameField(), 'Spring');
       await pick(user, 'Copy whitelist, bans and roles from…', 'new-world-players-main');
       await pick(user, 'Copy whitelist, bans and roles from…', 'new-world-players-none');
       await user.click(createButton());
 
-      await waitFor(() => expect(posts).toHaveLength(1));
-      expect(posts[0]).toEqual({ name: 'Spring', start_from: 'blank' });
+      // Until the dialog closes, so the request's answer lands inside the test
+      await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+      expect(posts).toEqual([{ name: 'Spring', start_from: 'blank' }]);
     });
   });
 

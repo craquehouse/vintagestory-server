@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { queryKeys } from '@/api/query-keys';
@@ -66,12 +66,18 @@ describe('usePlayersOnline', () => {
     expect(result.current).toBeNull();
   });
 
-  it('is null when the metrics fail', async () => {
-    const fetchMock = stubMetrics('error');
-    const { result } = renderCount('running');
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(result.current).toBeNull();
+  it('is null when the metrics fail after a count was read', async () => {
+    stubMetrics(3);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderCount('running', queryClient);
+    await waitFor(() => expect(result.current).toBe(3));
+
+    // The failed read keeps the last count in the cache. TanStack Query also marks it stale
+    // then (a failed fetch invalidates the query), so `isError` and `isStale` both say null
+    stubMetrics('error');
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.metrics.current }));
+    expect(queryClient.getQueryState(queryKeys.metrics.current)?.status).toBe('error');
+    await waitFor(() => expect(result.current).toBeNull());
   });
 
   it('is null when the count is stale', () => {
