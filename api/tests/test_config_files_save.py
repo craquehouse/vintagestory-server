@@ -54,7 +54,8 @@ def service(
     serverdata: Path, history_root: Path, limits: list[tuple[int, int]]
 ) -> ConfigFilesService:
     settings = MagicMock()
-    settings.serverdata_dir = serverdata
+    # The main world's data folder is data_dir/serverdata (Epic 31 ADR-1)
+    settings.data_dir = serverdata.parent
     return ConfigFilesService(
         settings=settings,
         history=ConfigHistory(history_root),
@@ -346,7 +347,7 @@ class TestHistory:
         self, serverdata: Path, history_root: Path
     ) -> None:
         settings = MagicMock()
-        settings.serverdata_dir = serverdata
+        settings.data_dir = serverdata.parent
 
         def broken() -> tuple[int, int]:
             raise RuntimeError("settings unreadable")

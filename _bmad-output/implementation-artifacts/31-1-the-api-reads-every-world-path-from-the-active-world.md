@@ -20,18 +20,18 @@ so that **the manager can switch worlds without any service writing into the wro
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: `services/worlds.py`: `World`, the folder layout, the active world; remove `Settings.serverdata_dir`; tests (AC 1, 2)
-  - [ ] `World` (frozen dataclass): `id`, `name`, `data_dir`, `state_dir`.
-  - [ ] `world_for(settings, world_id)`: `main` gives `settings.data_dir / "serverdata"` and, **in this story only**, `settings.state_dir` (main's state moves in Story 31.2). Any other id gives `data_dir / "worlds" / <id>` and `vsmanager_dir / "worlds" / <id>` (ADR-1 decision 3).
-  - [ ] `active_world(settings) -> World`: the world whose id is active, `main` until Story 31.2 adds the registry. The active **id** is module state, set by `_set_active_world_id` (private; Story 31.2's switch and this story's tests call it); the **paths** always come from the `settings` passed in. See "Why the paths come from `settings`" below.
-  - [ ] Remove `Settings.serverdata_dir`. `ensure_data_directories` stops creating it, and app start creates `active_world(settings).data_dir` instead, so `/data/serverdata` is still created at start (ADR-2 decision 5).
-  - [ ] Tests: the layout of both kinds of id; `active_world` is `main` by default and follows the id; paths follow the `settings` given.
-- [ ] Task 2: The data folder's users read the active world; tests (AC 1, 2, 4)
-  - [ ] `services/server.py`: `--dataPath` (line ~1483, still relative to `data_dir`: `serverdata` for main, `worlds/<id>` for others), the `serverconfig.json` path (~515), the folder created before start (~1057), and the start log fields.
-  - [ ] `services/config_init_service.py:64`, `services/game_config.py:701`, `services/server_config_paths.py:48,134` (`check_paths` and `_save_file` take the world, or its data folder, besides `settings`).
-  - [ ] `services/config_files.py` (all `serverdata_dir` uses: `_safe_path` base, listings, reads, saves, the `serverconfig.json` check at ~607).
-  - [ ] `routers/console.py:133,511` (log listing and log stream) and `jobs/disk_cleanup.py:39`.
-  - [ ] Tests (AC 4): with a second world active, the config file listing, read and save, the file manager listing and the log listing and stream see only that world's folder; a `..` or absolute path that would reach `/data/serverdata`, `/data/worlds` or another world is refused as today.
+- [x] Task 1: `services/worlds.py`: `World`, the folder layout, the active world; remove `Settings.serverdata_dir`; tests (AC 1, 2)
+  - [x] `World` (frozen dataclass): `id`, `name`, `data_dir`, `state_dir`.
+  - [x] `world_for(settings, world_id)`: `main` gives `settings.data_dir / "serverdata"` and, **in this story only**, `settings.state_dir` (main's state moves in Story 31.2). Any other id gives `data_dir / "worlds" / <id>` and `vsmanager_dir / "worlds" / <id>` (ADR-1 decision 3).
+  - [x] `active_world(settings) -> World`: the world whose id is active, `main` until Story 31.2 adds the registry. The active **id** is module state, set by `_set_active_world_id` (private; Story 31.2's switch and this story's tests call it); the **paths** always come from the `settings` passed in. See "Why the paths come from `settings`" below.
+  - [x] Remove `Settings.serverdata_dir`. `ensure_data_directories` stops creating it, and app start creates `active_world(settings).data_dir` instead, so `/data/serverdata` is still created at start (ADR-2 decision 5).
+  - [x] Tests: the layout of both kinds of id; `active_world` is `main` by default and follows the id; paths follow the `settings` given.
+- [x] Task 2: The data folder's users read the active world; tests (AC 1, 2, 4)
+  - [x] `services/server.py`: `--dataPath` (line ~1483, still relative to `data_dir`: `serverdata` for main, `worlds/<id>` for others), the `serverconfig.json` path (~515), the folder created before start (~1057), and the start log fields.
+  - [x] `services/config_init_service.py:64`, `services/game_config.py:701`, `services/server_config_paths.py:48,134` (`check_paths` and `_save_file` take the world, or its data folder, besides `settings`).
+  - [x] `services/config_files.py` (all `serverdata_dir` uses: `_safe_path` base, listings, reads, saves, the `serverconfig.json` check at ~607).
+  - [x] `routers/console.py:133,511` (log listing and log stream) and `jobs/disk_cleanup.py:39`.
+  - [x] Tests (AC 4): with a second world active, the config file listing, read and save, the file manager listing and the log listing and stream see only that world's folder; a `..` or absolute path that would reach `/data/serverdata`, `/data/worlds` or another world is refused as today.
 - [ ] Task 3: Per-world manager state reads the active world; tests (AC 1, 2)
   - [ ] `services/mods.py:112-113` (`get_mod_service`: `mods.json`, `mods/`, the `Mods` folder). The download cache stays `settings.cache_dir` (global, ADR-1 decision 4).
   - [ ] `services/mod_updates.py:733` (`ModUpdateStore`).
@@ -101,8 +101,28 @@ Tests: 172 uses of `serverdata_dir` in 31 test files and 305 of `state_dir`. Mos
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5).
+
 ### Debug Log References
+
+### Implementation decisions
+
+- **`set_active_world_id` is public**, not `_set_active_world_id` as Task 1 planned: pyright's private-usage check covers the tests, and suppressions are not allowed. Its docstring says only the id changes and services keep their paths until `reset_world_services()`.
+- **`Settings.serverdata_dir` stays until the end of Task 3**, so every task's commit has the tests green; it goes once its last use (`mods.py`, `server.py`'s `Playerdata`) has moved.
+- `ensure_data_directories` creates `active_world(self).data_dir` (it imports `worlds` lazily, since `worlds` imports `config`), so main's `serverdata/` is still created at start and another world's folder only while it is active (ADR-2 decision 5).
+- `check_paths` and `_save_file` keep their `settings` parameter and read `active_world(settings).data_dir`, which is the same thing with less change.
+- The start log keeps its field names (`serverdata_dir`, `serverdata_relative`) and gains `world`.
+- Tests with a mocked `Settings` set `data_dir` (its parent) instead of `serverdata_dir`; one that used a folder named `other-serverdata` now uses `other/serverdata`.
 
 ### Completion Notes List
 
+- Task 1 was committed as `62d8c023` with the subject `feat(api): resolve data paths from the active world`. That commit was not made by the dev agent (it appeared during the task's test run, under the maintainer's identity); its content is Task 1's. Its type makes it a release note; rewording it to `refactor(story-31.1/task-1): ...` is proposed to the maintainer.
+
 ### File List
+
+- `api/src/vintagestory_api/services/worlds.py` (new)
+- `api/src/vintagestory_api/config.py`
+- `api/src/vintagestory_api/services/server.py`, `config_files.py`, `config_init_service.py`, `game_config.py`, `server_config_paths.py`, `disk_cleanup.py`
+- `api/src/vintagestory_api/routers/console.py`, `api/src/vintagestory_api/jobs/disk_cleanup.py`
+- `api/tests/conftest.py`, `api/tests/test_config.py`, `api/tests/test_worlds.py` (new), `api/tests/test_world_paths.py` (new), `api/tests/console/test_logs_world.py` (new)
+- `api/tests/test_config_files.py`, `test_config_files_save.py`, `test_config_file_times.py`, `api/tests/server/test_lifecycle.py`

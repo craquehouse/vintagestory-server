@@ -25,6 +25,7 @@ from vintagestory_api.models.server_config import (
     PathStatus,
     ServerConfigFile,
 )
+from vintagestory_api.services.worlds import active_world
 
 DEFAULT_SAVE_FILE = Path("Saves") / "default.vcdbs"
 """The save file under the data path when `SaveFileLocation` is null (ADR-2 decision 1)."""
@@ -45,7 +46,7 @@ def check_paths(
         settings: For the install, data and serverdata directories.
         game_installed: Whether a game server is installed (`ServerService.is_installed`).
     """
-    manager_folder = _norm(settings.serverdata_dir / "Mods")
+    manager_folder = _norm(active_world(settings).data_dir / "Mods")
     mod_paths: list[PathEntry]
     # An explicit null is not a list of strings either (Story 25.1 review L1)
     explicit_null = "mod_paths" in model.model_fields_set and model.mod_paths is None
@@ -131,7 +132,7 @@ def _mod_path(
 
 
 def _save_file(given: str | None, settings: Settings) -> PathEntry:
-    default = _norm(settings.serverdata_dir / DEFAULT_SAVE_FILE)
+    default = _norm(active_world(settings).data_dir / DEFAULT_SAVE_FILE)
     if given is None or given.strip() == "":
         is_default, resolved = True, default
     else:

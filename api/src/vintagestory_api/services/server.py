@@ -63,6 +63,7 @@ from vintagestory_api.services.player_history import (
 )
 from vintagestory_api.services.player_lists import PLAYERDATA_DIRNAME
 from vintagestory_api.services.players import PlayerTracker
+from vintagestory_api.services.worlds import active_world
 
 # Lazy import to avoid circular dependency - imported at runtime when needed
 _mod_service_module = None
@@ -512,7 +513,7 @@ class ServerService:
         edits = self._pending_config_edits.edits
         if not edits:
             return ReapplyOutcome({}, False)
-        config_path = self._settings.serverdata_dir / "serverconfig.json"
+        config_path = active_world(self._settings).data_dir / "serverconfig.json"
         if not config_path.exists():
             # Nothing is written, so nothing may be dropped after a start
             return ReapplyOutcome({}, False)
@@ -1054,8 +1055,8 @@ class ServerService:
         self._install_stage = InstallationStage.CONFIGURING
 
         # Ensure serverdata directory exists (VintageStory will populate it on first run)
-        self._settings.serverdata_dir.mkdir(parents=True, exist_ok=True)
-        logger.info("serverdata_dir_ready", path=str(self._settings.serverdata_dir))
+        active_world(self._settings).data_dir.mkdir(parents=True, exist_ok=True)
+        logger.info("serverdata_dir_ready", path=str(active_world(self._settings).data_dir))
 
         # Ensure vsmanager directory exists (for version tracking, etc)
         self._settings.vsmanager_dir.mkdir(parents=True, exist_ok=True)
@@ -1479,8 +1480,9 @@ class ServerService:
         # Build command to run server
         # --dataPath tells VintageStory where to store persistent data (Mods, Saves, configs)
         # VintageStory expects a path relative to its data root (/data), so we extract
-        # just the relative portion (e.g., "serverdata" from "/data/serverdata")
-        serverdata_relative = self._settings.serverdata_dir.relative_to(self._settings.data_dir)
+        # just the relative portion: "serverdata" for main, "worlds/<id>" for another world
+        world = active_world(self._settings)
+        serverdata_relative = world.data_dir.relative_to(self._settings.data_dir)
         command = [
             "dotnet",
             str(self._settings.server_dir / "VintagestoryServer.dll"),
@@ -1493,8 +1495,9 @@ class ServerService:
             command=command,
             cwd=str(self._settings.data_dir),
             data_dir=str(self._settings.data_dir),
-            serverdata_dir=str(self._settings.serverdata_dir),
+            serverdata_dir=str(world.data_dir),
             serverdata_relative=str(serverdata_relative),
+            world=world.id,
         )
 
         self._server_state = ServerState.STARTING

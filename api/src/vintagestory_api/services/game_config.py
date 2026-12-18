@@ -35,6 +35,7 @@ from vintagestory_api.services.config_parse import (
 )
 from vintagestory_api.services.console_replies import Reply, echo_of
 from vintagestory_api.services.mod_update_alerts import DISCORD_HOSTS
+from vintagestory_api.services.worlds import active_world
 
 if TYPE_CHECKING:
     from vintagestory_api.services.pending_restart import PendingRestartState
@@ -698,7 +699,7 @@ class GameConfigService:
     @property
     def config_path(self) -> Path:
         """Path to serverconfig.json."""
-        return self._settings.serverdata_dir / "serverconfig.json"
+        return active_world(self._settings).data_dir / "serverconfig.json"
 
     def _get_env_var_for_setting(self, key: str) -> str | None:
         """Get the env var name that manages this setting, if any.
