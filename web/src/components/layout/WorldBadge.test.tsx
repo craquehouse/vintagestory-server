@@ -70,7 +70,8 @@ describe('WorldBadge', () => {
     const badge = await screen.findByRole('link', {
       name: 'Active world: Test world, not primary',
     });
-    expect(badge).toHaveClass('text-warning', 'border-warning/50');
+    expect(badge).toHaveClass('text-warning');
+    expect(screen.getByTestId('world-badge-pill')).toHaveClass('border-warning/50');
     expect(badge).toHaveTextContent('Test world');
     expect(badge).toHaveTextContent('Not primary');
     expect(badge.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
@@ -95,11 +96,21 @@ describe('WorldBadge', () => {
     expect(screen.getByTestId('world-badge-name')).toHaveClass('truncate', 'min-w-0');
   });
 
-  it('is 44px high below md and shrinks with the header', async () => {
+  it('is a 44px tap area below md and shrinks with the header', async () => {
     renderBadge(answering(twoWorlds('main')));
     const badge = await screen.findByTestId('world-badge');
     expect(badge).toHaveClass('min-h-11', 'md:min-h-8', 'shrink', 'min-w-0');
     expect(badge).not.toHaveClass('min-w-[4.5rem]');
+    expect(badge).not.toHaveClass('border');
+  });
+
+  it('draws its pill as tall as the status badge beside it, inside the tap area', async () => {
+    renderBadge(answering(twoWorlds('main')));
+    const badge = await screen.findByTestId('world-badge');
+    const pill = screen.getByTestId('world-badge-pill');
+    expect(badge).toContainElement(pill);
+    expect(pill).toHaveClass('h-5', 'rounded-full', 'border', 'min-w-0');
+    expect(pill).toContainElement(screen.getByTestId('world-badge-name'));
   });
 
   it('keeps room for a few letters beside the warning icon below md', async () => {

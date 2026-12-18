@@ -4,6 +4,7 @@ import { twoWorlds, world, worldsData } from '../../../tests/worlds';
 import {
   createRequestFrom,
   findWorld,
+  serverNameWithoutWorld,
   worldErrorText,
   worldNameProblem,
   worldSourceText,
@@ -161,5 +162,30 @@ describe('worldNameProblem', () => {
   it("does not count the renamed world's own name", () => {
     expect(worldNameProblem('TEST WORLD', worlds, 'test')).toBeNull();
     expect(worldNameProblem('Main world', worlds, 'test')).toBe('Another world has this name.');
+  });
+});
+
+describe('serverNameWithoutWorld', () => {
+  it('drops the " - <world>" a new world\'s server name carries', () => {
+    expect(serverNameWithoutWorld('Craque VS - Test world', 'Test world')).toBe('Craque VS');
+  });
+
+  it('keeps a name that does not end with the world, as after a rename', () => {
+    expect(serverNameWithoutWorld('Craque VS - Old name', 'New name')).toBe('Craque VS - Old name');
+    expect(serverNameWithoutWorld('Craque VS', 'Main world')).toBe('Craque VS');
+  });
+
+  it('drops only the world at the end', () => {
+    expect(serverNameWithoutWorld('Test world - Test world', 'Test world')).toBe('Test world');
+    expect(serverNameWithoutWorld('Craque VS-Test world', 'Test world')).toBe(
+      'Craque VS-Test world'
+    );
+  });
+
+  it('keeps the name when nothing would be left, or no world is known', () => {
+    expect(serverNameWithoutWorld(' - Test world', 'Test world')).toBe(' - Test world');
+    expect(serverNameWithoutWorld('Craque VS - Test world', undefined)).toBe(
+      'Craque VS - Test world'
+    );
   });
 });

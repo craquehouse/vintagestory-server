@@ -8,10 +8,11 @@
 
 import { useEffect, useRef } from 'react';
 import { hashKey, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ForbiddenError, UnauthorizedError } from '@/api/errors';
+import { ApiError, ForbiddenError, UnauthorizedError } from '@/api/errors';
 import { queryKeys } from '@/api/query-keys';
 import { activateWorld, createWorld, deleteWorld, fetchWorlds, updateWorld } from '@/api/worlds';
-import type { ApiResponse, WorldsData } from '@/api/types';
+import type { ApiResponse, World, WorldsData } from '@/api/types';
+import { findWorld } from '@/features/game-server/world-display';
 
 /** How often the list is read again. */
 export const WORLDS_POLL_INTERVAL = 15_000;
@@ -63,6 +64,19 @@ function useWorldChange<A>(change: (arg: A) => Promise<ApiResponse<WorldsData>>)
     // twice. Every caller passes onError to mutate
     onError: () => {},
   });
+}
+
+/**
+ * The active world as the header shows it, and whether it is the last one known (the
+ * latest poll failed). Undefined before the first answer, and when the API says the list
+ * is damaged (`WORLDS_INVALID`): the manager then runs `main` whatever the list said, so
+ * the last world could be wrong, not just old.
+ */
+export function useHeaderWorld(): { active: World | undefined; isStale: boolean } {
+  const { data, error } = useWorlds();
+  const isInvalid = error instanceof ApiError && error.code === 'WORLDS_INVALID';
+  const active = isInvalid ? undefined : findWorld(data, data?.data?.active);
+  return { active, isStale: error !== null };
 }
 
 export function useCreateWorld() {

@@ -8,7 +8,8 @@ import { PreferencesProvider } from '@/contexts/PreferencesContext';
 import { mockUseGameSetting } from '@/test/mocks/use-game-config';
 import * as cookies from '@/lib/cookies';
 import { setViewportWidth } from '../../../tests/viewport';
-import { twoWorlds, worldsResponse } from '../../../tests/worlds';
+import { refusal, twoWorlds, worldsResponse } from '../../../tests/worlds';
+import { queryKeys } from '@/api/query-keys';
 
 // Mock cookies module
 vi.mock('@/lib/cookies', () => ({
@@ -308,7 +309,7 @@ describe('Header', () => {
     expect(badge).toHaveClass('shrink-0', 'text-xs');
   });
 
-  it('shows the active world after the server status (Story 31.4)', async () => {
+  it('shows the active world between the server name and the server status', async () => {
     stubApi('running', false, 'test');
     renderHeader();
 
@@ -316,7 +317,50 @@ describe('Header', () => {
       name: 'Active world: Test world, not primary',
     });
     const status = await screen.findByRole('status', { name: 'Server status: Running' });
-    expect(status.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const name = screen.getByText(DEFAULT_SERVER_NAME);
+    expect(name.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(badge.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("drops the world from a new world's server name, the badge naming it, but not from the title", async () => {
+    mockUseGameSetting.mockReturnValue({
+      key: 'ServerName',
+      value: 'Craque VS - Test world',
+      type: 'string',
+      liveUpdate: true,
+      envManaged: false,
+    });
+    stubApi('running', false, 'test');
+    renderHeader();
+
+    await screen.findByRole('link', { name: 'Active world: Test world, not primary' });
+    const name = screen.getByText('Craque VS');
+    expect(name).toHaveTextContent(/^Craque VS$/);
+    expect(name).toHaveAttribute('title', 'Craque VS - Test world');
+  });
+
+  it('keeps the whole server name while no world badge shows', async () => {
+    mockUseGameSetting.mockReturnValue({
+      key: 'ServerName',
+      value: 'Craque VS - Test world',
+      type: 'string',
+      liveUpdate: true,
+      envManaged: false,
+    });
+    globalThis.fetch = vi
+      .fn()
+      .mockImplementation((url: string) =>
+        url.endsWith('/worlds')
+          ? Promise.resolve(refusal(502, 'WORLDS_INVALID', 'The worlds list cannot be read'))
+          : Promise.resolve({ ok: true, json: () => Promise.resolve({ status: 'ok', data: {} }) })
+      );
+    const { queryClient } = renderHeader();
+
+    await waitFor(() =>
+      expect(queryClient.getQueryState(queryKeys.worlds.all)?.status).toBe('error')
+    );
+    expect(screen.getByText('Craque VS - Test world')).toBeInTheDocument();
+    expect(screen.queryByTestId('world-badge')).not.toBeInTheDocument();
   });
 
   it('shows no server status before the first answer, when it cannot be read', async () => {

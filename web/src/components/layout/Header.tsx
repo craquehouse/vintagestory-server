@@ -9,6 +9,8 @@ import { WorldBadge } from './WorldBadge';
 import { useGameSetting } from '@/hooks/use-game-config';
 import { MD_UP_QUERY, useMediaQuery } from '@/hooks/use-media-query';
 import { useServerStatus } from '@/hooks/use-server-status';
+import { useHeaderWorld } from '@/hooks/use-worlds';
+import { serverNameWithoutWorld } from '@/features/game-server/world-display';
 
 /** Default server name shown when game config is not available */
 export const DEFAULT_SERVER_NAME = 'VintageStory Server';
@@ -28,11 +30,15 @@ export function Header() {
     typeof serverNameSetting?.value === 'string' && serverNameSetting.value
       ? serverNameSetting.value
       : DEFAULT_SERVER_NAME;
+  // The world badge names the world, so the name drops the " - <world>" a new world's
+  // ServerName carries; the title keeps the whole ServerName players see
+  const { active: activeWorld } = useHeaderWorld();
+  const shownServerName = serverNameWithoutWorld(serverName, activeWorld?.name);
 
   return (
     <header className="fixed top-0 right-0 left-0 z-40 h-12 border-b border-border bg-background transition-all duration-300 md:left-[var(--sidebar-width)]">
       <div className="flex h-full items-center justify-between gap-2 px-2 md:gap-4 md:px-4">
-        {/* Left: Mobile menu button + Server name + Server status */}
+        {/* Left: Mobile menu button + Server name + Active world + Server status */}
         <div className="flex min-w-0 items-center gap-2 md:gap-3">
           <Button
             variant="ghost"
@@ -44,8 +50,10 @@ export function Header() {
             <Menu className="h-5 w-5" aria-hidden="true" />
           </Button>
           <span className="min-w-0 truncate font-semibold" title={serverName}>
-            {serverName}
+            {shownServerName}
           </span>
+          {/* Story 31.4: the active world, warning when it is not the primary */}
+          <WorldBadge />
           {serverState && (
             <ServerStatusBadge
               state={serverState}
@@ -53,8 +61,6 @@ export function Header() {
               className="shrink-0 gap-1 px-2 py-0.5 text-xs whitespace-nowrap [&_svg]:size-3"
             />
           )}
-          {/* Story 31.4: the active world, warning when it is not the primary */}
-          <WorldBadge />
         </div>
 
         {/* Center: Pending restart indicator */}

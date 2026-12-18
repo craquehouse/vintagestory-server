@@ -209,6 +209,17 @@ test.describe('Worlds in the web UI', { tag: '@worlds' }, () => {
     }
     const badgeBox = await badge(page).boundingBox();
     expect(badgeBox!.height).toBeGreaterThanOrEqual(44);
+    // The drawn pill lines up with the server status badge beside it; only the tap area
+    // around it is 44px (maintainer feedback on 31.4)
+    const pillBox = await page.getByTestId('world-badge-pill').boundingBox();
+    const statusBox = await page
+      .locator('header')
+      .getByRole('status', { name: /^Server status/ })
+      .boundingBox();
+    expect(pillBox).not.toBeNull();
+    expect(statusBox).not.toBeNull();
+    expect(Math.abs(pillBox!.height - statusBox!.height)).toBeLessThanOrEqual(1);
+    expect(Math.abs(pillBox!.y - statusBox!.y)).toBeLessThanOrEqual(1);
   });
 
   test('shows a Monitor the worlds without any change control or change request', async ({

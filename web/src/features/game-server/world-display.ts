@@ -13,6 +13,20 @@ export function findWorld(
   return data?.data?.worlds?.find((w) => w.id === id);
 }
 
+/**
+ * The server name without the " - <world name>" a new world's `ServerName` gets (Epic 31
+ * ADR-4 decision 5), for the header, where the world badge beside it already names the
+ * world (maintainer feedback on 31.4). Unchanged when it does not end so, as after a
+ * rename, or when nothing would be left.
+ */
+export function serverNameWithoutWorld(serverName: string, worldName: string | undefined): string {
+  if (!worldName) return serverName;
+  const suffix = ` - ${worldName}`;
+  if (!serverName.endsWith(suffix)) return serverName;
+  const base = serverName.slice(0, -suffix.length);
+  return base.trim() ? base : serverName;
+}
+
 /** Where a world came from: "Blank", "Mods from Main", "Copy of Main", "Existing world". */
 export function worldSourceText(world: World, worlds: World[]): string {
   const { startFrom, worldId } = world.source;
