@@ -145,6 +145,7 @@ class TestReadAndWrite:
             ([_world("main", "Main"), _world("main", "Other")], "duplicate world id"),
             ([_world("main", "Main"), _world("Test", "Other")], "bad world id"),
             ([_world("main", "Main"), _world("../x", "Other")], "bad world id"),
+            ([_world("main", "Main"), _world("test\n", "Other")], "bad world id"),
             ([_world("main", "Main"), _world("t", "main")], "duplicate world name"),
             ([_world("main", "Main"), _world("t", " padded")], "bad world name"),
             ([_world("main", "Main"), _world("t", "")], "bad world name"),
@@ -416,3 +417,4 @@ class TestPrepareWorlds:
         assert active_world(settings).id == MAIN_WORLD_ID
         assert not registry_path(settings).exists()
         assert any(log["event"] == "worlds_registry_write_failed" for log in logs)
+        assert not any(log["event"] == "worlds_registry_created" for log in logs)

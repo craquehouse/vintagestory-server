@@ -500,25 +500,32 @@ class ServerService:
     async def world_switch(self) -> AsyncGenerator[None]:
         """Hold the lifecycle lock while the active world changes (Story 31.2).
 
-        Epic 31 ADR-3 decisions 1 and 2: refused at once, without waiting, while an install
-        runs, a start, stop, restart or uninstall holds its lock or is under way, or a game
-        process lives. As in `config_write()`, a free asyncio lock is taken without
-        yielding, so nothing starts between the check and the acquire; a start requested
-        during the switch waits and then starts the new world.
+        Epic 31 ADR-3 decisions 1 and 2: refused at once while an install runs, a start,
+        stop, restart or uninstall holds its lock or is under way, or a game process lives.
+        The checks run again once the lock is held: a lock just released to a queued waiter
+        (a start, say) reads as free until that waiter runs, so a switch can queue behind
+        it and must not trust what it saw before. A start requested during the switch
+        waits and then starts the new world.
 
         Raises:
             WorldSwitchBlockedError: With `install_running`, `lifecycle_busy` or
                 `game_running`.
         """
+        self._refuse_world_switch(lock_held=False)
+        async with self._lifecycle_lock:
+            self._refuse_world_switch(lock_held=True)
+            yield
+
+    def _refuse_world_switch(self, *, lock_held: bool) -> None:
+        """Raise WorldSwitchBlockedError unless the game is stopped and nothing is under way."""
         if self.is_installing:
             raise WorldSwitchBlockedError("install_running")
         state = self._get_runtime_state()
-        if self.lifecycle_busy or state in (ServerState.STARTING, ServerState.STOPPING):
+        busy = self._install_lock.locked() if lock_held else self.lifecycle_busy
+        if busy or state in (ServerState.STARTING, ServerState.STOPPING):
             raise WorldSwitchBlockedError("lifecycle_busy")
         if self.game_server_pid is not None or state == ServerState.RUNNING:
             raise WorldSwitchBlockedError("game_running")
-        async with self._lifecycle_lock:
-            yield
 
     def drop_pending_edits_changed_by_save(self, previous_bytes: bytes, new_value: object) -> None:
         """Drop the pending config edits a serverconfig.json save changed (Story 23.4, FR318).

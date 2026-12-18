@@ -6,12 +6,13 @@ and the two-world check of every page are in `test_worlds_router.py`.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Generator
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -356,6 +357,63 @@ class TestRefusals:
             update_world("main", name="New name")
 
 
+class TestQueuedBehindTheLock:
+    """Review H1: a lock just released to a queued waiter reads as free until it runs."""
+
+    @staticmethod
+    def _lock(server: ServerService) -> asyncio.Lock:
+        return cast(asyncio.Lock, vars(server)["_lifecycle_lock"])
+
+    @pytest.mark.asyncio
+    async def test_a_start_queued_first_refuses_the_switch(
+        self, settings: Settings, server: ServerService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        lock = self._lock(server)
+        before = registry_path(settings).read_bytes()
+
+        async def start() -> None:
+            async with lock:
+                # What start_server leaves behind: a live game process
+                monkeypatch.setattr(server, "_process", SimpleNamespace(returncode=None, pid=4242))
+
+        await lock.acquire()
+        waiter = asyncio.create_task(start())
+        await asyncio.sleep(0)
+        lock.release()
+        # The waiter is woken but has not run: the lock reads as free
+        assert not lock.locked()
+
+        with pytest.raises(WorldSwitchBlockedError) as caught:
+            await activate("test")
+        await waiter
+
+        assert caught.value.reason == "game_running"
+        assert registry_path(settings).read_bytes() == before
+        assert active_world(settings).id == "main"
+
+    @pytest.mark.asyncio
+    async def test_two_switches_queued_switch_once(self, server: ServerService) -> None:
+        lock = self._lock(server)
+
+        async def other() -> None:
+            async with lock:
+                pass
+
+        await lock.acquire()
+        waiter = asyncio.create_task(other())
+        await asyncio.sleep(0)
+        lock.release()
+        # Started eagerly, each switch checks before the woken waiter runs, sees the lock
+        # free and queues behind it
+        first = asyncio.create_task(activate("test"), eager_start=True)
+        second = asyncio.create_task(activate("test"), eager_start=True)
+
+        await asyncio.gather(first, second, waiter)
+
+        lines = server.console_buffer.get_history()
+        assert lines.count('Switched to world "Test"') == 1
+
+
 class TestSharedPaths:
     """ADR-3 decision 6; AC 5."""
 
@@ -390,6 +448,7 @@ class TestSharedPaths:
             {"WorldConfig": {"SaveFileLocation": None}},
             {"WorldConfig": {"SaveFileLocation": "worlds/test/Saves/default.vcdbs"}},
             {"ModPaths": None},
+            {"ModPaths": ["foo\u0000bar"]},
             ["not", "an", "object"],
         ],
     )

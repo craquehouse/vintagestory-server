@@ -151,12 +151,12 @@ def prepare_worlds(settings: Settings, *, now: Callable[[], datetime] = _utc_now
 
     if registry is None:
         registry = new_registry(now())
-        _write_at_start(path, registry)
-        logger.info("worlds_registry_created")
+        if _write_at_start(path, registry):
+            logger.info("worlds_registry_created")
     if registry.main_state_moved_at is None and move_main_state(settings.state_dir, main_state_dir):
         registry = registry.model_copy(update={"main_state_moved_at": now()})
-        _write_at_start(path, registry)
-        logger.info("worlds_main_state_moved")
+        if _write_at_start(path, registry):
+            logger.info("worlds_main_state_moved")
 
     set_registry(registry)
     world = active_world(settings)
@@ -164,12 +164,14 @@ def prepare_worlds(settings: Settings, *, now: Callable[[], datetime] = _utc_now
     logger.info("worlds_ready", active=world.id, worlds=len(registry.worlds))
 
 
-def _write_at_start(path: Path, registry: WorldsRegistry) -> None:
+def _write_at_start(path: Path, registry: WorldsRegistry) -> bool:
     """Write the registry at start; a failure is logged and the next start tries again."""
     try:
         write_registry(path, registry)
     except OSError as e:
         logger.error("worlds_registry_write_failed", error_type=type(e).__name__, errno=e.errno)
+        return False
+    return True
 
 
 def active_world(settings: Settings) -> World:

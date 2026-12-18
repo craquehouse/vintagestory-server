@@ -214,7 +214,21 @@ Claude Opus 5.5 (claude-opus-5-5).
 - The dev stack's data volume now has the moved state and a hand-made world `test` (`data/worlds/test`, and its entry in `worlds.json`). The pre-move state is kept in the session scratchpad (`dev-state-backup-before-31.2`) in case an older build must run on this data.
 - The three questions in Dev Notes were answered with their defaults (`Main`; the template hole left to Story 31.3; the three added codes) and wait for the maintainer.
 
+### Review
+
+Delegated review (Antigravity `gemini-4-neon`, thought level medium, read-only, 2026-12-18): **changes requested**. All six findings were fixed in `refactor(story-31.2/review)` (not `fix`: none of these bugs was ever released); `just check` green afterwards (API 5070, web 4612).
+
+- **High, fixed:** a switch could pass its checks while the lifecycle lock had just been released to a queued waiter (`asyncio.Lock.locked()` reads False until the waiter runs), queue behind a start, and then switch with the game running (the reset's refusal was caught and logged, so it answered 200). `world_switch()` now runs its checks again once it holds the lock, and `activate()` reads the registry again inside it, so a second queued switch to the same world changes nothing. Two tests hold the real lock with a woken waiter: a queued start refuses the switch with `game_running`, and two queued switches (started with `eager_start` so both check before the waiter runs) give one switch line. Each fails without its fix.
+- **Medium, fixed:** `ensure_data_directories()` ran before `prepare_worlds()` and so always made `serverdata/`, also with another world active (ADR-2 decision 5). The worlds step now runs first; the start-up test checks `serverdata/` is not made and that the mod service built afterwards reads the active world's folders (Task 3's missing check). Fails with the old order.
+- **Low, fixed:** `WORLD_ID` used `match` with `$`, which lets a trailing newline through; it is matched with `fullmatch` now, with a `"test\n"` case (fails with the old pattern).
+- **Low, fixed:** `find_shared_path` catches `ValueError` (a NUL byte) besides `OSError` around `realpath`. On Python 3.14 `os.path.realpath` does not raise for a NUL byte, so the new `ModPaths` case passes with or without the catch; the catch is kept for the documented behaviour of older versions.
+- **Low, fixed:** the AC 4 check now also drives `GET /config/directories` and `GET /players/history` (each world has its own player history and a folder only it has).
+- **Low, fixed:** `worlds_registry_created` and `worlds_main_state_moved` are logged only when the registry was written; the write-failure test checks it.
+- My own mistake during the fix, for the record: the first round of mutation checks restored files with `git checkout`, which also dropped the uncommitted fixes in four files; they were applied again and the checks redone with copies.
+
 ### File List
+
+- Review: `api/src/vintagestory_api/main.py`, `services/server.py`, `services/world_service.py`, `services/world_registry.py`, `services/worlds.py`; `api/tests/test_world_switch.py`, `test_worlds_startup.py`, `test_world_registry.py`, `test_worlds_router.py`
 
 - Task 7: `README.md`; docstrings in `api/src/vintagestory_api/config.py`, `services/mod_state.py`, `services/config_history.py`, `services/pending_config_edits.py`
 - Task 6: `api/src/vintagestory_api/services/prometheus_metrics.py`; `api/tests/test_prometheus_metrics.py`

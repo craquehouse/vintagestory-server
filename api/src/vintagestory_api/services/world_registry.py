@@ -36,8 +36,9 @@ MAIN_WORLD_ID = "main"
 MAIN_WORLD_NAME = "Main"
 """Main's name until an Admin renames it."""
 
-WORLD_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
-"""A world id (ADR-1 decision 2); it names folders, so nothing else is allowed."""
+WORLD_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+"""A world id (ADR-1 decision 2), matched whole with `fullmatch`; it names folders, so
+nothing else is allowed (not even a trailing newline, which `$` would let through)."""
 
 NAME_MAX = 64
 
@@ -164,7 +165,7 @@ def check_registry(registry: WorldsRegistry) -> None:
         raise RegistryInvalidError("no worlds")
     if len(set(ids)) != len(ids):
         raise RegistryInvalidError("duplicate world id")
-    if any(not WORLD_ID.match(world_id) for world_id in ids):
+    if any(not WORLD_ID.fullmatch(world_id) for world_id in ids):
         raise RegistryInvalidError("bad world id")
     names = [w.name for w in registry.worlds]
     try:

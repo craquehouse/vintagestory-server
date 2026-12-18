@@ -271,7 +271,11 @@ def find_shared_path(
     worlds_root = _realpath(settings.data_dir / WORLDS_DIRNAME)
 
     def other_world(path: Path) -> str | None:
-        resolved = _realpath(path)
+        try:
+            resolved = _realpath(path)
+        except OSError, ValueError:
+            # A NUL byte or a link loop names no folder at all; the game reports it
+            return None
         if resolved.is_relative_to(own):
             return None
         for other_id, folder in others:
@@ -329,10 +333,18 @@ async def activate(world_id: str) -> None:
     server = get_server_service()
     settings = server.settings
     async with server.world_switch():
-        # Inside the lock and before any await, so nothing starts in between
+        # Inside the lock and before any await, so nothing starts in between. The registry
+        # is read again: a switch queued behind another may find the world already active
+        registry = _registry()
+        entry = registry.get(world_id)
+        if entry is None:
+            raise WorldNotFoundError(world_id)
+        if world_id == registry.active:
+            return
+        if entry.state != "ready":
+            raise WorldSwitchBlockedError("world_not_ready")
         if _mod_operation_running():
             raise WorldSwitchBlockedError("mod_operation")
-        registry = _registry()
         if any(w.state == "creating" for w in registry.worlds):
             raise WorldSwitchBlockedError("world_creating")
         shared = find_shared_path(settings, registry, world_id)

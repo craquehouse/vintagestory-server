@@ -26,6 +26,7 @@ from vintagestory_api.config import Settings
 from vintagestory_api.main import app
 from vintagestory_api.middleware.auth import get_settings
 from vintagestory_api.services.mod_state import ModStateManager
+from vintagestory_api.services.player_history import History, PlayerRecord
 from vintagestory_api.services.server import ServerService, get_server_service
 from vintagestory_api.services.world_registry import (
     WorldEntry,
@@ -75,6 +76,7 @@ def _make_world(settings: Settings, world_id: str) -> None:
         )
     )
     (data / f"only-{world_id}.json").write_text("{}")
+    (data / f"{world_id.capitalize()}OnlyFolder").mkdir()
     (data / "ModConfig" / f"{world_id}-mod.json").write_text("{}")
     (data / "Logs" / f"server-{world_id}.log").write_text("log\n")
     (data / "Playerdata" / "playerswhitelisted.json").write_text(
@@ -96,7 +98,31 @@ def _make_world(settings: Settings, world_id: str) -> None:
             json.dumps({"modid": f"{world_id}mod", "name": f"{world_id}mod", "version": "1.0.0"}),
         )
     world.state_dir.mkdir(parents=True)
+    _write_history(world.state_dir, f"player-{world_id}")
     ModStateManager(world.state_dir, data / "Mods").sync_state_with_disk()
+
+
+def _write_history(state_dir: Path, name: str) -> None:
+    """One finished session of `name` in the world's player history."""
+    joined, left = "2026-12-17T20:00:00Z", "2026-12-17T21:00:00Z"
+    history = History(
+        recording_since=datetime(2026, 12, 17, 19, 0, tzinfo=UTC),
+        players=[
+            PlayerRecord.model_validate(
+                {
+                    "uid": None,
+                    "name": name,
+                    "first_seen": joined,
+                    "last_seen": left,
+                    "session_count": 1,
+                    "total_seconds": 3600,
+                    "sessions": [{"joined_at": joined, "left_at": left}],
+                }
+            )
+        ],
+    )
+    (state_dir / "players").mkdir()
+    (state_dir / "players" / "history.json").write_text(history.model_dump_json())
 
 
 @pytest.fixture
@@ -141,9 +167,11 @@ def _pages(api: TestClient, headers: dict[str, str]) -> dict[str, str]:
         "mods": api.get(f"{API}/mods", headers=headers),
         "game": api.get(f"{API}/config/game", headers=headers),
         "files": api.get(f"{API}/config/files", headers=headers),
-        "directories": api.get(
+        "mod_config": api.get(
             f"{API}/config/files", params={"directory": "ModConfig"}, headers=headers
         ),
+        "directories": api.get(f"{API}/config/directories", headers=headers),
+        "history": api.get(f"{API}/players/history", headers=headers),
         "file": api.get(f"{API}/config/files/serverconfig.json", headers=headers),
         "whitelist": api.get(f"{API}/players/whitelist", headers=headers),
         "logs": api.get(f"{API}/console/logs", headers=headers),
@@ -178,7 +206,12 @@ class TestEveryPageFollowsTheSwitch:
         assert "testmod" in after["mods"] and "mainmod" not in after["mods"]
         assert "test-server" in after["game"]
         assert "only-test.json" in after["files"] and "only-main.json" not in after["files"]
-        assert "test-mod.json" in after["directories"]
+        assert "test-mod.json" in after["mod_config"]
+        assert (
+            "TestOnlyFolder" in after["directories"]
+            and "MainOnlyFolder" not in after["directories"]
+        )
+        assert "player-test" in after["history"] and "player-main" not in after["history"]
         assert "test-server" in after["file"]
         assert "player-test" in after["whitelist"] and "player-main" not in after["whitelist"]
         assert "server-test.log" in after["logs"] and "server-main.log" not in after["logs"]

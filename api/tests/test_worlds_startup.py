@@ -12,6 +12,7 @@ from structlog.testing import capture_logs
 
 import vintagestory_api.jobs as jobs_module
 import vintagestory_api.main as main_module
+import vintagestory_api.services.mods as mods_module
 from vintagestory_api.config import Settings
 from vintagestory_api.services.worlds import active_world, prepare_worlds, registry_path
 
@@ -36,7 +37,8 @@ def settings(tmp_path: Path) -> Settings:
 async def test_worlds_are_prepared_before_any_per_world_service(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Before install recovery, mod files and pending edits, which read the active world."""
+    """Before the data directories (only the active world's are made, ADR-2 decision 5) and
+    before install recovery, mod files and pending edits, which read the active world."""
     order: list[str] = []
 
     def record(step: str) -> object:
@@ -49,10 +51,17 @@ async def test_worlds_are_prepared_before_any_per_world_service(
     monkeypatch.setattr(main_module, "recover_interrupted_install", record("install"))
     monkeypatch.setattr(main_module, "prepare_mod_files", record("mods"))
     monkeypatch.setattr(main_module, "reapply_pending_config_edits_at_api_start", record("edits"))
+    ensure = Settings.ensure_data_directories
+
+    def ensure_recorded(self: Settings) -> None:
+        order.append("directories")
+        ensure(self)
+
+    monkeypatch.setattr(Settings, "ensure_data_directories", ensure_recorded)
 
     await _start(settings)
 
-    assert order == ["worlds", "install", "mods", "edits"]
+    assert order == ["worlds", "directories", "install", "mods", "edits"]
 
 
 @pytest.mark.asyncio
@@ -96,10 +105,19 @@ async def test_the_start_uses_the_registry_active_world(
         )
     )
 
+    monkeypatch.setenv("VS_DATA_DIR", str(settings.data_dir))
+    monkeypatch.setattr(mods_module, "_mod_service", None)
+
     await _start(settings)
 
     assert active_world(settings).id == "test"
     assert (settings.data_dir / "worlds" / "test").is_dir()
+    # Only the active world's folder is made (ADR-2 decision 5; review M2)
+    assert not (settings.data_dir / "serverdata").exists()
+    # The mod service, built after the start, reads the active world's folders
+    service = mods_module.get_mod_service()
+    assert service.state_manager.mods_dir == settings.data_dir / "worlds" / "test" / "Mods"
+    assert service.state_manager.state_dir == settings.vsmanager_dir / "worlds" / "test"
 
 
 @pytest.mark.asyncio

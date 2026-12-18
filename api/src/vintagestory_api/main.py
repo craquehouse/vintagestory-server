@@ -178,14 +178,16 @@ def lifespan_for(settings: Settings) -> Callable[[FastAPI], AbstractAsyncContext
         # Nor do API keys and WebSocket tokens in URLs reach uvicorn's logs
         install_credential_filter()
 
-        # Ensure data directories exist
-        settings.ensure_data_directories()
         # The worlds registry and the active world, before anything builds a per-world
-        # service (Story 31.2, Epic 31 ADR-1); the API always starts, with main if need be
+        # service and before the data directories, which include only the active world's
+        # (Story 31.2, Epic 31 ADR-1, ADR-2 decision 5); the API always starts, with main
         try:
             prepare_worlds(settings)
         except Exception as e:
             logger.error("worlds_startup_failed", error_type=type(e).__name__, error=str(e))
+
+        # Ensure data directories exist
+        settings.ensure_data_directories()
         log_web_api_key_state(settings)
         log_mod_db_url(settings)
         debug_enabled = is_debug_enabled()
