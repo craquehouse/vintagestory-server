@@ -410,6 +410,11 @@ class ServerService:
         return self._player_history
 
     @property
+    def player_tracker(self) -> PlayerTracker:
+        """Players online, counted from the game's output; reports to player_history."""
+        return self._player_tracker
+
+    @property
     def entity_spawning(self) -> EntitySpawningWatcher:
         """Entity Spawning as the running game reports it (Story 25.3)."""
         return self._entity_spawning

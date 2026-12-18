@@ -127,6 +127,14 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 - Task 1 was committed as `62d8c023` with the subject `feat(api): resolve data paths from the active world`. That commit was not made by the dev agent (it appeared during the task's test run, under the maintainer's identity); its content is Task 1's. Its type makes it a release note; rewording it to `refactor(story-31.1/task-1): ...` is proposed to the maintainer.
 
+### Review
+
+Delegated review (Antigravity `gemini-4-neon`, thought level medium, read-only, 2026-12-17): **changes requested**, for two test gaps; the production code was judged to meet every acceptance criterion.
+
+- **Medium, fixed:** AC 3's guard never built the mod update service before the switch, so removing `drop_mod_update_service()` from the reset passed every test. The test now builds it for main first, and the refusal test checks the mod update service and the pending restart are unchanged.
+- **Low, fixed:** the player session was recorded on `PlayerHistory` directly, bypassing `PlayerTracker`, so a tracker left reporting to main's closed history would pass. The test now feeds join and leave lines through `ServerService.player_tracker` (a new read-only property, beside `player_access` and `player_history`), as the console reader does.
+- Each fix checked by mutation: without `drop_mod_update_service()`, or with the tracker not rebuilt, the test fails.
+
 ### File List
 
 - `api/src/vintagestory_api/services/worlds.py` (new)

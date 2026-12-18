@@ -64,7 +64,9 @@ async def test_every_per_world_service_writes_into_the_active_world(
     settings: Settings, server: ServerService, test_world: World
 ) -> None:
     main = world_for(settings, "main")
-    get_mod_service()  # built for main, as at start
+    # Built for main, as at start (the mod update service by a check or the Mods page)
+    get_mod_service()
+    get_mod_update_service()
     main_files_before = _all_files(main.data_dir) | _all_files(main.state_dir)
 
     set_active_world_id("test")
@@ -95,12 +97,13 @@ async def test_every_per_world_service_writes_into_the_active_world(
     server.entity_spawning.observe(ENTITY_SPAWNING_ON)
     assert (test_world.state_dir / "entity_spawning.json").exists()
 
-    # Player history: a session while a (fake) game process runs
+    # Player history: a session seen in the game's output while a (fake) game process runs,
+    # through the tracker as the console reader feeds it
     fake_process = SimpleNamespace(returncode=None, pid=4242)
     with pytest.MonkeyPatch.context() as running:
         running.setattr(server, "_process", fake_process)
-        server.player_history.joined("Alice")
-        server.player_history.left("Alice")
+        server.player_tracker.observe("17.12.2026 21:00:00 [Server Event] Alice 192.0.2.1:5 joins.")
+        server.player_tracker.observe("17.12.2026 21:05:00 [Server Event] Player Alice left.")
     await server.player_history.close()
     history = json.loads((test_world.state_dir / "players" / "history.json").read_text())
     assert history["players"]
@@ -133,7 +136,11 @@ async def test_no_reset_while_a_game_process_runs(
     server: ServerService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     access_before = server.player_access
+    tracker_before = server.player_tracker
     mods_before = get_mod_service()
+    mod_updates_before = get_mod_update_service()
+    restart = get_restart_state()
+    restart.require_restart("mod installed")
     monkeypatch.setattr(server, "_process", SimpleNamespace(returncode=None, pid=4242))
     set_active_world_id("test")
 
@@ -143,4 +150,7 @@ async def test_no_reset_while_a_game_process_runs(
         await server.rebind_world()
 
     assert server.player_access is access_before
+    assert server.player_tracker is tracker_before
     assert get_mod_service() is mods_before
+    assert get_mod_update_service() is mod_updates_before
+    assert restart.pending_restart
