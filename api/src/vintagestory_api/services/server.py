@@ -317,6 +317,10 @@ class ServerService:
         # Keys the last start could not write back; they flag a restart again after it
         self._last_start_reapply_failed_keys: list[str] = []
 
+        # Set while a full copy of the active world is made (Story 31.3, Epic 31 ADR-4
+        # decision 2): no start may change its save meanwhile
+        self.world_copy_running = False
+
         # Set by stop_for_api_shutdown and never cleared: no start once the API's
         # shutdown has begun (Story 22.8, Epic 22 ADR-16 decision 4)
         self._shutting_down = False
@@ -1548,6 +1552,11 @@ class ServerService:
             logger.warning("start_server_failed", reason="installation_in_progress")
             raise RuntimeError(ErrorCode.INSTALLATION_IN_PROGRESS)
 
+        if self.world_copy_running:
+            # A full copy of this world is being made; its save must not change meanwhile
+            logger.warning("start_server_failed", reason="world_copy_running")
+            raise RuntimeError(ErrorCode.WORLD_BUSY)
+
         if not self.is_installed():
             logger.warning("start_server_failed", reason="not_installed")
             raise RuntimeError(ErrorCode.SERVER_NOT_INSTALLED)
@@ -1842,6 +1851,11 @@ class ServerService:
         if self.is_installing:
             logger.warning("restart_server_failed", reason="installation_in_progress")
             raise RuntimeError(ErrorCode.INSTALLATION_IN_PROGRESS)
+
+        if self.world_copy_running:
+            # A full copy of this world is being made; its save must not change meanwhile
+            logger.warning("restart_server_failed", reason="world_copy_running")
+            raise RuntimeError(ErrorCode.WORLD_BUSY)
 
         if not self.is_installed():
             logger.warning("restart_server_failed", reason="not_installed")

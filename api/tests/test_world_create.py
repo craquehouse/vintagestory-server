@@ -1,0 +1,577 @@
+"""Creating a world through the route (Story 31.3 Task 2, Epic 31 ADR-4).
+
+Worlds are made by hand in `tmp_path`; each creation's background task is awaited with
+`wait_for_creation()`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import shutil
+import zipfile
+from collections.abc import Generator
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
+import pytest
+from conftest import TEST_ADMIN_KEY, TEST_MONITOR_KEY
+
+import vintagestory_api.services.mod_updates as mod_updates_module
+import vintagestory_api.services.mods as mods_module
+import vintagestory_api.services.server as server_module
+import vintagestory_api.services.world_create as create_module
+from vintagestory_api.config import Settings
+from vintagestory_api.main import app
+from vintagestory_api.middleware.auth import get_settings
+from vintagestory_api.services.mod_state import ModStateManager
+from vintagestory_api.services.mods import ModService
+from vintagestory_api.services.server import ServerService, get_server_service
+from vintagestory_api.services.world_create import wait_for_creation
+from vintagestory_api.services.world_registry import (
+    WorldEntry,
+    WorldSource,
+    new_registry,
+    read_registry,
+    write_registry,
+)
+from vintagestory_api.services.world_service import wait_for_size_measurements
+from vintagestory_api.services.worlds import (
+    current_registry,
+    registry_path,
+    set_active_world_id,
+    set_registry,
+    world_for,
+)
+
+API = "/api/v1alpha1"
+T0 = datetime(2026, 12, 18, 15, 0, tzinfo=UTC)
+ADMIN = {"X-API-Key": TEST_ADMIN_KEY}
+
+
+def _zip(path: Path, modid: str) -> None:
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("modinfo.json", json.dumps({"modid": modid, "name": modid, "version": "1.0.0"}))
+
+
+def _make_main(settings: Settings) -> None:
+    """Main with a config, a save, mods (one disabled), mod settings, players, logs."""
+    world = world_for(settings, "main")
+    data = world.data_dir
+    for folder in (
+        "Mods",
+        "ModConfig",
+        "Playerdata",
+        "Logs",
+        "Cache",
+        "Backups",
+        "BackupSaves",
+        "Saves",
+    ):
+        (data / folder).mkdir(parents=True)
+    (data / "serverconfig.json").write_text(
+        json.dumps(
+            {
+                "ServerName": "Craque",
+                "Port": 42420,
+                "WhitelistMode": 1,
+                "ModPaths": ["Mods", str(data / "Mods")],
+                "WorldConfig": {"WorldName": "Spring", "Seed": "123", "SaveFileLocation": None},
+            }
+        )
+    )
+    (data / "Saves" / "default.vcdbs").write_bytes(b"save")
+    _zip(data / "Mods" / "alpha.zip", "alpha")
+    _zip(data / "Mods" / "beta.zip", "beta")
+    (data / "Mods" / "script.cs").write_text("// code mod")
+    (data / "Mods" / "unpacked").mkdir()
+    (data / "ModConfig" / "alpha.json").write_text("{}")
+    (data / "Logs" / "server-main.log").write_text("log")
+    (data / "Cache" / "x").write_text("cache")
+    (data / "Backups" / "b.zip").write_text("backup")
+    (data / "BackupSaves" / "s").write_text("save backup")
+    for name in ("playerswhitelisted.json", "playersbanned.json", "playerdata.json"):
+        (data / "Playerdata" / name).write_text(f'["{name}"]')
+    state = world.state_dir
+    state.mkdir(parents=True)
+    manager = ModStateManager(state, data / "Mods")
+    manager.sync_state_with_disk()
+    beta = manager.get_mod("beta.zip")
+    assert beta is not None
+    (data / "Mods" / "beta.zip").rename(data / "Mods" / "beta.zip.disabled")
+    manager.remove_mod("beta.zip")
+    manager.set_mod_state(
+        "beta.zip.disabled",
+        beta.model_copy(update={"filename": "beta.zip.disabled", "enabled": False}),
+    )
+    manager.save()
+    (state / "mod-updates.json").write_text("{}")
+    (state / "pending-config-edits.json").write_text("{}")
+    (state / "entity_spawning.json").write_text("{}")
+    (state / "config-history").mkdir()
+    (state / "players").mkdir()
+    (state / "players" / "history.json").write_text("{}")
+    (state / "players" / "history.unreadable-1.json").write_text("{}")
+
+
+@pytest.fixture
+def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Settings:
+    monkeypatch.setenv("VS_DATA_DIR", str(tmp_path))
+    return Settings(
+        data_dir=tmp_path, api_key_admin=TEST_ADMIN_KEY, api_key_monitor=TEST_MONITOR_KEY
+    )
+
+
+@pytest.fixture
+def server(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Generator[ServerService]:
+    _make_main(settings)
+    registry = new_registry(T0).model_copy(update={"main_state_moved_at": T0})
+    write_registry(registry_path(settings), registry)
+    set_registry(registry)
+    service = ServerService(settings)
+    monkeypatch.setattr(server_module, "_server_service", service)
+    monkeypatch.setattr(mods_module, "_mod_service", None)
+    monkeypatch.setattr(mod_updates_module, "_mod_update_service", None)
+    monkeypatch.setattr(create_module, "_creation", None)
+    app.dependency_overrides[get_settings] = lambda: settings
+    app.dependency_overrides[get_server_service] = lambda: service
+    yield service
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+async def api(server: ServerService) -> Any:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        yield client
+    await wait_for_creation()
+    await wait_for_size_measurements()
+
+
+async def _create(api: httpx.AsyncClient, body: dict[str, Any], status: int = 202) -> Any:
+    response = await api.post(f"{API}/worlds", json=body, headers=ADMIN)
+    assert response.status_code == status, response.text
+    return response.json()
+
+
+def _files(folder: Path) -> dict[str, bytes]:
+    return {
+        str(p.relative_to(folder)): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file()
+    }
+
+
+def _entry(world_id: str) -> WorldEntry:
+    registry = current_registry()
+    assert registry is not None
+    entry = registry.get(world_id)
+    assert entry is not None
+    return entry
+
+
+def _config(settings: Settings, world_id: str) -> dict[str, Any]:
+    return json.loads((world_for(settings, world_id).data_dir / "serverconfig.json").read_text())
+
+
+class TestBlank:
+    """AC 1, 5, 8."""
+
+    async def test_a_blank_world(self, api: httpx.AsyncClient, settings: Settings) -> None:
+        answer = await _create(api, {"name": "Test world", "start_from": "blank", "seed": "42"})
+
+        assert answer["data"]["world_id"] == "test-world"
+        created = next(w for w in answer["data"]["worlds"] if w["id"] == "test-world")
+        assert created["state"] == "creating"
+        assert created["source"] == {"start_from": "blank", "world_id": None}
+        await wait_for_creation()
+
+        assert _entry("test-world").state == "ready"
+        config = _config(settings, "test-world")
+        assert config["ServerName"] == "Craque - Test world"
+        assert config["Port"] == 42420
+        assert config["WhitelistMode"] == 2
+        assert config["ModPaths"] == ["Mods", str(settings.data_dir / "worlds/test-world/Mods")]
+        assert config["WorldConfig"] == {
+            "WorldName": "Test world",
+            "Seed": "42",
+            "SaveFileLocation": None,
+        }
+        world = world_for(settings, "test-world")
+        assert sorted(_files(world.data_dir)) == ["serverconfig.json"]
+        # No player files, so the whitelist is on and empty; no player history (AC 8)
+        assert not (world.data_dir / "Playerdata").exists()
+        assert world.state_dir.is_dir()
+        assert not (world.state_dir / "players" / "history.json").exists()
+        assert not list((settings.data_dir / "worlds").glob(".incoming-*"))
+
+    async def test_players_copied_from_another_world(
+        self, api: httpx.AsyncClient, settings: Settings
+    ) -> None:
+        await _create(api, {"name": "Test", "start_from": "blank", "copy_players_from": "main"})
+        await wait_for_creation()
+
+        playerdata = world_for(settings, "test").data_dir / "Playerdata"
+        assert sorted(p.name for p in playerdata.iterdir()) == [
+            "playerdata.json",
+            "playersbanned.json",
+            "playerswhitelisted.json",
+        ]
+
+    async def test_notes_are_shared_with_the_new_world(
+        self, api: httpx.AsyncClient, settings: Settings, server: ServerService
+    ) -> None:
+        note = {"uid": "uid-1", "name": "Alice", "text": "Builds castles"}
+        response = await api.put(f"{API}/players/notes", json=note, headers=ADMIN)
+        assert response.status_code == 200, response.text
+        await _create(api, {"name": "Test", "start_from": "blank"})
+        await wait_for_creation()
+        set_active_world_id("test")
+
+        response = await api.get(f"{API}/players/notes", headers=ADMIN)
+
+        assert "Builds castles" in response.text
+
+
+class TestMods:
+    """AC 2."""
+
+    async def test_mods_keep_their_enabled_state(
+        self, api: httpx.AsyncClient, settings: Settings
+    ) -> None:
+        await _create(api, {"name": "Modded", "start_from": "mods", "source": "main"})
+        await wait_for_creation()
+
+        world = world_for(settings, "modded")
+        assert sorted(p.name for p in (world.data_dir / "Mods").iterdir()) == [
+            "alpha.zip",
+            "beta.zip.disabled",
+        ]
+        state = ModStateManager(world.state_dir, world.data_dir / "Mods")
+        state.load()
+        assert {m.filename: m.enabled for m in state.list_mods()} == {
+            "alpha.zip": True,
+            "beta.zip.disabled": False,
+        }
+        assert (world.state_dir / "mods").is_dir()
+        assert not (world.state_dir / "mod-updates.json").exists()
+        assert (world.data_dir / "ModConfig" / "alpha.json").exists()
+        assert not (world.data_dir / "Saves").exists()
+
+    async def test_without_mod_config(self, api: httpx.AsyncClient, settings: Settings) -> None:
+        await _create(
+            api,
+            {"name": "Modded", "start_from": "mods", "source": "main", "copy_mod_config": False},
+        )
+        await wait_for_creation()
+
+        assert not (world_for(settings, "modded").data_dir / "ModConfig").exists()
+
+    async def test_from_the_running_world(
+        self, api: httpx.AsyncClient, server: ServerService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(server, "_process", SimpleNamespace(returncode=None, pid=4242))
+
+        await _create(api, {"name": "Modded", "start_from": "mods", "source": "main"})
+        await wait_for_creation()
+
+        assert _entry("modded").state == "ready"
+
+    async def test_a_mod_operation_on_the_source_is_refused(
+        self, api: httpx.AsyncClient, settings: Settings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        mods_module.get_mod_service()
+        monkeypatch.setattr(ModService, "busy_mod_ids", property(lambda _: frozenset({"alpha"})))
+        before = registry_path(settings).read_bytes()
+
+        answer = await _create(api, {"name": "Modded", "start_from": "mods", "source": "main"}, 409)
+
+        assert answer["detail"]["code"] == "WORLD_BUSY"
+        assert registry_path(settings).read_bytes() == before
+
+    async def test_a_change_during_the_copy_fails_the_creation(
+        self, api: httpx.AsyncClient, settings: Settings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        write_config = create_module.write_config
+        mods_json = world_for(settings, "main").state_dir / "mods.json"
+
+        def write_then_change(path: Path, config: dict[str, object]) -> None:
+            # The config is written last, after every file is copied
+            write_config(path, config)
+            mods_json.write_text(mods_json.read_text().replace("alpha", "alpha2"))
+
+        monkeypatch.setattr(create_module, "write_config", write_then_change)
+
+        await _create(api, {"name": "Modded", "start_from": "mods", "source": "main"})
+        await wait_for_creation()
+
+        assert (_entry("modded").state, _entry("modded").error) == ("failed", "source_changed")
+        assert not world_for(settings, "modded").data_dir.exists()
+
+
+class TestCopy:
+    """AC 3."""
+
+    async def test_a_full_copy_copies_what_adr_4_lists(
+        self, api: httpx.AsyncClient, settings: Settings
+    ) -> None:
+        await _create(api, {"name": "Copy", "start_from": "copy", "source": "main"})
+        await wait_for_creation()
+
+        assert _entry("copy").state == "ready"
+        world = world_for(settings, "copy")
+        data = sorted(p.name for p in world.data_dir.iterdir())
+        assert data == ["ModConfig", "Mods", "Playerdata", "Saves", "serverconfig.json"]
+        assert (world.data_dir / "Saves" / "default.vcdbs").read_bytes() == b"save"
+        assert sorted(p.name for p in (world.data_dir / "Mods").iterdir()) == [
+            "alpha.zip",
+            "beta.zip.disabled",
+            "script.cs",
+            "unpacked",
+        ]
+        state = sorted(p.name for p in world.state_dir.iterdir())
+        assert state == ["entity_spawning.json", "mod-updates.json", "mods", "mods.json", "players"]
+        assert list((world.state_dir / "players").iterdir()) == []
+        config = _config(settings, "copy")
+        assert config["ServerName"] == "Craque - Copy"
+        assert config["WhitelistMode"] == 2
+        assert config["WorldConfig"] == {
+            "WorldName": "Spring",
+            "Seed": "123",
+            "SaveFileLocation": None,
+        }
+        assert config["ModPaths"] == ["Mods", str(settings.data_dir / "worlds/copy/Mods")]
+
+    async def test_links_are_copied_as_links(
+        self, api: httpx.AsyncClient, settings: Settings, tmp_path: Path
+    ) -> None:
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "secret").write_text("not copied")
+        (world_for(settings, "main").data_dir / "Macros").symlink_to(outside)
+
+        await _create(api, {"name": "Copy", "start_from": "copy", "source": "main"})
+        await wait_for_creation()
+
+        macros = world_for(settings, "copy").data_dir / "Macros"
+        assert macros.is_symlink()
+
+    async def test_a_running_source_is_refused(
+        self,
+        api: httpx.AsyncClient,
+        settings: Settings,
+        server: ServerService,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(server, "_process", SimpleNamespace(returncode=None, pid=4242))
+        before = registry_path(settings).read_bytes()
+
+        answer = await _create(api, {"name": "Copy", "start_from": "copy", "source": "main"}, 409)
+
+        assert answer["detail"]["code"] == "WORLD_SOURCE_RUNNING"
+        assert registry_path(settings).read_bytes() == before
+
+    async def test_a_save_outside_the_world_is_refused(
+        self, api: httpx.AsyncClient, settings: Settings
+    ) -> None:
+        config_path = world_for(settings, "main").data_dir / "serverconfig.json"
+        config = json.loads(config_path.read_text())
+        config["WorldConfig"]["SaveFileLocation"] = "/srv/saves/spring.vcdbs"
+        config_path.write_text(json.dumps(config))
+
+        answer = await _create(api, {"name": "Copy", "start_from": "copy", "source": "main"}, 409)
+
+        assert answer["detail"]["code"] == "WORLD_SAVE_OUTSIDE"
+        assert not (settings.data_dir / "worlds").exists()
+
+    async def test_no_start_while_the_active_world_is_copied(
+        self, api: httpx.AsyncClient, server: ServerService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        release = asyncio.Event()
+        copying = asyncio.Event()
+        original = create_module.asyncio.to_thread
+
+        async def held(func: Any, *args: Any) -> Any:
+            if func.__name__ == "_copy_all":
+                copying.set()
+                await release.wait()
+            return await original(func, *args)
+
+        monkeypatch.setattr(create_module.asyncio, "to_thread", held)
+
+        await _create(api, {"name": "Copy", "start_from": "copy", "source": "main"})
+        await copying.wait()
+        response = await api.post(f"{API}/server/start", headers=ADMIN)
+
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] == "WORLD_BUSY"
+        release.set()
+        await wait_for_creation()
+        assert server.world_copy_running is False
+
+
+class TestRefusalsAndFailures:
+    """AC 6 (FR414)."""
+
+    async def test_too_little_space(
+        self, api: httpx.AsyncClient, settings: Settings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def one_gib_free(_path: Path) -> SimpleNamespace:
+            return SimpleNamespace(free=1024**3)
+
+        monkeypatch.setattr(create_module.shutil, "disk_usage", one_gib_free)
+        before = registry_path(settings).read_bytes()
+
+        answer = await _create(api, {"name": "Modded", "start_from": "mods", "source": "main"}, 409)
+
+        assert answer["detail"]["code"] == "WORLD_DISK_SPACE"
+        assert registry_path(settings).read_bytes() == before
+        assert not (settings.data_dir / "worlds").exists()
+
+    async def test_one_creation_at_a_time(
+        self, api: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        release = asyncio.Event()
+        original = create_module.asyncio.to_thread
+
+        async def held(func: Any, *args: Any) -> Any:
+            if func.__name__ == "_copy_all":
+                await release.wait()
+            return await original(func, *args)
+
+        monkeypatch.setattr(create_module.asyncio, "to_thread", held)
+        await _create(api, {"name": "First", "start_from": "blank"})
+
+        answer = await _create(api, {"name": "Second", "start_from": "blank"}, 409)
+
+        assert answer["detail"]["code"] == "WORLD_BUSY"
+        release.set()
+        await wait_for_creation()
+        assert _entry("first").state == "ready"
+
+    async def test_a_failure_part_way_leaves_nothing_and_changes_no_other_world(
+        self, api: httpx.AsyncClient, settings: Settings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        main = world_for(settings, "main")
+        main_before = _files(main.data_dir) | {
+            f"state/{k}": v for k, v in _files(main.state_dir).items()
+        }
+        copytree = shutil.copytree
+        calls = 0
+
+        def fail_second(*args: Any, **kwargs: Any) -> Any:
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise OSError(5, "Input/output error")
+            return copytree(*args, **kwargs)
+
+        monkeypatch.setattr(create_module.shutil, "copytree", fail_second)
+
+        await _create(api, {"name": "Copy", "start_from": "copy", "source": "main"})
+        await wait_for_creation()
+
+        assert (_entry("copy").state, _entry("copy").error) == ("failed", "copy_failed")
+        assert list((settings.data_dir / "worlds").iterdir()) == []
+        assert list((settings.vsmanager_dir / "worlds").glob(".incoming-*")) == []
+        assert not world_for(settings, "copy").state_dir.exists()
+        main_after = _files(main.data_dir) | {
+            f"state/{k}": v for k, v in _files(main.state_dir).items()
+        }
+        assert main_after == main_before
+        stored = read_registry(registry_path(settings))
+        assert stored is not None
+        assert [w.id for w in stored.worlds] == ["main", "copy"]
+
+    async def test_the_new_world_is_not_switched_to_while_creating(
+        self, api: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        release = asyncio.Event()
+        original = create_module.asyncio.to_thread
+
+        async def held(func: Any, *args: Any) -> Any:
+            if func.__name__ == "_copy_all":
+                await release.wait()
+            return await original(func, *args)
+
+        monkeypatch.setattr(create_module.asyncio, "to_thread", held)
+        await _create(api, {"name": "First", "start_from": "blank"})
+
+        response = await api.post(f"{API}/worlds/first/activate", headers=ADMIN)
+
+        assert response.status_code == 409
+        assert response.json()["detail"]["reason"] == "world_not_ready"
+        release.set()
+        await wait_for_creation()
+
+
+class TestRequest:
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {"name": "X", "start_from": "blank", "source": "main"},
+            {"name": "X", "start_from": "mods"},
+            {"name": "X", "start_from": "copy"},
+            {"name": "X", "start_from": "copy", "source": "main", "seed": "1"},
+            {"name": "X", "start_from": "copy", "source": "main", "copy_players_from": "main"},
+            {"name": "X", "start_from": "blank", "copy_mod_config": False},
+            {"name": "X", "start_from": "nothing"},
+            {"name": "X", "start_from": "blank", "extra": 1},
+        ],
+    )
+    async def test_options_that_do_not_fit_are_422(
+        self, api: httpx.AsyncClient, body: dict[str, Any]
+    ) -> None:
+        await _create(api, body, 422)
+
+    @pytest.mark.parametrize(
+        ("body", "status", "code"),
+        [
+            ({"name": "", "start_from": "blank"}, 422, "WORLD_NAME_INVALID"),
+            ({"name": "MAIN", "start_from": "blank"}, 409, "WORLD_NAME_TAKEN"),
+            ({"name": "X", "start_from": "mods", "source": "nowhere"}, 404, "WORLD_NOT_FOUND"),
+            (
+                {"name": "X", "start_from": "blank", "copy_players_from": "nowhere"},
+                404,
+                "WORLD_NOT_FOUND",
+            ),
+        ],
+    )
+    async def test_refusals(
+        self, api: httpx.AsyncClient, body: dict[str, Any], status: int, code: str
+    ) -> None:
+        answer = await _create(api, body, status)
+
+        assert answer["detail"]["code"] == code
+
+    async def test_monitor_is_403(self, api: httpx.AsyncClient) -> None:
+        response = await api.post(
+            f"{API}/worlds",
+            json={"name": "X", "start_from": "blank"},
+            headers={"X-API-Key": TEST_MONITOR_KEY},
+        )
+
+        assert response.status_code == 403
+
+    async def test_a_world_not_ready_cannot_be_primary(
+        self, api: httpx.AsyncClient, settings: Settings
+    ) -> None:
+        registry = current_registry()
+        assert registry is not None
+        failed = WorldEntry(
+            id="broken",
+            name="Broken",
+            state="failed",
+            error="copy_failed",
+            created_at=T0,
+            source=WorldSource(start_from="blank", world_id=None),
+            size_bytes=None,
+            size_at=None,
+        )
+        set_registry(registry.model_copy(update={"worlds": [*registry.worlds, failed]}))
+
+        response = await api.patch(f"{API}/worlds/broken", json={"primary": True}, headers=ADMIN)
+
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] == "WORLD_BUSY"

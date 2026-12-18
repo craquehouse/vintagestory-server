@@ -86,6 +86,10 @@ class WorldPrimaryInvalidError(Exception):
         )
 
 
+class WorldBusyError(Exception):
+    """The world, or the creation of one, is busy (ADR-6 decision 3, `WORLD_BUSY`)."""
+
+
 class WorldsWriteError(Exception):
     """`worlds.json` could not be written; nothing changed."""
 
@@ -139,7 +143,7 @@ def _settings() -> Settings:
     return get_server_service().settings
 
 
-def _registry() -> WorldsRegistry:
+def require_registry() -> WorldsRegistry:
     """The registry in use.
 
     Raises:
@@ -151,7 +155,7 @@ def _registry() -> WorldsRegistry:
     return registry
 
 
-def _save(registry: WorldsRegistry) -> None:
+def save_registry(registry: WorldsRegistry) -> None:
     """Write the registry, then use it.
 
     Raises:
@@ -171,7 +175,7 @@ def list_worlds() -> WorldsView:
     Raises:
         WorldsInvalidError: `worlds.json` cannot be used.
     """
-    registry = _registry()
+    registry = require_registry()
     return WorldsView(
         active=registry.active,
         primary=registry.primary,
@@ -202,9 +206,9 @@ def update_world(world_id: str, *, name: str | None = None, primary: bool | None
 
     Raises:
         WorldsInvalidError, WorldNotFoundError, WorldPrimaryInvalidError,
-        WorldNameInvalidError, WorldNameTakenError, WorldsWriteError.
+        WorldNameInvalidError, WorldNameTakenError, WorldBusyError, WorldsWriteError.
     """
-    registry = _registry()
+    registry = require_registry()
     entry = registry.get(world_id)
     if entry is None:
         raise WorldNotFoundError(world_id)
@@ -220,10 +224,13 @@ def update_world(world_id: str, *, name: str | None = None, primary: bool | None
         ]
         updated = updated.model_copy(update={"worlds": worlds})
     if primary:
+        if entry.state != "ready":
+            # New worlds take their config from the primary (Story 31.3)
+            raise WorldBusyError("A world that is being created or failed cannot be primary")
         updated = updated.model_copy(update={"primary": world_id})
     if updated == registry:
         return
-    _save(updated)
+    save_registry(updated)
     logger.info(
         "world_updated",
         world=world_id,
@@ -344,7 +351,7 @@ def find_shared_path(
     )
 
 
-def _mod_operation_running() -> bool:
+def mods_busy() -> bool:
     # Imported here: services/mods.py imports services/worlds.py
     from vintagestory_api.services.mod_updates import mod_update_running
     from vintagestory_api.services.mods import mod_operation_running
@@ -361,7 +368,7 @@ async def activate(world_id: str) -> None:
         WorldsInvalidError, WorldNotFoundError, WorldSwitchBlockedError,
         WorldPathsSharedError, WorldsWriteError.
     """
-    registry = _registry()
+    registry = require_registry()
     entry = registry.get(world_id)
     if entry is None:
         raise WorldNotFoundError(world_id)
@@ -375,7 +382,7 @@ async def activate(world_id: str) -> None:
     async with server.world_switch():
         # Inside the lock and before any await, so nothing starts in between. The registry
         # is read again: a switch queued behind another may find the world already active
-        registry = _registry()
+        registry = require_registry()
         entry = registry.get(world_id)
         if entry is None:
             raise WorldNotFoundError(world_id)
@@ -383,7 +390,7 @@ async def activate(world_id: str) -> None:
             return
         if entry.state != "ready":
             raise WorldSwitchBlockedError("world_not_ready")
-        if _mod_operation_running():
+        if mods_busy():
             raise WorldSwitchBlockedError("mod_operation")
         if any(w.state == "creating" for w in registry.worlds):
             raise WorldSwitchBlockedError("world_creating")
@@ -391,7 +398,7 @@ async def activate(world_id: str) -> None:
         if shared is not None:
             raise WorldPathsSharedError(*shared)
         previous = active_world(settings)
-        _save(registry.model_copy(update={"active": world_id}))
+        save_registry(registry.model_copy(update={"active": world_id}))
         try:
             await reset_world_services()
         except Exception as e:
@@ -400,16 +407,19 @@ async def activate(world_id: str) -> None:
         world = active_world(settings)
         await server.console_buffer.append(f'Switched to world "{world.name}"')
         logger.info("world_switched", previous=previous.id, world=world.id)
-    _measure_in_background(settings, previous.id)
+    measure_in_background(settings, previous.id)
 
 
 _size_tasks: set[asyncio.Task[None]] = set()
 
 
-def _folder_size(folders: list[Path]) -> int:
-    """The bytes of every regular file under `folders`; links are not followed."""
+def folder_size(folders: list[Path]) -> int:
+    """The bytes of every regular file in or under `folders`; links are not followed."""
     total = 0
     for folder in folders:
+        if folder.is_file() and not folder.is_symlink():
+            total += folder.stat().st_size
+            continue
         for root, _dirs, files in os.walk(folder):
             for name in files:
                 try:
@@ -421,7 +431,7 @@ def _folder_size(folders: list[Path]) -> int:
     return total
 
 
-def _measure_in_background(
+def measure_in_background(
     settings: Settings, world_id: str, *, now: Callable[[], datetime] = _utc_now
 ) -> None:
     """Measure a world that stopped being active and store its size (ADR-6 decision 2)."""
@@ -429,7 +439,7 @@ def _measure_in_background(
     async def measure() -> None:
         world = world_for(settings, world_id)
         try:
-            size = await asyncio.to_thread(_folder_size, [world.data_dir, world.state_dir])
+            size = await asyncio.to_thread(folder_size, [world.data_dir, world.state_dir])
         except Exception as e:
             logger.warning("world_size_failed", world=world_id, error_type=type(e).__name__)
             return
@@ -441,7 +451,7 @@ def _measure_in_background(
             for w in registry.worlds
         ]
         try:
-            _save(registry.model_copy(update={"worlds": worlds}))
+            save_registry(registry.model_copy(update={"worlds": worlds}))
         except WorldsWriteError:
             return
         logger.info("world_size_measured", world=world_id, size_bytes=size)
@@ -452,6 +462,12 @@ def _measure_in_background(
 
 
 async def wait_for_size_measurements() -> None:
-    """Wait for the sizes being measured; for tests and shutdown."""
-    while _size_tasks:
-        await asyncio.gather(*_size_tasks, return_exceptions=True)
+    """Wait for the sizes being measured on this event loop; for tests.
+
+    Only unfinished tasks of the running loop count: a task whose loop has closed (another
+    test's) may never run its done callback, so it would stay in the set.
+    """
+    loop = asyncio.get_running_loop()
+    while pending := [t for t in _size_tasks if not t.done() and t.get_loop() is loop]:
+        await asyncio.gather(*pending, return_exceptions=True)
+    _size_tasks.difference_update({t for t in _size_tasks if t.done()})

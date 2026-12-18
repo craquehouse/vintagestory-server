@@ -9,25 +9,56 @@ another world's folder (ADR-4 decision 6). The work of copying and deleting come
 
 from __future__ import annotations
 
+import asyncio
+import dataclasses
+import errno
 import json
 import re
+import shutil
 import unicodedata
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal, cast
+from typing import TYPE_CHECKING, Literal, cast
+
+import structlog
 
 from vintagestory_api.config import Settings
 from vintagestory_api.services.config_init_service import ConfigInitService
 from vintagestory_api.services.config_parse import ConfigParseError, parse_config_text
 from vintagestory_api.services.durable_files import write_atomically
-from vintagestory_api.services.world_registry import MAIN_WORLD_ID, WorldsRegistry
+from vintagestory_api.services.mod_state import ModStateManager
+from vintagestory_api.services.world_registry import (
+    MAIN_WORLD_ID,
+    WorldEntry,
+    WorldSource,
+    WorldsRegistry,
+    WorldState,
+    check_name,
+)
 from vintagestory_api.services.world_service import (
     SERVERCONFIG_FILENAME,
+    WorldBusyError,
     WorldFolders,
+    WorldNameTakenError,
+    WorldNotFoundError,
+    WorldsInvalidError,
+    WorldsWriteError,
     config_paths,
+    folder_size,
+    measure_in_background,
+    mods_busy,
+    require_registry,
     resolve_path,
+    save_registry,
     shared_path_in,
 )
 from vintagestory_api.services.worlds import WORLDS_DIRNAME, world_for
+
+if TYPE_CHECKING:
+    from vintagestory_api.services.server import ServerService
+
+logger = structlog.get_logger()
 
 ID_MAX = 32
 WHITELIST_ON = 2
@@ -217,3 +248,372 @@ def write_config(path: Path, config: dict[str, object]) -> None:
     """
     data = (json.dumps(config, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     write_atomically(path, data, event="world_config_directory_not_synced")
+
+
+# --- Creating a world (ADR-4 decisions 1 to 4 and 7) ---
+
+INCOMING_PREFIX = ".incoming-"
+"""Where a world is put together before it is renamed into place (ADR-4 decision 4)."""
+SPACE_MARGIN = 1024**3
+"""Free space beyond the bytes to copy (ADR-4 decision 3): 1 GiB."""
+PLAYERDATA_DIRNAME = "Playerdata"
+PLAYER_FILES = ("playerswhitelisted.json", "playersbanned.json", "playerdata.json")
+"""The whitelist, the bans and the roles (ADR-4 decision 7)."""
+COPY_SKIPPED_DATA = frozenset({"Logs", "Cache", "Backups", "BackupSaves"})
+COPY_SKIPPED_STATE = frozenset({"config-history", "pending-config-edits.json"})
+COPY_SKIPPED_PLAYER_RECORDS = ("history.json", "history.unreadable-*")
+"""A copy has no player history (ADR-4 decision 8), nor damaged history kept beside it."""
+
+
+class WorldSourceRunningError(Exception):
+    """A full copy of the world the game runs (ADR-4 decision 2)."""
+
+    def __init__(self) -> None:
+        super().__init__("Stop the game server to make a full copy of the world it runs")
+
+
+class WorldDiskSpaceError(Exception):
+    """Too little free space for the new world (ADR-4 decision 3)."""
+
+    def __init__(self, needed: int, free: int) -> None:
+        super().__init__(
+            f"The new world needs {needed // 1024**2} MiB with a 1 GiB margin; "
+            f"{free // 1024**2} MiB is free"
+        )
+        self.needed = needed
+        self.free = free
+
+
+@dataclass(frozen=True)
+class CreateRequest:
+    """`POST /worlds`, checked by the route (ADR-4 decision 1)."""
+
+    name: str
+    start_from: Kind
+    source: str | None = None
+    seed: str | None = None
+    copy_mod_config: bool = True
+    copy_players_from: str | None = None
+
+
+@dataclass(frozen=True)
+class _Copy:
+    """One file or folder to copy, to `relative` inside the new world's data or state."""
+
+    source: Path
+    into: Literal["data", "state"]
+    relative: Path
+    ignore: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class _Plan:
+    world_id: str
+    config: dict[str, object]
+    copies: tuple[_Copy, ...]
+    watched_source: str | None
+    """The active world a `mods` copy reads while it may change (mod operations)."""
+
+
+@dataclass
+class _Creation:
+    world_id: str
+    source: str | None
+    task: asyncio.Task[None] | None = None
+
+
+_creation: _Creation | None = None
+
+
+def creation_running() -> bool:
+    """Whether a world is being created (one at a time, ADR-4 decision 1)."""
+    return _creation is not None
+
+
+def creation_source() -> str | None:
+    """The world the running creation copies from, which cannot be deleted meanwhile."""
+    return _creation.source if _creation is not None else None
+
+
+async def wait_for_creation() -> None:
+    """Wait for the running creation to finish; for tests."""
+    task = _creation.task if _creation is not None else None
+    if task is not None and not task.done() and task.get_loop() is asyncio.get_running_loop():
+        await asyncio.gather(task, return_exceptions=True)
+
+
+def _settings() -> Settings:
+    return _server().settings
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _plan(settings: Settings, registry: WorldsRegistry, request: CreateRequest) -> _Plan:
+    """What to write and copy, decided before anything is (ADR-4 decisions 5 to 7).
+
+    Raises:
+        WorldSaveOutsideError: A full copy whose save is outside its source.
+    """
+    world_id = new_world_id(request.name, registry, settings)
+    copies: list[_Copy] = []
+    if request.start_from == "copy":
+        assert request.source is not None
+        config = build_copy_config(settings, registry, request.source, world_id, request.name)
+        source = world_for(settings, request.source)
+        copies += [
+            _Copy(entry, "data", Path(entry.name))
+            for entry in _entries(source.data_dir)
+            if entry.name not in COPY_SKIPPED_DATA and entry.name != SERVERCONFIG_FILENAME
+        ]
+        for entry in _entries(source.state_dir):
+            if entry.name in COPY_SKIPPED_STATE:
+                continue
+            ignore = COPY_SKIPPED_PLAYER_RECORDS if entry.name == "players" else ()
+            copies.append(_Copy(entry, "state", Path(entry.name), ignore))
+        return _Plan(world_id, config, tuple(copies), None)
+
+    config = build_new_config(settings, registry, world_id, request.name, request.seed)
+    if request.copy_players_from is not None:
+        players = world_for(settings, request.copy_players_from).data_dir / PLAYERDATA_DIRNAME
+        copies += [
+            _Copy(players / name, "data", Path(PLAYERDATA_DIRNAME) / name)
+            for name in PLAYER_FILES
+            if (players / name).is_file()
+        ]
+    watched: str | None = None
+    if request.start_from == "mods":
+        assert request.source is not None
+        source = world_for(settings, request.source)
+        mods_dir = source.data_dir / "Mods"
+        copies += [
+            _Copy(entry, "data", Path("Mods") / entry.name)
+            for entry in _entries(mods_dir)
+            if entry.is_file() and ModStateManager.is_archive_name(entry.name)
+        ]
+        copies += [
+            _Copy(source.state_dir / name, "state", Path(name))
+            for name in ("mods.json", "mods")
+            if (source.state_dir / name).exists()
+        ]
+        if request.copy_mod_config and (source.data_dir / "ModConfig").is_dir():
+            copies.append(_Copy(source.data_dir / "ModConfig", "data", Path("ModConfig")))
+        if request.source == registry.active:
+            watched = request.source
+    return _Plan(world_id, config, tuple(copies), watched)
+
+
+def _entries(folder: Path) -> list[Path]:
+    """The entries of `folder`, sorted; none when it does not exist."""
+    try:
+        return sorted(folder.iterdir())
+    except FileNotFoundError:
+        return []
+
+
+def _bytes_to_copy(plan: _Plan) -> int:
+    return folder_size([c.source for c in plan.copies])
+
+
+def _refuse(settings: Settings, registry: WorldsRegistry, request: CreateRequest) -> None:
+    """The refusals that can change while the request waits (ADR-4 decisions 1 and 2).
+
+    Raises:
+        WorldBusyError, WorldSourceRunningError.
+    """
+    from vintagestory_api.services.server import get_server_service
+
+    if creation_running():
+        raise WorldBusyError("A world is being created; try again when it is done")
+    if request.source is None or request.source != registry.active:
+        return
+    server = get_server_service()
+    if request.start_from == "copy" and (server.is_server_active or server.lifecycle_busy):
+        raise WorldSourceRunningError()
+    if mods_busy():
+        raise WorldBusyError("A mod operation is running on the source world; try again later")
+
+
+async def create_world(request: CreateRequest) -> str:
+    """Add the world in state `creating` and start the work in the background.
+
+    Returns:
+        The new world's id.
+
+    Raises:
+        WorldsInvalidError, WorldNotFoundError, WorldNameInvalidError, WorldNameTakenError,
+        WorldBusyError, WorldSourceRunningError, WorldSaveOutsideError, WorldDiskSpaceError,
+        WorldsWriteError.
+    """
+    global _creation
+    settings = _settings()
+    registry = require_registry()
+    name = check_name(request.name)
+    if any(w.name.casefold() == name.casefold() for w in registry.worlds):
+        raise WorldNameTakenError(name)
+    for world_id in (request.source, request.copy_players_from):
+        if world_id is None:
+            continue
+        entry = registry.get(world_id)
+        if entry is None:
+            raise WorldNotFoundError(world_id)
+        if entry.state != "ready":
+            raise WorldBusyError(f"World {world_id!r} is being created or failed")
+    request = dataclasses.replace(request, name=name)
+    _refuse(settings, registry, request)
+    plan = _plan(settings, registry, request)
+    needed = await asyncio.to_thread(_bytes_to_copy, plan) + SPACE_MARGIN
+    free = shutil.disk_usage(settings.data_dir).free
+
+    # Checked again: anything may have started while the size was measured
+    registry = require_registry()
+    _refuse(settings, registry, request)
+    if any(w.name.casefold() == name.casefold() for w in registry.worlds):
+        raise WorldNameTakenError(name)
+    if plan.world_id != new_world_id(name, registry, settings):
+        raise WorldBusyError("The worlds changed meanwhile; try again")
+    if free < needed:
+        raise WorldDiskSpaceError(needed, free)
+
+    entry = WorldEntry(
+        id=plan.world_id,
+        name=name,
+        state="creating",
+        error=None,
+        created_at=_utc_now(),
+        source=WorldSource(start_from=request.start_from, world_id=request.source),
+        size_bytes=None,
+        size_at=None,
+    )
+    save_registry(registry.model_copy(update={"worlds": [*registry.worlds, entry]}))
+    server = _server()
+    full_copy_of_active = request.start_from == "copy" and request.source == registry.active
+    server.world_copy_running = full_copy_of_active
+    _creation = _Creation(plan.world_id, request.source)
+    _creation.task = asyncio.create_task(_run(settings, plan, full_copy_of_active))
+    logger.info(
+        "world_create_started",
+        world=plan.world_id,
+        start_from=request.start_from,
+        source=request.source,
+        bytes=needed - SPACE_MARGIN,
+    )
+    return plan.world_id
+
+
+def _server() -> ServerService:
+    from vintagestory_api.services.server import get_server_service
+
+    return get_server_service()
+
+
+class _CreationFailed(Exception):
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+def _mods_fingerprint(
+    settings: Settings, world_id: str
+) -> tuple[bytes, list[tuple[str, int, int]]]:
+    """`mods.json` and the mods folder's archives, to notice a change during a copy."""
+    world = world_for(settings, world_id)
+    try:
+        state = (world.state_dir / "mods.json").read_bytes()
+    except FileNotFoundError:
+        state = b""
+    files: list[tuple[str, int, int]] = []
+    for entry in _entries(world.data_dir / "Mods"):
+        if entry.is_file():
+            info = entry.stat()
+            files.append((entry.name, info.st_size, info.st_mtime_ns))
+    return state, files
+
+
+def _incoming(settings: Settings, world_id: str) -> tuple[Path, Path]:
+    return (
+        settings.data_dir / WORLDS_DIRNAME / f"{INCOMING_PREFIX}{world_id}",
+        settings.vsmanager_dir / WORLDS_DIRNAME / f"{INCOMING_PREFIX}{world_id}",
+    )
+
+
+def _copy_all(settings: Settings, plan: _Plan) -> None:
+    """Put the world together in its `.incoming-<id>` folders; links are copied as links."""
+    data_in, state_in = _incoming(settings, plan.world_id)
+    data_in.mkdir(parents=True)
+    state_in.mkdir(parents=True)
+    for item in plan.copies:
+        target = (data_in if item.into == "data" else state_in) / item.relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if item.source.is_dir() and not item.source.is_symlink():
+            ignore = shutil.ignore_patterns(*item.ignore) if item.ignore else None
+            shutil.copytree(item.source, target, symlinks=True, ignore=ignore)
+        else:
+            shutil.copy2(item.source, target, follow_symlinks=False)
+    write_config(data_in / SERVERCONFIG_FILENAME, plan.config)
+
+
+def _discard_incoming(settings: Settings, world_id: str) -> None:
+    for folder in _incoming(settings, world_id):
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+async def _run(settings: Settings, plan: _Plan, full_copy_of_active: bool) -> None:
+    """The work: copy, check, rename into place, mark ready; or clean up and mark failed."""
+    global _creation
+    try:
+        before = _mods_fingerprint(settings, plan.watched_source) if plan.watched_source else None
+        try:
+            await asyncio.to_thread(_copy_all, settings, plan)
+        except OSError as e:
+            code = "no_space" if e.errno == errno.ENOSPC else "copy_failed"
+            raise _CreationFailed(code) from e
+        if plan.watched_source is not None and (
+            mods_busy() or _mods_fingerprint(settings, plan.watched_source) != before
+        ):
+            raise _CreationFailed("source_changed")
+        if check_new_config(plan.config, settings, require_registry(), plan.world_id):
+            raise _CreationFailed("paths_shared")
+        data_in, state_in = _incoming(settings, plan.world_id)
+        final = world_for(settings, plan.world_id)
+        try:
+            data_in.rename(final.data_dir)
+            try:
+                state_in.rename(final.state_dir)
+            except OSError:
+                final.data_dir.rename(data_in)
+                raise
+        except OSError as e:
+            raise _CreationFailed("copy_failed") from e
+        _set_state(plan.world_id, "ready", None)
+        logger.info("world_created", world=plan.world_id)
+        measure_in_background(settings, plan.world_id)
+    except Exception as e:
+        code = e.code if isinstance(e, _CreationFailed) else "copy_failed"
+        cause = e.__cause__ if isinstance(e, _CreationFailed) and e.__cause__ else e
+        logger.error(
+            "world_create_failed", world=plan.world_id, code=code, error_type=type(cause).__name__
+        )
+        await asyncio.to_thread(_discard_incoming, settings, plan.world_id)
+        _set_state(plan.world_id, "failed", code)
+    finally:
+        if full_copy_of_active:
+            _server().world_copy_running = False
+        _creation = None
+
+
+def _set_state(world_id: str, state: WorldState, error: str | None) -> None:
+    """Mark the new world `ready` or `failed`; a write that fails is logged."""
+    try:
+        registry = require_registry()
+    except WorldsInvalidError:
+        return
+    worlds = [
+        w.model_copy(update={"state": state, "error": error}) if w.id == world_id else w
+        for w in registry.worlds
+    ]
+    try:
+        save_registry(registry.model_copy(update={"worlds": worlds}))
+    except WorldsWriteError:
+        logger.error("world_create_state_not_saved", world=world_id, state=state)
