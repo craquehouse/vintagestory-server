@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Run the E2E tests CI runs, in two passes against throwaway containers (Stories 19.7, 20.6).
+# Run the E2E tests CI runs, in two passes against throwaway containers (Stories 19.7, 20.6),
+# with three runs of Playwright.
 #
 # First pass: a container from the image with a data directory that holds only the seeded
 # web/e2e/fixtures/serverconfig.json and one seeded empty directory tree, placeholder keys
-# and no game server; the untagged Playwright tests and the API's E2E tests run against it.
+# and no game server; the untagged Playwright tests, then the @worlds tests on their own
+# with one worker (they switch the active world, which every other spec reads; Story 31.4),
+# and the API's E2E tests run against it.
 # Second pass: a replay container answers mod database requests from the recordings in
 # web/e2e/fixtures/moddb/ (scripts/moddb-replay.py), and a second API container with
 # VS_DEBUG=true and VS_MOD_DB_URL pointed at the replay runs the @moddb tests that are not
@@ -12,7 +15,7 @@
 # removed at the end, also after a failure. Never touches the dev stack, ./data or dev/.
 #
 # Usage: scripts/e2e-ci.sh [playwright args...]   (via `just test-e2e-ci`)
-#   Arguments go to both Playwright runs; a run that then finds no test passes.
+#   Arguments go to every Playwright run; a run that then finds no test passes.
 #   E2E_IMAGE        an image that is already built (CI sets it); unset builds vintagestory-server:e2e
 #   E2E_PORT         first API container's host port, on 127.0.0.1 only (default 18080)
 #   E2E_MODDB_PORT   second API container's host port, on 127.0.0.1 only (default 18081)
@@ -28,8 +31,9 @@ CONTAINER="vintagestory-manager-e2e"
 FIXTURE="web/e2e/fixtures/serverconfig.json"
 # A directory inside another, as a game server writes, for the file browser navigation tests
 SEEDED_DIR="Logs/Archive"
-# Tests that need the live mod database, a game server, or install real mods (web/e2e/README.md)
-TAGS='@moddb|@game-server|@install'
+# Tests that need the live mod database, a game server, or install real mods, and the
+# @worlds tests, which run alone after the untagged ones (web/e2e/README.md)
+TAGS='@moddb|@game-server|@install|@worlds'
 # Every external host the API calls; pointed at loopback so a call to one fails at once
 BLOCKED_HOSTS=(mods.vintagestory.at api.vintagestory.at cdn.vintagestory.at moddbcdn.vintagestory.at)
 
@@ -85,7 +89,7 @@ for host in "${BLOCKED_HOSTS[@]}"; do
     add_hosts+=(--add-host "$host:127.0.0.1")
 done
 
-# Arguments go to both runs; with a spec path one of them may find no test
+# Arguments go to every run; with a spec path some of them may find no test
 no_tests=()
 (($#)) && no_tests=(--pass-with-no-tests)
 
@@ -147,6 +151,9 @@ export PLAYWRIGHT_HTML_OPEN=never
 
 failed=0
 (cd web && bun run test:e2e --grep-invert "$TAGS" "${no_tests[@]}" "$@") || failed=1
+# Story 31.4: the @worlds tests switch the active world, so they run alone, one at a time,
+# after the untagged tests, against the same container
+(cd web && bun run test:e2e --grep '@worlds' --workers=1 "${no_tests[@]}" "$@") || failed=1
 # The API's E2E tests skip when the address does not answer, and pytest passes on all-skip,
 # so a container that died during the web tests must fail the run here instead.
 if ! curl -sf "$BASE_URL/healthz" >/dev/null 2>&1; then

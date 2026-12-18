@@ -580,6 +580,15 @@ describe('WorldsPage', () => {
       expect(within(row('test')).getByTestId('world-delete')).toBeInTheDocument();
     });
 
+    it('never offers Delete for an active world that is not primary', async () => {
+      stubApi(twoWorlds('test'));
+      renderPage('admin');
+      await screen.findByTestId('world-row-test');
+      expect(within(row('test')).getByTestId('world-rename')).toBeInTheDocument();
+      expect(within(row('test')).queryByTestId('world-delete')).not.toBeInTheDocument();
+      expect(within(row('main')).queryByTestId('world-delete')).not.toBeInTheDocument();
+    });
+
     it('gives every action a 44px target', async () => {
       stubApi(twoWorlds('main'));
       renderPage('admin');

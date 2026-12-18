@@ -19,13 +19,13 @@ assert_eq "fixture ServerDescription" "null" "$(yq -p json '.ServerDescription' 
 assert_eq "fixture Ip" "null" "$(yq -p json '.Ip' "$fixture" 2>/dev/null)"
 assert_eq "fixture Password is the made-up one" "e2e-fixture-password" "$(yq -p json '.Password' "$fixture" 2>/dev/null)"
 
-# The CI script and web/e2e/README.md name the same three tags (Story 19.7 AC 4, 7), and
-# the README explains @moddb-live (Story 20.6 AC 16)
+# The CI script and web/e2e/README.md name the same tags (Story 19.7 AC 4, 7), the README
+# explains @moddb-live (Story 20.6 AC 16), and @worlds runs in a pass of its own (Story 31.4)
 e2e_script="$ROOT/scripts/e2e-ci.sh"
 e2e_readme="$ROOT/web/e2e/README.md"
 script_tags=$(grep -E '^TAGS=' "$e2e_script" 2>/dev/null)
-assert_eq "the script leaves out the three tags" "TAGS='@moddb|@game-server|@install'" "$script_tags"
-for tag in @moddb @moddb-live @game-server @install; do
+assert_eq "the script leaves out the four tags" "TAGS='@moddb|@game-server|@install|@worlds'" "$script_tags"
+for tag in @moddb @moddb-live @game-server @install @worlds; do
     if grep -qF -- "\`$tag\`" "$e2e_readme" 2>/dev/null; then pass; else fail "web/e2e/README.md explains $tag"; fi
 done
 
@@ -53,6 +53,20 @@ else
     fail "the script re-checks /healthz before the API E2E tests"
 fi
 
+# The @worlds tests switch the active world, so they run alone with one worker, after the
+# untagged tests and before the API's E2E tests, in the first container (Story 31.4)
+worlds_run=$(grep -n "test:e2e --grep '@worlds' --workers=1 " "$e2e_script" 2>/dev/null | cut -d: -f1)
+if [[ -n $worlds_run && -n $web_line && -n $pytest_line ]] \
+    && ((web_line < worlds_run && worlds_run < pytest_line)); then
+    pass
+else
+    fail "the script runs @worlds alone, after the untagged tests and before the API E2E tests"
+fi
+assert_eq "the @worlds run is the only one with --grep '@worlds'" "1" \
+    "$(grep -c "grep '@worlds'" "$e2e_script" 2>/dev/null)"
+worlds_spec="$ROOT/web/e2e/worlds.spec.ts"
+worlds_container=$(sed -nE "s/^const THROWAWAY_CONTAINER = '([^']*)';.*/\\1/p" "$worlds_spec" 2>/dev/null)
+
 # The throwaway container's serverdata holds a directory inside another, so the file
 # browser's navigation tests run in CI (Story 20.5 AC 1)
 assert_eq "the script seeds a nested directory" 'SEEDED_DIR="Logs/Archive"' \
@@ -72,6 +86,7 @@ if [[ -n $script_container ]]; then pass; else fail "the script names its contai
 new_dir_spec="$ROOT/web/e2e/file-browser-new-directory.spec.ts"
 spec_container=$(sed -nE "s/^const THROWAWAY_CONTAINER = '([^']*)';.*/\\1/p" "$new_dir_spec" 2>/dev/null)
 assert_eq "the new-directory spec names the script's container" "$script_container" "$spec_container"
+assert_eq "the worlds spec names the script's container" "$script_container" "$worlds_container"
 # The spec's /data/serverdata depends on it
 assert_eq "the script still sets VS_DATA_DIR=/data" "1" \
     "$(grep -cE '^ +-e VS_DATA_DIR=/data \\$' "$e2e_script" 2>/dev/null)"
