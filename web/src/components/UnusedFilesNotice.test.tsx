@@ -14,7 +14,7 @@ vi.mock('sonner', () => ({
 }));
 
 import { toast } from 'sonner';
-import { UnusedFilesNotice, formatFileSize, unusedReason } from './UnusedFilesNotice';
+import { UnusedFilesNotice, unusedReason } from './UnusedFilesNotice';
 
 function file(overrides: Partial<UnusedFile> = {}): UnusedFile {
   return {
@@ -265,16 +265,6 @@ describe('UnusedFilesNotice', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByTestId('unused-files-notice')).not.toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
-  });
-});
-
-describe('formatFileSize', () => {
-  it.each([
-    [512, '512 B'],
-    [1536, '1.5 KiB'],
-    [5 * 1024 * 1024 + 300 * 1024, '5.3 MiB'],
-  ])('formats %d bytes as %s', (bytes, text) => {
-    expect(formatFileSize(bytes)).toBe(text);
   });
 });
 

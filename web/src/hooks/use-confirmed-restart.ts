@@ -20,6 +20,34 @@ export function describePlayers(playersOnline: number | null): string {
     : `${playersOnline} players are online and will be disconnected.`;
 }
 
+/**
+ * The number of players online, for a question before a stop, restart or switch; `null`
+ * when it is not known.
+ *
+ * @param enabled - False for a key that is not Admin: the API refuses it the metrics
+ * @param serverState - The server's state; `undefined` when it is not known
+ */
+export function usePlayersOnline({
+  enabled,
+  serverState,
+}: {
+  enabled: boolean;
+  serverState: ServerState | undefined;
+}): number | null {
+  // Unknown while loading or failing, before the first collection, and when stale: where
+  // nothing else polls the metrics, the cached count can be minutes old
+  const { data, isError, isStale } = useCurrentMetrics({ enabled });
+  const reportedPlayers = data?.data?.playersOnline;
+  if (serverState !== undefined && !isServerActive(serverState)) {
+    // No game process, so nobody is online; the API reports no count then
+    return 0;
+  }
+  if (!isError && !isStale && isValidNumeric(reportedPlayers)) {
+    return reportedPlayers;
+  }
+  return null;
+}
+
 interface ConfirmedRestartOptions {
   /**
    * Whether the restart is offered now. Pass false for a key that is not Admin: the API
@@ -52,17 +80,7 @@ export function useConfirmedRestart({ enabled, serverState, onSuccess }: Confirm
     setIsConfirming(false);
   }
 
-  // Unknown while loading or failing, before the first collection, and when stale: where
-  // nothing else polls the metrics, the cached count can be minutes old
-  const { data, isError, isStale } = useCurrentMetrics({ enabled });
-  const reportedPlayers = data?.data?.playersOnline;
-  let playersOnline: number | null = null;
-  if (serverState !== undefined && !isServerActive(serverState)) {
-    // No game process, so nobody is online; the API reports no count then
-    playersOnline = 0;
-  } else if (!isError && !isStale && isValidNumeric(reportedPlayers)) {
-    playersOnline = reportedPlayers;
-  }
+  const playersOnline = usePlayersOnline({ enabled, serverState });
 
   const restart = () => mutate(undefined, { onSuccess: () => onSuccess?.() });
 

@@ -22,16 +22,10 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { formatFileSize } from '@/lib/file-size';
 import { relativeTime } from '@/lib/relative-time';
 import { useDeleteUnusedFile, useUnusedFiles } from '@/hooks/use-mods';
 import { cn } from '@/lib/utils';
-
-/** "512 B", "1.5 KiB", "2.3 MiB". */
-export function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
-}
 
 /** Why the manager does not use the file, in the admin's words. */
 export function unusedReason(file: UnusedFile): string {

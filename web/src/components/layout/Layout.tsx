@@ -13,6 +13,7 @@ import {
   useServerStateToasts,
   useServerStatus,
 } from '@/hooks/use-server-status';
+import { useRefreshOnWorldChange } from '@/hooks/use-worlds';
 import { FULL_WIDTH_ROUTES, PAGE_CONTENT_WIDTH } from './content-width';
 
 interface LayoutProps {
@@ -23,6 +24,8 @@ export function Layout({ children }: LayoutProps) {
   const { isCollapsed, isMobileOpen, setMobileOpen } = useSidebar();
   // Story 21.4: mod data follows the installed game version
   useRefreshModDataOnGameVersionChange();
+  // Story 31.4 (Epic 31 ADR-7): after a world switch every page shows the new world's data
+  useRefreshOnWorldChange();
   // Installations and changes made elsewhere are reported on every page
   useServerStateToasts(useServerStatus().data?.data?.state);
   // Story 21.8 (ADR-15): every page but the console is at most 1280px wide, centered

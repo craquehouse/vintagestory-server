@@ -1,0 +1,282 @@
+/**
+ * Story 31.4: the worlds hooks: polling, the cache written from each change's answer,
+ * no global toast, and the reset of every page's data when the active world changes.
+ */
+
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
+import { toast } from 'sonner';
+import { ApiError, ForbiddenError, UnauthorizedError } from '@/api/errors';
+import { queryClient as appQueryClient } from '@/api/query-client';
+import { queryKeys } from '@/api/query-keys';
+import type { ApiResponse, World, WorldsData } from '@/api/types';
+import { refusal, twoWorlds, world, worldsData, worldsResponse } from '../../tests/worlds';
+import {
+  WORLDS_CREATING_POLL_INTERVAL,
+  WORLDS_POLL_INTERVAL,
+  useActivateWorld,
+  useCreateWorld,
+  useDeleteWorld,
+  useRefreshOnWorldChange,
+  useUpdateWorld,
+  useWorlds,
+  worldsPollInterval,
+} from './use-worlds';
+
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
+}));
+
+/** A client with the app's defaults: the global mutation toast included. */
+function appClient() {
+  return new QueryClient({ defaultOptions: appQueryClient.getDefaultOptions() });
+}
+
+function wrapperFor(queryClient: QueryClient) {
+  return ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  );
+}
+
+function answer(worlds: World[]): ApiResponse<WorldsData> {
+  return { status: 'ok', data: worldsData(worlds) };
+}
+
+describe('worldsPollInterval', () => {
+  const ready = answer(twoWorlds());
+  const creating = answer([...twoWorlds(), world({ id: 'new', state: 'creating' })]);
+
+  it.each<[string, ApiResponse<WorldsData> | null | undefined, Error | null, number | false]>([
+    ['ready worlds', ready, null, WORLDS_POLL_INTERVAL],
+    ['a world being created', creating, null, WORLDS_CREATING_POLL_INTERVAL],
+    ['no answer yet', undefined, null, WORLDS_POLL_INTERVAL],
+    ['an answer without data', null, null, WORLDS_POLL_INTERVAL],
+    ['a failed read', ready, new ApiError('X', 'boom', 500), WORLDS_POLL_INTERVAL],
+    ['a 403', creating, new ForbiddenError('no'), false],
+    ['a 401', ready, new UnauthorizedError('no'), false],
+  ])('%s', (_, data, error, expected) => {
+    expect(worldsPollInterval({ state: { data, error } })).toBe(expected);
+  });
+
+  it('is 2 s and 15 s', () => {
+    expect(WORLDS_CREATING_POLL_INTERVAL).toBe(2_000);
+    expect(WORLDS_POLL_INTERVAL).toBe(15_000);
+  });
+
+  it('tolerates data without a list', () => {
+    const odd = { status: 'ok', data: {} } as ApiResponse<WorldsData>;
+    expect(worldsPollInterval({ state: { data: odd, error: null } })).toBe(WORLDS_POLL_INTERVAL);
+  });
+});
+
+describe('useWorlds polling', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    import.meta.env.VITE_API_KEY = 'test-api-key';
+    import.meta.env.VITE_API_BASE_URL = '';
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('polls every 2 s while a world is created, then every 15 s', async () => {
+    let worlds: World[] = [...twoWorlds(), world({ id: 'new', state: 'creating' })];
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(worldsResponse(worlds)));
+    vi.stubGlobal('fetch', fetchMock);
+    renderHook(useWorlds, { wrapper: wrapperFor(appClient()) });
+
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    worlds = twoWorlds().concat(world({ id: 'new' }));
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    await act(() => vi.advanceTimersByTimeAsync(14_000));
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+});
+
+describe('the world changes', () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+  let changeAnswer: () => unknown;
+  let worlds: World[];
+
+  beforeEach(() => {
+    vi.mocked(toast.error).mockClear();
+    import.meta.env.VITE_API_KEY = 'test-api-key';
+    import.meta.env.VITE_API_BASE_URL = '';
+    worlds = twoWorlds();
+    changeAnswer = () => worldsResponse(worlds);
+    fetchMock = vi
+      .fn()
+      .mockImplementation((_url: string, init?: RequestInit) =>
+        Promise.resolve(init?.method ? changeAnswer() : worldsResponse(twoWorlds()))
+      );
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function renderChange<T>(useChange: () => T) {
+    const queryClient = appClient();
+    queryClient.setQueryData(queryKeys.worlds.all, answer(twoWorlds()));
+    const view = renderHook(useChange, { wrapper: wrapperFor(queryClient) });
+    return { queryClient, ...view };
+  }
+
+  const cases: [string, () => { mutate: (arg: never, options?: never) => void }, unknown][] = [
+    ['create', useCreateWorld, { name: 'New', startFrom: 'blank' }],
+    ['activate', useActivateWorld, 'test'],
+    ['update', useUpdateWorld, { id: 'test', change: { primary: true } }],
+    ['delete', useDeleteWorld, 'test'],
+  ];
+
+  it.each(cases)('%s writes the answer into the cache', async (_, useChange, arg) => {
+    worlds = [...twoWorlds('test'), world({ id: 'other', name: 'Other' })];
+    changeAnswer = () => worldsResponse(worlds, { world_id: 'other' });
+    const { result, queryClient } = renderChange(useChange);
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+
+    act(() => result.current.mutate(arg as never));
+
+    await waitFor(() =>
+      expect(queryClient.getQueryData(queryKeys.worlds.all)).toEqual(answer(worlds))
+    );
+    // The create's worldId is not part of the list
+    expect(
+      queryClient.getQueryData<ApiResponse<WorldsData>>(queryKeys.worlds.all)?.data
+    ).not.toHaveProperty('worldId');
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.worlds.all });
+  });
+
+  it.each(cases)('a failed %s shows no global toast', async (_, useChange, arg) => {
+    changeAnswer = () => refusal(409, 'WORLD_BUSY', 'Busy');
+    const { result } = renderChange(useChange);
+    const onError = vi.fn();
+
+    act(() => result.current.mutate(arg as never, { onError } as never));
+
+    await waitFor(() => expect(onError).toHaveBeenCalled());
+    expect(onError.mock.calls[0][0]).toMatchObject({ code: 'WORLD_BUSY', message: 'Busy' });
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+});
+
+describe('useRefreshOnWorldChange', () => {
+  let active: 'main' | 'test';
+  let gameRequests: number;
+
+  beforeEach(() => {
+    active = 'main';
+    gameRequests = 0;
+    import.meta.env.VITE_API_KEY = 'test-api-key';
+    import.meta.env.VITE_API_BASE_URL = '';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (url.endsWith('/worlds')) return Promise.resolve(worldsResponse(twoWorlds(active)));
+        return Promise.reject(new Error(`Unexpected request: ${url}`));
+      })
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /**
+   * Seeds the role, the mods and the server status with no observer, and watches the
+   * game settings with one, as a page on screen does.
+   */
+  async function renderWatcher() {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(queryKeys.auth.me, { status: 'ok', data: { role: 'admin' } });
+    queryClient.setQueryData(queryKeys.mods.all, { status: 'ok', data: { mods: [] } });
+    queryClient.setQueryData(queryKeys.server.status, {
+      status: 'ok',
+      data: { state: 'installed' },
+    });
+    const view = renderHook(
+      () => {
+        useRefreshOnWorldChange();
+        return useQuery({
+          queryKey: queryKeys.config.game,
+          queryFn: () => {
+            gameRequests += 1;
+            return Promise.resolve({ request: gameRequests });
+          },
+          staleTime: Infinity,
+        });
+      },
+      { wrapper: wrapperFor(queryClient) }
+    );
+    await waitFor(() => expect(queryClient.getQueryData(queryKeys.worlds.all)).toBeDefined());
+    await waitFor(() => expect(view.result.current.data).toEqual({ request: 1 }));
+    return { queryClient, ...view };
+  }
+
+  function seeded(queryClient: QueryClient) {
+    return {
+      me: queryClient.getQueryData(queryKeys.auth.me),
+      mods: queryClient.getQueryData(queryKeys.mods.all),
+      status: queryClient.getQueryData(queryKeys.server.status),
+    };
+  }
+
+  it('resets nothing on the first answer', async () => {
+    const { queryClient } = await renderWatcher();
+    expect(seeded(queryClient).mods).toBeDefined();
+    expect(seeded(queryClient).status).toBeDefined();
+    expect(gameRequests).toBe(1);
+  });
+
+  it('resets nothing on an answer with the same active world', async () => {
+    const { queryClient } = await renderWatcher();
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.worlds.all }));
+    expect(seeded(queryClient).mods).toBeDefined();
+    expect(seeded(queryClient).status).toBeDefined();
+    expect(gameRequests).toBe(1);
+  });
+
+  it('resets every other query when a change writes another active world', async () => {
+    const { queryClient, result } = await renderWatcher();
+    const reset = vi.spyOn(queryClient, 'resetQueries');
+
+    act(() => {
+      queryClient.setQueryData(queryKeys.worlds.all, answer(twoWorlds('test')));
+    });
+
+    await waitFor(() => expect(result.current.data).toEqual({ request: 2 }));
+    expect(reset).toHaveBeenCalledTimes(1);
+    expect(seeded(queryClient).mods).toBeUndefined();
+    expect(seeded(queryClient).status).toBeUndefined();
+    expect(seeded(queryClient).me).toEqual({ status: 'ok', data: { role: 'admin' } });
+    expect(
+      queryClient.getQueryData<ApiResponse<WorldsData>>(queryKeys.worlds.all)?.data.active
+    ).toBe('test');
+  });
+
+  it('resets every other query when a poll sees a switch made elsewhere', async () => {
+    const { queryClient, result } = await renderWatcher();
+    active = 'test';
+
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.worlds.all }));
+
+    await waitFor(() => expect(result.current.data).toEqual({ request: 2 }));
+    expect(seeded(queryClient).mods).toBeUndefined();
+    expect(seeded(queryClient).status).toBeUndefined();
+    expect(seeded(queryClient).me).toBeDefined();
+  });
+});
