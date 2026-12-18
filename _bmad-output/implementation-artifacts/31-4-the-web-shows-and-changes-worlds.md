@@ -339,6 +339,12 @@ Claude Opus 5.5 (`claude-opus-5-5`), as an implementation sub-agent, 2026-12-18.
 - **Checks after the review:** `just check` (10:32 to 10:34 ET): green. API: ruff and format clean, pyright 0 errors, 5177 pytest passed. Web: Prettier clean, `tsc` (app and e2e) clean, 189 files / 4826 Vitest tests passed (4823 before, so 3 new; the player-count error test was replaced), no act warning in the run. Scripts: ShellCheck, actionlint and every `scripts/tests` suite passed (`test-e2e-ci.sh` 60/60, 4 new; `test-check-coverage.sh` 21/21, 4 new).
 - `just test-e2e-ci` (10:34 to 10:35 ET, image cached; exit 1). The six report folders were removed first. First pass, untagged: 268 passed, 3 failed, the same 3 `layout-widths.spec.ts` tests as before (they predate the story, bead VSS-wshu). `@worlds`: 3 passed. API E2E: 4 passed. `@moddb`: 27 passed. Afterwards `web/playwright-report/` and `web/test-results/` still held the untagged run's report and its 3 failure folders, and the `@worlds` run had written `web/playwright-report-worlds/index.html` and `web/test-results-worlds/` (`.last-run.json` only, as nothing failed). The moddb folders were written too. The review adds no E2E failure.
 
+### Maintainer feedback (header)
+
+- **The world badge was taller than the status badge beside it.** Below md the link was 44px with its border drawn at that size, next to the header's 20px status badge. The link stays the 44px tap area (32px from md); a 20px pill (`h-5`, `data-testid="world-badge-pill"`) drawn inside it carries the border, hover and focus ring. `WorldBadge.test.tsx` checks the classes; the `@worlds` phone test measures the pill against the status badge (height and top within 1px) and the link at 44px or more.
+- **The world name showed twice.** A new world's `ServerName` carries " - <name>" (31.3, ADR-4 decision 5), and the badge named the world again after the status. The maintainer chose to keep the suffix players see and drop it in the header only: `serverNameWithoutWorld` (`world-display.ts`) removes a trailing " - <active world name>"; the `title` keeps the whole `ServerName`. Nothing is dropped when no badge shows (loading, `WORLDS_INVALID`), when nothing would be left, or after a rename (the suffix keeps the old name, so it no longer matches and stays). The order is now server name, world badge, status. `useHeaderWorld` (`use-worlds.ts`) is the one place that decides which world the header shows, for the badge and the name.
+- **Checks** (12:56 to 13:01 ET): the header test for the suffix fails with the name shown unchanged (file copied aside and back). `just check` green: 5177 API tests, 4833 web tests (7 new), every script suite. `just test-e2e-ci e2e/worlds.spec.ts`: `@worlds` 3 passed, API E2E 4 passed, after each change.
+
 ### File List
 
 - `.dockerignore`, `.gitignore`, `.github/workflows/ci.yml` (modified, review)
@@ -359,7 +365,7 @@ Claude Opus 5.5 (`claude-opus-5-5`), as an implementation sub-agent, 2026-12-18.
 - `web/src/features/game-server/WorldsPage.tsx`, `WorldsPage.test.tsx`, `world-display.ts`, `world-display.test.ts`, `SwitchWorldDialog.tsx`, `SwitchWorldDialog.test.tsx`, `NewWorldDialog.tsx`, `NewWorldDialog.test.tsx`, `RenameWorldDialog.tsx`, `RenameWorldDialog.test.tsx`, `DeleteWorldDialog.tsx`, `DeleteWorldDialog.test.tsx` (new)
 - `web/src/features/key-roles.test.tsx` (modified)
 - `web/src/hooks/use-confirmed-restart.ts`, `use-document-title.ts`, `use-document-title.test.ts`, `denied-polling.test.tsx` (modified)
-- `web/src/hooks/use-worlds.ts`, `use-worlds.test.tsx`, `use-confirmed-restart.test.tsx` (new)
+- `web/src/hooks/use-worlds.ts`, `use-worlds.test.tsx`, `use-confirmed-restart.test.tsx` (new; `use-worlds.ts` gained `useHeaderWorld` after the maintainer's feedback)
 - `web/src/lib/file-size.ts`, `web/src/lib/file-size.test.ts` (new)
 - `web/tests/worlds.ts` (new)
 
@@ -368,3 +374,4 @@ Claude Opus 5.5 (`claude-opus-5-5`), as an implementation sub-agent, 2026-12-18.
 - 2026-12-18: Story 31.4 implemented (Tasks 1 to 6); moved to review with the manual check awaiting confirmation and 3 pre-existing E2E failures reported.
 - 2026-12-18: Task 7 added by the maintainer and implemented: the header keeps its last status and world, marked stale, on a failed poll (VSS-n2fn.1, closed); "Not primary" is an icon below md. Back to review; Task 6's manual check still awaits confirmation.
 - 2026-12-18: Code review (gemini-4-neon, changes requested): the 5 findings fixed (E2E report folders, E2E clean-up order, the damaged list's notes, the switch refusal after a stop, the player-count test); stays in review.
+- 2026-12-18: Maintainer feedback on the header: the world badge's pill is as tall as the status badge inside a 44px tap area, the badge sits between the server name and the status, and the header drops a new world's " - <name>" from the server name; stays in review.
