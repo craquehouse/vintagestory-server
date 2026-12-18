@@ -326,6 +326,7 @@ describe('pages by key role', () => {
 
       expect(screen.getByTestId('world-row-test')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'New world' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Switch to Main world' })).toBeEnabled();
       expect(screen.queryByTestId('worlds-read-only')).not.toBeInTheDocument();
     });
 
@@ -346,6 +347,7 @@ describe('pages by key role', () => {
       await visit(<WorldsPage />, 'loading');
 
       expect(screen.getByRole('button', { name: 'New world' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Switch to Main world' })).toBeDisabled();
       expect(screen.queryByTestId('worlds-read-only')).not.toBeInTheDocument();
     });
   });

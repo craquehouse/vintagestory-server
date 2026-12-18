@@ -7,8 +7,8 @@
  * a game server is installed, so the page always shows.
  */
 
-import { useRef } from 'react';
-import { Loader2, Plus } from 'lucide-react';
+import { useId, useRef, useState } from 'react';
+import { ArrowRightLeft, Loader2, Plus } from 'lucide-react';
 import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { ApiError } from '@/api/errors';
 import type { World } from '@/api/types';
@@ -19,7 +19,8 @@ import { useWorlds } from '@/hooks/use-worlds';
 import { adminOnlyNote } from '@/lib/admin-only-note';
 import { formatFileSize } from '@/lib/file-size';
 import { relativeTime } from '@/lib/relative-time';
-import { worldErrorText, worldSourceText } from './world-display';
+import { SwitchWorldDialog } from './SwitchWorldDialog';
+import { findWorld, worldErrorText, worldSourceText } from './world-display';
 
 /** The 502 an unreadable worlds.json gets: the page says what it means. */
 const WORLDS_INVALID_TEXT =
@@ -120,7 +121,11 @@ export function WorldsPage() {
   const worldsQuery = useWorlds();
   const heading = useRef<HTMLHeadingElement>(null);
 
+  const [switchTarget, setSwitchTarget] = useState<World | null>(null);
+  const creatingNoteId = useId();
+
   const worlds = worldsQuery.data?.data?.worlds ?? [];
+  const isCreating = worlds.some((w) => w.state === 'creating');
   const { error } = worldsQuery;
   const invalid = error instanceof ApiError && error.code === 'WORLDS_INVALID';
   const readOnlyNote = adminOnlyNote(role, 'create, switch, rename or delete worlds');
@@ -170,9 +175,51 @@ export function WorldsPage() {
         ) : invalid || worlds.length === 0 ? null : (
           <ul className="divide-y rounded-md border" data-testid="world-rows">
             {worlds.map((world) => (
-              <WorldRow key={world.id} world={world} worlds={worlds} />
+              <WorldRow
+                key={world.id}
+                world={world}
+                worlds={worlds}
+                actions={
+                  showControls &&
+                  world.state === 'ready' &&
+                  !world.active && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="min-h-11"
+                      disabled={!isAdmin || isCreating}
+                      aria-describedby={isCreating ? creatingNoteId : undefined}
+                      aria-label={`Switch to ${world.name}`}
+                      onClick={() => setSwitchTarget(world)}
+                      data-testid="world-switch"
+                    >
+                      <ArrowRightLeft className="mr-2 h-4 w-4" aria-hidden="true" />
+                      Switch
+                    </Button>
+                  )
+                }
+              />
             ))}
           </ul>
+        )}
+
+        {showControls && isCreating && (
+          <p
+            id={creatingNoteId}
+            className="text-sm text-muted-foreground"
+            data-testid="worlds-creating-note"
+          >
+            A world is being created; switch when it is done.
+          </p>
+        )}
+
+        {isAdmin && switchTarget && (
+          <SwitchWorldDialog
+            key={switchTarget.id}
+            target={switchTarget}
+            active={findWorld(worldsQuery.data, worldsQuery.data?.data?.active)}
+            onClose={() => setSwitchTarget(null)}
+          />
         )}
       </div>
     </div>

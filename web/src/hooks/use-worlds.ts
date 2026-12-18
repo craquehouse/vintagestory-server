@@ -44,7 +44,7 @@ export function useWorlds() {
 
 /**
  * A world change: the answer is the full list, so it goes into the cache at once; the
- * list is read again after it, not awaited.
+ * list is read again after it, and after a refusal, not awaited.
  */
 function useWorldChange<A>(change: (arg: A) => Promise<ApiResponse<WorldsData>>) {
   const queryClient = useQueryClient();
@@ -56,8 +56,9 @@ function useWorldChange<A>(change: (arg: A) => Promise<ApiResponse<WorldsData>>)
         ...response,
         data: { active, primary, worlds },
       });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.worlds.all });
     },
+    // After a refusal too: a world deleted or switched elsewhere shows at once
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.worlds.all }),
     // The dialogs show the error themselves; skip the global toast so it is not shown
     // twice. Every caller passes onError to mutate
     onError: () => {},

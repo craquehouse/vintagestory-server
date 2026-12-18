@@ -4,6 +4,9 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useGameSetting } from '@/hooks/use-game-config';
+import { useRefreshOnWorldChange } from '@/hooks/use-worlds';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -39,8 +42,10 @@ function stubApi(worlds: World[] | Answer) {
   return fetchMock;
 }
 
-function renderPage(role: 'admin' | 'monitor' | null) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderPage(role: 'admin' | 'monitor' | null, extra?: ReactNode) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
   if (role) queryClient.setQueryData(queryKeys.auth.me, { status: 'ok', data: { role } });
   function Wrapper({ children }: { children: ReactNode }) {
     return (
@@ -49,7 +54,23 @@ function renderPage(role: 'admin' | 'monitor' | null) {
       </QueryClientProvider>
     );
   }
-  return { queryClient, ...render(<WorldsPage />, { wrapper: Wrapper }) };
+  return {
+    queryClient,
+    ...render(
+      <>
+        <WorldsPage />
+        {extra}
+      </>,
+      { wrapper: Wrapper }
+    ),
+  };
+}
+
+/** The layout's refresh, and the header's server name. */
+function ServerNameProbe() {
+  useRefreshOnWorldChange();
+  const setting = useGameSetting('ServerName');
+  return <p data-testid="probe-server-name">{String(setting?.value ?? '')}</p>;
 }
 
 const ALL_KINDS: World[] = [
@@ -260,5 +281,97 @@ describe('WorldsPage', () => {
     expect(within(main).getByTestId('world-name')).toHaveClass('break-all');
     expect(screen.getByRole('button', { name: 'New world' })).toHaveClass('min-h-11');
     await waitFor(() => expect(screen.getByTestId('world-row-test')).toBeInTheDocument());
+  });
+
+  describe('Switch', () => {
+    it('is offered on every ready world that is not active', async () => {
+      stubApi(ALL_KINDS);
+      renderPage('admin');
+      await screen.findByTestId('world-row-main');
+      expect(
+        within(row('main')).getByRole('button', { name: 'Switch to Main world' })
+      ).toBeInTheDocument();
+      expect(
+        within(row('blank')).getByRole('button', { name: 'Switch to Blank world' })
+      ).toBeInTheDocument();
+      for (const id of ['mods', 'copy', 'broken']) {
+        expect(within(row(id)).queryByTestId('world-switch'), id).not.toBeInTheDocument();
+      }
+    });
+
+    it('is disabled, with a note, while a world is being created', async () => {
+      stubApi(ALL_KINDS);
+      renderPage('admin');
+      const button = within(await screen.findByTestId('world-row-main')).getByTestId(
+        'world-switch'
+      );
+      expect(button).toBeDisabled();
+      expect(button).toHaveAccessibleDescription(
+        'A world is being created; switch when it is done.'
+      );
+    });
+
+    it('is enabled, without the note, when no world is being created', async () => {
+      stubApi(twoWorlds());
+      renderPage('admin');
+      const button = within(await screen.findByTestId('world-row-test')).getByTestId(
+        'world-switch'
+      );
+      expect(button).toBeEnabled();
+      expect(screen.queryByTestId('worlds-creating-note')).not.toBeInTheDocument();
+    });
+
+    it('opens the dialog for the row', async () => {
+      stubApi(twoWorlds());
+      const user = userEvent.setup();
+      renderPage('admin');
+      await user.click(await screen.findByRole('button', { name: 'Switch to Test world' }));
+      expect(screen.getByRole('heading', { name: 'Switch to Test world?' })).toBeInTheDocument();
+    });
+
+    it("shows the new world's game settings after the switch, without a reload", async () => {
+      let active: 'main' | 'test' = 'main';
+      const serverName = () => (active === 'main' ? 'My Server' : 'My Server - Test world');
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+          if (url.endsWith('/auth/me')) return new Promise(() => {});
+          if (url.endsWith('/activate') && init?.method === 'POST') {
+            active = 'test';
+            return Promise.resolve(worldsResponse(twoWorlds('test')));
+          }
+          if (url.endsWith('/worlds')) return Promise.resolve(worldsResponse(twoWorlds(active)));
+          const ok = (data: unknown) => ({
+            ok: true,
+            json: () => Promise.resolve({ status: 'ok', data }),
+          });
+          if (url.endsWith('/server/status'))
+            return Promise.resolve(ok({ state: 'installed', version: '1.22.7' }));
+          if (url.endsWith('/config/game'))
+            return Promise.resolve(
+              ok({
+                settings: [{ key: 'ServerName', value: serverName(), type: 'string' }],
+                source_file: 'serverconfig.json',
+                last_modified: '',
+              })
+            );
+          return Promise.reject(new Error(`unexpected ${url}`));
+        })
+      );
+      const user = userEvent.setup();
+      renderPage('admin', <ServerNameProbe />);
+      await waitFor(() =>
+        expect(screen.getByTestId('probe-server-name')).toHaveTextContent(/^My Server$/)
+      );
+
+      await user.click(await screen.findByRole('button', { name: 'Switch to Test world' }));
+      await user.click(screen.getByTestId('switch-world-confirm'));
+
+      await waitFor(() =>
+        expect(screen.getByTestId('probe-server-name')).toHaveTextContent('My Server - Test world')
+      );
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(within(row('test')).getByTestId('world-active')).toBeInTheDocument();
+    });
   });
 });
