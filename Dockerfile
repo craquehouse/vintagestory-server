@@ -6,7 +6,7 @@
 # ==============================================================================
 # Stage 1: Build frontend
 # ==============================================================================
-FROM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS web-build
+FROM node:26-slim@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b AS web-build
 
 # No API key is built in: the API serves it at runtime from /config.js (Epic 15 ADR-5),
 # so one image works for every deployment.
