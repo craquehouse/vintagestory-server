@@ -1,6 +1,6 @@
 # Story 31.4: The Web Shows and Changes Worlds
 
-Status: ready-for-dev
+Status: review
 
 <!-- Implements Epic 31 ADR-7 (FR412, FR413; the web side of FR402 to FR410 and FR414) against the API of Stories 31.2 (merged, PR #303) and 31.3 (PR #304, open). Bead: epic VSS-7t7o. Branch story/31-4-the-web-shows-and-changes-worlds is stacked on story/31-3-the-api-creates-and-deletes-worlds: its PR targets main and is opened only after #304 is merged (then the 31.3 commits are already in main and the PR shows only this story's). Web only, plus the E2E script and the README: no API change. -->
 
@@ -79,15 +79,15 @@ so that **I never mistake the test world for the main one**.
   - [x] `DeleteWorldDialog.tsx` (new): title "Delete <name>?"; lists what is removed: "its game data: the save, mods, mod settings, serverconfig.json, whitelist, bans and roles, logs and backups" and "its manager state: the mod list, config history, pending game settings and player history"; then "Player notes stay: they are shared by every world. This cannot be undone." A text field "Type <name> to confirm"; Delete (destructive variant) is enabled only when the field equals the world's name exactly. Sends `DELETE /worlds/<id>?confirm=<id>`. On success close and `toast.success('World "<name>" deleted')`. Refusals (`WORLD_PROTECTED`, `WORLD_BUSY`, `WORLD_CONFIRM_MISMATCH`) in the dialog.
   - [x] Tests: which actions each kind of row has (primary, active, creating, failed, ready; the primary and the active world have no Delete); rename body, its checks and errors; Make primary's body and its refusal; Delete enabled only on the exact name (not with other case, not with extra text), the request's `confirm`, the refusals, and the row gone after the answer.
 - [ ] Task 6: E2E in the CI set, README, validation and the browser check + tests (AC 1 to 8)
-  - [ ] `web/e2e/worlds.spec.ts` (new), one `test.describe` with `{ tag: '@worlds' }` and `test.describe.configure({ mode: 'serial' })`, a comment saying why (it changes the active world, which every other spec reads). Every test starts with `test.skip(process.env.E2E_CONTAINER !== 'vintagestory-manager-e2e', ...)`, as `file-browser-new-directory.spec.ts`, so it never changes a developer's stack. Admin key through `serveConfigKey(page, ADMIN_KEY)`.
+  - [x] `web/e2e/worlds.spec.ts` (new), one `test.describe` with `{ tag: '@worlds' }` and `test.describe.configure({ mode: 'serial' })`, a comment saying why (it changes the active world, which every other spec reads). Every test starts with `test.skip(process.env.E2E_CONTAINER !== 'vintagestory-manager-e2e', ...)`, as `file-browser-new-directory.spec.ts`, so it never changes a developer's stack. Admin key through `serveConfigKey(page, ADMIN_KEY)`.
     - **Create and switch (AC 4, 6, 1):** read `GET /api/v1alpha1/worlds` for the primary's name (in the CI container it is the fixture's `WorldName`, "A new world"; do not hard-code it). Open `/game-server/worlds`; the header badge shows the primary's name without "Not primary". New world, name `E2E world <8 hex>`, Blank, Create; the row shows "Creating…" or goes straight to ready (do not require the spinner: a blank world can be ready before the first poll), then has no state text within 30 s. Switch → Switch (the CI container has no game server, so the plain button). Without `page.reload()`: the header badge shows the new name and "Not primary", and the header's server name becomes "E2E Fixture Server - E2E world <hex>" (the new world's `ServerName`, fetched again after the switch). Then switch back to the primary from its row, and delete the E2E world (type its name); its row is gone.
     - **Phone (AC 7):** at 390×844, `/game-server/worlds` with the E2E world listed: `document.documentElement.scrollWidth <= clientWidth`, and each visible button in the list and New world is at least 44px high (`boundingBox()`); the header badge is visible.
     - **Monitor (AC 2):** `serveConfigKey(page, MONITOR_KEY)`; the rows are shown, no button named New world, Switch, Rename, Make primary or Delete; record `page.on('request')` and assert no request to `/api/v1alpha1/worlds` with a method other than GET.
     - `test.afterEach` cleans up through the API with the Admin key: activate the primary if another world is active; wait until no `E2E world` entry is `creating`; delete every world whose name starts with `E2E world ` with its id as `confirm`.
-  - [ ] `scripts/e2e-ci.sh`: `TAGS='@moddb|@game-server|@install|@worlds'`; after the first (untagged) web pass and before the API's E2E tests, against the same first container: `(cd web && bun run test:e2e --grep '@worlds' --workers=1 "${no_tests[@]}" "$@") || failed=1`. Update the header comment (three runs of Playwright now). `scripts/tests/test-e2e-ci.sh`: the pinned `TAGS` value, a check that the `@worlds` run exists and comes before the API E2E tests, and that `web/e2e/worlds.spec.ts` names the script's container (as the new-directory check). `web/e2e/README.md`: the `@worlds` row in the tag table ("changes the active world, so it runs alone, after the untagged tests, in the first container"), the pass description, and the test counts. Run `just test-scripts` and `just lint-scripts`.
-  - [ ] README "Worlds": a paragraph on the web UI: the header badge (warning colour and "Not primary" for any other world), the Worlds page under Game Server (Admin: New world, Switch with "Stop and switch", Rename, Make primary, Delete with the typed name; Monitor: the list), and that every page shows the new world's data after a switch.
+  - [x] `scripts/e2e-ci.sh`: `TAGS='@moddb|@game-server|@install|@worlds'`; after the first (untagged) web pass and before the API's E2E tests, against the same first container: `(cd web && bun run test:e2e --grep '@worlds' --workers=1 "${no_tests[@]}" "$@") || failed=1`. Update the header comment (three runs of Playwright now). `scripts/tests/test-e2e-ci.sh`: the pinned `TAGS` value, a check that the `@worlds` run exists and comes before the API E2E tests, and that `web/e2e/worlds.spec.ts` names the script's container (as the new-directory check). `web/e2e/README.md`: the `@worlds` row in the tag table ("changes the active world, so it runs alone, after the untagged tests, in the first container"), the pass description, and the test counts. Run `just test-scripts` and `just lint-scripts`.
+  - [x] README "Worlds": a paragraph on the web UI: the header badge (warning colour and "Not primary" for any other world), the Worlds page under Game Server (Admin: New world, Switch with "Stop and switch", Rename, Make primary, Delete with the typed name; Monitor: the list), and that every page shows the new world's data after a switch.
   - [ ] `just check` green; record the counts in the Debug Log. `just test-e2e-ci` green (both the untagged pass and the `@worlds` pass); record the counts.
-  - [ ] Mutation checks, **restoring each file from a copy, never `git checkout`** (Story 31.2's lesson): drop the `resetQueries` call in `useRefreshOnWorldChange`; render Delete for the active world; send the activate without waiting for the stop; render the New world button for a Monitor. A test fails each time; record which.
+  - [x] Mutation checks, **restoring each file from a copy, never `git checkout`** (Story 31.2's lesson): drop the `resetQueries` call in `useRefreshOnWorldChange`; render Delete for the active world; send the activate without waiting for the stop; render the New world button for a Monitor. A test fails each time; record which.
   - [ ] Manual browser check on the Docker dev stack (`just docker restart`, http://localhost:9080), times in ET in the Debug Log; marked done only when the maintainer confirms. The dev data has only `main` (Story 31.3's check deleted the others). With main running: create a Mods world from main ("Copy mod settings" on); try a Copy of main (main is disabled in the list); switch to the Mods world with "Stop and switch" (the player count, the game stops, the header turns to the warning colour); visit Mods, Game Settings, Config Files, Players and Console without reloading: each shows the Mods world's data (its `ServerName` ends in " - <name>"). Create a Copy of main (main is stopped now; while it is created, starting the game shows the `WORLD_BUSY` toast), and a Blank world with "Copy whitelist… from main". Rename one, make one primary and back, delete each new world by typing its name, switch back to main, start it. At 390px (devtools): the header badge cut with an ellipsis and its full name on hover, the page with no sideways scroll, the dialogs usable. No console errors. `just docker stop` when done.
 
 ## Dev Notes
@@ -250,12 +250,72 @@ Branch `story/31-4-the-web-shows-and-changes-worlds`, stacked on `story/31-3-the
 
 ### Agent Model Used
 
-{{agent_model_name_version}}
+Claude Opus 5.5 (`claude-opus-5-5`), as an implementation sub-agent, 2026-12-18.
 
 ### Debug Log References
+
+- `just check` (2026-12-18, about 09:50 ET): green. API: ruff and format clean, pyright 0 errors, 5177 pytest passed. Web: Prettier clean, `tsc` (app and e2e) clean, 189 files / 4809 Vitest tests passed. Scripts: ShellCheck, actionlint and every `scripts/tests` suite passed (`test-e2e-ci.sh` 56/56).
+- `just test-e2e-ci` (full run, 09:52 to 09:53 ET, exit 1):
+  - first pass, untagged: 268 passed, **3 failed** (`layout-widths.spec.ts`: "a long name with a long offered version fits at 1024px, sidebar expanded"; "every tab fits and can be selected by click at 320px"; "Settings tabs are at least 44px tall at 320px, sidebar expanded"). **They fail on the image built from 77e1a137 too**, the commit before this story (`E2E_IMAGE=vss-314-baseline just test-e2e-ci e2e/layout-widths.spec.ts`: the same 3 failed, 149 passed), so they predate the story. A probe at 320px on `/config` found the overflow is the UI Preferences "Dark" theme button (right edge 325px), not the header or the world badge. Not fixed here (outside the story); needs the maintainer's call.
+  - first pass, `@worlds` (one worker): 3 passed. API E2E: 4 passed. Second pass, `@moddb` on recordings: 27 passed.
+  - `just test-e2e-ci e2e/worlds.spec.ts` alone: 3 passed. Two spec fixes on the way: the button names needed `exact: true` ("New world" also matched "Rename A new world"), and the Monitor check is scoped to the page (the header's "Switch to dark theme" matched "Switch").
+- Mutation checks (each file copied aside and copied back, never `git checkout`; `git diff` empty afterwards):
+  1. `resetQueries` dropped from `useRefreshOnWorldChange`: 4 tests failed (`use-worlds.test.tsx` both "resets every other query…" tests, `Layout.test.tsx` "drops the old world's data…", `WorldsPage.test.tsx` "shows the new world's game settings after the switch…").
+  2. Delete rendered for the active world: "gives each kind of row its actions" failed. The existing "never offers Delete" test used a world that was both primary and active, so I added "never offers Delete for an active world that is not primary", which fails too.
+  3. Activate sent without waiting for the stop: "stops a running game first…" and "does not switch when the stop fails…" failed (`SwitchWorldDialog.test.tsx`).
+  4. New world rendered for a Monitor: `WorldsPage.test.tsx` "gives a Monitor the list only…" and `key-roles.test.tsx` "shows a Monitor the worlds, no control…" failed.
+- Manual browser check, dev stack (`just docker restart` 09:52 ET, Playwright MCP browser, 09:53 to 09:56 ET; `just docker stop` after):
+  - main running: the header showed "Main", neutral, after the status. New world → Copy of…: "Main (running)" disabled, "Pick a world", the note "A full copy needs a stopped world.", Create disabled. Mods from… Main, "Copy mod settings" on: the row showed "Creating…", New world disabled with "one at a time", then "World "Check Mods" is ready" (40.9 MiB).
+  - Switch → "Stop and switch" with "No players are online.": the game stopped (console: shutdown lines, then `Switched to world "Check Mods"`), the header turned to the warning colour (computed colour rgb(125, 74, 0)) with "Not primary", and the server name became "ButtSlut Academy - Check Mods" without a reload. Mods (the 7 mods of main, copied), Game Settings (ServerName "… - Check Mods"), Config Files (only `ModConfig`, `Mods`, `serverconfig.json`: the new world's folder), Players (no history, whitelist on and empty) and Console all showed the new world without a reload.
+  - Switched back to main (plain Switch). Copy of main: the page showed "The game server cannot be started until the copy is done.", but the copy (64 MB) was done in 0.1 s, before Start could be pressed, so the `WORLD_BUSY` toast was **not observed**; the game started normally. Blank with "Copy whitelist… from Main" while main ran: whitelist and bans files identical to main's.
+  - Rename (refused another world's name in other letters, "At most 64 characters." at 65), Make primary on Check Blank (the header warned for Main, "Not primary") and back, each new world deleted by typing its name (Delete stayed disabled for "check mods"). No console warnings or errors.
+  - 320px with a 63-character active name: no sideways scroll, badge 44px high, cut with an ellipsis, full name in `title` and the accessible name; every page button 44px. **With "Not primary" at 320px the name gets 0px**: only the icon and "Not primary" show beside a 31px server name (Question 3). 390px: the Delete dialog fits (16 to 374px), controls 44px.
+  - Left as found: one world, `main`, active and primary, renamed back to "Main", game stopped, stack stopped.
+  - **Not marked done**: manual checks are complete only once the maintainer confirms (project-context "Tests").
 
 ### Completion Notes List
 
 - Ultimate context engine analysis completed - comprehensive developer guide created.
+- Task 1: worlds types, `api/worlds.ts`, `queryKeys.worlds.all`, `use-worlds.ts` (polling 15 s / 2 s / off after 401-403; four change hooks writing the answer into the cache and silencing the global toast; `useRefreshOnWorldChange` in `Layout`), `usePlayersOnline` moved out of `useConfirmedRestart`, `formatFileSize` moved to `lib/file-size.ts` with GiB. Test helper `web/tests/worlds.ts`.
+- Task 2: `WorldBadge` in the header, the Worlds route, sidebar item and title, `WorldsPage` (list, states, 502 text, last list kept on other errors, Monitor list only), `world-display.ts`.
+- Task 3: `SwitchWorldDialog` (Switch / Stop and switch with the player count / disabled while starting, stopping or installing; refusals in the dialog; "The game server is stopped." after a stop that worked) and the row's Switch.
+- Task 4: `NewWorldDialog`, `createRequestFrom`, `worldNameProblem`, New world disabled while creating, the copy-of-active notice, ready/failed toasts once per world.
+- Task 5: `RenameWorldDialog`, Make primary through `ConfirmDialog` (refusal next to the list), `DeleteWorldDialog` (exact name), row actions per kind.
+- Task 6: `web/e2e/worlds.spec.ts` (`@worlds`), the `@worlds` run in `scripts/e2e-ci.sh` and its checks, `web/e2e/README.md`, README "Worlds".
+- Decisions beyond the story (review them):
+  1. World changes invalidate the list in `onSettled` (after a refusal too), not only after success, so a world deleted or switched elsewhere (`WORLD_NOT_FOUND`) shows at once, as the story's error table asks ("the list refetches").
+  2. Success toasts the story did not name: `World renamed to "<name>"` and `<name> is now the primary world`, like the other dialogs.
+  3. The Switch, Rename and Delete dialogs are mounted only while open (keyed by the world), so each opens fresh; New world stays mounted and gets a new key per opening.
+  4. Rows' buttons have accessible names with the world ("Switch to <name>", "Rename <name>", "Make <name> primary", "Delete <name>"); the visible text is as the story says.
+  5. "Enter a name." shows once the name field was left or typed in; the name line in the description uses the typed name ("…ends in " - Spring"…", or "its name" while empty).
+  6. The "None" item of "Copy whitelist…" has the value `@none`, which no world id can have (Radix Select allows no empty value).
+  7. New world is also disabled until the list has loaded and while the list is unreadable (502).
+  8. The failed state reads "Failed: <worldErrorText>".
+  9. In the Radix Select tests inside a dialog, the select is opened from the keyboard: under jsdom a click does not open it there.
+- Questions for the maintainer were not answered; built with the story's defaults (badge hidden on a failed read; the `@worlds` pass; "Not primary" as visible text; Worlds after Version). The browser check bears on Question 3: at 320px with "Not primary" the world name gets no room.
+- Open for the maintainer: (a) the 3 pre-existing `layout-widths` E2E failures (so `just test-e2e-ci` exits 1 although every story test passes); (b) confirm the manual browser check.
 
 ### File List
+
+- `README.md` (modified)
+- `_bmad-output/implementation-artifacts/31-4-the-web-shows-and-changes-worlds.md` (modified)
+- `scripts/e2e-ci.sh` (modified)
+- `scripts/tests/test-e2e-ci.sh` (modified)
+- `web/e2e/README.md` (modified)
+- `web/e2e/worlds.spec.ts` (new)
+- `web/src/App.tsx`, `web/src/App.test.tsx` (modified)
+- `web/src/api/query-keys.ts`, `web/src/api/types.ts` (modified)
+- `web/src/api/worlds.ts`, `web/src/api/worlds.test.ts` (new)
+- `web/src/components/UnusedFilesNotice.tsx`, `web/src/components/UnusedFilesNotice.test.tsx` (modified)
+- `web/src/components/layout/Header.tsx`, `Header.test.tsx`, `Layout.tsx`, `Layout.test.tsx`, `Sidebar.tsx`, `Sidebar.test.tsx` (modified)
+- `web/src/components/layout/WorldBadge.tsx`, `WorldBadge.test.tsx` (new)
+- `web/src/features/game-server/WorldsPage.tsx`, `WorldsPage.test.tsx`, `world-display.ts`, `world-display.test.ts`, `SwitchWorldDialog.tsx`, `SwitchWorldDialog.test.tsx`, `NewWorldDialog.tsx`, `NewWorldDialog.test.tsx`, `RenameWorldDialog.tsx`, `RenameWorldDialog.test.tsx`, `DeleteWorldDialog.tsx`, `DeleteWorldDialog.test.tsx` (new)
+- `web/src/features/key-roles.test.tsx` (modified)
+- `web/src/hooks/use-confirmed-restart.ts`, `use-document-title.ts`, `use-document-title.test.ts`, `denied-polling.test.tsx` (modified)
+- `web/src/hooks/use-worlds.ts`, `use-worlds.test.tsx`, `use-confirmed-restart.test.tsx` (new)
+- `web/src/lib/file-size.ts`, `web/src/lib/file-size.test.ts` (new)
+- `web/tests/worlds.ts` (new)
+
+### Change Log
+
+- 2026-12-18: Story 31.4 implemented (Tasks 1 to 6); moved to review with the manual check awaiting confirmation and 3 pre-existing E2E failures reported.
