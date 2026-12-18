@@ -34,7 +34,7 @@ In the UI and the API the thing is a **world**; "world profile" is its name in d
 **Status:** Accepted (planner)
 
 1. **Registry.** `state_dir/worlds.json`, with a `version` field: the worlds, which one is active and which is primary. It is written durably. A missing file is created with the one world `main`, active and primary.
-2. **Ids and names.** The existing world has the id `main`. A new world's id is made from its name: `[a-z0-9][a-z0-9-]{0,31}`, unique, with a number added if needed. An id never changes. A name is 1 to 64 characters, no control characters, unique ignoring letter case.
+2. **Ids and names.** The existing world has the id `main`. Its first name is the game's `WorldConfig.WorldName` from its `serverconfig.json`, or `Main` when that is missing or breaks the name rules (maintainer, 2026-12-18). A new world's id is made from its name: `[a-z0-9][a-z0-9-]{0,31}`, unique, with a number added if needed. An id never changes. A name is 1 to 64 characters, no control characters, unique ignoring letter case.
 3. **Folders.**
 
    | | `main` | any other world `<id>` |
@@ -62,7 +62,7 @@ In the UI and the API the thing is a **world**; "world profile" is its name in d
 
 **Status:** Decision 3 by the maintainer (2026-12-17); the rest Accepted (planner)
 
-1. `POST /worlds/{id}/activate`, Admin. It is refused with 409 `WORLD_SWITCH_BLOCKED` and a `reason` (`game_running`, `lifecycle_busy`, `install_running`, `mod_operation`, `world_creating`) unless the game is stopped and nothing is being started, stopped, installed or created. Activating the active world answers 200 and changes nothing.
+1. `POST /worlds/{id}/activate`, Admin. It is refused with 409 `WORLD_SWITCH_BLOCKED` and a `reason` (`game_running`, `lifecycle_busy`, `install_running`, `mod_operation`, `world_creating`) unless the game is stopped and nothing is being started, stopped, installed or created. A target that is `creating` or `failed` is refused the same way with the reason `world_not_ready` (added in Story 31.2, accepted by the maintainer 2026-12-18). Activating the active world answers 200 and changes nothing.
 2. Under the lifecycle lock: check, write the registry, `reset_world_services()`, clear the pending-restart state, release. If the registry cannot be written, nothing changes.
 3. **The game stays stopped after a switch.** A switch never starts it.
 4. The console keeps its lines, and the manager adds one: `Switched to world "<name>"`.
@@ -120,7 +120,7 @@ In the UI and the API the thing is a **world**; "world profile" is its name in d
    ```
 
    `state` is `creating`, `ready` or `failed`. `start_from` is `existing` (the world from before this epic), `blank`, `mods` or `copy`. Sizes are measured in the background after creation and when a world stops being active, never during a `GET`; `null` until first measured.
-3. Error codes: `WORLD_NOT_FOUND` (404), `WORLD_NAME_INVALID` (422), `WORLD_NAME_TAKEN` (409), `WORLD_SWITCH_BLOCKED` (409, with `reason`), `WORLD_BUSY` (409), `WORLD_SOURCE_RUNNING` (409), `WORLD_SAVE_OUTSIDE` (409), `WORLD_PATHS_SHARED` (409), `WORLD_DISK_SPACE` (409), `WORLD_PROTECTED` (409), `WORLDS_INVALID` (502).
+3. Error codes: `WORLD_NOT_FOUND` (404), `WORLD_NAME_INVALID` (422), `WORLD_NAME_TAKEN` (409), `WORLD_SWITCH_BLOCKED` (409, with `reason`), `WORLD_BUSY` (409), `WORLD_SOURCE_RUNNING` (409), `WORLD_SAVE_OUTSIDE` (409), `WORLD_PATHS_SHARED` (409), `WORLD_DISK_SPACE` (409), `WORLD_PROTECTED` (409), `WORLDS_INVALID` (502). Added in Story 31.2 and accepted by the maintainer (2026-12-18): `WORLD_PRIMARY_INVALID` (422, `{"primary": false}`), `WORLDS_WRITE_FAILED` (500, `worlds.json` could not be written; nothing changed). `WORLD_PATHS_SHARED`'s detail also has `setting` and `world_id`, the world it points into.
 4. Every other route works on the active world, unchanged. No route takes a world id except `/worlds`.
 5. Metrics: one gauge `vintagestory_active_world_info{world="<id>"} 1`. No other metric gets a world label.
 

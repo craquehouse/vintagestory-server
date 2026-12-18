@@ -173,7 +173,11 @@ A world made by hand **without** a `serverconfig.json` gets one from the templat
 - `project-context.md` (tests in the same commit; commit format; no suppressions; error shape)
 - `services/server.py` `config_write()`; `services/config_history.py` durable write; `services/player_notes.py` invalid-file handling (502 and not overwritten), the pattern for `WORLDS_INVALID`
 
-### Questions for the maintainer (do not block the story)
+### Questions for the maintainer (answered 2026-12-18)
+
+Answers: 1, main's first name is the game's `WorldName` (done in `feat(story-31.2/user)`); 2, leave the template hole to Story 31.3; 3, the three codes are accepted and are in ADR-6 decision 3 (and `world_not_ready` in ADR-3 decision 1).
+
+The questions as asked:
 
 1. Main's first name is `Main`. Would you rather it start as the game's `WorldConfig.WorldName` from `serverconfig.json`?
 2. A world made by hand without `serverconfig.json` would get the template's `/data/serverdata/Mods` (see "Out of scope"). Fine to leave to Story 31.3, or should this story also refuse to start a non-main world whose config names another world's folder?
@@ -212,7 +216,7 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 - Every acceptance criterion has its tests: AC 1 and 7 (`test_world_registry.py`, `test_worlds_startup.py`), AC 2, 4, 6, 8, 9 (`test_worlds_router.py`), AC 3 and 5 (`test_world_switch.py`, `test_worlds_router.py`), AC 10 (`test_prometheus_metrics.py`), AC 11 (`just check`).
 - The dev stack's data volume now has the moved state and a hand-made world `test` (`data/worlds/test`, and its entry in `worlds.json`). The pre-move state is kept in the session scratchpad (`dev-state-backup-before-31.2`) in case an older build must run on this data.
-- The three questions in Dev Notes were answered with their defaults (`Main`; the template hole left to Story 31.3; the three added codes) and wait for the maintainer.
+- The three questions in Dev Notes were first built with their defaults. The maintainer answered (2026-12-18): main's first name is `WorldConfig.WorldName`, else `Main` (`main_world_name` in `services/worlds.py`, read only when the registry is first made; an existing registry keeps its names, so the dev stack's world stays "Main"); the template hole stays for Story 31.3; the three codes are accepted and written into the ADR.
 
 ### Review
 
@@ -227,6 +231,8 @@ Delegated review (Antigravity `gemini-4-neon`, thought level medium, read-only, 
 - My own mistake during the fix, for the record: the first round of mutation checks restored files with `git checkout`, which also dropped the uncommitted fixes in four files; they were applied again and the checks redone with copies.
 
 ### File List
+
+- Maintainer's answers: `api/src/vintagestory_api/services/worlds.py`, `services/world_registry.py`; `api/tests/test_world_registry.py`; `_bmad-output/planning-artifacts/architecture/epic-31-world-profiles.md`
 
 - Review: `api/src/vintagestory_api/main.py`, `services/server.py`, `services/world_service.py`, `services/world_registry.py`, `services/worlds.py`; `api/tests/test_world_switch.py`, `test_worlds_startup.py`, `test_world_registry.py`, `test_worlds_router.py`
 
