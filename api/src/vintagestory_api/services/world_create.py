@@ -29,6 +29,8 @@ from vintagestory_api.services.config_parse import ConfigParseError, parse_confi
 from vintagestory_api.services.durable_files import write_atomically
 from vintagestory_api.services.mod_state import ModStateManager
 from vintagestory_api.services.world_registry import (
+    DELETING_PREFIX,
+    INCOMING_PREFIX,
     MAIN_WORLD_ID,
     WorldEntry,
     WorldSource,
@@ -252,8 +254,6 @@ def write_config(path: Path, config: dict[str, object]) -> None:
 
 # --- Creating a world (ADR-4 decisions 1 to 4 and 7) ---
 
-INCOMING_PREFIX = ".incoming-"
-"""Where a world is put together before it is renamed into place (ADR-4 decision 4)."""
 SPACE_MARGIN = 1024**3
 """Free space beyond the bytes to copy (ADR-4 decision 3): 1 GiB."""
 PLAYERDATA_DIRNAME = "Playerdata"
@@ -620,9 +620,6 @@ def _set_state(world_id: str, state: WorldState, error: str | None) -> None:
 
 
 # --- Deleting a world (ADR-5 decisions 4 and 5) ---
-
-DELETING_PREFIX = ".deleting-"
-"""A deleted world's folders, renamed before they are removed (ADR-5 decision 5)."""
 
 
 class WorldProtectedError(Exception):

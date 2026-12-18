@@ -39,6 +39,7 @@ from vintagestory_api.services.world_registry import (
     move_main_state,
     new_registry,
     read_registry,
+    recover_leftovers,
     write_registry,
 )
 
@@ -163,6 +164,14 @@ def prepare_worlds(settings: Settings, *, now: Callable[[], datetime] = _utc_now
         registry = registry.model_copy(update={"main_state_moved_at": now()})
         if _write_at_start(path, registry):
             logger.info("worlds_main_state_moved")
+
+    recovered = recover_leftovers(
+        registry,
+        (settings.data_dir / WORLDS_DIRNAME, settings.vsmanager_dir / WORLDS_DIRNAME),
+    )
+    if recovered != registry:
+        registry = recovered
+        _write_at_start(path, registry)
 
     set_registry(registry)
     world = active_world(settings)

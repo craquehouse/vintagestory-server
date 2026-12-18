@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import unicodedata
 from datetime import datetime
 from pathlib import Path
@@ -53,6 +54,11 @@ MAIN_STATE_ITEMS: tuple[str, ...] = (
 )
 """Main's per-world state, relative to `state_dir` (ADR-1 decision 4). `api-settings.json`
 and `players/notes.json` are shared by every world and stay."""
+
+INCOMING_PREFIX = ".incoming-"
+"""Where a world is put together before it is renamed into place (ADR-4 decision 4)."""
+DELETING_PREFIX = ".deleting-"
+"""A deleted world's folders, renamed before they are removed (ADR-5 decision 5)."""
 
 WorldState = Literal["creating", "ready", "failed"]
 StartFrom = Literal["existing", "blank", "mods", "copy"]
@@ -275,3 +281,47 @@ def move_main_state(state_dir: Path, main_state_dir: Path) -> bool:
             continue
         logger.info("worlds_state_moved", item=item)
     return done
+
+
+def recover_leftovers(registry: WorldsRegistry, folders: tuple[Path, ...]) -> WorldsRegistry:
+    """Finish what a stopped manager left half done (ADR-4 decision 4, ADR-5 decision 5).
+
+    In each of `folders` (the game data and manager state parents of the worlds), every
+    `.incoming-*` folder is removed; every `.deleting-<id>` folder is removed and `<id>`
+    leaves the registry if it is still listed (a stop between the rename and the registry
+    write). A world still `creating` becomes `failed` with `interrupted`. Nothing else in
+    those folders is touched: a world made by hand is never removed.
+
+    Returns:
+        The registry to use; the caller writes it when it differs.
+    """
+    deleted: set[str] = set()
+    for parent in folders:
+        try:
+            entries = sorted(parent.iterdir())
+        except FileNotFoundError:
+            continue
+        for entry in entries:
+            if not entry.is_dir() or entry.is_symlink():
+                continue
+            if entry.name.startswith(INCOMING_PREFIX):
+                shutil.rmtree(entry, ignore_errors=True)
+                logger.info("world_incoming_removed", world=entry.name[len(INCOMING_PREFIX) :])
+            elif entry.name.startswith(DELETING_PREFIX):
+                world_id = entry.name[len(DELETING_PREFIX) :]
+                shutil.rmtree(entry, ignore_errors=True)
+                deleted.add(world_id)
+                logger.info("world_delete_finished", world=world_id)
+
+    worlds: list[WorldEntry] = []
+    for world in registry.worlds:
+        if world.id in deleted and world.id not in (registry.active, registry.primary):
+            continue
+        if world.state == "creating":
+            logger.warning("world_create_interrupted", world=world.id)
+            world = world.model_copy(update={"state": "failed", "error": "interrupted"})
+        worlds.append(world)
+    retired = registry.retired_ids
+    if MAIN_WORLD_ID in deleted and all(w.id != MAIN_WORLD_ID for w in worlds):
+        retired = sorted({*retired, MAIN_WORLD_ID})
+    return registry.model_copy(update={"worlds": worlds, "retired_ids": retired})

@@ -54,9 +54,9 @@ so that **I can test without touching the primary world**.
   - [x] `DELETE /worlds/{id}?confirm=<id>` (Admin). 404 `WORLD_NOT_FOUND`; 409 `WORLD_PROTECTED` for the primary, the active world, a world in state `creating`, and a world that is the source of a running creation; 422 `WORLD_CONFIRM_MISMATCH` when `confirm` is missing or is not the id. A `failed` world can be deleted.
   - [x] Order (ADR-5 decision 5): rename `data_dir/worlds/<id>` (for `main`: `data_dir/serverdata`) to `data_dir/worlds/.deleting-<id>` and `vsmanager_dir/worlds/<id>` to `vsmanager_dir/worlds/.deleting-<id>` (missing folders are skipped); then write the registry without the entry (for `main`, also add `main` to `retired_ids`, ADR-5 decision 4); then remove both `.deleting-<id>` folders in a background thread. If a rename fails, undo the one that succeeded and answer 500 `WORLDS_WRITE_FAILED`; if the registry write fails, rename the folders back and answer 500. Answers 200 with the `GET /worlds` data.
   - [x] Tests: each refusal with nothing changed; a wrong and a missing `confirm`; a delete removes both folders and the entry and leaves every other world's files unchanged; deleting `main` once it is neither primary nor active retires its id (a new world named "Main" gets `main-2`); a failed world can be deleted; a registry write failure puts the folders back.
-- [ ] Task 4: Recovery at start + tests (AC 6, 7)
-  - [ ] In `prepare_worlds`, after the registry is read and valid: remove every `data_dir/worlds/.incoming-*` and `vsmanager_dir/worlds/.incoming-*` folder; set every world still `creating` to `failed` with error `interrupted` and write the registry once; for every `.deleting-<id>` folder, remove the entry `<id>` from the registry if it is still listed (a crash between the rename and the registry write) and then remove the folder. Log each (`world_incoming_removed`, `world_create_interrupted`, `world_delete_finished`). With an invalid registry, nothing is removed (the registry cannot say which world a folder belongs to).
-  - [ ] Tests: each leftover kind is cleaned; a `creating` world becomes `failed` with `interrupted`; a `.deleting-x` whose entry is still listed is removed from the list; nothing is touched with an invalid registry; a hand-made folder `data_dir/worlds/other` that is not a leftover is never touched.
+- [x] Task 4: Recovery at start + tests (AC 6, 7)
+  - [x] In `prepare_worlds`, after the registry is read and valid: remove every `data_dir/worlds/.incoming-*` and `vsmanager_dir/worlds/.incoming-*` folder; set every world still `creating` to `failed` with error `interrupted` and write the registry once; for every `.deleting-<id>` folder, remove the entry `<id>` from the registry if it is still listed (a crash between the rename and the registry write) and then remove the folder. Log each (`world_incoming_removed`, `world_create_interrupted`, `world_delete_finished`). With an invalid registry, nothing is removed (the registry cannot say which world a folder belongs to).
+  - [x] Tests: each leftover kind is cleaned; a `creating` world becomes `failed` with `interrupted`; a `.deleting-x` whose entry is still listed is removed from the list; nothing is touched with an invalid registry; a hand-made folder `data_dir/worlds/other` that is not a leftover is never touched.
 - [ ] Task 5: The README (AC 9)
   - [ ] README "Worlds": creating (the three kinds, what each copies, whitelist on, `ServerName` marked, the seed, free space), deleting (the confirm, what cannot be deleted, main's id retired), what happens if the manager stops part way, and the new error codes.
 - [ ] Task 6: Validation (AC 9)
@@ -143,10 +143,13 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 - **Task 3:** `delete_world` has no `await` before its background removal, so its checks and the registry write cannot interleave with a switch or a creation. A leftover `.deleting-<id>` of an earlier delete of the same id answers 409 `WORLD_BUSY` rather than being removed in the request. The protection is checked before `confirm`, so a protected world says why even without a confirm.
 
+- **Task 4:** `recover_leftovers` lives in `world_registry.py` (with the `.incoming-` and `.deleting-` prefixes, which `world_create.py` now imports), so `worlds.py` keeps its light imports. It never removes the active or primary world's entry even if a `.deleting-` folder names it, and retires `main` if a delete of main is finished at start. The registry is written only when recovery changed it.
+
 ### Completion Notes List
 
 ### File List
 
+- Task 4: `api/src/vintagestory_api/services/world_registry.py`, `services/worlds.py`, `services/world_create.py`; `api/tests/test_world_registry.py`
 - Task 3: `api/src/vintagestory_api/services/world_create.py`, `routers/worlds.py` (`DELETE /worlds/{id}`); `api/tests/test_world_delete.py` (new)
 - Task 2: `api/src/vintagestory_api/services/world_create.py`, `services/world_service.py`, `services/server.py` (`world_copy_running`), `routers/worlds.py` (`POST /worlds`), `routers/server.py`, `models/errors.py`; `api/tests/test_world_create.py` (new)
 - Task 1: `api/src/vintagestory_api/services/world_create.py` (new), `services/world_service.py`, `services/config_init_service.py`; `api/tests/test_world_create_config.py` (new)
