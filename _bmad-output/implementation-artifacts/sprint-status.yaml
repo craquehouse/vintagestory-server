@@ -303,7 +303,7 @@ development_status:
   epic-31-retrospective: optional
   31-1-the-api-reads-every-world-path-from-the-active-world: done
   31-2-the-api-keeps-a-list-of-worlds-and-switches-between-them: done
-  31-3-the-api-creates-and-deletes-worlds: review
+  31-3-the-api-creates-and-deletes-worlds: done
   31-4-the-web-shows-and-changes-worlds: backlog
 # RETRO ACTION ITEMS
 # Action items from retrospectives are now tracked in beads with the RETRO label.
