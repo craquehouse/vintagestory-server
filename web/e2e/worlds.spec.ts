@@ -88,14 +88,8 @@ test.describe('Worlds in the web UI', { tag: '@worlds' }, () => {
 
   test.afterEach(async ({ request }) => {
     if (process.env.E2E_CONTAINER !== THROWAWAY_CONTAINER) return;
-    let data = await readWorlds(request);
-    if (data.active !== data.primary) {
-      const response = await request.post(`${WORLDS_URL}/${data.primary}/activate`, {
-        headers: HEADERS,
-      });
-      expect(response.ok()).toBe(true);
-    }
-    // A world being created cannot be deleted
+    // First wait for the worlds being created: while one is, a switch is refused
+    // (409 WORLD_SWITCH_BLOCKED, world_creating) and the world cannot be deleted
     await expect
       .poll(
         async () =>
@@ -105,6 +99,13 @@ test.describe('Worlds in the web UI', { tag: '@worlds' }, () => {
         { timeout: 60_000 }
       )
       .toBe(0);
+    let data = await readWorlds(request);
+    if (data.active !== data.primary) {
+      const response = await request.post(`${WORLDS_URL}/${data.primary}/activate`, {
+        headers: HEADERS,
+      });
+      expect(response.ok()).toBe(true);
+    }
     data = await readWorlds(request);
     for (const world of data.worlds.filter((w) => w.name.startsWith(E2E_PREFIX))) {
       const response = await request.delete(`${WORLDS_URL}/${world.id}`, {

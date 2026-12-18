@@ -81,6 +81,19 @@ else
 fi
 worlds_spec="$ROOT/web/e2e/worlds.spec.ts"
 worlds_container=$(sed -nE "s/^const THROWAWAY_CONTAINER = '([^']*)';.*/\\1/p" "$worlds_spec" 2>/dev/null)
+# The spec's clean-up waits for the worlds being created, then switches back to the primary,
+# then deletes: a switch is refused while a world is created (409 world_creating), which
+# would end the clean-up early (Story 31.4 review)
+cleanup_hook=$(sed -n '/test\.afterEach(/,/^  });$/p' "$worlds_spec" 2>/dev/null)
+wait_at=$(grep -n "w.state === 'creating'" <<<"$cleanup_hook" | head -1 | cut -d: -f1)
+activate_at=$(grep -nF '/activate`' <<<"$cleanup_hook" | head -1 | cut -d: -f1)
+delete_at=$(grep -nF 'request.delete(' <<<"$cleanup_hook" | head -1 | cut -d: -f1)
+if [[ -n $wait_at && -n $activate_at && -n $delete_at ]] \
+    && ((wait_at < activate_at && activate_at < delete_at)); then
+    pass
+else
+    fail "the @worlds clean-up waits for creations, then activates the primary, then deletes"
+fi
 
 # The throwaway container's serverdata holds a directory inside another, so the file
 # browser's navigation tests run in CI (Story 20.5 AC 1)
