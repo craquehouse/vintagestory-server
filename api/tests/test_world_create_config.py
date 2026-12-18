@@ -87,6 +87,21 @@ class TestNewWorldId:
 
         assert new_world_id("Test", _registry(), settings) == "test-3"
 
+    @pytest.mark.parametrize("leftover", [".deleting-test", ".incoming-test"])
+    def test_a_leftover_of_the_id_is_taken(self, tmp_path: Path, leftover: str) -> None:
+        """Review H1: recovery must never take a live world for one being deleted."""
+        settings = Settings(data_dir=tmp_path)
+        (settings.vsmanager_dir / "worlds" / leftover).mkdir(parents=True)
+
+        assert new_world_id("Test", _registry(), settings) == "test-2"
+
+    def test_a_dangling_link_is_taken(self, tmp_path: Path) -> None:
+        settings = Settings(data_dir=tmp_path)
+        (tmp_path / "worlds").mkdir()
+        (tmp_path / "worlds" / "test").symlink_to(tmp_path / "nowhere")
+
+        assert new_world_id("Test", _registry(), settings) == "test-2"
+
     def test_a_long_taken_id_stays_within_32_characters(self, tmp_path: Path) -> None:
         settings = Settings(data_dir=tmp_path)
         long = "a" * 32
@@ -313,3 +328,22 @@ def test_the_config_is_written_as_json(tmp_path: Path) -> None:
 
     assert json.loads(path.read_text(encoding="utf-8")) == {"ServerName": "Été"}
     assert path.stat().st_mode & 0o777 == 0o600
+
+
+def test_a_file_gone_since_it_was_listed_counts_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review L6: a mod removed between `is_file()` and `stat()` is no 500."""
+    from vintagestory_api.services.world_service import folder_size
+
+    (tmp_path / "kept.zip").write_bytes(b"x" * 10)
+    gone = tmp_path / "gone.zip"
+    is_file = Path.is_file
+
+    # It was a file when listed, and is gone when measured
+    def listed_as_file(self: Path) -> bool:
+        return self == gone or is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", listed_as_file)
+
+    assert folder_size([tmp_path / "kept.zip", gone]) == 10

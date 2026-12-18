@@ -418,7 +418,11 @@ def folder_size(folders: list[Path]) -> int:
     total = 0
     for folder in folders:
         if folder.is_file() and not folder.is_symlink():
-            total += folder.stat().st_size
+            try:
+                total += folder.stat().st_size
+            except OSError:
+                # Gone since it was listed (a mod removed meanwhile): nothing to copy
+                pass
             continue
         for root, _dirs, files in os.walk(folder):
             for name in files:

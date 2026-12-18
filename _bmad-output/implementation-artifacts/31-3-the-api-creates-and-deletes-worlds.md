@@ -154,7 +154,20 @@ Claude Opus 5.5 (claude-opus-5-5).
 - Every acceptance criterion has its tests: AC 1, 5, 8 (`test_world_create.py` `TestBlank`, `test_world_create_config.py`), AC 2 (`TestMods`), AC 3 (`TestCopy`), AC 4 (`test_world_create_config.py` `TestRewritePaths`, `TestBuildNewConfig`), AC 6 (`TestRefusalsAndFailures`, the racing test, `test_world_registry.py` `TestRecoveryAtStart`), AC 7 (`test_world_delete.py`, recovery), AC 9 (`just check`).
 - The dev data no longer has Story 31.2's hand-made world `test`: the Docker check deleted it through the API.
 
+### Review
+
+Delegated review (Antigravity `gemini-4-neon`, thought level medium, read-only, 2026-12-18): **changes requested**. All six findings were fixed in `refactor(story-31.3/review)` (not `fix`: never released); `just check` green afterwards (API 5177, web 4612). Each fix was mutation-checked (file restored from a copy): without it, its new test fails.
+
+- **High, fixed:** a world deleted and created again under the same id while its `.deleting-<id>` folder was still being removed would have been dropped from the list by recovery at the next start. `new_world_id` now treats `.deleting-<id>` and `.incoming-<id>` (and dangling links) as taken, and `recover_leftovers` drops an entry only when that world's live folders are gone.
+- **High, fixed:** `create_world` built its plan (the active world it watches, the primary's config) before measuring sizes and did not check the sources again after that await, so a switch or a delete of the source meanwhile went unnoticed. After the measurement it now refuses with `WORLD_BUSY` if the active or primary world changed, and checks again that every source exists and is `ready` (`WORLD_NOT_FOUND` if deleted). Tests hold the measurement and switch or delete meanwhile.
+- **Medium, fixed:** only the `source` was protected from deletion during a creation, not `copy_players_from`. The creation now records every world it reads (`creation_sources()`); a test holds a real creation and tries to delete both (replacing a test that stubbed the protection).
+- **Medium, fixed:** recovery removed `.deleting-*` folders before the registry was written, so a failed write could leave an entry with no folders. `recover_leftovers` now returns the folders, and `prepare_worlds` removes them after the write, keeping those of worlds still listed when the write fails.
+- **Low, fixed:** `Path.exists()` misses dangling links; `new_world_id` and `delete_world` use `os.path.lexists`.
+- **Low, fixed:** `folder_size` guards the `stat()` of a single file that disappears after it was listed (a mod removed during the measurement would have answered 500).
+
 ### File List
+
+- Review: `api/src/vintagestory_api/services/world_create.py`, `services/world_registry.py`, `services/worlds.py`, `services/world_service.py`; `api/tests/test_world_create_config.py`, `test_world_delete.py`, `test_world_registry.py`
 
 - Task 6: `api/tests/test_world_create.py`
 - Task 5: `README.md`

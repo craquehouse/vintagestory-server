@@ -13,6 +13,7 @@ import asyncio
 import dataclasses
 import errno
 import json
+import os
 import re
 import shutil
 import unicodedata
@@ -94,10 +95,12 @@ def new_world_id(name: str, registry: WorldsRegistry, settings: Settings) -> str
     taken = {w.id for w in registry.worlds} | set(registry.retired_ids) | {MAIN_WORLD_ID}
 
     def free(candidate: str) -> bool:
-        return (
-            candidate not in taken
-            and not (settings.data_dir / WORLDS_DIRNAME / candidate).exists()
-            and not (settings.vsmanager_dir / WORLDS_DIRNAME / candidate).exists()
+        # A leftover of an earlier creation or delete of that id counts too: recovery at
+        # start must never mistake a live world for one being deleted (review H1)
+        names = (candidate, f"{INCOMING_PREFIX}{candidate}", f"{DELETING_PREFIX}{candidate}")
+        parents = (settings.data_dir / WORLDS_DIRNAME, settings.vsmanager_dir / WORLDS_DIRNAME)
+        return candidate not in taken and not any(
+            os.path.lexists(parent / name) for parent in parents for name in names
         )
 
     if free(base):
@@ -318,7 +321,7 @@ class _Plan:
 @dataclass
 class _Creation:
     world_id: str
-    source: str | None
+    sources: frozenset[str]
     task: asyncio.Task[None] | None = None
 
 
@@ -330,9 +333,9 @@ def creation_running() -> bool:
     return _creation is not None
 
 
-def creation_source() -> str | None:
-    """The world the running creation copies from, which cannot be deleted meanwhile."""
-    return _creation.source if _creation is not None else None
+def creation_sources() -> frozenset[str]:
+    """The worlds the running creation reads from, which cannot be deleted meanwhile."""
+    return _creation.sources if _creation is not None else frozenset()
 
 
 async def wait_for_creation() -> None:
@@ -416,6 +419,25 @@ def _bytes_to_copy(plan: _Plan) -> int:
     return folder_size([c.source for c in plan.copies])
 
 
+def _check_sources(registry: WorldsRegistry, request: CreateRequest) -> None:
+    """The worlds the creation reads from exist and are ready.
+
+    Raises:
+        WorldNotFoundError, WorldBusyError.
+    """
+    for world_id in _sources(request):
+        entry = registry.get(world_id)
+        if entry is None:
+            raise WorldNotFoundError(world_id)
+        if entry.state != "ready":
+            raise WorldBusyError(f"World {world_id!r} is being created or failed")
+
+
+def _sources(request: CreateRequest) -> frozenset[str]:
+    """Every world a creation reads from: its source and the one players come from."""
+    return frozenset(w for w in (request.source, request.copy_players_from) if w is not None)
+
+
 def _refuse(settings: Settings, registry: WorldsRegistry, request: CreateRequest) -> None:
     """The refusals that can change while the request waits (ADR-4 decisions 1 and 2).
 
@@ -452,22 +474,21 @@ async def create_world(request: CreateRequest) -> str:
     name = check_name(request.name)
     if any(w.name.casefold() == name.casefold() for w in registry.worlds):
         raise WorldNameTakenError(name)
-    for world_id in (request.source, request.copy_players_from):
-        if world_id is None:
-            continue
-        entry = registry.get(world_id)
-        if entry is None:
-            raise WorldNotFoundError(world_id)
-        if entry.state != "ready":
-            raise WorldBusyError(f"World {world_id!r} is being created or failed")
+    _check_sources(registry, request)
     request = dataclasses.replace(request, name=name)
     _refuse(settings, registry, request)
     plan = _plan(settings, registry, request)
     needed = await asyncio.to_thread(_bytes_to_copy, plan) + SPACE_MARGIN
     free = shutil.disk_usage(settings.data_dir).free
 
-    # Checked again: anything may have started while the size was measured
+    # Checked again: anything may have started, switched or been deleted while the size was
+    # measured. The plan depends on the active world (what to watch) and the primary (the
+    # config), so a change of either refuses rather than going on with a stale plan
+    planned_with = (registry.active, registry.primary)
     registry = require_registry()
+    if (registry.active, registry.primary) != planned_with:
+        raise WorldBusyError("The active or primary world changed meanwhile; try again")
+    _check_sources(registry, request)
     _refuse(settings, registry, request)
     if any(w.name.casefold() == name.casefold() for w in registry.worlds):
         raise WorldNameTakenError(name)
@@ -490,7 +511,7 @@ async def create_world(request: CreateRequest) -> str:
     server = _server()
     full_copy_of_active = request.start_from == "copy" and request.source == registry.active
     server.world_copy_running = full_copy_of_active
-    _creation = _Creation(plan.world_id, request.source)
+    _creation = _Creation(plan.world_id, _sources(request))
     _creation.task = asyncio.create_task(_run(settings, plan, full_copy_of_active))
     logger.info(
         "world_create_started",
@@ -665,14 +686,14 @@ def delete_world(world_id: str, confirm: str | None) -> None:
         raise WorldProtectedError("The active world cannot be deleted; switch to another")
     if entry.state == "creating":
         raise WorldProtectedError("A world that is being created cannot be deleted")
-    if world_id == creation_source():
-        raise WorldProtectedError("A world that is being copied cannot be deleted")
+    if world_id in creation_sources():
+        raise WorldProtectedError("A world that a new world is copied from cannot be deleted")
     if confirm != world_id:
         raise WorldConfirmMismatchError()
 
     world = world_for(settings, world_id)
     moves = list(zip((world.data_dir, world.state_dir), _deleting(settings, world_id), strict=True))
-    if any(target.exists() for _, target in moves):
+    if any(os.path.lexists(target) for _, target in moves):
         raise WorldBusyError("This world's last delete is still being cleaned up; try again soon")
     moved: list[tuple[Path, Path]] = []
     try:

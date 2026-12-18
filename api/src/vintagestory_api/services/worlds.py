@@ -40,6 +40,7 @@ from vintagestory_api.services.world_registry import (
     new_registry,
     read_registry,
     recover_leftovers,
+    remove_deleting,
     write_registry,
 )
 
@@ -165,13 +166,23 @@ def prepare_worlds(settings: Settings, *, now: Callable[[], datetime] = _utc_now
         if _write_at_start(path, registry):
             logger.info("worlds_main_state_moved")
 
-    recovered = recover_leftovers(
+    recovered, deleting = recover_leftovers(
         registry,
         (settings.data_dir / WORLDS_DIRNAME, settings.vsmanager_dir / WORLDS_DIRNAME),
+        lambda world_id: (
+            world_for(settings, world_id).data_dir,
+            world_for(settings, world_id).state_dir,
+        ),
     )
+    listed_before = {w.id for w in registry.worlds}
     if recovered != registry:
-        registry = recovered
-        _write_at_start(path, registry)
+        if _write_at_start(path, recovered):
+            registry = recovered
+        else:
+            # Keep every folder whose world is still listed on disk: the next start tries
+            # again (review M4)
+            deleting = [(i, folder) for i, folder in deleting if i not in listed_before]
+    remove_deleting(deleting)
 
     set_registry(registry)
     world = active_world(settings)

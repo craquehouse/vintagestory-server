@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Generator
 from datetime import UTC, datetime
@@ -132,7 +133,7 @@ async def test_a_delete_removes_the_world_and_nothing_else(
 
 @pytest.mark.parametrize(
     ("world_id", "setup"),
-    [("main", "primary"), ("test", "active"), ("test", "creating"), ("test", "source")],
+    [("main", "primary"), ("test", "active"), ("test", "creating")],
 )
 async def test_protected_worlds(
     api: httpx.AsyncClient,
@@ -148,8 +149,6 @@ async def test_protected_worlds(
     elif setup == "creating":
         worlds = [_entry("test", "creating") if w.id == "test" else w for w in registry.worlds]
         _use(settings, registry.model_copy(update={"worlds": worlds}))
-    elif setup == "source":
-        monkeypatch.setattr(create_module, "creation_source", lambda: "test")
     before = registry_path(settings).read_bytes()
 
     answer = await _delete(api, world_id, world_id, 409)
@@ -220,3 +219,78 @@ async def test_monitor_is_403(api: httpx.AsyncClient) -> None:
     )
 
     assert response.status_code == 403
+
+
+def _hold(monkeypatch: pytest.MonkeyPatch, step: str) -> tuple[asyncio.Event, asyncio.Event]:
+    """Hold the creation at `step` (`_bytes_to_copy` or `_copy_all`) until released."""
+    reached, release = asyncio.Event(), asyncio.Event()
+    original = create_module.asyncio.to_thread
+
+    async def held(func: Any, *args: Any) -> Any:
+        if func.__name__ == step:
+            reached.set()
+            await release.wait()
+        return await original(func, *args)
+
+    monkeypatch.setattr(create_module.asyncio, "to_thread", held)
+    return reached, release
+
+
+async def test_every_world_a_creation_reads_is_protected(
+    api: httpx.AsyncClient, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review M3: the source and the world the players come from."""
+    reached, release = _hold(monkeypatch, "_copy_all")
+    body = {"name": "New", "start_from": "mods", "source": "test", "copy_players_from": "other"}
+    response = await api.post(f"{API}/worlds", json=body, headers=ADMIN)
+    assert response.status_code == 202, response.text
+    await reached.wait()
+
+    for world_id in ("test", "other"):
+        answer = await _delete(api, world_id, world_id, 409)
+        assert answer["detail"]["code"] == "WORLD_PROTECTED"
+    release.set()
+    await create_module.wait_for_creation()
+    assert world_for(settings, "test").data_dir.exists()
+    assert world_for(settings, "other").data_dir.exists()
+
+
+async def test_a_source_deleted_while_sizes_are_measured_refuses_the_creation(
+    api: httpx.AsyncClient, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review H2: the sources are checked again after the measurement."""
+    reached, release = _hold(monkeypatch, "_bytes_to_copy")
+    body = {"name": "New", "start_from": "mods", "source": "other"}
+    creating = asyncio.create_task(api.post(f"{API}/worlds", json=body, headers=ADMIN))
+    await reached.wait()
+
+    await _delete(api, "other", "other", 200)
+    release.set()
+    response = await creating
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "WORLD_NOT_FOUND"
+    registry = current_registry()
+    assert registry is not None
+    assert registry.get("new") is None
+
+
+async def test_a_switch_while_sizes_are_measured_refuses_the_creation(
+    api: httpx.AsyncClient, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review H2: the plan watched the old active world, so it is not used."""
+    reached, release = _hold(monkeypatch, "_bytes_to_copy")
+    body = {"name": "New", "start_from": "mods", "source": "test"}
+    creating = asyncio.create_task(api.post(f"{API}/worlds", json=body, headers=ADMIN))
+    await reached.wait()
+
+    response = await api.post(f"{API}/worlds/test/activate", headers=ADMIN)
+    assert response.status_code == 200, response.text
+    release.set()
+    response = await creating
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "WORLD_BUSY"
+    registry = current_registry()
+    assert registry is not None
+    assert registry.get("new") is None

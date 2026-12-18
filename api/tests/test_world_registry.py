@@ -558,3 +558,38 @@ class TestRecoveryAtStart:
         prepare_worlds(settings, now=lambda: T1)
 
         assert registry_path(settings).stat().st_mtime == 1_000_000
+
+    def test_a_live_world_with_the_id_of_one_being_deleted_stays(self, tmp_path: Path) -> None:
+        """Review H1: a newer world of the same id is not dropped."""
+        settings = _settings(tmp_path)
+        self._registry_with(settings, _world("test", "Test"))
+        (tmp_path / "worlds" / "test").mkdir(parents=True)
+        (tmp_path / "worlds" / ".deleting-test").mkdir()
+
+        prepare_worlds(settings, now=lambda: T1)
+
+        stored = read_registry(registry_path(settings))
+        assert stored is not None
+        assert [w.id for w in stored.worlds] == ["main", "test"]
+        assert (tmp_path / "worlds" / "test").is_dir()
+        assert not (tmp_path / "worlds" / ".deleting-test").exists()
+
+    def test_a_failed_write_keeps_the_folders_of_a_listed_world(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Review M4: the registry is written before the folders go."""
+        settings = _settings(tmp_path)
+        self._registry_with(settings, _world("gone", "Gone"))
+        deleting = tmp_path / "worlds" / ".deleting-gone"
+        deleting.mkdir(parents=True)
+
+        def fail(*_: object, **__: object) -> None:
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(world_registry, "write_atomically", fail)
+        prepare_worlds(settings, now=lambda: T1)
+
+        assert deleting.is_dir()
+        stored = read_registry(registry_path(settings))
+        assert stored is not None
+        assert stored.get("gone") is not None

@@ -20,6 +20,7 @@ import os
 import re
 import shutil
 import unicodedata
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -283,19 +284,27 @@ def move_main_state(state_dir: Path, main_state_dir: Path) -> bool:
     return done
 
 
-def recover_leftovers(registry: WorldsRegistry, folders: tuple[Path, ...]) -> WorldsRegistry:
+def recover_leftovers(
+    registry: WorldsRegistry,
+    folders: tuple[Path, ...],
+    live_folders: Callable[[str], tuple[Path, ...]],
+) -> tuple[WorldsRegistry, list[tuple[str, Path]]]:
     """Finish what a stopped manager left half done (ADR-4 decision 4, ADR-5 decision 5).
 
-    In each of `folders` (the game data and manager state parents of the worlds), every
-    `.incoming-*` folder is removed; every `.deleting-<id>` folder is removed and `<id>`
-    leaves the registry if it is still listed (a stop between the rename and the registry
-    write). A world still `creating` becomes `failed` with `interrupted`. Nothing else in
-    those folders is touched: a world made by hand is never removed.
+    In each of `folders` (the parents of the worlds' game data and manager state), every
+    `.incoming-*` folder is removed now: nothing refers to it. A `.deleting-<id>` folder
+    means `<id>` was being deleted: its entry leaves the registry if it is still listed
+    and its live folders (`live_folders(id)`) are gone, a stop between the rename and the
+    registry write. A listed world whose live folders exist is a newer world of that id,
+    and stays. A world still `creating` becomes `failed` with `interrupted`. Nothing
+    else in those folders is touched: a world made by hand is never removed.
 
     Returns:
-        The registry to use; the caller writes it when it differs.
+        The registry to use, and the `.deleting-*` folders to remove. The caller writes
+        the registry first and removes the folders after (review M4), so a failed write
+        never leaves an entry whose folders are already gone.
     """
-    deleted: set[str] = set()
+    deleting: list[tuple[str, Path]] = []
     for parent in folders:
         try:
             entries = sorted(parent.iterdir())
@@ -308,14 +317,15 @@ def recover_leftovers(registry: WorldsRegistry, folders: tuple[Path, ...]) -> Wo
                 shutil.rmtree(entry, ignore_errors=True)
                 logger.info("world_incoming_removed", world=entry.name[len(INCOMING_PREFIX) :])
             elif entry.name.startswith(DELETING_PREFIX):
-                world_id = entry.name[len(DELETING_PREFIX) :]
-                shutil.rmtree(entry, ignore_errors=True)
-                deleted.add(world_id)
-                logger.info("world_delete_finished", world=world_id)
+                deleting.append((entry.name[len(DELETING_PREFIX) :], entry))
 
+    deleted = {world_id for world_id, _ in deleting}
+    protected = {registry.active, registry.primary}
     worlds: list[WorldEntry] = []
     for world in registry.worlds:
-        if world.id in deleted and world.id not in (registry.active, registry.primary):
+        live = any(os.path.lexists(folder) for folder in live_folders(world.id))
+        if world.id in deleted and world.id not in protected and not live:
+            logger.info("world_delete_finished", world=world.id)
             continue
         if world.state == "creating":
             logger.warning("world_create_interrupted", world=world.id)
@@ -324,4 +334,12 @@ def recover_leftovers(registry: WorldsRegistry, folders: tuple[Path, ...]) -> Wo
     retired = registry.retired_ids
     if MAIN_WORLD_ID in deleted and all(w.id != MAIN_WORLD_ID for w in worlds):
         retired = sorted({*retired, MAIN_WORLD_ID})
-    return registry.model_copy(update={"worlds": worlds, "retired_ids": retired})
+    updated = registry.model_copy(update={"worlds": worlds, "retired_ids": retired})
+    return updated, deleting
+
+
+def remove_deleting(deleting: list[tuple[str, Path]]) -> None:
+    """Remove `.deleting-*` folders that `recover_leftovers` found."""
+    for world_id, folder in deleting:
+        shutil.rmtree(folder, ignore_errors=True)
+        logger.info("world_deleting_removed", world=world_id)
