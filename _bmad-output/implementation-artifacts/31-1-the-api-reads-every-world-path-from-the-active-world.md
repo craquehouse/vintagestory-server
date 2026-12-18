@@ -107,7 +107,7 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 - `just check` (2026-12-17, at Task 4's commit, now `75f1b5d6`): exit 0; API 4949 passed, web 4612 passed, script tests passed, lint and typecheck clean.
 - `grep -rn serverdata_dir api/src`: only local variable names and the kept log fields (`serverdata_dir_ready`, `starting_server`'s `serverdata_dir`), all fed from `active_world(...)`. `settings.state_dir` remains only in `api_settings.py` and `routers/player_notes.py` (global) and in `worlds.py` (main's state until Story 31.2).
-- Not done: the Docker start of the dev stack the Testing notes suggest (`just docker restart`, start and stop the game). It restarts the maintainer's dev stack, so it is left to the maintainer; the unit test of `--dataPath` covers the command line.
+- Docker check (2026-12-17, 10:22 to 10:24 PM ET, dev stack rebuilt from this branch at `4c0917d8`, game 1.22.7): the API started with `mod_service_initialized world=main mods_dir=/data/serverdata/Mods state_dir=/data/vsmanager/state`; the game started from the dashboard as `dotnet /data/server/VintagestoryServer.dll --dataPath serverdata` (`starting_server ... world=main`) and reached "Dedicated Server now running on Port 42420"; config directories, config files and log listings read `/data/serverdata`; Stop (with its confirmation) gave `server_stopped_gracefully returncode=0`. No `data/worlds` or `vsmanager/worlds` folder was created; `vsmanager/state` holds the same files as before.
 - Mutation checks for AC 3 (2026-12-17): pointing `PendingConfigEdits` at `settings.state_dir`, or `ModUpdateStore` at `Settings().state_dir`, each fails `test_every_per_world_service_writes_into_the_active_world`.
 ### Implementation decisions
 
