@@ -1,4 +1,4 @@
-import { Circle, Square, X, Loader2 } from 'lucide-react';
+import { Circle, Square, X, Loader2, WifiOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { ServerState } from '@/api/types';
 
@@ -6,8 +6,17 @@ export type { ServerState };
 
 interface ServerStatusBadgeProps {
   state: ServerState;
+  /**
+   * The state is the last one known: the latest poll failed. The badge is dimmed and
+   * marked with the lost connection icon, and says so in its title and accessible name;
+   * from md up also in its text (Story 31.4, VSS-n2fn.1).
+   */
+  isStale?: boolean;
   className?: string;
 }
+
+/** What a stale badge adds to its title and accessible name. */
+export const STALE_STATUS_TEXT = 'last known, connection lost';
 
 /**
  * Visual indicator for server status with appropriate color and icon.
@@ -20,8 +29,9 @@ interface ServerStatusBadgeProps {
  * - Running: Green, filled circle
  * - Error: Red, X icon
  */
-export function ServerStatusBadge({ state, className }: ServerStatusBadgeProps) {
+export function ServerStatusBadge({ state, isStale = false, className }: ServerStatusBadgeProps) {
   const config = getStateConfig(state);
+  const label = `Server status: ${config.label}`;
 
   return (
     <div
@@ -29,16 +39,23 @@ export function ServerStatusBadge({ state, className }: ServerStatusBadgeProps) 
         'inline-flex items-center gap-2 rounded-full px-3 py-1 text-sm font-medium',
         config.bgClass,
         config.textClass,
+        isStale && 'opacity-60',
         className
       )}
       role="status"
-      aria-label={`Server status: ${config.label}`}
+      aria-label={isStale ? `${label}, ${STALE_STATUS_TEXT}` : label}
+      title={isStale ? `${label} (${STALE_STATUS_TEXT}, retrying)` : undefined}
+      data-stale={isStale ? 'true' : undefined}
     >
+      {isStale && (
+        <WifiOff className="size-4" aria-hidden="true" data-testid="server-status-stale-icon" />
+      )}
       <config.Icon
-        className={cn('size-4', config.isAnimated && 'animate-spin')}
+        className={cn('size-4', config.isAnimated && !isStale && 'animate-spin')}
         aria-hidden="true"
       />
       <span>{config.label}</span>
+      {isStale && <span className="hidden md:inline">(last known)</span>}
     </div>
   );
 }

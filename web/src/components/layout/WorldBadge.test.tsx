@@ -3,17 +3,19 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { refusal, twoWorlds, world, worldsResponse } from '../../../tests/worlds';
+import { setViewportWidth } from '../../../tests/viewport';
+import { queryKeys } from '@/api/query-keys';
 import type { World } from '@/api/types';
 import { WorldBadge } from './WorldBadge';
 
 function renderBadge(answer: () => Promise<unknown>) {
   vi.stubGlobal('fetch', vi.fn().mockImplementation(answer));
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={['/']}>
         <Routes>
@@ -23,6 +25,26 @@ function renderBadge(answer: () => Promise<unknown>) {
       </MemoryRouter>
     </QueryClientProvider>
   );
+  return { ...view, queryClient };
+}
+
+/** Answer with `worlds` once, then fail every later request with `failure`. */
+function answeringOnceThen(worlds: World[], failure: () => Promise<unknown>) {
+  let answered = false;
+  return () => {
+    if (answered) return failure();
+    answered = true;
+    return Promise.resolve(worldsResponse(worlds));
+  };
+}
+
+/** Poll again now (as the interval would), and wait until the badge has the answer. */
+async function pollAgain(queryClient: QueryClient) {
+  await act(async () => {
+    await queryClient.refetchQueries({ queryKey: queryKeys.worlds.all });
+    // The query tells its observers on the next tick
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 }
 
 function answering(worlds: World[]) {
@@ -68,7 +90,7 @@ describe('WorldBadge', () => {
       answering([world({ id: 'main', primary: true }), world({ id: 'long', name, active: true })])
     );
     const badge = await screen.findByTestId('world-badge');
-    expect(badge).toHaveAttribute('title', name);
+    expect(badge).toHaveAttribute('title', `${name} (Not primary)`);
     expect(badge).toHaveAccessibleName(`Active world: ${name}, not primary`);
     expect(screen.getByTestId('world-badge-name')).toHaveClass('truncate', 'min-w-0');
   });
@@ -77,6 +99,13 @@ describe('WorldBadge', () => {
     renderBadge(answering(twoWorlds('main')));
     const badge = await screen.findByTestId('world-badge');
     expect(badge).toHaveClass('min-h-11', 'md:min-h-8', 'shrink', 'min-w-0');
+    expect(badge).not.toHaveClass('min-w-[4.5rem]');
+  });
+
+  it('keeps room for a few letters beside the warning icon below md', async () => {
+    renderBadge(answering(twoWorlds('test')));
+    const badge = await screen.findByTestId('world-badge');
+    expect(badge).toHaveClass('min-w-[4.5rem]', 'md:min-w-0');
   });
 
   it('shows nothing while loading', () => {
@@ -88,6 +117,128 @@ describe('WorldBadge', () => {
     renderBadge(() => Promise.reject(new Error('unreachable')));
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByTestId('world-badge')).not.toBeInTheDocument();
+  });
+
+  it('keeps "Not primary" as text from md up, where the header has room', async () => {
+    setViewportWidth(768);
+    renderBadge(answering(twoWorlds('test')));
+    const badge = await screen.findByTestId('world-badge');
+    expect(badge).toHaveTextContent(/^Test worldNot primary$/);
+    expect(badge).toHaveAttribute('title', 'Test world (Not primary)');
+  });
+
+  it('makes "Not primary" the warning icon below md, keeping the name and the label', async () => {
+    setViewportWidth(767);
+    renderBadge(answering(twoWorlds('test')));
+    const badge = await screen.findByRole('link', {
+      name: 'Active world: Test world, not primary',
+    });
+    expect(badge).toHaveTextContent(/^Test world$/);
+    expect(screen.getByTestId('world-badge-name')).toHaveTextContent('Test world');
+    expect(screen.getByTestId('world-badge-warning-icon')).toHaveAttribute('aria-hidden', 'true');
+    expect(badge).toHaveAttribute('title', 'Test world (Not primary)');
+    expect(badge).toHaveClass('text-warning');
+  });
+
+  it('shows the text again when the window widens to md', async () => {
+    setViewportWidth(320);
+    renderBadge(answering(twoWorlds('test')));
+    const badge = await screen.findByTestId('world-badge');
+    expect(badge).not.toHaveTextContent('Not primary');
+    act(() => setViewportWidth(1024));
+    expect(badge).toHaveTextContent('Not primary');
+  });
+
+  it('keeps the last world, marked as stale, when a later poll fails', async () => {
+    const { queryClient } = renderBadge(
+      answeringOnceThen(twoWorlds('test'), () => Promise.reject(new Error('unreachable')))
+    );
+    const badge = await screen.findByTestId('world-badge');
+    expect(badge).not.toHaveAttribute('data-stale');
+    expect(screen.queryByTestId('world-badge-stale-icon')).not.toBeInTheDocument();
+
+    await pollAgain(queryClient);
+
+    expect(screen.getByTestId('world-badge')).toBe(badge);
+    expect(badge).toHaveAttribute('data-stale', 'true');
+    expect(badge).toHaveClass('opacity-60', 'text-warning');
+    expect(badge).toHaveTextContent('Test world');
+    expect(badge).toHaveAccessibleName(
+      'Active world: Test world, not primary, last known, connection lost'
+    );
+    expect(badge).toHaveAttribute(
+      'title',
+      'Test world (Not primary) (last known, connection lost, retrying)'
+    );
+    expect(screen.getByTestId('world-badge-stale-icon')).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('below md, marks a stale world by dimming it, keeping the room for the name', async () => {
+    setViewportWidth(320);
+    const { queryClient } = renderBadge(
+      answeringOnceThen(twoWorlds('test'), () => Promise.reject(new Error('unreachable')))
+    );
+    await screen.findByTestId('world-badge');
+    await pollAgain(queryClient);
+
+    const badge = screen.getByRole('link', {
+      name: 'Active world: Test world, not primary, last known, connection lost',
+    });
+    expect(badge).toHaveClass('opacity-60');
+    expect(badge).toHaveTextContent(/^Test world$/);
+    expect(screen.getByTestId('world-badge-warning-icon')).toBeInTheDocument();
+    expect(screen.queryByTestId('world-badge-stale-icon')).not.toBeInTheDocument();
+  });
+
+  it('keeps the last world on a server error too (a 500 is not the damaged list)', async () => {
+    const { queryClient } = renderBadge(
+      answeringOnceThen(twoWorlds('main'), () =>
+        Promise.resolve(refusal(500, 'INTERNAL_ERROR', 'Something broke'))
+      )
+    );
+    await screen.findByTestId('world-badge');
+    await pollAgain(queryClient);
+    expect(screen.getByRole('link', { name: /^Active world: Main world, last known/ })).toHaveClass(
+      'opacity-60'
+    );
+  });
+
+  it('is back to normal on the next good poll', async () => {
+    let failing = false;
+    const { queryClient } = renderBadge(() =>
+      failing
+        ? Promise.reject(new Error('unreachable'))
+        : Promise.resolve(worldsResponse(twoWorlds('test')))
+    );
+    await screen.findByTestId('world-badge');
+    failing = true;
+    await pollAgain(queryClient);
+    expect(screen.getByTestId('world-badge')).toHaveAttribute('data-stale', 'true');
+
+    failing = false;
+    await pollAgain(queryClient);
+    const badge = screen.getByTestId('world-badge');
+    expect(badge).not.toHaveAttribute('data-stale');
+    expect(badge).not.toHaveClass('opacity-60');
+    expect(badge).toHaveAccessibleName('Active world: Test world, not primary');
+    expect(screen.queryByTestId('world-badge-stale-icon')).not.toBeInTheDocument();
+  });
+
+  it('hides the last world when the list turns out damaged (WORLDS_INVALID), as decided', async () => {
+    const { queryClient } = renderBadge(
+      answeringOnceThen(twoWorlds('test'), () =>
+        Promise.resolve(
+          refusal(
+            502,
+            'WORLDS_INVALID',
+            'The worlds list cannot be read (bad); it is left as it is'
+          )
+        )
+      )
+    );
+    await screen.findByTestId('world-badge');
+    await pollAgain(queryClient);
     expect(screen.queryByTestId('world-badge')).not.toBeInTheDocument();
   });
 

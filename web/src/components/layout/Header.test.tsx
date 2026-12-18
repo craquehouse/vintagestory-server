@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -67,7 +67,7 @@ function stubApi(
 // Helper to render Header with all providers
 function renderHeader() {
   const queryClient = createTestQueryClient();
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <PreferencesProvider>
         <SidebarProvider>
@@ -78,6 +78,16 @@ function renderHeader() {
       </PreferencesProvider>
     </QueryClientProvider>
   );
+  return { ...view, queryClient };
+}
+
+/** Poll everything again now (as the intervals would), and wait until the header has it. */
+async function pollAgain(queryClient: QueryClient) {
+  await act(async () => {
+    await queryClient.refetchQueries();
+    // The queries tell their observers on the next tick
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 }
 
 describe('Header', () => {
@@ -309,12 +319,63 @@ describe('Header', () => {
     expect(status.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('shows no server status when it cannot be read', async () => {
+  it('shows no server status before the first answer, when it cannot be read', async () => {
     stubApi(null);
     renderHeader();
 
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('keeps the last server status and world, marked stale, while polls fail (VSS-n2fn.1)', async () => {
+    let isReachable = true;
+    globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+      if (!isReachable) return Promise.reject(new Error('unreachable'));
+      if (url.endsWith('/server/status')) {
+        const data = { state: 'running', version: '1.22.7', uptime_seconds: 5 };
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ status: 'ok', data }) });
+      }
+      if (url.endsWith('/worlds')) return Promise.resolve(worldsResponse(twoWorlds('test')));
+      const data = { mods: [], pendingRestart: false };
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ status: 'ok', data }) });
+    });
+    const { queryClient } = renderHeader();
+    await screen.findByRole('status', { name: 'Server status: Running' });
+    await screen.findByRole('link', { name: 'Active world: Test world, not primary' });
+
+    isReachable = false;
+    await pollAgain(queryClient);
+
+    expect(
+      screen.getByRole('status', { name: 'Server status: Running, last known, connection lost' })
+    ).toHaveClass('opacity-60');
+    expect(
+      screen.getByRole('link', {
+        name: 'Active world: Test world, not primary, last known, connection lost',
+      })
+    ).toHaveClass('opacity-60');
+
+    isReachable = true;
+    await pollAgain(queryClient);
+
+    expect(screen.getByRole('status', { name: 'Server status: Running' })).not.toHaveClass(
+      'opacity-60'
+    );
+    expect(
+      screen.getByRole('link', { name: 'Active world: Test world, not primary' })
+    ).not.toHaveClass('opacity-60');
+  });
+
+  it('keeps the world name at 320px, with "Not primary" as the icon (Story 31.4)', async () => {
+    stubApi('running', false, 'test');
+    setViewportWidth(320);
+    renderHeader();
+
+    const badge = await screen.findByRole('link', {
+      name: 'Active world: Test world, not primary',
+    });
+    expect(badge).toHaveTextContent(/^Test world$/);
+    expect(badge).toHaveAttribute('title', 'Test world (Not primary)');
   });
 
   it('shows the restart banner from 768px', async () => {

@@ -19,9 +19,10 @@ export function Header() {
   const { setMobileOpen } = useSidebar();
   // Below md the banner has its own bar under the header (Layout)
   const mdUp = useMediaQuery(MD_UP_QUERY);
-  // No badge until the status is known, nor while polls fail: an old state would mislead
+  // No badge until the status is known. A failed poll keeps the last state, marked as
+  // stale, as the pages keep their last data under "Connection lost" (VSS-n2fn.1)
   const { data: statusResponse, error: statusError } = useServerStatus();
-  const serverState = statusError ? undefined : statusResponse?.data?.state;
+  const serverState = statusResponse?.data?.state;
   const serverNameSetting = useGameSetting('ServerName');
   const serverName =
     typeof serverNameSetting?.value === 'string' && serverNameSetting.value
@@ -48,6 +49,7 @@ export function Header() {
           {serverState && (
             <ServerStatusBadge
               state={serverState}
+              isStale={statusError !== null}
               className="shrink-0 gap-1 px-2 py-0.5 text-xs whitespace-nowrap [&_svg]:size-3"
             />
           )}

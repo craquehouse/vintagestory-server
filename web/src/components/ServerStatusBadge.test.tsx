@@ -133,6 +133,39 @@ describe('ServerStatusBadge', () => {
     });
   });
 
+  describe('stale state (Story 31.4, VSS-n2fn.1)', () => {
+    it('is not marked stale by default', () => {
+      render(<ServerStatusBadge state="running" />);
+      const badge = screen.getByRole('status');
+      expect(badge).not.toHaveAttribute('data-stale');
+      expect(badge).not.toHaveAttribute('title');
+      expect(badge).not.toHaveClass('opacity-60');
+      expect(screen.queryByTestId('server-status-stale-icon')).not.toBeInTheDocument();
+    });
+
+    it('keeps the state, dimmed and labelled as last known', () => {
+      render(<ServerStatusBadge state="running" isStale />);
+      const badge = screen.getByRole('status', {
+        name: 'Server status: Running, last known, connection lost',
+      });
+      expect(badge).toHaveTextContent('Running');
+      expect(badge).toHaveClass('opacity-60', 'text-success');
+      expect(badge).toHaveAttribute('data-stale', 'true');
+      expect(badge).toHaveAttribute(
+        'title',
+        'Server status: Running (last known, connection lost, retrying)'
+      );
+      expect(screen.getByTestId('server-status-stale-icon')).toHaveAttribute('aria-hidden', 'true');
+      // The words show from md up; below, the icon and the dimming carry it
+      expect(screen.getByText('(last known)')).toHaveClass('hidden', 'md:inline');
+    });
+
+    it('stops the spinner of a transitional state it can no longer follow', () => {
+      const { container } = render(<ServerStatusBadge state="starting" isStale />);
+      expect(container.querySelector('.animate-spin')).toBeNull();
+    });
+  });
+
   describe('className prop', () => {
     it('accepts and applies custom className', () => {
       render(<ServerStatusBadge state="running" className="custom-class mt-4" />);
