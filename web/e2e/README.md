@@ -7,11 +7,12 @@ Playwright tests against a running Docker stack (the API serving the built web U
 - `just test-e2e-ci` runs the set CI runs on every pull request, in two passes, and removes
   everything it started afterwards, also after a failure. It never touches the dev stack,
   `./data` or `dev/`, and starts no game server.
-  - First pass: the tests with no tag (271) and the API's E2E tests, against a throwaway
+  - First pass: the tests with no tag (271), then the `@worlds` tests (3) in a Playwright
+    run of their own with one worker (its report goes to `playwright-report-worlds/` and
+    `test-results-worlds/`), then the API's E2E tests, against a throwaway
     container (`vintagestory-manager-e2e` on `127.0.0.1:18080`) from the image, seeded with
     `fixtures/serverconfig.json`, the empty directory `Logs/Archive`, placeholder keys and
-    no game server. It exports `E2E_CONTAINER` for the one spec that creates a directory in
-    it.
+    no game server. It exports `E2E_CONTAINER` for the specs that change it (below).
   - Second pass: the `@moddb` tests that are not `@moddb-live` or `@install` (27), on
     recorded mod database answers (below). It starts a replay container
     (`vintagestory-moddb-replay-e2e`) and a second API container
@@ -24,8 +25,8 @@ Playwright tests against a running Docker stack (the API serving the built web U
   (`moddbcdn.vintagestory.at`) or the vendor's version API: they resolve to loopback, so a
   call to one fails at once, and the script fails the run if the second container logs a
   mod database request that did not go to the replay. Pass Playwright arguments through,
-  for example `just test-e2e-ci e2e/settings-as-saved.spec.ts`; they go to both passes,
-  and a pass that then finds no test passes.
+  for example `just test-e2e-ci e2e/settings-as-saved.spec.ts`; they go to every
+  Playwright run, and a run that then finds no test passes.
 - `just test-e2e-web` runs every spec, tagged or not, against the dev stack on port 9080 (DOCKER_PORT)
   (`./data`, usually with a game server installed). It starts and stops the stack itself.
   Every `@moddb` test runs against the live mod database here, with no recordings and no
@@ -36,8 +37,9 @@ Run `just install-e2e-browsers` once first.
 ## Tags
 
 A test with no tag needs only the stack the first pass starts. A `@moddb` test also needs
-mod database answers and runs in the second pass on recorded ones. CI leaves out every
-test that carries `@moddb-live`, `@install` or `@game-server`:
+mod database answers and runs in the second pass on recorded ones. A `@worlds` test runs in
+the first pass too, but alone, after the untagged tests. CI leaves out every test that
+carries `@moddb-live`, `@install` or `@game-server`:
 
 | Tag | The test needs | Example |
 |---|---|---|
@@ -45,9 +47,10 @@ test that carries `@moddb-live`, `@install` or `@game-server`:
 | `@moddb-live` | the live mod database: the test compares with live data (local only) | the live test of `browse-game-version.spec.ts` |
 | `@game-server` | a game server that is installed or has run: files it wrote, a running process | `entity-spawning.spec.ts` |
 | `@install` | to install or remove a real mod (always with `@moddb`; local only) | the real-API block of `mod-install-release.spec.ts` |
+| `@worlds` | to change the active world, so it runs alone, after the untagged tests, in the first container (runs in CI) | `worlds.spec.ts` |
 
 `@moddb-live` replaces `@moddb` on a test; the first pass's pattern `@moddb` leaves it out as
-well. Of the 305 tests, CI runs 298: 271 untagged and 27 `@moddb`. The seven that stay
+well. Of the 308 tests, CI runs 301: 271 untagged, 3 `@worlds` and 27 `@moddb`. The seven that stay
 local-only are the live test of `browse-game-version.spec.ts` (`@moddb-live`: on recorded
 answers and a stack with no game server its game version is null, so it would check
 nothing), the three `@install` tests in `installed-status.spec.ts` and
@@ -113,6 +116,14 @@ with `docker exec`. It runs only when `E2E_CONTAINER` is `vintagestory-manager-e
 skips with a message on any other stack, so it never changes a developer's data.
 `scripts/tests/test-e2e-ci.sh` checks that the script exports that name and that the spec
 names the same container, so CI cannot skip it.
+
+`worlds.spec.ts` (Story 31.4, `@worlds`) creates worlds, switches the active world and
+deletes the worlds again; after each test it makes the primary active and deletes every
+world named `E2E world …` through the API, also after a failure. A switch changes what every
+other spec reads, and `just test-e2e-ci` runs the untagged tests in parallel, so these run
+in their own Playwright run with one worker, after the untagged tests. Like the
+new-directory spec, they run only when `E2E_CONTAINER` is `vintagestory-manager-e2e`, and
+`scripts/tests/test-e2e-ci.sh` checks that the spec names that container.
 
 `player-records.spec.ts` (Story 30.3) writes private notes through the real API, each on a
 made-up player with a UID of the test's own, and removes them afterwards. It touches no other

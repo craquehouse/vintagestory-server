@@ -995,3 +995,70 @@ export interface PlayerNotesData {
 export interface PlayerNoteData {
   note: PlayerNote | null;
 }
+
+// ===== World Types (Epic 31) =====
+
+/** Story 31.2: a world is `creating` in the background, then `ready` or `failed`. */
+export type WorldState = 'creating' | 'ready' | 'failed';
+
+/** How a world was made: the one found at the first start, or a new one (Story 31.3). */
+export type WorldStartFrom = 'existing' | 'blank' | 'mods' | 'copy';
+
+/** Story 31.2: one world, as `GET /worlds` lists it. Times are ISO 8601 UTC. */
+export interface World {
+  /** Never changes; `[a-z0-9][a-z0-9-]{0,31}` */
+  id: string;
+  /** 1 to 64 characters, unique ignoring case */
+  name: string;
+  active: boolean;
+  primary: boolean;
+  state: WorldState;
+  /** A code when `failed` (`copy_failed`, `no_space`, ...), else null */
+  error: string | null;
+  createdAt: string;
+  /** `worldId` is the source world for `mods` and `copy`, else null */
+  source: { startFrom: WorldStartFrom; worldId: string | null };
+  /** Measured in the background; null until then */
+  sizeBytes: number | null;
+  sizeAt: string | null;
+}
+
+/** Story 31.2: the worlds; every change answers with this too. */
+export interface WorldsData {
+  /** The active world's id */
+  active: string;
+  /** The primary world's id */
+  primary: string;
+  worlds: World[];
+}
+
+/** Story 31.3: the answer to a create, with the new world's id. */
+export interface WorldCreatedData extends WorldsData {
+  worldId: string;
+}
+
+/**
+ * Story 31.3: a new world. Each option belongs to some kinds only; the API refuses a
+ * field of another kind, so send only the chosen kind's fields.
+ */
+export interface CreateWorldRequest {
+  name: string;
+  startFrom: 'blank' | 'mods' | 'copy';
+  /** mods and copy: the world to take the mods from or to copy */
+  source?: string;
+  /** blank and mods */
+  seed?: string;
+  /** mods only; the API defaults it to true */
+  copyModConfig?: boolean;
+  /** blank and mods: copy this world's whitelist, bans and roles */
+  copyPlayersFrom?: string;
+}
+
+/** Story 31.2: why a switch was refused (`WORLD_SWITCH_BLOCKED`, `details.reason`). */
+export type WorldSwitchReason =
+  | 'game_running'
+  | 'lifecycle_busy'
+  | 'install_running'
+  | 'mod_operation'
+  | 'world_creating'
+  | 'world_not_ready';

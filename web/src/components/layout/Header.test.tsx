@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -8,6 +8,8 @@ import { PreferencesProvider } from '@/contexts/PreferencesContext';
 import { mockUseGameSetting } from '@/test/mocks/use-game-config';
 import * as cookies from '@/lib/cookies';
 import { setViewportWidth } from '../../../tests/viewport';
+import { refusal, twoWorlds, worldsResponse } from '../../../tests/worlds';
+import { queryKeys } from '@/api/query-keys';
 
 // Mock cookies module
 vi.mock('@/lib/cookies', () => ({
@@ -45,13 +47,19 @@ function createTestQueryClient() {
 }
 
 /** Answer the status and the mods requests; `state` null fails the status request. */
-function stubApi(state: string | null, pendingRestart = false) {
+function stubApi(
+  state: string | null,
+  pendingRestart = false,
+  activeWorld: 'main' | 'test' = 'main'
+) {
   globalThis.fetch = vi.fn().mockImplementation((url: string) => {
     if (url.endsWith('/server/status')) {
       if (state === null) return Promise.reject(new Error('unreachable'));
       const data = { state, version: '1.22.7', uptime_seconds: null, last_exit_code: null };
       return Promise.resolve({ ok: true, json: () => Promise.resolve({ status: 'ok', data }) });
     }
+    // Story 31.4: the world badge
+    if (url.endsWith('/worlds')) return Promise.resolve(worldsResponse(twoWorlds(activeWorld)));
     const data = { mods: [], pendingRestart };
     return Promise.resolve({ ok: true, json: () => Promise.resolve({ status: 'ok', data }) });
   });
@@ -60,7 +68,7 @@ function stubApi(state: string | null, pendingRestart = false) {
 // Helper to render Header with all providers
 function renderHeader() {
   const queryClient = createTestQueryClient();
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <PreferencesProvider>
         <SidebarProvider>
@@ -71,6 +79,16 @@ function renderHeader() {
       </PreferencesProvider>
     </QueryClientProvider>
   );
+  return { ...view, queryClient };
+}
+
+/** Poll everything again now (as the intervals would), and wait until the header has it. */
+async function pollAgain(queryClient: QueryClient) {
+  await act(async () => {
+    await queryClient.refetchQueries();
+    // The queries tell their observers on the next tick
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 }
 
 describe('Header', () => {
@@ -291,12 +309,117 @@ describe('Header', () => {
     expect(badge).toHaveClass('shrink-0', 'text-xs');
   });
 
-  it('shows no server status when it cannot be read', async () => {
+  it('shows the active world between the server name and the server status', async () => {
+    stubApi('running', false, 'test');
+    renderHeader();
+
+    const badge = await screen.findByRole('link', {
+      name: 'Active world: Test world, not primary',
+    });
+    const status = await screen.findByRole('status', { name: 'Server status: Running' });
+    const name = screen.getByText(DEFAULT_SERVER_NAME);
+    expect(name.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(badge.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("drops the world from a new world's server name, the badge naming it, but not from the title", async () => {
+    mockUseGameSetting.mockReturnValue({
+      key: 'ServerName',
+      value: 'Craque VS - Test world',
+      type: 'string',
+      liveUpdate: true,
+      envManaged: false,
+    });
+    stubApi('running', false, 'test');
+    renderHeader();
+
+    await screen.findByRole('link', { name: 'Active world: Test world, not primary' });
+    const name = screen.getByText('Craque VS');
+    expect(name).toHaveTextContent(/^Craque VS$/);
+    expect(name).toHaveAttribute('title', 'Craque VS - Test world');
+  });
+
+  it('keeps the whole server name while no world badge shows', async () => {
+    mockUseGameSetting.mockReturnValue({
+      key: 'ServerName',
+      value: 'Craque VS - Test world',
+      type: 'string',
+      liveUpdate: true,
+      envManaged: false,
+    });
+    globalThis.fetch = vi
+      .fn()
+      .mockImplementation((url: string) =>
+        url.endsWith('/worlds')
+          ? Promise.resolve(refusal(502, 'WORLDS_INVALID', 'The worlds list cannot be read'))
+          : Promise.resolve({ ok: true, json: () => Promise.resolve({ status: 'ok', data: {} }) })
+      );
+    const { queryClient } = renderHeader();
+
+    await waitFor(() =>
+      expect(queryClient.getQueryState(queryKeys.worlds.all)?.status).toBe('error')
+    );
+    expect(screen.getByText('Craque VS - Test world')).toBeInTheDocument();
+    expect(screen.queryByTestId('world-badge')).not.toBeInTheDocument();
+  });
+
+  it('shows no server status before the first answer, when it cannot be read', async () => {
     stubApi(null);
     renderHeader();
 
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('keeps the last server status and world, marked stale, while polls fail (VSS-n2fn.1)', async () => {
+    let isReachable = true;
+    globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+      if (!isReachable) return Promise.reject(new Error('unreachable'));
+      if (url.endsWith('/server/status')) {
+        const data = { state: 'running', version: '1.22.7', uptime_seconds: 5 };
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ status: 'ok', data }) });
+      }
+      if (url.endsWith('/worlds')) return Promise.resolve(worldsResponse(twoWorlds('test')));
+      const data = { mods: [], pendingRestart: false };
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ status: 'ok', data }) });
+    });
+    const { queryClient } = renderHeader();
+    await screen.findByRole('status', { name: 'Server status: Running' });
+    await screen.findByRole('link', { name: 'Active world: Test world, not primary' });
+
+    isReachable = false;
+    await pollAgain(queryClient);
+
+    expect(
+      screen.getByRole('status', { name: 'Server status: Running, last known, connection lost' })
+    ).toHaveClass('opacity-60');
+    expect(
+      screen.getByRole('link', {
+        name: 'Active world: Test world, not primary, last known, connection lost',
+      })
+    ).toHaveClass('opacity-60');
+
+    isReachable = true;
+    await pollAgain(queryClient);
+
+    expect(screen.getByRole('status', { name: 'Server status: Running' })).not.toHaveClass(
+      'opacity-60'
+    );
+    expect(
+      screen.getByRole('link', { name: 'Active world: Test world, not primary' })
+    ).not.toHaveClass('opacity-60');
+  });
+
+  it('keeps the world name at 320px, with "Not primary" as the icon (Story 31.4)', async () => {
+    stubApi('running', false, 'test');
+    setViewportWidth(320);
+    renderHeader();
+
+    const badge = await screen.findByRole('link', {
+      name: 'Active world: Test world, not primary',
+    });
+    expect(badge).toHaveTextContent(/^Test world$/);
+    expect(badge).toHaveAttribute('title', 'Test world (Not primary)');
   });
 
   it('shows the restart banner from 768px', async () => {

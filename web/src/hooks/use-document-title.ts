@@ -12,6 +12,7 @@ export const APP_TITLE = 'VintageStory Server Manager';
 const PAGE_TITLES: readonly (readonly [pattern: string, title: string])[] = [
   ['/', 'Dashboard'],
   ['/game-server/version', 'Version'],
+  ['/game-server/worlds', 'Worlds'],
   ['/game-server/settings', 'Game Settings'],
   ['/game-server/files', 'Config Files'],
   ['/game-server/mods/browse/:slug', 'Mod Details'],

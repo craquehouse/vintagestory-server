@@ -103,6 +103,10 @@ export const queryKeys = {
         ? (['metrics', 'history', minutes] as const)
         : (['metrics', 'history'] as const),
   },
+  // Epic 31: the worlds list; a switch resets every other query (useRefreshOnWorldChange)
+  worlds: {
+    all: ['worlds'] as const,
+  },
   // VSS-c9o: Debug logging toggle
   debug: {
     status: ['debug', 'status'] as const,

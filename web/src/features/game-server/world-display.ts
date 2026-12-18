@@ -1,0 +1,103 @@
+/**
+ * How the Worlds page and the header describe a world (Story 31.4, Epic 31 ADR-7).
+ */
+
+import type { ApiResponse, CreateWorldRequest, World, WorldsData } from '@/api/types';
+
+/** The world with `id` in the list, or undefined (also while the list is not read). */
+export function findWorld(
+  data: ApiResponse<WorldsData> | null | undefined,
+  id: string | null | undefined
+): World | undefined {
+  if (!id) return undefined;
+  return data?.data?.worlds?.find((w) => w.id === id);
+}
+
+/**
+ * The server name without the " - <world name>" a new world's `ServerName` gets (Epic 31
+ * ADR-4 decision 5), for the header, where the world badge beside it already names the
+ * world (maintainer feedback on 31.4). Unchanged when it does not end so, as after a
+ * rename, or when nothing would be left.
+ */
+export function serverNameWithoutWorld(serverName: string, worldName: string | undefined): string {
+  if (!worldName) return serverName;
+  const suffix = ` - ${worldName}`;
+  if (!serverName.endsWith(suffix)) return serverName;
+  const base = serverName.slice(0, -suffix.length);
+  return base.trim() ? base : serverName;
+}
+
+/** Where a world came from: "Blank", "Mods from Main", "Copy of Main", "Existing world". */
+export function worldSourceText(world: World, worlds: World[]): string {
+  const { startFrom, worldId } = world.source;
+  // A source that was deleted since is named by its id
+  const sourceName = worlds.find((w) => w.id === worldId)?.name ?? worldId ?? 'another world';
+  switch (startFrom) {
+    case 'existing':
+      return 'Existing world';
+    case 'blank':
+      return 'Blank';
+    case 'mods':
+      return `Mods from ${sourceName}`;
+    case 'copy':
+      return `Copy of ${sourceName}`;
+  }
+}
+
+const WORLD_ERRORS: Record<string, string> = {
+  copy_failed: 'Copying failed. Nothing was left behind; delete this entry and try again.',
+  no_space: 'The disk filled up while copying. Free some space, delete this entry and try again.',
+  source_changed:
+    "The source world's mods changed during the copy. Delete this entry and try again.",
+  paths_shared: "Its serverconfig.json would have pointed into another world's folder.",
+  interrupted: 'The manager stopped while the world was being created.',
+};
+
+/** Why a world failed, from its `error` code. */
+export function worldErrorText(code: string | null): string {
+  if (code !== null && Object.hasOwn(WORLD_ERRORS, code)) return WORLD_ERRORS[code];
+  return `Failed (${code ?? 'unknown'}).`;
+}
+
+/** A world name's limit, as the API's (Story 31.2). */
+export const WORLD_NAME_MAX = 64;
+
+/** What the New world dialog holds. Empty strings are unset. */
+export interface NewWorldForm {
+  name: string;
+  startFrom: 'blank' | 'mods' | 'copy';
+  /** The source world's id (mods, copy) */
+  source: string;
+  seed: string;
+  copyModConfig: boolean;
+  /** The world to copy the whitelist, bans and roles from, or '' for none */
+  copyPlayersFrom: string;
+}
+
+/**
+ * The create request for the dialog's form: only the chosen kind's fields, since the API
+ * refuses a field of another kind (with FastAPI's own 422, which has no message for
+ * people). Seed and players only when set; the name and the seed trimmed.
+ */
+export function createRequestFrom(form: NewWorldForm): CreateWorldRequest {
+  const request: CreateWorldRequest = { name: form.name.trim(), startFrom: form.startFrom };
+  if (form.startFrom !== 'blank') request.source = form.source;
+  if (form.startFrom === 'copy') return request;
+  const seed = form.seed.trim();
+  if (seed) request.seed = seed;
+  if (form.startFrom === 'mods') request.copyModConfig = form.copyModConfig;
+  if (form.copyPlayersFrom) request.copyPlayersFrom = form.copyPlayersFrom;
+  return request;
+}
+
+/** Why a name cannot be used, or null; `except` is the world being renamed. */
+export function worldNameProblem(name: string, worlds: World[], except?: string): string | null {
+  const trimmed = name.trim();
+  if (trimmed.length === 0) return 'Enter a name.';
+  if (trimmed.length > WORLD_NAME_MAX) return `At most ${WORLD_NAME_MAX} characters.`;
+  const lower = trimmed.toLowerCase();
+  if (worlds.some((w) => w.id !== except && w.name.toLowerCase() === lower)) {
+    return 'Another world has this name.';
+  }
+  return null;
+}

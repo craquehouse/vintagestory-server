@@ -1,6 +1,6 @@
 # Story 31.3: The API Creates and Deletes Worlds
 
-Status: review
+Status: done
 
 <!-- Implements Epic 31 ADR-4 and ADR-5 decisions 4 and 5, with ADR-6's remaining codes (FR404 to FR408, FR410, FR411, FR414). Builds on Story 31.2 (merged in PR #303, 93ef7a3c). Bead: epic VSS-7t7o. Branch story/31-3-the-api-creates-and-deletes-worlds; the PR targets main. API only: the web comes in Story 31.4. -->
 

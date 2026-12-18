@@ -17,6 +17,7 @@ import { useCurrentMetrics, useMetricsHistory } from './use-metrics';
 import { useMods, useModUpdates } from './use-mods';
 import { useBans, useKnownPlayers, useWhitelist } from './use-players';
 import { useServerStatus } from './use-server-status';
+import { useWorlds } from './use-worlds';
 
 const TEN_MINUTES = 10 * 60 * 1000;
 
@@ -72,6 +73,7 @@ describe('polling with a refused key', () => {
     ['useWhitelist', useWhitelist],
     ['useBans', useBans],
     ['useServerStatus', useServerStatus],
+    ['useWorlds', useWorlds],
   ];
 
   it.each(pollers)('%s asks once after a 403 or a 401, and polls otherwise', async (_, useHook) => {

@@ -12,6 +12,7 @@ import { queryKeys } from '@/api/query-keys';
 import { PAGE_CONTENT_WIDTH } from './content-width';
 import * as cookies from '@/lib/cookies';
 import { setViewportWidth } from '../../../tests/viewport';
+import { twoWorlds, worldsResponse } from '../../../tests/worlds';
 
 // Mock useGameSetting hook for Header component
 vi.mock('@/hooks/use-game-config', () => ({
@@ -73,11 +74,18 @@ describe('Layout', () => {
     // Default: no server name configured (returns fallback)
     mockUseGameSetting.mockReturnValue(undefined);
     mockedGetCookie.mockReturnValue(null);
-    // Mock fetch for the PendingRestartBanner's useMods query
-    globalThis.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ status: 'ok', data: { mods: [], pendingRestart: false } }),
-    });
+    // Mock fetch for the PendingRestartBanner's useMods query, and the worlds (Story 31.4)
+    globalThis.fetch = vi.fn().mockImplementation((url: string) =>
+      Promise.resolve(
+        url.endsWith('/worlds')
+          ? worldsResponse(twoWorlds())
+          : {
+              ok: true,
+              json: () =>
+                Promise.resolve({ status: 'ok', data: { mods: [], pendingRestart: false } }),
+            }
+      )
+    );
   });
 
   afterEach(() => {
@@ -363,6 +371,36 @@ describe('Layout', () => {
     });
 
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['mods'] }));
+  });
+
+  it("drops the old world's data when the active world changes (Story 31.4)", async () => {
+    let active: 'main' | 'test' = 'main';
+    globalThis.fetch = vi.fn().mockImplementation((url: string) =>
+      Promise.resolve(
+        url.endsWith('/worlds')
+          ? worldsResponse(twoWorlds(active))
+          : {
+              ok: true,
+              json: () =>
+                Promise.resolve({ status: 'ok', data: { mods: [], pendingRestart: false } }),
+            }
+      )
+    );
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(queryKeys.players.bans, { status: 'ok', data: { entries: [] } });
+    renderLayout(<div>Test</div>, '/', queryClient);
+    expect(
+      await screen.findByRole('link', { name: 'Active world: Main world' })
+    ).toBeInTheDocument();
+    expect(queryClient.getQueryData(queryKeys.players.bans)).toBeDefined();
+
+    active = 'test';
+    await act(() => queryClient.refetchQueries({ queryKey: queryKeys.worlds.all }));
+
+    expect(
+      await screen.findByRole('link', { name: 'Active world: Test world, not primary' })
+    ).toBeInTheDocument();
+    await waitFor(() => expect(queryClient.getQueryData(queryKeys.players.bans)).toBeUndefined());
   });
 
   describe('restart banner', () => {
