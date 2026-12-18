@@ -22,6 +22,7 @@ from vintagestory_api.config import (
     is_debug_enabled,
     set_debug_enabled,
 )
+from vintagestory_api.services.worlds import set_active_world_id
 
 
 class TestDataDirectories:
@@ -85,7 +86,7 @@ class TestEnsureDataDirectories:
             settings.ensure_data_directories()
 
             assert settings.server_dir.exists()
-            assert settings.serverdata_dir.exists()
+            assert (settings.data_dir / "serverdata").exists()
             assert settings.vsmanager_dir.exists()
             assert settings.cache_dir.exists()
             assert settings.state_dir.exists()
@@ -111,6 +112,16 @@ class TestEnsureDataDirectories:
 
             assert settings.server_dir.exists()
             assert settings.server_dir.parent == nested_path
+
+    def test_creates_only_the_active_worlds_data_folder(self, tmp_path: Path) -> None:
+        """Another world active: its data folder is created and main's is not (ADR-2)."""
+        with patch.dict(os.environ, {"VS_DATA_DIR": str(tmp_path), "VS_API_KEY_ADMIN": "test-key"}):
+            settings = Settings()
+            set_active_world_id("test")
+            settings.ensure_data_directories()
+
+            assert (tmp_path / "worlds" / "test").is_dir()
+            assert not (tmp_path / "serverdata").exists()
 
 
 class TestApiKeyValidation:

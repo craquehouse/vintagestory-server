@@ -287,7 +287,7 @@ class Settings(BaseSettings):
 
         Creates the following directories under data_dir:
         - server/: VintageStory server installation
-        - serverdata/: Game data (Mods, Saves, configs)
+        - the active world's game data folder (serverdata/ for main)
         - vsmanager/: API manager state
         - vsmanager/cache/: Cached downloads
         - vsmanager/state/: State files
@@ -304,10 +304,15 @@ class Settings(BaseSettings):
                 "See .env.example for configuration details."
             )
 
+        # Imported here: worlds imports this module
+        from vintagestory_api.services.worlds import active_world
+
         logger = structlog.get_logger()
         for directory in [
             self.server_dir,
-            self.serverdata_dir,
+            # Only the active world's data folder, so a deleted world's does not come back
+            # (Epic 31 ADR-2 decision 5)
+            active_world(self).data_dir,
             self.vsmanager_dir,
             self.cache_dir,
             self.state_dir,
