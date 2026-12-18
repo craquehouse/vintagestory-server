@@ -1,0 +1,108 @@
+# Story 31.1: The API Reads Every World Path From the Active World
+
+Status: ready-for-dev
+
+<!-- Implements Epic 31 ADR-2 (with ADR-1 decision 3's folder layout). No FR of its own: it is the refactor FR399 to FR414 need. No behaviour change. Bead: epic VSS-7t7o. Branch story/31-1-the-api-reads-every-world-path-from-the-active-world; the PR targets main. API only. -->
+
+## Story
+
+As a **maintainer**,
+I want **every per-world path to come from one place**,
+so that **the manager can switch worlds without any service writing into the wrong one**.
+
+## Acceptance Criteria
+
+1. **Given** the code, **then** every per-world use of the data folder and of per-world manager state goes through the active `World` (ADR-2 decision 1), `Settings.serverdata_dir` no longer exists, and global state still uses `Settings`.
+2. **Given** a server with only `main`, **then** every path, file and API response is unchanged, and the existing tests pass with only setup changes (ADR-2 decision 3).
+3. **Given** `reset_world_services()` and a test world with other folders, **then** each per-world service, including `ServerService.player_access` and `.player_history`, uses the new folders afterwards (ADR-2 decision 2).
+4. **Given** the file manager, the config file editor and the log listing, **then** none of them reaches outside the active world's data folder (ADR-2 decision 4).
+5. **(Quality gates.)** `just check` green.
+
+## Tasks / Subtasks
+
+- [ ] Task 1: `services/worlds.py`: `World`, the folder layout, the active world; remove `Settings.serverdata_dir`; tests (AC 1, 2)
+  - [ ] `World` (frozen dataclass): `id`, `name`, `data_dir`, `state_dir`.
+  - [ ] `world_for(settings, world_id)`: `main` gives `settings.data_dir / "serverdata"` and, **in this story only**, `settings.state_dir` (main's state moves in Story 31.2). Any other id gives `data_dir / "worlds" / <id>` and `vsmanager_dir / "worlds" / <id>` (ADR-1 decision 3).
+  - [ ] `active_world(settings) -> World`: the world whose id is active, `main` until Story 31.2 adds the registry. The active **id** is module state, set by `_set_active_world_id` (private; Story 31.2's switch and this story's tests call it); the **paths** always come from the `settings` passed in. See "Why the paths come from `settings`" below.
+  - [ ] Remove `Settings.serverdata_dir`. `ensure_data_directories` stops creating it, and app start creates `active_world(settings).data_dir` instead, so `/data/serverdata` is still created at start (ADR-2 decision 5).
+  - [ ] Tests: the layout of both kinds of id; `active_world` is `main` by default and follows the id; paths follow the `settings` given.
+- [ ] Task 2: The data folder's users read the active world; tests (AC 1, 2, 4)
+  - [ ] `services/server.py`: `--dataPath` (line ~1483, still relative to `data_dir`: `serverdata` for main, `worlds/<id>` for others), the `serverconfig.json` path (~515), the folder created before start (~1057), and the start log fields.
+  - [ ] `services/config_init_service.py:64`, `services/game_config.py:701`, `services/server_config_paths.py:48,134` (`check_paths` and `_save_file` take the world, or its data folder, besides `settings`).
+  - [ ] `services/config_files.py` (all `serverdata_dir` uses: `_safe_path` base, listings, reads, saves, the `serverconfig.json` check at ~607).
+  - [ ] `routers/console.py:133,511` (log listing and log stream) and `jobs/disk_cleanup.py:39`.
+  - [ ] Tests (AC 4): with a second world active, the config file listing, read and save, the file manager listing and the log listing and stream see only that world's folder; a `..` or absolute path that would reach `/data/serverdata`, `/data/worlds` or another world is refused as today.
+- [ ] Task 3: Per-world manager state reads the active world; tests (AC 1, 2)
+  - [ ] `services/mods.py:112-113` (`get_mod_service`: `mods.json`, `mods/`, the `Mods` folder). The download cache stays `settings.cache_dir` (global, ADR-1 decision 4).
+  - [ ] `services/mod_updates.py:733` (`ModUpdateStore`).
+  - [ ] `services/server.py:289-315`: `PlayerAccessService` (`Playerdata`), `PlayerHistoryStore` (`players/`), `EntitySpawningWatcher`, `PendingConfigEdits`.
+  - [ ] `services/config_files.py:268` (`config-history`).
+  - [ ] **Stay global, unchanged:** `services/api_settings.py:304` (`api-settings.json`), `routers/player_notes.py:57` (`players/notes.json`, ADR-1 decision 4), `Settings.cache_dir`, `server_dir`, `vsmanager_dir`, `logs_dir`.
+- [ ] Task 4: `reset_world_services()`; tests (AC 3)
+  - [ ] `async def reset_world_services(settings)`. It awaits `close_mod_service()` (closes the mod service's HTTP clients and drops it), drops `services.mod_updates._mod_update_service` (both are built again on next use), clears the pending-restart state (`PendingRestartState.clear_restart`, keeping the one object that `GameConfigService` and `/healthz` hold), and asks `ServerService` to rebind.
+  - [ ] `async ServerService.rebind_world()`: awaits the old `PlayerHistory.close()` (its worker thread), then builds `PlayerAccessService`, `PlayerHistory`, `PlayerTracker`, `EntitySpawningWatcher` and `PendingConfigEdits` for the active world. It raises if a game process lives; Story 31.2's switch checks that first, under the lifecycle lock (ADR-3 decision 2).
+  - [ ] Tests: set a second world active with `_set_active_world_id`, call `reset_world_services()`, then check each service's files land in the second world's folders (a mod install's `mods.json` and zip, a mod-update record, a player session, a pending config edit, a config history entry, entity spawning). Check main's folders are untouched. A rebind while a (fake) game process lives raises and changes nothing.
+- [ ] Task 5: Validation (AC 5)
+  - [ ] `grep -rn serverdata_dir api/src` finds only `World`-based names, and every remaining `state_dir` use in `api/src` is in the global list of Task 3.
+  - [ ] `just check` green; record the counts in the Debug Log.
+
+## Dev Notes
+
+### What this story is and is not
+
+A refactor with **no behaviour change** (ADR-2 decision 3). There is no registry, no API route, no move of main's state and no UI: those are Story 31.2. With `main` active, every path is what it is today, including main's per-world state in `/data/vsmanager/state` (it moves to `vsmanager/worlds/main` in Story 31.2). The only new behaviour, `reset_world_services()` and a non-main active id, is reached by tests alone.
+
+Commit types: `refactor(story-31.1/task-N)` for Tasks 1 to 4 (no user sees them), `chore(story-31.1/task-5)` for the validation. None is a release note.
+
+### Why the paths come from `settings`
+
+`Settings()` is built in several places (`get_mod_service`, `get_mod_update_service`, `ApiSettingsService`), and tests inject their own `Settings` with a temporary `data_dir` into `ServerService(settings=...)`. A module-level `World` holding absolute paths would disagree with a test's `Settings`. So the module keeps only the active **id**, and `active_world(settings)` turns it into paths each time. Tests that change the id must restore it (an autouse fixture in `tests/conftest.py` that resets it to `main` after each test).
+
+### Inventory (checked at `ed35816a`)
+
+Per-world **data folder** (`Settings.serverdata_dir`, 30 uses in 10 files besides `config.py`): `services/server.py` (289, 515, 1057-1058, 1483, 1496), `services/config_files.py` (268 history, 277, 326, 348-359, 527-530, 607, 631), `services/config_init_service.py:64`, `services/game_config.py:701`, `services/server_config_paths.py:48,134`, `services/mods.py:113`, `routers/console.py:133,511`, `jobs/disk_cleanup.py:39`.
+
+Per-world **manager state** (via `Settings.state_dir`): `services/mods.py:112` (written `settings.vsmanager_dir / "state"`, not `state_dir`: easy to miss), `services/mod_updates.py:733` (`Settings().state_dir`), `services/server.py:301,310,315`, `services/config_files.py:268`.
+
+**Global** state, unchanged: `services/api_settings.py:304`, `routers/player_notes.py:57`.
+
+Tests: 172 uses of `serverdata_dir` in 31 test files and 305 of `state_dir`. Most build fixture files; a fixture or helper in `tests/conftest.py` (e.g. `main_data_dir(settings)` returning `active_world(settings).data_dir`) keeps the change to setup only (AC 2). Change no assertion about behaviour: if one has to change, the refactor changed behaviour.
+
+### Services that capture paths when built
+
+- `get_mod_service()` (module singleton) builds `ModStateManager(state_dir, mods_dir)` and runs `load()` and `repair_fallback_entries()` on first use. Dropping it and letting the next call rebuild it gives the new world's state with the same start-up repair. `close_mod_service()` (`services/mods.py:185`, used at shutdown by `main.py:263`) closes its HTTP clients and sets `_mod_service = None`; reuse it, which makes `reset_world_services()` async.
+- `get_mod_update_service()` holds `get_mod_service()`'s instance as `mod_source`, so it must be dropped with it.
+- `ServerService.__init__` builds `PlayerAccessService`, `PlayerHistory` (with a worker thread: `await PlayerHistory.close()` (`services/player_history.py:491`), as `ServerService.close()` at ~559 does, or a test's temporary folder can be deleted during a write; see Story 30.1's notes), `PlayerTracker(self._player_history)`, `EntitySpawningWatcher` (fed console lines at ~1853, reset at ~1508, 1632, 1677, 1778) and `PendingConfigEdits`. `rebind_world()` rebuilds exactly these and nothing else: the console buffer, reply watcher, process state and lifecycle lock stay.
+- `ConfigFilesService` and `GameConfigService` are built per request (`routers/config.py:162,519`, `services/prometheus_metrics.py:115`), so they pick up the active world once they read it instead of `settings.serverdata_dir`. `ConfigFilesService` builds `ConfigHistory` lazily per instance, so the same holds.
+- `PendingRestartState` is one object shared by `ModService`, `GameConfigService` and `/healthz`: clear it, don't replace it.
+
+### Guardrails
+
+- No suppressions (`# pyright: ignore`, `# type: ignore`, `# noqa`). Existing ones in tests that poke `mods_module._mod_service` are not yours to change; new tests call `reset_world_services()` instead of setting private globals.
+- Removing `Settings.serverdata_dir` is what turns a missed use into a pyright error (ADR-2 decision 1). Do not keep it as an alias.
+- `--dataPath` stays relative to `data_dir`, as today (the game runs with `cwd=data_dir`).
+- Logs may name world ids and paths (ADR-1 decision 7), but keep the existing log event names (`serverdata_dir_ready`, `starting_server` fields) unless a test or dashboard needs otherwise; renaming a field is a behaviour change for anyone parsing logs. Add a `world` field where useful.
+- Import cycles: `services/server.py` imports `mods` lazily, and `mod_updates` imports `server` lazily. `reset_world_services()` lives in `services/worlds.py` and imports `mods`, `mod_updates` and `server` inside the function. `worlds.py` itself imports only `config`.
+
+### Testing
+
+- `just test-api -k world` for the new tests while working, `just check` before review.
+- AC 3's test is the guard for ADR-2: it must fail if any one of the per-world services in Task 3 still writes into main's folders. Check it by hand once by reverting one service to `settings.state_dir` (mutation check, as Story 30.1 did) and note it in the Debug Log.
+- No E2E and no manual browser check: nothing a user sees changes. A Docker start of the dev stack (`just docker restart`, start the game, stop it) confirms `--dataPath` and the folders are unchanged; record it in the Debug Log.
+
+### References
+
+- `_bmad-output/planning-artifacts/architecture/epic-31-world-profiles.md` (ADR-1 decisions 3 and 4, ADR-2, and "Facts Checked in the Code")
+- `_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-17-epic-31.md` (risks: "A missed path in 31.1")
+- `project-context.md` (tests in the same commit as the code; commit format; no suppressions)
+- Story 30.1 (`30-1-the-api-records-player-sessions.md`): `PlayerHistory`'s worker thread and closing it
+
+## Dev Agent Record
+
+### Agent Model Used
+
+### Debug Log References
+
+### Completion Notes List
+
+### File List
