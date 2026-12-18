@@ -40,6 +40,7 @@ from vintagestory_api.services.game_config import (
 )
 from vintagestory_api.services.mod_update_alerts import DISCORD_HOSTS, is_discord_webhook
 from vintagestory_api.services.server import ServerService
+from vintagestory_api.services.worlds import active_world
 
 # Story 17.5: a made-up password for the redaction tests; never a real value.
 SECRET = "pw-Zq9-monitor-must-not-see"
@@ -78,7 +79,7 @@ def sample_config() -> dict[str, object]:
 @pytest.fixture
 def config_file(temp_settings: Settings, sample_config: dict[str, object]) -> Path:
     """Create a sample serverconfig.json file."""
-    config_path = temp_settings.serverdata_dir / "serverconfig.json"
+    config_path = active_world(temp_settings).data_dir / "serverconfig.json"
     config_path.parent.mkdir(parents=True, exist_ok=True)
     config_path.write_text(json.dumps(sample_config, indent=2))
     return config_path
@@ -1602,13 +1603,13 @@ class TestGetMaxClients:
     def test_not_a_whole_number_is_none(
         self, temp_settings: Settings, config: dict[str, object]
     ) -> None:
-        temp_settings.serverdata_dir.mkdir(parents=True, exist_ok=True)
-        (temp_settings.serverdata_dir / "serverconfig.json").write_text(json.dumps(config))
+        active_world(temp_settings).data_dir.mkdir(parents=True, exist_ok=True)
+        (active_world(temp_settings).data_dir / "serverconfig.json").write_text(json.dumps(config))
         assert GameConfigService(settings=temp_settings).get_max_clients() is None
 
     def test_invalid_json_raises(self, temp_settings: Settings) -> None:
-        temp_settings.serverdata_dir.mkdir(parents=True, exist_ok=True)
-        (temp_settings.serverdata_dir / "serverconfig.json").write_text("{not json")
+        active_world(temp_settings).data_dir.mkdir(parents=True, exist_ok=True)
+        (active_world(temp_settings).data_dir / "serverconfig.json").write_text("{not json")
         # Story 25.1: the typed error of the one strict read (was json.JSONDecodeError)
         with pytest.raises(ServerConfigInvalidError):
             GameConfigService(settings=temp_settings).get_max_clients()

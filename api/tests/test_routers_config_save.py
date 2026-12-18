@@ -29,6 +29,7 @@ from vintagestory_api.services.server import (
     ServerService,
     get_server_service,
 )
+from vintagestory_api.services.worlds import active_world
 
 FILES_URL = "/api/v1alpha1/config/files"
 VALIDATE_URL = "/api/v1alpha1/config/files/validate"
@@ -48,7 +49,7 @@ def settings(tmp_path: Path) -> Settings:
         api_key_monitor=TEST_MONITOR_KEY,
         debug=True,
     )
-    (settings.serverdata_dir / "ModConfig").mkdir(parents=True)
+    (active_world(settings).data_dir / "ModConfig").mkdir(parents=True)
     return settings
 
 
@@ -68,7 +69,7 @@ def client(settings: Settings, server_service: ServerService) -> Generator[TestC
 
 @pytest.fixture
 def mod_config(settings: Settings) -> Path:
-    path = settings.serverdata_dir / "ModConfig" / "x.json"
+    path = active_world(settings).data_dir / "ModConfig" / "x.json"
     path.write_bytes(b'{"a": 1}')
     return path
 
@@ -132,8 +133,8 @@ class TestSave:
         self, client: TestClient, settings: Settings, path: str, status: int, code: str
     ) -> None:
         """AC 2."""
-        (settings.serverdata_dir / "ModConfig" / "x.txt").write_text("{}")
-        (settings.serverdata_dir / "ModConfig" / "dir.json").mkdir()
+        (active_world(settings).data_dir / "ModConfig" / "x.txt").write_text("{}")
+        (active_world(settings).data_dir / "ModConfig" / "dir.json").mkdir()
 
         response = client.put(
             f"{FILES_URL}/{path}", headers=ADMIN, json={"text": "{}", "version": _version(b"{}")}
@@ -184,7 +185,7 @@ class TestSave:
     def test_root_serverconfig_with_a_comment_is_422(
         self, client: TestClient, settings: Settings
     ) -> None:
-        path = settings.serverdata_dir / "serverconfig.json"
+        path = active_world(settings).data_dir / "serverconfig.json"
         path.write_bytes(b'{"Port": 42420}')
 
         response = client.put(
@@ -292,7 +293,7 @@ class TestSave:
     ) -> None:
         """AC 8."""
         before = json.dumps({"Port": 42421, "Ip": "10.0.0.5"}).encode()
-        (settings.serverdata_dir / "serverconfig.json").write_bytes(before)
+        (active_world(settings).data_dir / "serverconfig.json").write_bytes(before)
         server_service.pending_config_edits.record("Port", 42421)
         server_service.pending_config_edits.record("Ip", "10.0.0.5")
 
@@ -346,7 +347,7 @@ class TestValidate:
         assert data["valid"] is valid
         assert (data["parse_error"] is None) is valid
         assert response.headers["Cache-Control"] == "no-store"
-        assert not (settings.serverdata_dir / "ModConfig" / "new.json").exists()
+        assert not (active_world(settings).data_dir / "ModConfig" / "new.json").exists()
 
     def test_whatever_the_server_state(
         self, client: TestClient, server_service: ServerService

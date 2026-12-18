@@ -266,7 +266,7 @@ class ConfigFilesService:
     def history(self) -> ConfigHistory:
         """The history store (Story 23.6, Epic 23 ADR-7)."""
         if self._history is None:
-            self._history = ConfigHistory(self.settings.state_dir / "config-history")
+            self._history = ConfigHistory(active_world(self.settings).state_dir / "config-history")
         return self._history
 
     def _limits_from_api_settings(self) -> tuple[int, int]:

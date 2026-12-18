@@ -50,10 +50,9 @@ class TestDataDirectories:
         settings = Settings()
         assert settings.server_dir == settings.data_dir / "server"
 
-    def test_serverdata_dir_property(self) -> None:
-        """Serverdata directory is a subdirectory of data_dir."""
-        settings = Settings()
-        assert settings.serverdata_dir == settings.data_dir / "serverdata"
+    def test_no_serverdata_dir_property(self) -> None:
+        """The game data folder belongs to a world, not to Settings (Epic 31 ADR-2)."""
+        assert not hasattr(Settings(), "serverdata_dir")
 
     def test_vsmanager_dir_property(self) -> None:
         """Vsmanager directory is a subdirectory of data_dir."""

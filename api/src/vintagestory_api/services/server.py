@@ -287,7 +287,7 @@ class ServerService:
         self._player_access = PlayerAccessService(
             self._console_replies,
             self.send_command,
-            playerdata_dir=self._settings.serverdata_dir / PLAYERDATA_DIRNAME,
+            playerdata_dir=active_world(self._settings).data_dir / PLAYERDATA_DIRNAME,
             # The game answers commands once it is ready (Story 25.3's ready line)
             is_ready=lambda: self.game_ready,
             # Story 27.5: only while a game process runs, as the player count
@@ -299,7 +299,8 @@ class ServerService:
         # Who played and when (Story 30.1, Epic 30 ADR-2)
         self._player_history = PlayerHistory(
             PlayerHistoryStore(
-                self._settings.state_dir / PLAYER_RECORDS_DIRNAME, self._player_access.playerdata
+                active_world(self._settings).state_dir / PLAYER_RECORDS_DIRNAME,
+                self._player_access.playerdata,
             ),
             is_running=lambda: self.game_server_pid is not None,
         )
@@ -308,12 +309,14 @@ class ServerService:
 
         # Entity Spawning as the game reports it (Story 25.3, Epic 25 ADR-4, ADR-5)
         self._entity_spawning = EntitySpawningWatcher(
-            self._settings.state_dir, self.send_command, replies=self._console_replies
+            active_world(self._settings).state_dir,
+            self.send_command,
+            replies=self._console_replies,
         )
 
         # Restart-required settings saved while a game process lives (Story 22.7, ADR-15);
         # the one store, read from disk on first use
-        self._pending_config_edits = PendingConfigEdits(self._settings.state_dir)
+        self._pending_config_edits = PendingConfigEdits(active_world(self._settings).state_dir)
         # Keys the last start could not write back; they flag a restart again after it
         self._last_start_reapply_failed_keys: list[str] = []
 

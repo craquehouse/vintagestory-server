@@ -21,6 +21,7 @@ from vintagestory_api.models.server import ServerState
 from vintagestory_api.services import mods as mods_module
 from vintagestory_api.services.player_history import PlayerHistoryEntry
 from vintagestory_api.services.server import ServerService
+from vintagestory_api.services.worlds import active_world
 
 from .test_pending_config_edits_lifecycle import FakeGameProcess, run_until
 
@@ -95,8 +96,8 @@ async def game(
     monkeypatch.setattr(mods_module, "_restart_state", None)
     monkeypatch.setattr(mods_module, "_mod_service", MagicMock())
     monkeypatch.setattr("vintagestory_api.routers.health.get_disk_space_data", lambda: None)
-    (installed_settings.serverdata_dir / "serverconfig.json").write_text("{}")
-    playerdata = installed_settings.serverdata_dir / "Playerdata"
+    (active_world(installed_settings).data_dir / "serverconfig.json").write_text("{}")
+    playerdata = active_world(installed_settings).data_dir / "Playerdata"
     playerdata.mkdir()
     (playerdata / "playerdata.json").write_text(
         json.dumps([{"PlayerUID": UID, "LastKnownPlayername": NAME, "LastJoinDate": None}])

@@ -23,6 +23,7 @@ from vintagestory_api.models.server import ServerState
 from vintagestory_api.routers.config import get_config_files_service
 from vintagestory_api.services.config_files import ConfigFilesService
 from vintagestory_api.services.server import ServerService, get_server_service
+from vintagestory_api.services.worlds import active_world
 
 FILES_URL = "/api/v1alpha1/config/files"
 HISTORY_URL = "/api/v1alpha1/config/history"
@@ -42,7 +43,7 @@ def settings(tmp_path: Path) -> Settings:
         api_key_monitor=TEST_MONITOR_KEY,
         debug=True,
     )
-    (settings.serverdata_dir / "ModConfig").mkdir(parents=True)
+    (active_world(settings).data_dir / "ModConfig").mkdir(parents=True)
     return settings
 
 
@@ -63,7 +64,7 @@ def client(settings: Settings, server_service: ServerService) -> Generator[TestC
 @pytest.fixture
 def saved_twice(client: TestClient, settings: Settings) -> Path:
     """ModConfig/x.json saved from {"a": 1} to {"a": 2} to {"a": 3}."""
-    path = settings.serverdata_dir / "ModConfig" / "x.json"
+    path = active_world(settings).data_dir / "ModConfig" / "x.json"
     path.write_bytes(b'{"a": 1}')
     for before, after in ((b'{"a": 1}', '{"a": 2}'), (b'{"a": 2}', '{"a": 3}')):
         response = client.put(
@@ -223,7 +224,7 @@ class TestRefusals:
     def test_a_history_failure_refuses_the_save(
         self, client: TestClient, settings: Settings
     ) -> None:
-        path = settings.serverdata_dir / "ModConfig" / "x.json"
+        path = active_world(settings).data_dir / "ModConfig" / "x.json"
         path.write_bytes(b'{"a": 1}')
         history_root = settings.state_dir / "config-history"
         history_root.parent.mkdir(parents=True, exist_ok=True)

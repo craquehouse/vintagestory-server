@@ -32,12 +32,12 @@ so that **the manager can switch worlds without any service writing into the wro
   - [x] `services/config_files.py` (all `serverdata_dir` uses: `_safe_path` base, listings, reads, saves, the `serverconfig.json` check at ~607).
   - [x] `routers/console.py:133,511` (log listing and log stream) and `jobs/disk_cleanup.py:39`.
   - [x] Tests (AC 4): with a second world active, the config file listing, read and save, the file manager listing and the log listing and stream see only that world's folder; a `..` or absolute path that would reach `/data/serverdata`, `/data/worlds` or another world is refused as today.
-- [ ] Task 3: Per-world manager state reads the active world; tests (AC 1, 2)
-  - [ ] `services/mods.py:112-113` (`get_mod_service`: `mods.json`, `mods/`, the `Mods` folder). The download cache stays `settings.cache_dir` (global, ADR-1 decision 4).
-  - [ ] `services/mod_updates.py:733` (`ModUpdateStore`).
-  - [ ] `services/server.py:289-315`: `PlayerAccessService` (`Playerdata`), `PlayerHistoryStore` (`players/`), `EntitySpawningWatcher`, `PendingConfigEdits`.
-  - [ ] `services/config_files.py:268` (`config-history`).
-  - [ ] **Stay global, unchanged:** `services/api_settings.py:304` (`api-settings.json`), `routers/player_notes.py:57` (`players/notes.json`, ADR-1 decision 4), `Settings.cache_dir`, `server_dir`, `vsmanager_dir`, `logs_dir`.
+- [x] Task 3: Per-world manager state reads the active world; tests (AC 1, 2)
+  - [x] `services/mods.py:112-113` (`get_mod_service`: `mods.json`, `mods/`, the `Mods` folder). The download cache stays `settings.cache_dir` (global, ADR-1 decision 4).
+  - [x] `services/mod_updates.py:733` (`ModUpdateStore`).
+  - [x] `services/server.py:289-315`: `PlayerAccessService` (`Playerdata`), `PlayerHistoryStore` (`players/`), `EntitySpawningWatcher`, `PendingConfigEdits`.
+  - [x] `services/config_files.py:268` (`config-history`).
+  - [x] **Stay global, unchanged:** `services/api_settings.py:304` (`api-settings.json`), `routers/player_notes.py:57` (`players/notes.json`, ADR-1 decision 4), `Settings.cache_dir`, `server_dir`, `vsmanager_dir`, `logs_dir`.
 - [ ] Task 4: `reset_world_services()`; tests (AC 3)
   - [ ] `async def reset_world_services(settings)`. It awaits `close_mod_service()` (closes the mod service's HTTP clients and drops it), drops `services.mod_updates._mod_update_service` (both are built again on next use), clears the pending-restart state (`PendingRestartState.clear_restart`, keeping the one object that `GameConfigService` and `/healthz` hold), and asks `ServerService` to rebind.
   - [ ] `async ServerService.rebind_world()`: awaits the old `PlayerHistory.close()` (its worker thread), then builds `PlayerAccessService`, `PlayerHistory`, `PlayerTracker`, `EntitySpawningWatcher` and `PendingConfigEdits` for the active world. It raises if a game process lives; Story 31.2's switch checks that first, under the lifecycle lock (ADR-3 decision 2).
@@ -112,6 +112,8 @@ Claude Opus 5.5 (claude-opus-5-5).
 - `ensure_data_directories` creates `active_world(self).data_dir` (it imports `worlds` lazily, since `worlds` imports `config`), so main's `serverdata/` is still created at start and another world's folder only while it is active (ADR-2 decision 5).
 - `check_paths` and `_save_file` keep their `settings` parameter and read `active_world(settings).data_dir`, which is the same thing with less change.
 - The start log keeps its field names (`serverdata_dir`, `serverdata_relative`) and gains `world`.
+- Task 3 adds no test of its own: Task 4's test (AC 3) is the one that shows each per-world service writes into the active world's folders, and the existing tests show main's paths are unchanged.
+- `get_mod_service` read `settings.vsmanager_dir / "state"`; it now reads the world's `state_dir` (the same folder for main). Its three tests set `state_dir` and `data_dir` on the mocked `Settings` instead of `vsmanager_dir` and `serverdata_dir`.
 - Tests with a mocked `Settings` set `data_dir` (its parent) instead of `serverdata_dir`; one that used a folder named `other-serverdata` now uses `other/serverdata`.
 
 ### Completion Notes List
@@ -126,3 +128,5 @@ Claude Opus 5.5 (claude-opus-5-5).
 - `api/src/vintagestory_api/routers/console.py`, `api/src/vintagestory_api/jobs/disk_cleanup.py`
 - `api/tests/conftest.py`, `api/tests/test_config.py`, `api/tests/test_worlds.py` (new), `api/tests/test_world_paths.py` (new), `api/tests/console/test_logs_world.py` (new)
 - `api/tests/test_config_files.py`, `test_config_files_save.py`, `test_config_file_times.py`, `api/tests/server/test_lifecycle.py`
+- `api/src/vintagestory_api/services/mods.py`, `services/mod_updates.py`
+- Tests that read `settings.serverdata_dir` now read `active_world(settings).data_dir` (setup only): `api/tests/console/conftest.py`, `test_logs_endpoint.py`, `test_logs_streaming.py`, `test_coverage_additions.py`, `test_service_integration.py`; `api/tests/server/conftest.py`, `test_uninstall.py`, `test_endpoints.py`, `test_install_recovery.py`, `test_install_safety.py`, `test_player_history_lifecycle.py`, `test_pending_config_edits_lifecycle.py`, `test_api_shutdown_stop.py`; `api/tests/jobs/test_disk_cleanup_job.py`; `api/tests/test_server_config_paths.py`, `test_routers_config_save.py`, `test_routers_config.py`, `test_routers_config_history.py`, `test_game_config.py`, `test_config_init_service.py`, `test_whitelist_mode_setting.py`, `test_shared_pending_restart.py`, `test_prometheus_metrics.py`, `test_mod_service.py`, `test_entity_spawning_settings.py`, `test_server_config_read.py`

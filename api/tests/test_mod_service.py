@@ -687,8 +687,9 @@ class TestGetModServiceDependency:
         mods_module._mod_service = None  # pyright: ignore[reportPrivateUsage]
 
         with patch.object(mods_module, "Settings") as mock_settings:
-            mock_settings.return_value.vsmanager_dir = Path("/tmp/test-state")
-            mock_settings.return_value.serverdata_dir = Path("/tmp/test-mods")
+            # The active world (main) reads state_dir and data_dir/serverdata
+            mock_settings.return_value.state_dir = Path("/tmp/test-state")
+            mock_settings.return_value.data_dir = Path("/tmp/test-mods")
 
             service1 = get_mod_service()
             service2 = get_mod_service()
@@ -706,13 +707,14 @@ class TestGetModServiceDependency:
         custom_cache = tmp_path / "custom" / "cache"
 
         with patch.object(mods_module, "Settings") as mock_settings:
-            mock_settings.return_value.vsmanager_dir = custom_state
-            mock_settings.return_value.serverdata_dir = custom_serverdata
+            # The active world (main): its state is state_dir, its data data_dir/serverdata
+            mock_settings.return_value.state_dir = custom_state
+            mock_settings.return_value.data_dir = custom_serverdata.parent
             mock_settings.return_value.cache_dir = custom_cache
 
             service = get_mod_service()
 
-            assert service.state_manager.state_dir == custom_state / "state"
+            assert service.state_manager.state_dir == custom_state
             assert service.state_manager.mods_dir == custom_serverdata / "Mods"
 
     def test_get_mod_service_repairs_fallback_entries_after_loading(
@@ -735,8 +737,8 @@ class TestGetModServiceDependency:
         monkeypatch.setattr(ModStateManager, "repair_fallback_entries", repair)
 
         with patch.object(mods_module, "Settings") as mock_settings:
-            mock_settings.return_value.vsmanager_dir = tmp_path / "state"
-            mock_settings.return_value.serverdata_dir = tmp_path / "serverdata"
+            mock_settings.return_value.state_dir = tmp_path / "state"
+            mock_settings.return_value.data_dir = tmp_path
             mock_settings.return_value.cache_dir = tmp_path / "cache"
 
             get_mod_service()

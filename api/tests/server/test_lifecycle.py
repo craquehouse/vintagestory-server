@@ -16,7 +16,7 @@ from vintagestory_api.models.server import (
     ServerState,
 )
 from vintagestory_api.services.server import ServerService
-from vintagestory_api.services.worlds import set_active_world_id
+from vintagestory_api.services.worlds import active_world, set_active_world_id
 
 # pyright: reportPrivateUsage=false
 # pyright: reportUnknownParameterType=false
@@ -178,8 +178,8 @@ class TestPostInstallSetup:
         service = ServerService(test_settings)
         service.setup_post_install()
 
-        assert test_settings.serverdata_dir.exists()
-        assert test_settings.serverdata_dir.is_dir()
+        assert active_world(test_settings).data_dir.exists()
+        assert active_world(test_settings).data_dir.is_dir()
 
     def test_setup_creates_vsmanager_dir(self, test_settings: Settings) -> None:
         """setup_post_install creates vsmanager directory."""

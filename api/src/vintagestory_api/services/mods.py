@@ -74,6 +74,7 @@ from vintagestory_api.services.mod_state import ModStateManager
 from vintagestory_api.services.mod_updates import installed_game_version, is_prerelease
 from vintagestory_api.services.mod_upload import ModFileInvalidError, clear_incoming
 from vintagestory_api.services.pending_restart import PendingRestartState
+from vintagestory_api.services.worlds import active_world
 
 logger = structlog.get_logger()
 
@@ -98,9 +99,9 @@ def get_restart_state() -> PendingRestartState:
 def get_mod_service() -> ModService:
     """Get or create the mod service singleton.
 
-    Uses paths from Settings:
-    - state_dir: {vsmanager_dir}/state
-    - mods_dir: {serverdata_dir}/Mods
+    Uses the active world's folders (Epic 31 ADR-2) and the shared cache:
+    - state_dir: the world's manager state (mods.json)
+    - mods_dir: {the world's data folder}/Mods
     - cache_dir: {vsmanager_dir}/cache (for downloaded mod files)
 
     Returns:
@@ -109,8 +110,10 @@ def get_mod_service() -> ModService:
     global _mod_service
     if _mod_service is None:
         settings = Settings()
-        state_dir = settings.vsmanager_dir / "state"
-        mods_dir = settings.serverdata_dir / "Mods"
+        # Per world: mods.json and the Mods folder; the download cache is shared (Epic 31)
+        world = active_world(settings)
+        state_dir = world.state_dir
+        mods_dir = world.data_dir / "Mods"
         cache_dir = settings.cache_dir
 
         _mod_service = ModService(
@@ -131,6 +134,7 @@ def get_mod_service() -> ModService:
 
         logger.info(
             "mod_service_initialized",
+            world=world.id,
             state_dir=str(state_dir),
             mods_dir=str(mods_dir),
             cache_dir=str(cache_dir),

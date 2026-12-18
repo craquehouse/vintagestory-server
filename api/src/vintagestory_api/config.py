@@ -254,15 +254,6 @@ class Settings(BaseSettings):
         return self.data_dir / "server"
 
     @property
-    def serverdata_dir(self) -> Path:
-        """Directory for persistent game data (Mods, Saves, configs).
-
-        This is passed to VintageStory via --dataPath argument.
-        Contains: Mods/, Saves/, serverconfig.json, logs, etc.
-        """
-        return self.data_dir / "serverdata"
-
-    @property
     def vsmanager_dir(self) -> Path:
         """Directory for API manager state (version tracking, install status)."""
         return self.data_dir / "vsmanager"

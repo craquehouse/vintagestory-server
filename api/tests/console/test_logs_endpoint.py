@@ -11,6 +11,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from vintagestory_api.config import Settings
 from vintagestory_api.services import logs as logs_service
+from vintagestory_api.services.worlds import active_world
 
 from .ws_helpers import receive_text_within
 
@@ -77,7 +78,7 @@ class TestListLogFilesEndpoint:
     ) -> None:
         """Test that log files are returned with correct info."""
         # Create Logs directory and a log file
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
         log_file = logs_dir / "server-main.log"
@@ -101,7 +102,7 @@ class TestListLogFilesEndpoint:
         test_settings: Settings,
     ) -> None:
         """Test that only .log and .txt files are included."""
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
         # Create various files
@@ -131,7 +132,7 @@ class TestListLogFilesEndpoint:
         test_settings: Settings,
     ) -> None:
         """Test that files are sorted by modification time (newest first)."""
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
         # Create files with different modification times
@@ -164,7 +165,7 @@ class TestListLogFilesEndpoint:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Test that OSError when reading directory is handled gracefully (lines 139-141)."""
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
         (logs_dir / "test.log").write_text("content")
 
@@ -189,7 +190,7 @@ class TestListLogFilesEndpoint:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Test that OSError when stating a file is handled gracefully (lines 156-157)."""
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
         (logs_dir / "good.log").write_text("content")
         (logs_dir / "bad.log").write_text("content")
@@ -223,7 +224,7 @@ class TestLogsWebSocket:
     def test_logs_ws_requires_api_key(self, ws_client: TestClient, test_settings: Settings) -> None:
         """Test that logs WebSocket requires API key."""
         # Create a log file first
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
         (logs_dir / "server-main.log").write_text("test content\n")
 
@@ -241,7 +242,7 @@ class TestLogsWebSocket:
         self, ws_client: TestClient, test_settings: Settings
     ) -> None:
         """Test that invalid API key is rejected."""
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
         (logs_dir / "server-main.log").write_text("test content\n")
 
@@ -257,7 +258,7 @@ class TestLogsWebSocket:
         self, ws_client: TestClient, test_settings: Settings
     ) -> None:
         """Test that monitor role cannot access logs WebSocket."""
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
         (logs_dir / "server-main.log").write_text("test content\n")
 
@@ -293,7 +294,7 @@ class TestLogsWebSocket:
     ) -> None:
         """Test that non-existent file is rejected."""
         admin_key = test_settings.api_key_admin
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
         with ws_client.websocket_connect(
@@ -309,7 +310,7 @@ class TestLogsWebSocket:
     ) -> None:
         """Test that files with invalid extensions are rejected."""
         admin_key = test_settings.api_key_admin
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
         (logs_dir / "config.json").write_text("{}")
 
@@ -328,7 +329,7 @@ class TestLogsWebSocket:
     def test_logs_ws_sends_history(self, ws_client: TestClient, test_settings: Settings) -> None:
         """Test that logs WebSocket sends file history on connect."""
         admin_key = test_settings.api_key_admin
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
         # Create log file with content
@@ -356,7 +357,7 @@ class TestLogsWebSocket:
     ) -> None:
         """A temporary filesystem error does not end the log stream."""
         admin_key = test_settings.api_key_admin
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
         log_file = logs_dir / "server-main.log"
         log_file.write_text("history\n")
@@ -392,11 +393,11 @@ class TestLogsWebSocket:
     ) -> None:
         """Test that symlink path traversal is rejected (lines 527-535)."""
         admin_key = test_settings.api_key_admin
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
         # Create a sensitive file outside logs dir
-        sensitive_file = test_settings.serverdata_dir / "secret.txt"
+        sensitive_file = active_world(test_settings).data_dir / "secret.txt"
         sensitive_file.write_text("sensitive data")
 
         # Try to create a symlink to the sensitive file
@@ -422,7 +423,7 @@ class TestLogsWebSocket:
     ) -> None:
         """A file deleted after validation but before tailing closes the connection with 4005."""
         admin_key = test_settings.api_key_admin
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
         log_file = logs_dir / "disappearing.log"

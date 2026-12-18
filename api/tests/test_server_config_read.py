@@ -30,6 +30,7 @@ from vintagestory_api.services.game_config import (
     ServerConfigInvalidError,
 )
 from vintagestory_api.services.server import get_server_service
+from vintagestory_api.services.worlds import active_world
 
 SAMPLE = Path(__file__).parent / "fixtures" / "serverconfig-1.22.7.json"
 """The dev stack's game-written file (game 1.22.7, ConfigVersion 1.10), name and ID replaced."""
@@ -49,7 +50,7 @@ def settings(
 
 @pytest.fixture
 def config_path(settings: Settings) -> Path:
-    path = settings.serverdata_dir / "serverconfig.json"
+    path = active_world(settings).data_dir / "serverconfig.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
 
