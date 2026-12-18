@@ -1,6 +1,6 @@
 # Story 31.1: The API Reads Every World Path From the Active World
 
-Status: ready-for-dev
+Status: review
 
 <!-- Implements Epic 31 ADR-2 (with ADR-1 decision 3's folder layout). No FR of its own: it is the refactor FR399 to FR414 need. No behaviour change. Bead: epic VSS-7t7o. Branch story/31-1-the-api-reads-every-world-path-from-the-active-world; the PR targets main. API only. -->
 
@@ -42,9 +42,9 @@ so that **the manager can switch worlds without any service writing into the wro
   - [x] `async def reset_world_services(settings)`. It awaits `close_mod_service()` (closes the mod service's HTTP clients and drops it), drops `services.mod_updates._mod_update_service` (both are built again on next use), clears the pending-restart state (`PendingRestartState.clear_restart`, keeping the one object that `GameConfigService` and `/healthz` hold), and asks `ServerService` to rebind.
   - [x] `async ServerService.rebind_world()`: awaits the old `PlayerHistory.close()` (its worker thread), then builds `PlayerAccessService`, `PlayerHistory`, `PlayerTracker`, `EntitySpawningWatcher` and `PendingConfigEdits` for the active world. It raises if a game process lives; Story 31.2's switch checks that first, under the lifecycle lock (ADR-3 decision 2).
   - [x] Tests: set a second world active with `_set_active_world_id`, call `reset_world_services()`, then check each service's files land in the second world's folders (a mod install's `mods.json` and zip, a mod-update record, a player session, a pending config edit, a config history entry, entity spawning). Check main's folders are untouched. A rebind while a (fake) game process lives raises and changes nothing.
-- [ ] Task 5: Validation (AC 5)
-  - [ ] `grep -rn serverdata_dir api/src` finds only `World`-based names, and every remaining `state_dir` use in `api/src` is in the global list of Task 3.
-  - [ ] `just check` green; record the counts in the Debug Log.
+- [x] Task 5: Validation (AC 5)
+  - [x] `grep -rn serverdata_dir api/src` finds only `World`-based names, and every remaining `state_dir` use in `api/src` is in the global list of Task 3.
+  - [x] `just check` green; record the counts in the Debug Log.
 
 ## Dev Notes
 
@@ -105,6 +105,9 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 ### Debug Log References
 
+- `just check` (2026-12-17, at `9d89b4ef`): exit 0; API 4949 passed, web 4612 passed, script tests passed, lint and typecheck clean.
+- `grep -rn serverdata_dir api/src`: only local variable names and the kept log fields (`serverdata_dir_ready`, `starting_server`'s `serverdata_dir`), all fed from `active_world(...)`. `settings.state_dir` remains only in `api_settings.py` and `routers/player_notes.py` (global) and in `worlds.py` (main's state until Story 31.2).
+- Not done: the Docker start of the dev stack the Testing notes suggest (`just docker restart`, start and stop the game). It restarts the maintainer's dev stack, so it is left to the maintainer; the unit test of `--dataPath` covers the command line.
 - Mutation checks for AC 3 (2026-12-17): pointing `PendingConfigEdits` at `settings.state_dir`, or `ModUpdateStore` at `Settings().state_dir`, each fails `test_every_per_world_service_writes_into_the_active_world`.
 ### Implementation decisions
 
