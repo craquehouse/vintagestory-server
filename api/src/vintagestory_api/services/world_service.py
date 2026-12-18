@@ -232,9 +232,92 @@ def update_world(world_id: str, *, name: str | None = None, primary: bool | None
     )
 
 
-def _realpath(path: Path) -> Path:
+def resolve_path(path: Path) -> Path:
     """The path with `..` and symbolic links resolved, also where it does not exist yet."""
     return Path(os.path.realpath(path))
+
+
+class WorldFolders:
+    """Whose data folder a path is in (Epic 31 ADR-3 decision 6, ADR-4 decision 6).
+
+    Paths resolve as game 1.22.7 resolves them: `ModPaths` entries against the server
+    install and `SaveFileLocation` against the game's working directory, the data
+    directory (Epic 25 ADR-2; `services/server_config_paths.py`). `..` and symbolic links
+    are followed (`os.path.realpath`). Every listed world counts, `main` always, and any
+    folder under `data_dir/worlds/` the registry does not list (left by hand, or being
+    created) counts as the world of that name.
+    """
+
+    def __init__(self, settings: Settings, registry: WorldsRegistry) -> None:
+        self._settings = settings
+        ids = [w.id for w in registry.worlds]
+        if MAIN_WORLD_ID not in ids:
+            ids.append(MAIN_WORLD_ID)
+        self._folders = [(i, resolve_path(world_for(settings, i).data_dir)) for i in ids]
+        self._worlds_root = resolve_path(settings.data_dir / WORLDS_DIRNAME)
+
+    def owner(self, path: Path) -> str | None:
+        """The id of the world whose data folder holds `path`, or None for no world's."""
+        try:
+            resolved = resolve_path(path)
+        except OSError, ValueError:
+            # A NUL byte or a link loop names no folder at all; the game reports it
+            return None
+        for world_id, folder in self._folders:
+            if resolved.is_relative_to(folder):
+                return world_id
+        if resolved.is_relative_to(self._worlds_root) and resolved != self._worlds_root:
+            return resolved.relative_to(self._worlds_root).parts[0]
+        return None
+
+    def mod_path(self, given: str) -> Path:
+        """Where the game looks for a `ModPaths` entry."""
+        return self._settings.server_dir / given
+
+    def save_path(self, given: str) -> Path:
+        """Where the game looks for a `SaveFileLocation`."""
+        return self._settings.data_dir / given
+
+
+def config_paths(config: dict[str, object]) -> tuple[list[str], str | None]:
+    """The `ModPaths` entries and the `SaveFileLocation` of a parsed serverconfig.json.
+
+    Entries that are not non-blank strings are left out; they name no folder.
+    """
+    mod_paths = config.get("ModPaths")
+    entries = (
+        [e for e in cast(list[object], mod_paths) if isinstance(e, str) and e.strip()]
+        if isinstance(mod_paths, list)
+        else []
+    )
+    world_config = config.get("WorldConfig")
+    save = (
+        cast(dict[str, object], world_config).get("SaveFileLocation")
+        if isinstance(world_config, dict)
+        else None
+    )
+    return entries, save if isinstance(save, str) and save.strip() else None
+
+
+def shared_path_in(
+    config: dict[str, object], folders: WorldFolders, world_id: str
+) -> tuple[str, str] | None:
+    """The setting of `config` that names another world's folder than `world_id`'s.
+
+    Returns:
+        (setting, other world's id), or None when every path is the world's own or no
+        world's.
+    """
+    entries, save = config_paths(config)
+    for given in entries:
+        found = folders.owner(folders.mod_path(given))
+        if found is not None and found != world_id:
+            return ("ModPaths", found)
+    if save is not None:
+        found = folders.owner(folders.save_path(save))
+        if found is not None and found != world_id:
+            return ("WorldConfig.SaveFileLocation", found)
+    return None
 
 
 def find_shared_path(
@@ -242,14 +325,11 @@ def find_shared_path(
 ) -> tuple[str, str] | None:
     """The setting of `world_id`'s serverconfig.json that names another world's folder.
 
-    `ModPaths` entries resolve against the server install and `SaveFileLocation` against
-    the game's working directory, the data directory, as game 1.22.7 does (Epic 25 ADR-2;
-    `services/server_config_paths.py`). A missing or unparseable file is not refused:
-    the game reports it.
+    A missing or unparseable file is not refused: the game reports it.
 
     Returns:
-        (setting, other world's id), or None when every path is the world's own or shared
-        by none.
+        (setting, other world's id), or None when every path is the world's own or no
+        world's.
     """
     target = world_for(settings, world_id)
     try:
@@ -259,49 +339,9 @@ def find_shared_path(
         return None
     if not isinstance(config, dict):
         return None
-
-    own = _realpath(target.data_dir)
-    others = [
-        (w.id, _realpath(world_for(settings, w.id).data_dir))
-        for w in registry.worlds
-        if w.id != world_id
-    ]
-    if world_id != MAIN_WORLD_ID:
-        others.append((MAIN_WORLD_ID, _realpath(world_for(settings, MAIN_WORLD_ID).data_dir)))
-    worlds_root = _realpath(settings.data_dir / WORLDS_DIRNAME)
-
-    def other_world(path: Path) -> str | None:
-        try:
-            resolved = _realpath(path)
-        except OSError, ValueError:
-            # A NUL byte or a link loop names no folder at all; the game reports it
-            return None
-        if resolved.is_relative_to(own):
-            return None
-        for other_id, folder in others:
-            if resolved.is_relative_to(folder):
-                return other_id
-        if resolved.is_relative_to(worlds_root) and resolved != worlds_root:
-            # A world folder the registry does not list (left by hand, or being created)
-            return resolved.relative_to(worlds_root).parts[0]
-        return None
-
-    fields = cast(dict[str, object], config)
-    mod_paths = fields.get("ModPaths")
-    if isinstance(mod_paths, list):
-        for given in cast(list[object], mod_paths):
-            if isinstance(given, str) and given.strip():
-                found = other_world(settings.server_dir / given)
-                if found is not None:
-                    return ("ModPaths", found)
-    world_config = fields.get("WorldConfig")
-    if isinstance(world_config, dict):
-        save = cast(dict[str, object], world_config).get("SaveFileLocation")
-        if isinstance(save, str) and save.strip():
-            found = other_world(settings.data_dir / save)
-            if found is not None:
-                return ("WorldConfig.SaveFileLocation", found)
-    return None
+    return shared_path_in(
+        cast(dict[str, object], config), WorldFolders(settings, registry), world_id
+    )
 
 
 def _mod_operation_running() -> bool:

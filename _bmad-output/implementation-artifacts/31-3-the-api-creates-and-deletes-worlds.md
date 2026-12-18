@@ -24,18 +24,18 @@ so that **I can test without touching the primary world**.
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: Ids, the new config and its paths + tests (AC 1, 4, 5)
-  - [ ] `new_world_id(name, registry, settings)` in `services/world_registry.py` or a new `services/world_create.py`: lower-case, every run of characters outside `[a-z0-9]` becomes `-`, `-` stripped at both ends, cut to 32 characters (and stripped again), `world` when nothing is left. Unique: not an id in the registry, not in `retired_ids`, and no folder `data_dir/worlds/<id>` or `vsmanager_dir/worlds/<id>` on disk (a hand-made folder); otherwise `-2`, `-3`... with the base cut so the whole stays 32 characters. `main` is never given to a new world.
-  - [ ] `build_new_config(...)` (ADR-4 decision 5), for `blank` and `mods`: start from the primary's `serverconfig.json` (lenient parse, `parse_config_text`); when it has none or it does not parse, from the template with its `VS_CFG_*` overrides (add a public `ConfigInitService.build_config() -> dict` that returns what `initialize_config` would write, and make `initialize_config` use it; no copy of the override code). Then set `WorldConfig.WorldName` = the world's name, `WorldConfig.Seed` = the seed given or `null`, `WorldConfig.SaveFileLocation` = `null`, `WhitelistMode` = `2` (on; `game_config.WHITELIST_MODE_CHOICES`), `ServerName` = the primary's (or template's) `ServerName` + ` - <name>`. Create `WorldConfig` if it is missing.
-  - [ ] For `copy`: the source's own file, changing only `ServerName` (` - <name>` added to the source's), `WhitelistMode` (2) and the paths below.
-  - [ ] `rewrite_paths(config, settings, source_data_dir, new_data_dir, registry)` (ADR-4 decision 6), resolving as `find_shared_path` does (`ModPaths` against `settings.server_dir`, `SaveFileLocation` against `settings.data_dir`, `os.path.realpath`):
+- [x] Task 1: Ids, the new config and its paths + tests (AC 1, 4, 5)
+  - [x] `new_world_id(name, registry, settings)` in `services/world_registry.py` or a new `services/world_create.py`: lower-case, every run of characters outside `[a-z0-9]` becomes `-`, `-` stripped at both ends, cut to 32 characters (and stripped again), `world` when nothing is left. Unique: not an id in the registry, not in `retired_ids`, and no folder `data_dir/worlds/<id>` or `vsmanager_dir/worlds/<id>` on disk (a hand-made folder); otherwise `-2`, `-3`... with the base cut so the whole stays 32 characters. `main` is never given to a new world.
+  - [x] `build_new_config(...)` (ADR-4 decision 5), for `blank` and `mods`: start from the primary's `serverconfig.json` (lenient parse, `parse_config_text`); when it has none or it does not parse, from the template with its `VS_CFG_*` overrides (add a public `ConfigInitService.build_config() -> dict` that returns what `initialize_config` would write, and make `initialize_config` use it; no copy of the override code). Then set `WorldConfig.WorldName` = the world's name, `WorldConfig.Seed` = the seed given or `null`, `WorldConfig.SaveFileLocation` = `null`, `WhitelistMode` = `2` (on; `game_config.WHITELIST_MODE_CHOICES`), `ServerName` = the primary's (or template's) `ServerName` + ` - <name>`. Create `WorldConfig` if it is missing.
+  - [x] For `copy`: the source's own file, changing only `ServerName` (` - <name>` added to the source's), `WhitelistMode` (2) and the paths below.
+  - [x] `rewrite_paths(config, settings, source_data_dir, new_data_dir, registry)` (ADR-4 decision 6), resolving as `find_shared_path` does (`ModPaths` against `settings.server_dir`, `SaveFileLocation` against `settings.data_dir`, `os.path.realpath`):
     - a `ModPaths` entry inside the source's data folder (for `blank` and `mods`, the primary's, since the config came from it) becomes the same relative place in the new world, written absolute (`/data/serverdata/Mods` → `/data/worlds/<id>/Mods`);
     - an entry inside any other world's data folder (listed, or any folder under `data_dir/worlds/`, or `serverdata` when that is not the source) is dropped;
     - any other entry (`Mods`, the game's own folder; a custom absolute path) is kept, shared;
     - `SaveFileLocation` inside the source becomes the same path relative to the new world (written as `worlds/<id>/<rest>`, relative to `/data` as the game reads it); inside another world: dropped to `null` for `blank`/`mods` (already `null`) and refused for `copy` like outside; outside every world (a custom path): `copy` is refused with 409 `WORLD_SAVE_OUTSIDE` before any copying.
     - Then `find_shared_path` on the result, with the new world in the registry, must find nothing (ADR-4 decision 6's re-check), or the creation fails with error `paths_shared`.
-  - [ ] Write the config durably (`durable_files.write_atomically`), as JSON with 2-space indent (the game reads and rewrites it; comments in the primary's file are lost, which is accepted: say so in the docstring).
-  - [ ] Tests: ids (spaces, accents, symbols, all-symbol names, 40-character names, a taken id, a retired id, a hand-made folder, `main`); the blank config from a primary config, from the template with a `VS_CFG_*` override when the primary has none, and from an unparseable primary; seed given and not; `WhitelistMode` 2 also when the primary's is 1; every path case of AC 4, for `blank` and `copy`, including a `..` and a symbolic link.
+  - [x] Write the config durably (`durable_files.write_atomically`), as JSON with 2-space indent (the game reads and rewrites it; comments in the primary's file are lost, which is accepted: say so in the docstring).
+  - [x] Tests: ids (spaces, accents, symbols, all-symbol names, 40-character names, a taken id, a retired id, a hand-made folder, `main`); the blank config from a primary config, from the template with a `VS_CFG_*` override when the primary has none, and from an unparseable primary; seed given and not; `WhitelistMode` 2 also when the primary's is 1; every path case of AC 4, for `blank` and `copy`, including a `..` and a symbolic link.
 - [ ] Task 2: Creating a world in the background + tests (AC 1, 2, 3, 5, 6, 8)
   - [ ] `POST /worlds` body (`extra="forbid"`): `name` (required; `check_name`, unique ignoring case: 409 `WORLD_NAME_TAKEN`), `start_from` (`blank | mods | copy`), `source` (required for `mods` and `copy`, forbidden for `blank`; a listed `ready` world, else 404 `WORLD_NOT_FOUND` or 409 `WORLD_BUSY`), `seed` (string or null, `blank` and `mods` only), `copy_mod_config` (bool, `mods` only, default true), `copy_players_from` (a listed `ready` world, `blank` and `mods` only, default none). A field given for the wrong kind answers 422 `VALIDATION_ERROR`.
   - [ ] Refusals before anything is written, in this order: invalid registry 502 `WORLDS_INVALID`; another creation running 409 `WORLD_BUSY` (one at a time, ADR-4 decision 1); `copy` of the active world while a game process lives or it starts or stops 409 `WORLD_SOURCE_RUNNING`; `mods` or `copy` of the active world while a mod operation runs (`mod_operation_running()` / `mod_update_running()`) 409 `WORLD_BUSY`; `copy` with a save outside every world 409 `WORLD_SAVE_OUTSIDE`; free space (`shutil.disk_usage(settings.data_dir).free`) below the bytes to copy + 1 GiB 409 `WORLD_DISK_SPACE` (ADR-4 decision 3; the bytes are measured over exactly what will be copied, in a thread).
@@ -127,8 +127,18 @@ Commit types: `feat(story-31.3/task-N)` for creating (Tasks 1 and 2 may be one c
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5).
+
 ### Debug Log References
+
+### Implementation decisions
+
+- **Task 1** (`refactor`: nothing reaches it until Task 2's route). `services/world_create.py` holds `new_world_id`, `build_new_config`, `build_copy_config`, `rewrite_paths`, `check_new_config` and `write_config`. The path logic is shared with the switch check: `world_service.py`'s `find_shared_path` is split into `WorldFolders` (whose data folder a path is in), `config_paths` and `shared_path_in`, and `_realpath` became the public `resolve_path`; the 31.2 switch tests pass unchanged. `ConfigInitService.build_config()` returns the template with its `VS_CFG_*` overrides, and `initialize_config` uses the same code.
+- When the primary (or a copy's source) has no `serverconfig.json` that parses, the template is the starting point and **main** counts as its source for the path rewrite, since the template names `/data/serverdata/Mods`.
+- A `SaveFileLocation` for `blank` and `mods` is always `null`; for `copy`, one inside the source moves with it (written relative to `/data`), and anything else (another world's folder, a custom path, or a path under `/data` outside every world) refuses the copy with `WORLD_SAVE_OUTSIDE`.
 
 ### Completion Notes List
 
 ### File List
+
+- Task 1: `api/src/vintagestory_api/services/world_create.py` (new), `services/world_service.py`, `services/config_init_service.py`; `api/tests/test_world_create_config.py` (new)
