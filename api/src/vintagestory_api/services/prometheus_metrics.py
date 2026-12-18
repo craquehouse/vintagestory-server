@@ -13,6 +13,7 @@ from vintagestory_api.services.game_config import GameConfigService
 from vintagestory_api.services.mods import get_restart_state
 from vintagestory_api.services.pending_restart import PendingRestartState
 from vintagestory_api.services.server import ServerService, get_server_service
+from vintagestory_api.services.worlds import active_world_id
 
 logger = structlog.get_logger()
 
@@ -35,6 +36,7 @@ class GameServerCollector:
             ("pending_restart", self._pending_restart),
             ("max_clients", self._max_clients),
             ("game_process", self._game_process),
+            ("active_world", self._active_world),
         ]
         metrics: list[Metric] = []
         for source, build in sources:
@@ -122,6 +124,16 @@ class GameServerCollector:
                 value=max_clients,
             )
         ]
+
+    def _active_world(self) -> list[Metric]:
+        """The one series with a world label (Epic 31 ADR-6 decision 5)."""
+        info = GaugeMetricFamily(
+            "vintagestory_active_world_info",
+            "The world the VintageStory server runs; always 1.",
+            labels=["world"],
+        )
+        info.add_metric([active_world_id()], 1)
+        return [info]
 
     def _game_process(self) -> list[Metric]:
         pid = self._server().game_server_pid

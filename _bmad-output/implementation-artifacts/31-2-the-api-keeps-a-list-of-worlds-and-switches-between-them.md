@@ -59,9 +59,9 @@ so that **I can run a test world and go back to the main one**.
   - [x] Error codes in `models/errors.py`: `WORLD_NOT_FOUND`, `WORLD_NAME_INVALID`, `WORLD_NAME_TAKEN`, `WORLD_SWITCH_BLOCKED`, `WORLD_PATHS_SHARED`, `WORLDS_INVALID`, `WORLD_PRIMARY_INVALID`, `WORLDS_WRITE_FAILED`. (The others of ADR-6 decision 3 come with Story 31.3.) `WORLD_SWITCH_BLOCKED`'s detail is `{"code", "message", "reason"}`.
   - [x] An invalid registry (Task 1): every route here answers 502 `WORLDS_INVALID`, the file untouched.
   - [x] Tests: the shape for Admin and Monitor; 401 without a key and 403 for Monitor on every change (AC 9, see `routers/test_rbac.py` and existing RBAC tests); rename (and its 422 and 409 cases, including a name differing only in case from another world's, and renaming a world to its own name in other case is allowed); primary move and `false`; 502 on each route with an invalid registry.
-- [ ] Task 6: Metric + tests (AC 10)
-  - [ ] `GameServerCollector` in `services/prometheus_metrics.py` gains `_active_world`: `vintagestory_active_world_info{world="<id>"} 1` through `_guarded`, like the other sources. No other series gets a world label (ADR-6 decision 5).
-  - [ ] Tests: `main` by default; the other id after a switch; `main` with an invalid registry.
+- [x] Task 6: Metric + tests (AC 10)
+  - [x] `GameServerCollector` in `services/prometheus_metrics.py` gains `_active_world`: `vintagestory_active_world_info{world="<id>"} 1` through `_guarded`, like the other sources. No other series gets a world label (ADR-6 decision 5).
+  - [x] Tests: `main` by default; the other id after a switch; `main` with an invalid registry.
 - [ ] Task 7: Tests' setup and the README (AC 1, 11)
   - [ ] Tests that put per-world state at `settings.state_dir / ...` (mods.json, config-history, pending config edits, entity spawning, player history; about 34 files use `state_dir`) now use `active_world(settings).state_dir`: setup only, as in Story 31.1. Global files (api-settings, player notes) keep `settings.state_dir`. Change no assertion about behaviour.
   - [ ] The `restore_active_world` fixture in `tests/conftest.py` also resets the in-memory registry.
@@ -200,12 +200,14 @@ Claude Opus 5.5 (claude-opus-5-5).
 - `WorldSwitchBlockedError` carries six reasons: ADR-3's five and `world_not_ready` (question 3 in Dev Notes). Its messages are on the class, for the route.
 - The switch's AC 4 check through every route is Task 5's (`tests/test_worlds_router.py`), since the routes come there; Task 4's tests drive the service.
 - **Task 5:** every change answers with the `GET /worlds` data. A PATCH with neither field answers 422 `VALIDATION_ERROR`; an unknown field is FastAPI's 422. `WORLD_PATHS_SHARED`'s detail adds `setting` and `world_id` (the world it points into), so the web can say which. Its AC 4 test drives `GET /mods`, `/config/game`, `/config/files` (also of `ModConfig`), a file read, `/players/whitelist` and `/console/logs` across a switch and back, with two worlds made in `tmp_path`.
+- **Task 6:** `test_labels_and_body_hold_no_personal_data` now allows the `world` label besides `version` and `state`: a world id is not personal data (ADR-1 decision 7), and ADR-6 decision 5 adds the label. That is the one assertion changed on purpose.
 - Tests stub the lifespan's `prepare_worlds` (autouse `prepare_worlds_recorder`, as the other start-up steps), so an app start in a test never reads the data volume.
 
 ### Completion Notes List
 
 ### File List
 
+- Task 6: `api/src/vintagestory_api/services/prometheus_metrics.py`; `api/tests/test_prometheus_metrics.py`
 - Task 5: `api/src/vintagestory_api/routers/worlds.py` (new), `models/errors.py`, `main.py`; `api/tests/test_worlds_router.py` (new)
 - Task 4: `api/src/vintagestory_api/services/world_service.py` (new), `services/server.py` (`world_switch()`, `WorldSwitchBlockedError`), `services/mods.py` (`mod_operation_running`), `services/mod_updates.py` (`mod_update_running`); `api/tests/test_world_switch.py` (new)
 
