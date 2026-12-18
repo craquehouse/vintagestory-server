@@ -26,6 +26,7 @@ from fastapi.testclient import TestClient
 import vintagestory_api.main as main_module
 from vintagestory_api.config import Settings
 from vintagestory_api.main import app
+from vintagestory_api.services.worlds import MAIN_WORLD_ID, set_active_world_id
 
 # Shared test API keys - use these instead of defining locally in test files
 TEST_ADMIN_KEY = "test-admin-key-12345"
@@ -60,6 +61,17 @@ def reset_structlog_for_tests() -> Generator[None]:
     yield
 
     # No cleanup needed - next test will reconfigure
+
+
+@pytest.fixture(autouse=True)
+def restore_active_world() -> Generator[None]:
+    """Put `main` back as the active world after each test (Story 31.1).
+
+    The active world's id is module state in `services/worlds.py`; a test that makes
+    another world active must not leave it active for the next.
+    """
+    yield
+    set_active_world_id(MAIN_WORLD_ID)
 
 
 class PrepareModFilesRecorder:
