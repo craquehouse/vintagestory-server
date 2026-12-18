@@ -64,6 +64,21 @@ else
 fi
 assert_eq "the @worlds run is the only one with --grep '@worlds'" "1" \
     "$(grep -c "grep '@worlds'" "$e2e_script" 2>/dev/null)"
+# The @worlds run writes its own report and results, so a failed untagged run keeps its own
+# (Story 31.4 review); CI uploads both, and git and the image ignore them
+# (scripts/tests/test-check-coverage.sh)
+assert_eq "one run writes the @worlds report" "1" \
+    "$(grep -c 'PLAYWRIGHT_HTML_OUTPUT_DIR=playwright-report-worlds' "$e2e_script" 2>/dev/null)"
+assert_eq "one run writes the @worlds results" "1" \
+    "$(grep -c -- '--output test-results-worlds' "$e2e_script" 2>/dev/null)"
+worlds_report=$(grep -n 'PLAYWRIGHT_HTML_OUTPUT_DIR=playwright-report-worlds' "$e2e_script" 2>/dev/null | head -1 | cut -d: -f1)
+worlds_output=$(grep -n -- '--output test-results-worlds' "$e2e_script" 2>/dev/null | head -1 | cut -d: -f1)
+if [[ -n $worlds_report && -n $worlds_output && -n $worlds_run ]] \
+    && ((worlds_report <= worlds_run && worlds_run <= worlds_output && worlds_output - worlds_report <= 3)); then
+    pass
+else
+    fail "the @worlds run writes to playwright-report-worlds and test-results-worlds"
+fi
 worlds_spec="$ROOT/web/e2e/worlds.spec.ts"
 worlds_container=$(sed -nE "s/^const THROWAWAY_CONTAINER = '([^']*)';.*/\\1/p" "$worlds_spec" 2>/dev/null)
 

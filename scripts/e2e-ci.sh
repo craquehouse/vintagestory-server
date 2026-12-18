@@ -152,8 +152,11 @@ export PLAYWRIGHT_HTML_OPEN=never
 failed=0
 (cd web && bun run test:e2e --grep-invert "$TAGS" "${no_tests[@]}" "$@") || failed=1
 # Story 31.4: the @worlds tests switch the active world, so they run alone, one at a time,
-# after the untagged tests, against the same container
-(cd web && bun run test:e2e --grep '@worlds' --workers=1 "${no_tests[@]}" "$@") || failed=1
+# after the untagged tests, against the same container. Their own report and results
+# directories, so a failure in the untagged run keeps its report
+(cd web && PLAYWRIGHT_HTML_OUTPUT_DIR=playwright-report-worlds \
+    bun run test:e2e --grep '@worlds' --workers=1 \
+    --output test-results-worlds "${no_tests[@]}" "$@") || failed=1
 # The API's E2E tests skip when the address does not answer, and pytest passes on all-skip,
 # so a container that died during the web tests must fail the run here instead.
 if ! curl -sf "$BASE_URL/healthz" >/dev/null 2>&1; then

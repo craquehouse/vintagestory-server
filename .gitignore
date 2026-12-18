@@ -106,6 +106,9 @@ web/test-results/
 # The second pass of scripts/e2e-ci.sh, the @moddb tests on recorded answers (Story 20.6)
 web/playwright-report-moddb/
 web/test-results-moddb/
+# The @worlds run of the first pass (Story 31.4)
+web/playwright-report-worlds/
+web/test-results-worlds/
 
 # Beads
 .beads/bd.sock.startlock

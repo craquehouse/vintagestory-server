@@ -123,6 +123,8 @@ jobs:
             web/test-results/
             web/playwright-report-moddb/
             web/test-results-moddb/
+            web/playwright-report-worlds/
+            web/test-results-worlds/
           if-no-files-found: ignore
           retention-days: 7
 

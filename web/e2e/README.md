@@ -8,7 +8,8 @@ Playwright tests against a running Docker stack (the API serving the built web U
   everything it started afterwards, also after a failure. It never touches the dev stack,
   `./data` or `dev/`, and starts no game server.
   - First pass: the tests with no tag (271), then the `@worlds` tests (3) in a Playwright
-    run of their own with one worker, then the API's E2E tests, against a throwaway
+    run of their own with one worker (its report goes to `playwright-report-worlds/` and
+    `test-results-worlds/`), then the API's E2E tests, against a throwaway
     container (`vintagestory-manager-e2e` on `127.0.0.1:18080`) from the image, seeded with
     `fixtures/serverconfig.json`, the empty directory `Logs/Archive`, placeholder keys and
     no game server. It exports `E2E_CONTAINER` for the specs that change it (below).
