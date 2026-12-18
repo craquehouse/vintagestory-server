@@ -321,12 +321,14 @@ describe('pages by key role', () => {
   });
 
   describe('WorldsPage', () => {
-    it('lets an Admin create worlds', async () => {
+    it('lets an Admin create, switch, rename and make primary', async () => {
       await visit(<WorldsPage />, 'admin');
 
       expect(screen.getByTestId('world-row-test')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'New world' })).toBeEnabled();
       expect(screen.getByRole('button', { name: 'Switch to Main world' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Rename Main world' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Make Test world primary' })).toBeEnabled();
       expect(screen.queryByTestId('worlds-read-only')).not.toBeInTheDocument();
     });
 

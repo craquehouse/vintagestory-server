@@ -541,4 +541,142 @@ describe('WorldsPage', () => {
       expect(toast.error).not.toHaveBeenCalled();
     });
   });
+
+  describe('Rename, Make primary and Delete', () => {
+    function actionsOf(id: string) {
+      return within(row(id))
+        .queryAllByRole('button')
+        .map((button) => button.textContent);
+    }
+
+    it('gives each kind of row its actions', async () => {
+      stubApi(
+        ALL_KINDS.map((w) => (w.state === 'creating' ? { ...w, state: 'ready' as const } : w))
+      );
+      renderPage('admin');
+      await screen.findByTestId('world-row-main');
+      // The primary (not active): no Make primary, no Delete
+      expect(actionsOf('main')).toEqual(['Switch', 'Rename']);
+      // The active world: no Switch, no Delete
+      expect(actionsOf('mods')).toEqual(['Rename', 'Make primary']);
+      // A ready world: everything
+      expect(actionsOf('blank')).toEqual(['Switch', 'Rename', 'Make primary', 'Delete']);
+      // A failed world: rename or delete it
+      expect(actionsOf('broken')).toEqual(['Rename', 'Delete']);
+    });
+
+    it('gives a world being created no action', async () => {
+      stubApi(ALL_KINDS);
+      renderPage('admin');
+      await screen.findByTestId('world-row-copy');
+      expect(actionsOf('copy')).toEqual([]);
+    });
+
+    it('never offers Delete for the primary or the active world', async () => {
+      stubApi(twoWorlds('main'));
+      renderPage('admin');
+      await screen.findByTestId('world-row-main');
+      expect(within(row('main')).queryByTestId('world-delete')).not.toBeInTheDocument();
+      expect(within(row('test')).getByTestId('world-delete')).toBeInTheDocument();
+    });
+
+    it('gives every action a 44px target', async () => {
+      stubApi(twoWorlds('main'));
+      renderPage('admin');
+      await screen.findByTestId('world-row-test');
+      for (const button of within(row('test')).getAllByRole('button')) {
+        expect(button).toHaveClass('min-h-11');
+      }
+    });
+
+    it('opens Rename for the row', async () => {
+      stubApi(twoWorlds());
+      const user = userEvent.setup();
+      renderPage('admin');
+      await user.click(await screen.findByRole('button', { name: 'Rename Test world' }));
+      expect(screen.getByLabelText('Name')).toHaveValue('Test world');
+    });
+
+    it('asks before making a world primary, then sends primary: true', async () => {
+      const requests: { url: string; body: unknown }[] = [];
+      let worlds = twoWorlds();
+      stubApi((url, init) => {
+        if (init?.method === 'PATCH') {
+          requests.push({ url, body: JSON.parse(String(init.body)) });
+          worlds = worlds.map((w) => ({ ...w, primary: w.id === 'test' }));
+        }
+        return Promise.resolve(worldsResponse(worlds));
+      });
+      const user = userEvent.setup();
+      renderPage('admin');
+      await user.click(await screen.findByRole('button', { name: 'Make Test world primary' }));
+
+      const dialog = screen.getByTestId('world-primary-confirm');
+      expect(within(dialog).getByRole('heading')).toHaveTextContent(
+        'Make Test world the primary world?'
+      );
+      expect(dialog).toHaveTextContent(
+        'New blank and mods worlds take their settings from the primary world, it cannot be deleted, and the header warns while another world is active. Main world stops being primary.'
+      );
+      await user.click(within(dialog).getByRole('button', { name: 'Make primary' }));
+
+      await waitFor(() => expect(requests).toHaveLength(1));
+      expect(requests[0]).toEqual({ url: '/api/v1alpha1/worlds/test', body: { primary: true } });
+      await waitFor(() =>
+        expect(within(row('test')).getByTestId('world-primary')).toBeInTheDocument()
+      );
+      expect(toast.success).toHaveBeenCalledWith('Test world is now the primary world');
+    });
+
+    it('sends nothing when Make primary is cancelled', async () => {
+      const fetchMock = stubApi(twoWorlds());
+      const user = userEvent.setup();
+      renderPage('admin');
+      await user.click(await screen.findByRole('button', { name: 'Make Test world primary' }));
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(
+        fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method)
+      ).toBe(false);
+    });
+
+    it('shows a refused Make primary next to the list', async () => {
+      stubApi((_url, init) =>
+        Promise.resolve(
+          init?.method === 'PATCH'
+            ? refusal(
+                409,
+                'WORLD_BUSY',
+                'A world that is being created or failed cannot be primary'
+              )
+            : worldsResponse(twoWorlds())
+        )
+      );
+      const user = userEvent.setup();
+      renderPage('admin');
+      await user.click(await screen.findByRole('button', { name: 'Make Test world primary' }));
+      await user.click(screen.getByRole('button', { name: 'Make primary' }));
+
+      expect(await screen.findByTestId('worlds-primary-error')).toHaveTextContent(
+        'Could not make Test world the primary world: A world that is being created or failed cannot be primary'
+      );
+      expect(screen.getByTestId('worlds-primary-error')).toHaveAttribute('role', 'alert');
+    });
+
+    it('removes the row after a delete', async () => {
+      let deleted = false;
+      stubApi((_url, init) => {
+        if (init?.method === 'DELETE') deleted = true;
+        return Promise.resolve(worldsResponse(deleted ? twoWorlds().slice(0, 1) : twoWorlds()));
+      });
+      const user = userEvent.setup();
+      renderPage('admin');
+      await user.click(await screen.findByRole('button', { name: 'Delete Test world' }));
+      await user.type(screen.getByLabelText('Type Test world to confirm'), 'Test world');
+      await user.click(screen.getByTestId('delete-world-submit'));
+
+      await waitFor(() => expect(screen.queryByTestId('world-row-test')).not.toBeInTheDocument());
+      expect(screen.getByTestId('world-row-main')).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+  });
 });

@@ -9,18 +9,21 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { ArrowRightLeft, Loader2, Plus } from 'lucide-react';
+import { ArrowRightLeft, Loader2, Pencil, Plus, Star, Trash2 } from 'lucide-react';
 import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { ApiError } from '@/api/errors';
 import type { World } from '@/api/types';
 import { PAGE_CONTENT_WIDTH } from '@/components/layout/content-width';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { useWorlds } from '@/hooks/use-worlds';
+import { ConfirmDialog } from '@/features/settings/ConfirmDialog';
+import { useUpdateWorld, useWorlds } from '@/hooks/use-worlds';
 import { adminOnlyNote } from '@/lib/admin-only-note';
 import { formatFileSize } from '@/lib/file-size';
 import { relativeTime } from '@/lib/relative-time';
+import { DeleteWorldDialog } from './DeleteWorldDialog';
 import { NewWorldDialog } from './NewWorldDialog';
+import { RenameWorldDialog } from './RenameWorldDialog';
 import { SwitchWorldDialog } from './SwitchWorldDialog';
 import { findWorld, worldErrorText, worldSourceText } from './world-display';
 
@@ -143,6 +146,11 @@ export function WorldsPage() {
   const heading = useRef<HTMLHeadingElement>(null);
 
   const [switchTarget, setSwitchTarget] = useState<World | null>(null);
+  const [renaming, setRenaming] = useState<World | null>(null);
+  const [deleting, setDeleting] = useState<World | null>(null);
+  const [makingPrimary, setMakingPrimary] = useState<World | null>(null);
+  const [primaryError, setPrimaryError] = useState<string | null>(null);
+  const update = useUpdateWorld();
   const [newWorldOpen, setNewWorldOpen] = useState(false);
   // A new key for each opening, so the form starts empty
   const [newWorldKey, setNewWorldKey] = useState(0);
@@ -157,6 +165,94 @@ export function WorldsPage() {
     (w) => w.state === 'creating' && w.source.startFrom === 'copy' && w.source.worldId === activeId
   );
   useWorldStateToasts(worlds);
+  const currentPrimary = findWorld(worldsQuery.data, worldsQuery.data?.data?.primary);
+
+  const confirmPrimary = () => {
+    const target = makingPrimary;
+    setMakingPrimary(null);
+    if (target === null) return;
+    setPrimaryError(null);
+    update.mutate(
+      { id: target.id, change: { primary: true } },
+      {
+        onSuccess: () => toast.success(`${target.name} is now the primary world`),
+        // Next to the list: the confirmation is closed by now
+        onError: (failure) =>
+          setPrimaryError(`Could not make ${target.name} the primary world: ${failure.message}`),
+      }
+    );
+  };
+
+  /** The row's buttons for an Admin (disabled while the role loads); none for a Monitor. */
+  const rowActions = (world: World) => {
+    if (!showControls) return null;
+    const ready = world.state === 'ready';
+    const buttons = [
+      ready && !world.active && (
+        <Button
+          key="switch"
+          variant="outline"
+          size="sm"
+          className="min-h-11"
+          disabled={!isAdmin || isCreating}
+          aria-describedby={isCreating ? creatingNoteId : undefined}
+          aria-label={`Switch to ${world.name}`}
+          onClick={() => setSwitchTarget(world)}
+          data-testid="world-switch"
+        >
+          <ArrowRightLeft className="mr-2 h-4 w-4" aria-hidden="true" />
+          Switch
+        </Button>
+      ),
+      world.state !== 'creating' && (
+        <Button
+          key="rename"
+          variant="outline"
+          size="sm"
+          className="min-h-11"
+          disabled={!isAdmin}
+          aria-label={`Rename ${world.name}`}
+          onClick={() => setRenaming(world)}
+          data-testid="world-rename"
+        >
+          <Pencil className="mr-2 h-4 w-4" aria-hidden="true" />
+          Rename
+        </Button>
+      ),
+      ready && !world.primary && (
+        <Button
+          key="primary"
+          variant="outline"
+          size="sm"
+          className="min-h-11"
+          disabled={!isAdmin}
+          aria-label={`Make ${world.name} primary`}
+          onClick={() => setMakingPrimary(world)}
+          data-testid="world-make-primary"
+        >
+          <Star className="mr-2 h-4 w-4" aria-hidden="true" />
+          Make primary
+        </Button>
+      ),
+      // The primary, the active world and one being created cannot be deleted (ADR-7 5)
+      !world.primary && !world.active && world.state !== 'creating' && (
+        <Button
+          key="delete"
+          variant="outline"
+          size="sm"
+          className="min-h-11 text-destructive"
+          disabled={!isAdmin}
+          aria-label={`Delete ${world.name}`}
+          onClick={() => setDeleting(world)}
+          data-testid="world-delete"
+        >
+          <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
+          Delete
+        </Button>
+      ),
+    ].filter(Boolean);
+    return buttons.length > 0 ? buttons : null;
+  };
   const { error } = worldsQuery;
   const invalid = error instanceof ApiError && error.code === 'WORLDS_INVALID';
   const readOnlyNote = adminOnlyNote(role, 'create, switch, rename or delete worlds');
@@ -226,35 +322,22 @@ export function WorldsPage() {
           )
         )}
 
+        {primaryError && (
+          <p
+            role="alert"
+            className="text-sm wrap-anywhere text-destructive"
+            data-testid="worlds-primary-error"
+          >
+            {primaryError}
+          </p>
+        )}
+
         {worldsQuery.isLoading ? (
           <p className="text-sm text-muted-foreground">Loading worlds…</p>
         ) : invalid || worlds.length === 0 ? null : (
           <ul className="divide-y rounded-md border" data-testid="world-rows">
             {worlds.map((world) => (
-              <WorldRow
-                key={world.id}
-                world={world}
-                worlds={worlds}
-                actions={
-                  showControls &&
-                  world.state === 'ready' &&
-                  !world.active && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="min-h-11"
-                      disabled={!isAdmin || isCreating}
-                      aria-describedby={isCreating ? creatingNoteId : undefined}
-                      aria-label={`Switch to ${world.name}`}
-                      onClick={() => setSwitchTarget(world)}
-                      data-testid="world-switch"
-                    >
-                      <ArrowRightLeft className="mr-2 h-4 w-4" aria-hidden="true" />
-                      Switch
-                    </Button>
-                  )
-                }
-              />
+              <WorldRow key={world.id} world={world} worlds={worlds} actions={rowActions(world)} />
             ))}
           </ul>
         )}
@@ -275,6 +358,32 @@ export function WorldsPage() {
             open={newWorldOpen}
             onOpenChange={setNewWorldOpen}
             worlds={worlds}
+          />
+        )}
+
+        {isAdmin && renaming && (
+          <RenameWorldDialog
+            key={renaming.id}
+            world={renaming}
+            worlds={worlds}
+            onClose={() => setRenaming(null)}
+          />
+        )}
+
+        {isAdmin && deleting && (
+          <DeleteWorldDialog key={deleting.id} world={deleting} onClose={() => setDeleting(null)} />
+        )}
+
+        {isAdmin && (
+          <ConfirmDialog
+            open={makingPrimary !== null}
+            title={`Make ${makingPrimary?.name ?? ''} the primary world?`}
+            description={`New blank and mods worlds take their settings from the primary world, it cannot be deleted, and the header warns while another world is active. ${currentPrimary?.name ?? 'The current primary'} stops being primary.`}
+            confirmLabel="Make primary"
+            cancelLabel="Cancel"
+            onConfirm={confirmPrimary}
+            onCancel={() => setMakingPrimary(null)}
+            data-testid="world-primary-confirm"
           />
         )}
 
