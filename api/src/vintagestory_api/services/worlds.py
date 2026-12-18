@@ -81,3 +81,30 @@ def set_active_world_id(world_id: str) -> None:
     """
     global _active_world_id
     _active_world_id = world_id
+
+
+async def reset_world_services() -> None:
+    """Rebuild every service that holds per-world paths, for the active world (ADR-2).
+
+    The mod service (and the mod update service built on it) is closed and built again on
+    next use; the one pending-restart state is cleared, not replaced, since game settings
+    and /healthz hold it; `ServerService` rebuilds its player access, player history,
+    player tracker, Entity Spawning watcher and pending config edits. Story 31.2's switch
+    calls it under the lifecycle lock, with the game stopped.
+
+    Raises:
+        RuntimeError: A game process is running; nothing is changed.
+    """
+    # Imported here: these modules import this one
+    from vintagestory_api.services.mod_updates import drop_mod_update_service
+    from vintagestory_api.services.mods import close_mod_service, get_restart_state
+    from vintagestory_api.services.server import get_server_service
+
+    server = get_server_service()
+    # First, so a refusal changes nothing
+    server.ensure_no_game_process()
+
+    await close_mod_service()
+    drop_mod_update_service()
+    get_restart_state().clear_restart()
+    await server.rebind_world()

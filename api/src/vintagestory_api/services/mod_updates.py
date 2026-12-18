@@ -724,6 +724,16 @@ def default_release_lookup() -> ReleaseLookup:
     )
 
 
+def drop_mod_update_service() -> None:
+    """Forget the mod update service, so the next call builds it for the active world.
+
+    Called by `reset_world_services()` (Epic 31 ADR-2): the service holds the active
+    world's mod-updates.json and the mod service it was built on.
+    """
+    global _mod_update_service
+    _mod_update_service = None
+
+
 def get_mod_update_service() -> ModUpdateService:
     """Get or create the mod update service singleton."""
     global _mod_update_service

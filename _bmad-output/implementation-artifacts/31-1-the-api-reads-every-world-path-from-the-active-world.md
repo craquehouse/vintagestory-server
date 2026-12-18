@@ -38,10 +38,10 @@ so that **the manager can switch worlds without any service writing into the wro
   - [x] `services/server.py:289-315`: `PlayerAccessService` (`Playerdata`), `PlayerHistoryStore` (`players/`), `EntitySpawningWatcher`, `PendingConfigEdits`.
   - [x] `services/config_files.py:268` (`config-history`).
   - [x] **Stay global, unchanged:** `services/api_settings.py:304` (`api-settings.json`), `routers/player_notes.py:57` (`players/notes.json`, ADR-1 decision 4), `Settings.cache_dir`, `server_dir`, `vsmanager_dir`, `logs_dir`.
-- [ ] Task 4: `reset_world_services()`; tests (AC 3)
-  - [ ] `async def reset_world_services(settings)`. It awaits `close_mod_service()` (closes the mod service's HTTP clients and drops it), drops `services.mod_updates._mod_update_service` (both are built again on next use), clears the pending-restart state (`PendingRestartState.clear_restart`, keeping the one object that `GameConfigService` and `/healthz` hold), and asks `ServerService` to rebind.
-  - [ ] `async ServerService.rebind_world()`: awaits the old `PlayerHistory.close()` (its worker thread), then builds `PlayerAccessService`, `PlayerHistory`, `PlayerTracker`, `EntitySpawningWatcher` and `PendingConfigEdits` for the active world. It raises if a game process lives; Story 31.2's switch checks that first, under the lifecycle lock (ADR-3 decision 2).
-  - [ ] Tests: set a second world active with `_set_active_world_id`, call `reset_world_services()`, then check each service's files land in the second world's folders (a mod install's `mods.json` and zip, a mod-update record, a player session, a pending config edit, a config history entry, entity spawning). Check main's folders are untouched. A rebind while a (fake) game process lives raises and changes nothing.
+- [x] Task 4: `reset_world_services()`; tests (AC 3)
+  - [x] `async def reset_world_services(settings)`. It awaits `close_mod_service()` (closes the mod service's HTTP clients and drops it), drops `services.mod_updates._mod_update_service` (both are built again on next use), clears the pending-restart state (`PendingRestartState.clear_restart`, keeping the one object that `GameConfigService` and `/healthz` hold), and asks `ServerService` to rebind.
+  - [x] `async ServerService.rebind_world()`: awaits the old `PlayerHistory.close()` (its worker thread), then builds `PlayerAccessService`, `PlayerHistory`, `PlayerTracker`, `EntitySpawningWatcher` and `PendingConfigEdits` for the active world. It raises if a game process lives; Story 31.2's switch checks that first, under the lifecycle lock (ADR-3 decision 2).
+  - [x] Tests: set a second world active with `_set_active_world_id`, call `reset_world_services()`, then check each service's files land in the second world's folders (a mod install's `mods.json` and zip, a mod-update record, a player session, a pending config edit, a config history entry, entity spawning). Check main's folders are untouched. A rebind while a (fake) game process lives raises and changes nothing.
 - [ ] Task 5: Validation (AC 5)
   - [ ] `grep -rn serverdata_dir api/src` finds only `World`-based names, and every remaining `state_dir` use in `api/src` is in the global list of Task 3.
   - [ ] `just check` green; record the counts in the Debug Log.
@@ -105,6 +105,7 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 ### Debug Log References
 
+- Mutation checks for AC 3 (2026-12-17): pointing `PendingConfigEdits` at `settings.state_dir`, or `ModUpdateStore` at `Settings().state_dir`, each fails `test_every_per_world_service_writes_into_the_active_world`.
 ### Implementation decisions
 
 - **`set_active_world_id` is public**, not `_set_active_world_id` as Task 1 planned: pyright's private-usage check covers the tests, and suppressions are not allowed. Its docstring says only the id changes and services keep their paths until `reset_world_services()`.
@@ -114,6 +115,9 @@ Claude Opus 5.5 (claude-opus-5-5).
 - The start log keeps its field names (`serverdata_dir`, `serverdata_relative`) and gains `world`.
 - Task 3 adds no test of its own: Task 4's test (AC 3) is the one that shows each per-world service writes into the active world's folders, and the existing tests show main's paths are unchanged.
 - `get_mod_service` read `settings.vsmanager_dir / "state"`; it now reads the world's `state_dir` (the same folder for main). Its three tests set `state_dir` and `data_dir` on the mocked `Settings` instead of `vsmanager_dir` and `serverdata_dir`.
+- `reset_world_services()` takes no arguments (Task 4 sketched `settings`): each service reads the active world from its own settings. It checks for a game process first, so a refusal changes nothing, then closes the mod service, drops the mod update service, clears the pending-restart state and awaits `ServerService.rebind_world()`.
+- `ServerService.__init__` builds the per-world services in `_build_world_services()`; `rebind_world()` closes the old `PlayerHistory` (its worker writes what is left) and calls it again. It also clears `_last_start_reapply_failed_keys`, which belonged to the old world's last start. `ensure_no_game_process()` is the shared check.
+- `mod_updates.drop_mod_update_service()` is new, beside `get_mod_update_service()`.
 - Tests with a mocked `Settings` set `data_dir` (its parent) instead of `serverdata_dir`; one that used a folder named `other-serverdata` now uses `other/serverdata`.
 
 ### Completion Notes List
@@ -129,4 +133,5 @@ Claude Opus 5.5 (claude-opus-5-5).
 - `api/tests/conftest.py`, `api/tests/test_config.py`, `api/tests/test_worlds.py` (new), `api/tests/test_world_paths.py` (new), `api/tests/console/test_logs_world.py` (new)
 - `api/tests/test_config_files.py`, `test_config_files_save.py`, `test_config_file_times.py`, `api/tests/server/test_lifecycle.py`
 - `api/src/vintagestory_api/services/mods.py`, `services/mod_updates.py`
+- `api/tests/test_world_reset.py` (new)
 - Tests that read `settings.serverdata_dir` now read `active_world(settings).data_dir` (setup only): `api/tests/console/conftest.py`, `test_logs_endpoint.py`, `test_logs_streaming.py`, `test_coverage_additions.py`, `test_service_integration.py`; `api/tests/server/conftest.py`, `test_uninstall.py`, `test_endpoints.py`, `test_install_recovery.py`, `test_install_safety.py`, `test_player_history_lifecycle.py`, `test_pending_config_edits_lifecycle.py`, `test_api_shutdown_stop.py`; `api/tests/jobs/test_disk_cleanup_job.py`; `api/tests/test_server_config_paths.py`, `test_routers_config_save.py`, `test_routers_config.py`, `test_routers_config_history.py`, `test_game_config.py`, `test_config_init_service.py`, `test_whitelist_mode_setting.py`, `test_shared_pending_restart.py`, `test_prometheus_metrics.py`, `test_mod_service.py`, `test_entity_spawning_settings.py`, `test_server_config_read.py`

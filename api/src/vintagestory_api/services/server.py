@@ -283,11 +283,26 @@ class ServerService:
 
         # Commands waiting for the game's reply (Story 27.1, Epic 27 ADR-1)
         self._console_replies = ConsoleReplyWatcher()
+        # Player lists, player history and Entity Spawning of the active world (Story 31.1)
+        self._build_world_services()
+        # Keys the last start could not write back; they flag a restart again after it
+        self._last_start_reapply_failed_keys: list[str] = []
+
+        # Set by stop_for_api_shutdown and never cleared: no start once the API's
+        # shutdown has begun (Story 22.8, Epic 22 ADR-16 decision 4)
+        self._shutting_down = False
+
+    def _build_world_services(self) -> None:
+        """Build the services that hold the active world's paths (Epic 31 ADR-2 decision 2).
+
+        Called once from __init__ and again by rebind_world() after a switch.
+        """
+        world = active_world(self._settings)
         # Whitelist and ban commands, one at a time (Story 27.1, Epic 27 ADR-1)
         self._player_access = PlayerAccessService(
             self._console_replies,
             self.send_command,
-            playerdata_dir=active_world(self._settings).data_dir / PLAYERDATA_DIRNAME,
+            playerdata_dir=world.data_dir / PLAYERDATA_DIRNAME,
             # The game answers commands once it is ready (Story 25.3's ready line)
             is_ready=lambda: self.game_ready,
             # Story 27.5: only while a game process runs, as the player count
@@ -299,7 +314,7 @@ class ServerService:
         # Who played and when (Story 30.1, Epic 30 ADR-2)
         self._player_history = PlayerHistory(
             PlayerHistoryStore(
-                active_world(self._settings).state_dir / PLAYER_RECORDS_DIRNAME,
+                world.state_dir / PLAYER_RECORDS_DIRNAME,
                 self._player_access.playerdata,
             ),
             is_running=lambda: self.game_server_pid is not None,
@@ -309,20 +324,39 @@ class ServerService:
 
         # Entity Spawning as the game reports it (Story 25.3, Epic 25 ADR-4, ADR-5)
         self._entity_spawning = EntitySpawningWatcher(
-            active_world(self._settings).state_dir,
+            world.state_dir,
             self.send_command,
             replies=self._console_replies,
         )
 
         # Restart-required settings saved while a game process lives (Story 22.7, ADR-15);
         # the one store, read from disk on first use
-        self._pending_config_edits = PendingConfigEdits(active_world(self._settings).state_dir)
-        # Keys the last start could not write back; they flag a restart again after it
-        self._last_start_reapply_failed_keys: list[str] = []
+        self._pending_config_edits = PendingConfigEdits(world.state_dir)
 
-        # Set by stop_for_api_shutdown and never cleared: no start once the API's
-        # shutdown has begun (Story 22.8, Epic 22 ADR-16 decision 4)
-        self._shutting_down = False
+    def ensure_no_game_process(self) -> None:
+        """Raise if a game process lives: a world's services cannot change under it.
+
+        Raises:
+            RuntimeError: A game process is running.
+        """
+        if self.game_server_pid is not None:
+            raise RuntimeError("A game process is running; stop it before changing worlds.")
+
+    async def rebind_world(self) -> None:
+        """Build the per-world services again for the active world (Epic 31 ADR-2).
+
+        The player history of the old world is closed first, so its worker thread has
+        written everything. The console buffer, the reply watcher, the process state and
+        the lifecycle lock stay as they are.
+
+        Raises:
+            RuntimeError: A game process is running; nothing is changed.
+        """
+        self.ensure_no_game_process()
+        await self._player_history.close()
+        self._build_world_services()
+        self._last_start_reapply_failed_keys = []
+        logger.info("world_services_rebound", world=active_world(self._settings).id)
 
     @property
     def settings(self) -> Settings:
