@@ -12,7 +12,7 @@ from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 import httpx
 import structlog
@@ -130,6 +130,35 @@ class GameServerNotStoppedError(Exception):
     def __init__(self, reason: Literal["running", "busy"]) -> None:
         self.reason: Literal["running", "busy"] = reason
         super().__init__(f"The game server is not stopped ({reason})")
+
+
+WorldSwitchReason = Literal[
+    "game_running",
+    "lifecycle_busy",
+    "install_running",
+    "mod_operation",
+    "world_creating",
+    "world_not_ready",
+]
+"""Why a world switch is refused (Epic 31 ADR-3 decision 1; `world_not_ready` is Story
+31.2's addition for a world that is being created or failed)."""
+
+
+class WorldSwitchBlockedError(Exception):
+    """The active world cannot change now (Story 31.2, Epic 31 ADR-3 decision 1)."""
+
+    MESSAGES: ClassVar[dict[str, str]] = {
+        "game_running": "Stop the game server before switching worlds",
+        "lifecycle_busy": "The game server is starting or stopping; try again when it is stopped",
+        "install_running": "The game server is being installed; try again when it is done",
+        "mod_operation": "A mod operation is running; try again when it is done",
+        "world_creating": "A world is being created; try again when it is done",
+        "world_not_ready": "That world is being created or failed, so it cannot be switched to",
+    }
+
+    def __init__(self, reason: WorldSwitchReason) -> None:
+        self.reason: WorldSwitchReason = reason
+        super().__init__(self.MESSAGES[reason])
 
 
 @dataclass(frozen=True)
@@ -465,6 +494,30 @@ class ServerService:
         async with self._lifecycle_lock:
             if self.is_server_active:
                 raise GameServerNotStoppedError("running")
+            yield
+
+    @asynccontextmanager
+    async def world_switch(self) -> AsyncGenerator[None]:
+        """Hold the lifecycle lock while the active world changes (Story 31.2).
+
+        Epic 31 ADR-3 decisions 1 and 2: refused at once, without waiting, while an install
+        runs, a start, stop, restart or uninstall holds its lock or is under way, or a game
+        process lives. As in `config_write()`, a free asyncio lock is taken without
+        yielding, so nothing starts between the check and the acquire; a start requested
+        during the switch waits and then starts the new world.
+
+        Raises:
+            WorldSwitchBlockedError: With `install_running`, `lifecycle_busy` or
+                `game_running`.
+        """
+        if self.is_installing:
+            raise WorldSwitchBlockedError("install_running")
+        state = self._get_runtime_state()
+        if self.lifecycle_busy or state in (ServerState.STARTING, ServerState.STOPPING):
+            raise WorldSwitchBlockedError("lifecycle_busy")
+        if self.game_server_pid is not None or state == ServerState.RUNNING:
+            raise WorldSwitchBlockedError("game_running")
+        async with self._lifecycle_lock:
             yield
 
     def drop_pending_edits_changed_by_save(self, previous_bytes: bytes, new_value: object) -> None:

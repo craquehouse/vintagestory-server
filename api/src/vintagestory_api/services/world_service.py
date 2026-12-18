@@ -1,0 +1,405 @@
+"""Listing, switching, renaming and the primary world (Epic 31 ADR-3, ADR-5, ADR-6).
+
+Story 31.2: The API Keeps a List of Worlds and Switches Between Them (FR401, FR402, FR408
+to FR410)
+
+Every change reads the registry in use, makes the new one, writes it and then uses it,
+without an `await` in between, so two changes never interleave and no lock is needed. A
+write that fails changes nothing.
+
+A switch runs under `ServerService.world_switch()`, which holds the lifecycle lock and
+refuses at once while the game runs, starts, stops or installs. A mod request that got the
+old world's mod service before the switch, and is still waiting for the mod database (an
+install marks its mod busy only after the lookup), keeps the old world's paths: it can only
+write into the old world, never the new one.
+
+Paths come from the `ServerService` settings, as every per-world service's do.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import cast
+
+import structlog
+
+from vintagestory_api.config import Settings
+from vintagestory_api.services.config_parse import ConfigParseError, parse_config_text
+from vintagestory_api.services.server import WorldSwitchBlockedError, get_server_service
+from vintagestory_api.services.world_registry import (
+    WorldsRegistry,
+    check_name,
+    write_registry,
+)
+from vintagestory_api.services.worlds import (
+    MAIN_WORLD_ID,
+    WORLDS_DIRNAME,
+    active_world,
+    current_registry,
+    registry_invalid_reason,
+    registry_path,
+    reset_world_services,
+    set_registry,
+    world_for,
+)
+
+logger = structlog.get_logger()
+
+SERVERCONFIG_FILENAME = "serverconfig.json"
+
+
+class WorldsInvalidError(Exception):
+    """`worlds.json` cannot be used, so worlds cannot be listed or changed (ADR-1 dec. 6)."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(f"The worlds list cannot be read ({reason}); it is left as it is")
+        self.reason = reason
+
+
+class WorldNotFoundError(Exception):
+    """No world has this id."""
+
+    def __init__(self, world_id: str) -> None:
+        super().__init__(f"There is no world {world_id!r}")
+        self.world_id = world_id
+
+
+class WorldNameTakenError(Exception):
+    """Another world has this name, ignoring letter case (ADR-1 decision 2)."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"Another world is already named {name!r}")
+
+
+class WorldPrimaryInvalidError(Exception):
+    """`{"primary": false}`: the primary is moved by making another world primary."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "A world stops being primary when another world is made primary; "
+            'send {"primary": true} for that world'
+        )
+
+
+class WorldsWriteError(Exception):
+    """`worlds.json` could not be written; nothing changed."""
+
+    def __init__(self) -> None:
+        super().__init__("The worlds list could not be saved; nothing was changed")
+
+
+class WorldPathsSharedError(Exception):
+    """The world's serverconfig.json names another world's folder (ADR-3 decision 6)."""
+
+    def __init__(self, setting: str, other_world: str) -> None:
+        super().__init__(
+            f"{setting} in this world's serverconfig.json points into the folder of world "
+            f"{other_world!r}; change it so each world uses its own folders"
+        )
+        self.setting = setting
+        self.other_world = other_world
+
+
+@dataclass(frozen=True)
+class WorldView:
+    """One world as `GET /worlds` shows it (ADR-6 decision 2)."""
+
+    id: str
+    name: str
+    active: bool
+    primary: bool
+    state: str
+    error: str | None
+    created_at: datetime
+    start_from: str
+    source_world_id: str | None
+    size_bytes: int | None
+    size_at: datetime | None
+
+
+@dataclass(frozen=True)
+class WorldsView:
+    """The answer of `GET /worlds`."""
+
+    active: str
+    primary: str
+    worlds: list[WorldView]
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _settings() -> Settings:
+    return get_server_service().settings
+
+
+def _registry() -> WorldsRegistry:
+    """The registry in use.
+
+    Raises:
+        WorldsInvalidError: `worlds.json` cannot be used.
+    """
+    registry = current_registry()
+    if registry is None:
+        raise WorldsInvalidError(registry_invalid_reason() or "not loaded")
+    return registry
+
+
+def _save(registry: WorldsRegistry) -> None:
+    """Write the registry, then use it.
+
+    Raises:
+        WorldsWriteError: It could not be written; the one in use is unchanged.
+    """
+    try:
+        write_registry(registry_path(_settings()), registry)
+    except OSError as e:
+        logger.error("worlds_registry_write_failed", error_type=type(e).__name__, errno=e.errno)
+        raise WorldsWriteError() from None
+    set_registry(registry)
+
+
+def list_worlds() -> WorldsView:
+    """The worlds, from the registry in use; nothing is measured (ADR-6 decision 2).
+
+    Raises:
+        WorldsInvalidError: `worlds.json` cannot be used.
+    """
+    registry = _registry()
+    return WorldsView(
+        active=registry.active,
+        primary=registry.primary,
+        worlds=[
+            WorldView(
+                id=w.id,
+                name=w.name,
+                active=w.id == registry.active,
+                primary=w.id == registry.primary,
+                state=w.state,
+                error=w.error,
+                created_at=w.created_at,
+                start_from=w.source.start_from,
+                source_world_id=w.source.world_id,
+                size_bytes=w.size_bytes,
+                size_at=w.size_at,
+            )
+            for w in registry.worlds
+        ],
+    )
+
+
+def update_world(world_id: str, *, name: str | None = None, primary: bool | None = None) -> None:
+    """Rename a world and/or make it primary (ADR-5 decisions 1 and 3).
+
+    A rename changes the name only: the id, the folders and serverconfig.json stay.
+    Making a world primary works whatever is running.
+
+    Raises:
+        WorldsInvalidError, WorldNotFoundError, WorldPrimaryInvalidError,
+        WorldNameInvalidError, WorldNameTakenError, WorldsWriteError.
+    """
+    registry = _registry()
+    entry = registry.get(world_id)
+    if entry is None:
+        raise WorldNotFoundError(world_id)
+    if primary is False:
+        raise WorldPrimaryInvalidError()
+    updated = registry
+    if name is not None:
+        name = check_name(name)
+        if any(w.id != world_id and w.name.casefold() == name.casefold() for w in registry.worlds):
+            raise WorldNameTakenError(name)
+        worlds = [
+            w.model_copy(update={"name": name}) if w.id == world_id else w for w in registry.worlds
+        ]
+        updated = updated.model_copy(update={"worlds": worlds})
+    if primary:
+        updated = updated.model_copy(update={"primary": world_id})
+    if updated == registry:
+        return
+    _save(updated)
+    logger.info(
+        "world_updated",
+        world=world_id,
+        renamed=name is not None and name != entry.name,
+        primary=registry.primary != updated.primary,
+    )
+
+
+def _realpath(path: Path) -> Path:
+    """The path with `..` and symbolic links resolved, also where it does not exist yet."""
+    return Path(os.path.realpath(path))
+
+
+def find_shared_path(
+    settings: Settings, registry: WorldsRegistry, world_id: str
+) -> tuple[str, str] | None:
+    """The setting of `world_id`'s serverconfig.json that names another world's folder.
+
+    `ModPaths` entries resolve against the server install and `SaveFileLocation` against
+    the game's working directory, the data directory, as game 1.22.7 does (Epic 25 ADR-2;
+    `services/server_config_paths.py`). A missing or unparseable file is not refused:
+    the game reports it.
+
+    Returns:
+        (setting, other world's id), or None when every path is the world's own or shared
+        by none.
+    """
+    target = world_for(settings, world_id)
+    try:
+        text = (target.data_dir / SERVERCONFIG_FILENAME).read_text(encoding="utf-8-sig")
+        config = parse_config_text(text)
+    except OSError, UnicodeDecodeError, ConfigParseError:
+        return None
+    if not isinstance(config, dict):
+        return None
+
+    own = _realpath(target.data_dir)
+    others = [
+        (w.id, _realpath(world_for(settings, w.id).data_dir))
+        for w in registry.worlds
+        if w.id != world_id
+    ]
+    if world_id != MAIN_WORLD_ID:
+        others.append((MAIN_WORLD_ID, _realpath(world_for(settings, MAIN_WORLD_ID).data_dir)))
+    worlds_root = _realpath(settings.data_dir / WORLDS_DIRNAME)
+
+    def other_world(path: Path) -> str | None:
+        resolved = _realpath(path)
+        if resolved.is_relative_to(own):
+            return None
+        for other_id, folder in others:
+            if resolved.is_relative_to(folder):
+                return other_id
+        if resolved.is_relative_to(worlds_root) and resolved != worlds_root:
+            # A world folder the registry does not list (left by hand, or being created)
+            return resolved.relative_to(worlds_root).parts[0]
+        return None
+
+    fields = cast(dict[str, object], config)
+    mod_paths = fields.get("ModPaths")
+    if isinstance(mod_paths, list):
+        for given in cast(list[object], mod_paths):
+            if isinstance(given, str) and given.strip():
+                found = other_world(settings.server_dir / given)
+                if found is not None:
+                    return ("ModPaths", found)
+    world_config = fields.get("WorldConfig")
+    if isinstance(world_config, dict):
+        save = cast(dict[str, object], world_config).get("SaveFileLocation")
+        if isinstance(save, str) and save.strip():
+            found = other_world(settings.data_dir / save)
+            if found is not None:
+                return ("WorldConfig.SaveFileLocation", found)
+    return None
+
+
+def _mod_operation_running() -> bool:
+    # Imported here: services/mods.py imports services/worlds.py
+    from vintagestory_api.services.mod_updates import mod_update_running
+    from vintagestory_api.services.mods import mod_operation_running
+
+    return mod_operation_running() or mod_update_running()
+
+
+async def activate(world_id: str) -> None:
+    """Make `world_id` the active world; the game stays stopped (ADR-3).
+
+    Activating the active world changes nothing.
+
+    Raises:
+        WorldsInvalidError, WorldNotFoundError, WorldSwitchBlockedError,
+        WorldPathsSharedError, WorldsWriteError.
+    """
+    registry = _registry()
+    entry = registry.get(world_id)
+    if entry is None:
+        raise WorldNotFoundError(world_id)
+    if world_id == registry.active:
+        return
+    if entry.state != "ready":
+        raise WorldSwitchBlockedError("world_not_ready")
+
+    server = get_server_service()
+    settings = server.settings
+    async with server.world_switch():
+        # Inside the lock and before any await, so nothing starts in between
+        if _mod_operation_running():
+            raise WorldSwitchBlockedError("mod_operation")
+        registry = _registry()
+        if any(w.state == "creating" for w in registry.worlds):
+            raise WorldSwitchBlockedError("world_creating")
+        shared = find_shared_path(settings, registry, world_id)
+        if shared is not None:
+            raise WorldPathsSharedError(*shared)
+        previous = active_world(settings)
+        _save(registry.model_copy(update={"active": world_id}))
+        try:
+            await reset_world_services()
+        except Exception as e:
+            # The services build again on next use from the active world
+            logger.error("world_switch_reset_failed", error_type=type(e).__name__, error=str(e))
+        world = active_world(settings)
+        await server.console_buffer.append(f'Switched to world "{world.name}"')
+        logger.info("world_switched", previous=previous.id, world=world.id)
+    _measure_in_background(settings, previous.id)
+
+
+_size_tasks: set[asyncio.Task[None]] = set()
+
+
+def _folder_size(folders: list[Path]) -> int:
+    """The bytes of every regular file under `folders`; links are not followed."""
+    total = 0
+    for folder in folders:
+        for root, _dirs, files in os.walk(folder):
+            for name in files:
+                try:
+                    info = os.lstat(os.path.join(root, name))
+                except OSError:
+                    continue
+                if not os.path.islink(os.path.join(root, name)):
+                    total += info.st_size
+    return total
+
+
+def _measure_in_background(
+    settings: Settings, world_id: str, *, now: Callable[[], datetime] = _utc_now
+) -> None:
+    """Measure a world that stopped being active and store its size (ADR-6 decision 2)."""
+
+    async def measure() -> None:
+        world = world_for(settings, world_id)
+        try:
+            size = await asyncio.to_thread(_folder_size, [world.data_dir, world.state_dir])
+        except Exception as e:
+            logger.warning("world_size_failed", world=world_id, error_type=type(e).__name__)
+            return
+        registry = current_registry()
+        if registry is None or registry.get(world_id) is None:
+            return
+        worlds = [
+            w.model_copy(update={"size_bytes": size, "size_at": now()}) if w.id == world_id else w
+            for w in registry.worlds
+        ]
+        try:
+            _save(registry.model_copy(update={"worlds": worlds}))
+        except WorldsWriteError:
+            return
+        logger.info("world_size_measured", world=world_id, size_bytes=size)
+
+    task = asyncio.create_task(measure())
+    _size_tasks.add(task)
+    task.add_done_callback(_size_tasks.discard)
+
+
+async def wait_for_size_measurements() -> None:
+    """Wait for the sizes being measured; for tests and shutdown."""
+    while _size_tasks:
+        await asyncio.gather(*_size_tasks, return_exceptions=True)
