@@ -7,7 +7,8 @@
  * a game server is installed, so the page always shows.
  */
 
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { ArrowRightLeft, Loader2, Plus } from 'lucide-react';
 import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { ApiError } from '@/api/errors';
@@ -19,6 +20,7 @@ import { useWorlds } from '@/hooks/use-worlds';
 import { adminOnlyNote } from '@/lib/admin-only-note';
 import { formatFileSize } from '@/lib/file-size';
 import { relativeTime } from '@/lib/relative-time';
+import { NewWorldDialog } from './NewWorldDialog';
 import { SwitchWorldDialog } from './SwitchWorldDialog';
 import { findWorld, worldErrorText, worldSourceText } from './world-display';
 
@@ -61,6 +63,25 @@ function WorldSize({ world }: { world: World }) {
       {formatFileSize(world.sizeBytes)}
     </span>
   );
+}
+
+/**
+ * Say when a world being created is ready or failed, once per world: the states seen are
+ * remembered, so a later answer does not report it again.
+ */
+function useWorldStateToasts(worlds: World[]) {
+  const seen = useRef(new Map<string, World['state']>());
+  useEffect(() => {
+    for (const world of worlds) {
+      const before = seen.current.get(world.id);
+      seen.current.set(world.id, world.state);
+      if (before !== 'creating') continue;
+      if (world.state === 'ready') toast.success(`World "${world.name}" is ready`);
+      if (world.state === 'failed') {
+        toast.error(`World "${world.name}" could not be created: ${worldErrorText(world.error)}`);
+      }
+    }
+  }, [worlds]);
 }
 
 interface WorldRowProps {
@@ -122,10 +143,20 @@ export function WorldsPage() {
   const heading = useRef<HTMLHeadingElement>(null);
 
   const [switchTarget, setSwitchTarget] = useState<World | null>(null);
+  const [newWorldOpen, setNewWorldOpen] = useState(false);
+  // A new key for each opening, so the form starts empty
+  const [newWorldKey, setNewWorldKey] = useState(0);
   const creatingNoteId = useId();
+  const newWorldNoteId = useId();
 
   const worlds = worldsQuery.data?.data?.worlds ?? [];
   const isCreating = worlds.some((w) => w.state === 'creating');
+  const activeId = worldsQuery.data?.data?.active;
+  // Story 31.3: the game cannot start while its own world is being copied (WORLD_BUSY)
+  const copyingActive = worlds.some(
+    (w) => w.state === 'creating' && w.source.startFrom === 'copy' && w.source.worldId === activeId
+  );
+  useWorldStateToasts(worlds);
   const { error } = worldsQuery;
   const invalid = error instanceof ApiError && error.code === 'WORLDS_INVALID';
   const readOnlyNote = adminOnlyNote(role, 'create, switch, rename or delete worlds');
@@ -138,12 +169,37 @@ export function WorldsPage() {
             Worlds
           </h1>
           {showControls && (
-            <Button className="min-h-11" disabled={!isAdmin || invalid} data-testid="world-new">
+            <Button
+              className="min-h-11"
+              disabled={!isAdmin || invalid || isCreating || !worldsQuery.data}
+              aria-describedby={isCreating ? newWorldNoteId : undefined}
+              onClick={() => {
+                setNewWorldKey((key) => key + 1);
+                setNewWorldOpen(true);
+              }}
+              data-testid="world-new"
+            >
               <Plus className="mr-2 h-4 w-4" aria-hidden="true" />
               New world
             </Button>
           )}
         </div>
+
+        {showControls && isCreating && (
+          <p
+            id={newWorldNoteId}
+            className="text-sm text-muted-foreground"
+            data-testid="worlds-one-at-a-time"
+          >
+            A world is being created; one at a time.
+          </p>
+        )}
+
+        {copyingActive && (
+          <p role="status" className="text-sm text-warning" data-testid="worlds-copying-active">
+            The game server cannot be started until the copy is done.
+          </p>
+        )}
 
         {readOnlyNote && (
           <p role="note" className="text-sm text-muted-foreground" data-testid="worlds-read-only">
@@ -211,6 +267,15 @@ export function WorldsPage() {
           >
             A world is being created; switch when it is done.
           </p>
+        )}
+
+        {isAdmin && (
+          <NewWorldDialog
+            key={newWorldKey}
+            open={newWorldOpen}
+            onOpenChange={setNewWorldOpen}
+            worlds={worlds}
+          />
         )}
 
         {isAdmin && switchTarget && (

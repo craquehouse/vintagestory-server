@@ -1,0 +1,367 @@
+/**
+ * Story 31.4: the New world dialog (Epic 31 ADR-7 decision 4).
+ */
+
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { queryKeys } from '@/api/query-keys';
+import type { ServerState, World } from '@/api/types';
+import { refusal, twoWorlds, world, worldsResponse } from '../../../tests/worlds';
+import { NewWorldDialog } from './NewWorldDialog';
+
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
+}));
+
+let state: ServerState;
+let posts: unknown[];
+let createAnswer: () => unknown;
+
+const WORLDS: World[] = [
+  ...twoWorlds(),
+  world({ id: 'third', name: 'Third' }),
+  world({ id: 'busy', name: 'Busy', state: 'creating' }),
+  world({ id: 'broken', name: 'Broken', state: 'failed', error: 'copy_failed' }),
+];
+
+function renderDialog(worlds: World[] = WORLDS) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url.endsWith('/worlds') && init?.method === 'POST') {
+        posts.push(JSON.parse(String(init.body)));
+        return Promise.resolve(createAnswer());
+      }
+      if (url.endsWith('/worlds')) return Promise.resolve(worldsResponse(worlds));
+      if (url.endsWith('/server/status')) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ status: 'ok', data: { state, version: '1.22.7' } }),
+        });
+      }
+      return Promise.reject(new Error(`unexpected ${url}`));
+    })
+  );
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  queryClient.setQueryData(queryKeys.server.status, { status: 'ok', data: { state } });
+  const onOpenChange = vi.fn();
+  render(
+    <QueryClientProvider client={queryClient}>
+      <NewWorldDialog open onOpenChange={onOpenChange} worlds={worlds} />
+    </QueryClientProvider>
+  );
+  return { onOpenChange, queryClient };
+}
+
+const nameField = () => screen.getByLabelText('Name');
+const createButton = () => screen.getByTestId('new-world-create');
+
+/** Opens a select from the keyboard: under jsdom a click does not open one inside a dialog. */
+async function openSelect(user: ReturnType<typeof userEvent.setup>, field: string) {
+  screen.getByRole('combobox', { name: field }).focus();
+  await user.keyboard('{Enter}');
+}
+
+async function pick(user: ReturnType<typeof userEvent.setup>, field: string, item: string) {
+  await openSelect(user, field);
+  await user.click(await screen.findByTestId(item));
+}
+
+describe('NewWorldDialog', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    import.meta.env.VITE_API_KEY = 'test-api-key';
+    import.meta.env.VITE_API_BASE_URL = '';
+    state = 'installed';
+    posts = [];
+    createAnswer = () =>
+      worldsResponse([...twoWorlds(), world({ id: 'new', name: 'New', state: 'creating' })], {
+        world_id: 'new',
+      });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('says what every new world gets', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      'New worlds have the whitelist on, and their server name ends in " - its name" so players can see which world they joined.'
+    );
+    await user.type(nameField(), 'Spring');
+    expect(screen.getByRole('dialog')).toHaveTextContent('their server name ends in " - Spring"');
+  });
+
+  describe('fields per kind', () => {
+    it('Blank: name, seed and players; no source, no ModConfig', () => {
+      renderDialog();
+      expect(screen.getByRole('radio', { name: 'Blank' })).toBeChecked();
+      expect(screen.getByRole('group', { name: 'Start from' })).toBeInTheDocument();
+      expect(screen.getByLabelText('Seed')).toHaveAccessibleDescription(
+        'Leave empty for a random seed'
+      );
+      expect(
+        screen.getByRole('combobox', { name: 'Copy whitelist, bans and roles from…' })
+      ).toHaveTextContent('None');
+      expect(
+        screen.getByRole('combobox', { name: 'Copy whitelist, bans and roles from…' })
+      ).toHaveAccessibleDescription("Without this, the new world's whitelist is on and empty.");
+      expect(screen.queryByRole('combobox', { name: 'Source world' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+    });
+
+    it('Mods: source (the active world), seed, ModConfig on, players', async () => {
+      const user = userEvent.setup();
+      renderDialog();
+      await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+      expect(screen.getByRole('combobox', { name: 'Source world' })).toHaveTextContent(
+        'Main world'
+      );
+      expect(screen.getByLabelText('Seed')).toBeInTheDocument();
+      expect(screen.getByRole('switch', { name: 'Copy mod settings (ModConfig)' })).toBeChecked();
+      expect(
+        screen.getByRole('combobox', { name: 'Copy whitelist, bans and roles from…' })
+      ).toBeInTheDocument();
+    });
+
+    it('Copy: the source (the primary) only', async () => {
+      const user = userEvent.setup();
+      renderDialog(twoWorlds('test'));
+      await user.click(screen.getByRole('radio', { name: 'Copy of…' }));
+      expect(screen.getByRole('combobox', { name: 'Source world' })).toHaveTextContent(
+        'Main world'
+      );
+      expect(screen.queryByLabelText('Seed')).not.toBeInTheDocument();
+      expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('combobox', { name: 'Copy whitelist, bans and roles from…' })
+      ).not.toBeInTheDocument();
+    });
+
+    it('lists only ready worlds as sources', async () => {
+      const user = userEvent.setup();
+      renderDialog();
+      await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+      await openSelect(user, 'Source world');
+      const options = (await screen.findAllByRole('option')).map((o) => o.textContent);
+      expect(options).toEqual(['Main world', 'Test world', 'Third']);
+    });
+  });
+
+  describe('the running world', () => {
+    it('cannot be copied while the game runs', async () => {
+      state = 'running';
+      const user = userEvent.setup();
+      renderDialog();
+      await user.click(screen.getByRole('radio', { name: 'Copy of…' }));
+
+      // The primary is the running world, so nothing is picked
+      const source = screen.getByRole('combobox', { name: 'Source world' });
+      expect(source).toHaveTextContent('Pick a world');
+      expect(source).toHaveAccessibleDescription('A full copy needs a stopped world.');
+      expect(createButton()).toBeDisabled();
+      await openSelect(user, 'Source world');
+      const running = await screen.findByTestId('new-world-source-main');
+      expect(running).toHaveTextContent('Main world (running)');
+      expect(running).toHaveAttribute('aria-disabled', 'true');
+      await user.click(screen.getByTestId('new-world-source-test'));
+      expect(source).toHaveTextContent('Test world');
+    });
+
+    it('can give its mods while the game runs', async () => {
+      state = 'running';
+      const user = userEvent.setup();
+      renderDialog();
+      await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+      expect(screen.getByRole('combobox', { name: 'Source world' })).toHaveTextContent(
+        'Main world'
+      );
+      expect(screen.queryByTestId('new-world-source-note')).not.toBeInTheDocument();
+      await user.type(nameField(), 'Spring');
+      expect(createButton()).toBeEnabled();
+    });
+
+    it('can be copied when the game is stopped', async () => {
+      const user = userEvent.setup();
+      renderDialog();
+      await user.click(screen.getByRole('radio', { name: 'Copy of…' }));
+      expect(screen.getByRole('combobox', { name: 'Source world' })).toHaveTextContent(
+        'Main world'
+      );
+      expect(screen.queryByTestId('new-world-source-note')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('the name', () => {
+    it('is required', async () => {
+      const user = userEvent.setup();
+      renderDialog();
+      expect(createButton()).toBeDisabled();
+      await user.type(nameField(), '   ');
+      expect(createButton()).toBeDisabled();
+      expect(screen.getByTestId('new-world-name-problem')).toHaveTextContent('Enter a name.');
+    });
+
+    it('is at most 64 characters', async () => {
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'A'.repeat(65));
+      expect(createButton()).toBeDisabled();
+      expect(nameField()).toHaveAccessibleDescription('At most 64 characters.');
+      await user.type(nameField(), '{Backspace}');
+      expect(createButton()).toBeEnabled();
+    });
+
+    it("must not be another world's, ignoring case", async () => {
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'test WORLD');
+      expect(createButton()).toBeDisabled();
+      expect(nameField()).toHaveAccessibleDescription('Another world has this name.');
+    });
+  });
+
+  describe('the request', () => {
+    it('creates a blank world with its name alone, and closes', async () => {
+      const user = userEvent.setup();
+      const { onOpenChange } = renderDialog();
+      await user.type(nameField(), '  Spring  ');
+      await user.click(createButton());
+
+      await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+      expect(posts).toEqual([{ name: 'Spring', start_from: 'blank' }]);
+      expect(toast.success).toHaveBeenCalledWith('Creating world "Spring"');
+    });
+
+    it('creates a blank world with a seed and the players of another', async () => {
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Spring');
+      await user.type(screen.getByLabelText('Seed'), ' 1234 ');
+      await pick(user, 'Copy whitelist, bans and roles from…', 'new-world-players-main');
+      await user.click(createButton());
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toEqual({
+        name: 'Spring',
+        start_from: 'blank',
+        seed: '1234',
+        copy_players_from: 'main',
+      });
+    });
+
+    it('creates a mods world from another source, without ModConfig', async () => {
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Spring');
+      await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+      await pick(user, 'Source world', 'new-world-source-third');
+      await user.click(screen.getByRole('switch', { name: 'Copy mod settings (ModConfig)' }));
+      await user.click(createButton());
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toEqual({
+        name: 'Spring',
+        start_from: 'mods',
+        source: 'third',
+        copy_mod_config: false,
+      });
+    });
+
+    it('creates a mods world with a seed, ModConfig and the players', async () => {
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Spring');
+      await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+      await user.type(screen.getByLabelText('Seed'), 'abc');
+      await pick(user, 'Copy whitelist, bans and roles from…', 'new-world-players-test');
+      await user.click(createButton());
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toEqual({
+        name: 'Spring',
+        start_from: 'mods',
+        source: 'main',
+        seed: 'abc',
+        copy_mod_config: true,
+        copy_players_from: 'test',
+      });
+    });
+
+    it('creates a copy with its source alone, after other kinds were filled in', async () => {
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Spring');
+      await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+      await user.type(screen.getByLabelText('Seed'), 'abc');
+      await pick(user, 'Copy whitelist, bans and roles from…', 'new-world-players-test');
+      await user.click(screen.getByRole('radio', { name: 'Copy of…' }));
+      await pick(user, 'Source world', 'new-world-source-test');
+      await user.click(createButton());
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toEqual({ name: 'Spring', start_from: 'copy', source: 'test' });
+    });
+
+    it('chooses None again to copy no players', async () => {
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Spring');
+      await pick(user, 'Copy whitelist, bans and roles from…', 'new-world-players-main');
+      await pick(user, 'Copy whitelist, bans and roles from…', 'new-world-players-none');
+      await user.click(createButton());
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toEqual({ name: 'Spring', start_from: 'blank' });
+    });
+  });
+
+  it.each([
+    ['WORLD_NAME_TAKEN', 409, "Another world is already named 'Spring'"],
+    ['WORLD_BUSY', 409, 'A world is being created; try again when it is done'],
+    ['WORLD_SOURCE_RUNNING', 409, 'Stop the game server to make a full copy of the world it runs'],
+    [
+      'WORLD_SAVE_OUTSIDE',
+      409,
+      "The source world's save (WorldConfig.SaveFileLocation) is outside its folder, so it cannot be copied; use a world whose save is in its own folder",
+    ],
+    ['WORLD_DISK_SPACE', 409, 'The new world needs 2048 MiB with a 1 GiB margin; 900 MiB is free'],
+    ['WORLDS_WRITE_FAILED', 500, 'The worlds list could not be saved; nothing was changed'],
+  ])('shows %s in the dialog and keeps the form', async (code, status, message) => {
+    createAnswer = () => refusal(status, code, message);
+    const user = userEvent.setup();
+    const { onOpenChange } = renderDialog();
+    await user.type(nameField(), 'Spring');
+    await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+    await user.type(screen.getByLabelText('Seed'), 'abc');
+    await user.click(createButton());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    expect(nameField()).toHaveValue('Spring');
+    expect(screen.getByRole('radio', { name: 'Mods from…' })).toBeChecked();
+    expect(screen.getByLabelText('Seed')).toHaveValue('abc');
+    expect(toast.error).not.toHaveBeenCalled();
+    await waitFor(() => expect(createButton()).not.toHaveAttribute('aria-disabled', 'true'));
+  });
+
+  it('gives every control a 44px target', () => {
+    renderDialog();
+    expect(nameField()).toHaveClass('min-h-11');
+    expect(screen.getByLabelText('Seed')).toHaveClass('min-h-11');
+    for (const radio of screen.getAllByRole('radio')) {
+      expect(radio.closest('label')).toHaveClass('min-h-11');
+    }
+    expect(createButton()).toHaveClass('min-h-11');
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' })).toHaveClass(
+      'min-h-11'
+    );
+  });
+});

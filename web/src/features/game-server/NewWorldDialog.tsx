@@ -1,0 +1,337 @@
+/**
+ * The dialog that creates a world (Story 31.4, Epic 31 ADR-7 decision 4).
+ *
+ * Name; Start from Blank, Mods from… or Copy of…, with the source world; Seed (Blank and
+ * Mods); Copy mod settings (Mods); Copy whitelist, bans and roles from… (Blank and Mods).
+ * A full copy needs a stopped source, so the running world cannot be picked for Copy.
+ * Only the chosen kind's fields are sent. A refusal stays in the dialog with the form.
+ */
+
+import { useId, useState, type FormEvent } from 'react';
+import { toast } from 'sonner';
+import { Loader2 } from 'lucide-react';
+import type { World } from '@/api/types';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
+import { useServerStatus } from '@/hooks/use-server-status';
+import { useCreateWorld } from '@/hooks/use-worlds';
+import { isServerActive } from '@/lib/server-utils';
+import { createRequestFrom, worldNameProblem, type NewWorldForm } from './world-display';
+
+/** The "None" item: a value no world id can have (ids are `[a-z0-9-]`). */
+const NO_WORLD = '@none';
+
+const START_FROM: { value: NewWorldForm['startFrom']; label: string }[] = [
+  { value: 'blank', label: 'Blank' },
+  { value: 'mods', label: 'Mods from…' },
+  { value: 'copy', label: 'Copy of…' },
+];
+
+interface NewWorldDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  worlds: World[];
+}
+
+export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogProps) {
+  const serverState = useServerStatus().data?.data?.state;
+  const create = useCreateWorld();
+  const ids = {
+    name: useId(),
+    nameProblem: useId(),
+    source: useId(),
+    sourceNote: useId(),
+    seed: useId(),
+    seedHint: useId(),
+    modConfig: useId(),
+    players: useId(),
+    playersNote: useId(),
+  };
+
+  const [name, setName] = useState('');
+  const [nameTouched, setNameTouched] = useState(false);
+  const [startFrom, setStartFrom] = useState<NewWorldForm['startFrom']>('blank');
+  // null: the kind's default
+  const [chosenSource, setChosenSource] = useState<string | null>(null);
+  const [seed, setSeed] = useState('');
+  const [copyModConfig, setCopyModConfig] = useState(true);
+  const [copyPlayersFrom, setCopyPlayersFrom] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const ready = worlds.filter((w) => w.state === 'ready');
+  const gameActive = isServerActive(serverState);
+  /** A full copy needs a stopped world: the running one cannot be copied. */
+  const canPick = (world: World) => !(startFrom === 'copy' && world.active && gameActive);
+  const defaultSource =
+    startFrom === 'mods'
+      ? ready.find((w) => w.active)
+      : startFrom === 'copy'
+        ? ready.find((w) => w.primary && canPick(w))
+        : undefined;
+  const pickedSource = ready.find((w) => w.id === (chosenSource ?? defaultSource?.id));
+  const source = pickedSource && canPick(pickedSource) ? pickedSource.id : '';
+  const runningActive = startFrom === 'copy' && gameActive && ready.some((w) => w.active);
+
+  const nameProblem = worldNameProblem(name, worlds);
+  // "Enter a name" only once something was typed; the button says it otherwise
+  const shownNameProblem = nameProblem && (nameTouched || name !== '') ? nameProblem : null;
+  const trimmedName = name.trim();
+  const busy = create.isPending;
+  const canCreate = nameProblem === null && (startFrom === 'blank' || source !== '');
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!canCreate || busy) return;
+    setError(null);
+    const body = createRequestFrom({
+      name,
+      startFrom,
+      source,
+      seed,
+      copyModConfig,
+      copyPlayersFrom,
+    });
+    create.mutate(body, {
+      onSuccess: () => {
+        onOpenChange(false);
+        toast.success(`Creating world "${body.name}"`);
+      },
+      onError: (failure) => setError(failure.message),
+    });
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next || !busy) onOpenChange(next);
+      }}
+    >
+      <DialogContent data-testid="new-world-dialog">
+        <form onSubmit={submit} className="min-w-0 space-y-4">
+          <DialogHeader>
+            <DialogTitle className="px-6 leading-tight sm:pl-0">New world</DialogTitle>
+            <DialogDescription>
+              New worlds have the whitelist on, and their server name ends in &quot; -{' '}
+              {trimmedName || 'its name'}&quot; so players can see which world they joined.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-1">
+            <label htmlFor={ids.name} className="text-sm font-medium">
+              Name
+            </label>
+            <Input
+              id={ids.name}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              onBlur={() => setNameTouched(true)}
+              className="min-h-11"
+              required
+              autoComplete="off"
+              aria-invalid={shownNameProblem ? true : undefined}
+              aria-describedby={shownNameProblem ? ids.nameProblem : undefined}
+              data-testid="new-world-name"
+            />
+            {shownNameProblem && (
+              <p
+                id={ids.nameProblem}
+                className="text-sm text-destructive"
+                data-testid="new-world-name-problem"
+              >
+                {shownNameProblem}
+              </p>
+            )}
+          </div>
+
+          <fieldset className="space-y-1">
+            <legend className="text-sm font-medium">Start from</legend>
+            <div className="flex flex-wrap gap-x-4">
+              {START_FROM.map((kind) => (
+                <label
+                  key={kind.value}
+                  className="flex min-h-11 cursor-pointer items-center gap-2 text-sm"
+                >
+                  <input
+                    type="radio"
+                    name="start-from"
+                    value={kind.value}
+                    checked={startFrom === kind.value}
+                    onChange={() => {
+                      setStartFrom(kind.value);
+                      setChosenSource(null);
+                    }}
+                    className="size-4"
+                    data-testid={`new-world-start-${kind.value}`}
+                  />
+                  {kind.label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          {startFrom !== 'blank' && (
+            <div className="space-y-1">
+              <label htmlFor={ids.source} className="text-sm font-medium">
+                Source world
+              </label>
+              <Select value={source} onValueChange={setChosenSource}>
+                <SelectTrigger
+                  id={ids.source}
+                  className="min-h-11 w-full"
+                  aria-describedby={runningActive ? ids.sourceNote : undefined}
+                  data-testid="new-world-source"
+                >
+                  <SelectValue placeholder="Pick a world" />
+                </SelectTrigger>
+                <SelectContent>
+                  {ready.map((world) => (
+                    <SelectItem
+                      key={world.id}
+                      value={world.id}
+                      disabled={!canPick(world)}
+                      data-testid={`new-world-source-${world.id}`}
+                    >
+                      {world.name}
+                      {!canPick(world) ? ' (running)' : ''}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {runningActive && (
+                <p
+                  id={ids.sourceNote}
+                  className="text-sm text-muted-foreground"
+                  data-testid="new-world-source-note"
+                >
+                  A full copy needs a stopped world.
+                </p>
+              )}
+            </div>
+          )}
+
+          {startFrom !== 'copy' && (
+            <div className="space-y-1">
+              <label htmlFor={ids.seed} className="text-sm font-medium">
+                Seed
+              </label>
+              <Input
+                id={ids.seed}
+                value={seed}
+                onChange={(event) => setSeed(event.target.value)}
+                className="min-h-11"
+                autoComplete="off"
+                aria-describedby={ids.seedHint}
+                data-testid="new-world-seed"
+              />
+              <p id={ids.seedHint} className="text-sm text-muted-foreground">
+                Leave empty for a random seed
+              </p>
+            </div>
+          )}
+
+          {startFrom === 'mods' && (
+            <label
+              htmlFor={ids.modConfig}
+              className="flex min-h-11 cursor-pointer items-center gap-2 text-sm"
+            >
+              <Switch
+                id={ids.modConfig}
+                checked={copyModConfig}
+                onCheckedChange={setCopyModConfig}
+                data-testid="new-world-mod-config"
+              />
+              Copy mod settings (ModConfig)
+            </label>
+          )}
+
+          {startFrom !== 'copy' && (
+            <div className="space-y-1">
+              <label htmlFor={ids.players} className="text-sm font-medium">
+                Copy whitelist, bans and roles from…
+              </label>
+              <Select
+                value={copyPlayersFrom || NO_WORLD}
+                onValueChange={(value) => setCopyPlayersFrom(value === NO_WORLD ? '' : value)}
+              >
+                <SelectTrigger
+                  id={ids.players}
+                  className="min-h-11 w-full"
+                  aria-describedby={ids.playersNote}
+                  data-testid="new-world-players"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_WORLD} data-testid="new-world-players-none">
+                    None
+                  </SelectItem>
+                  {ready.map((world) => (
+                    <SelectItem
+                      key={world.id}
+                      value={world.id}
+                      data-testid={`new-world-players-${world.id}`}
+                    >
+                      {world.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p id={ids.playersNote} className="text-sm text-muted-foreground">
+                Without this, the new world&apos;s whitelist is on and empty.
+              </p>
+            </div>
+          )}
+
+          {error && (
+            <p
+              role="alert"
+              className="text-sm wrap-anywhere text-destructive"
+              data-testid="new-world-error"
+            >
+              {error}
+            </p>
+          )}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              onClick={() => onOpenChange(false)}
+              disabled={busy}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              className="min-h-11 aria-disabled:opacity-50"
+              disabled={!canCreate}
+              aria-disabled={busy}
+              data-testid="new-world-create"
+            >
+              {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+              {busy ? 'Creating…' : 'Create'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

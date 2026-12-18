@@ -2,7 +2,7 @@
  * How the Worlds page and the header describe a world (Story 31.4, Epic 31 ADR-7).
  */
 
-import type { ApiResponse, World, WorldsData } from '@/api/types';
+import type { ApiResponse, CreateWorldRequest, World, WorldsData } from '@/api/types';
 
 /** The world with `id` in the list, or undefined (also while the list is not read). */
 export function findWorld(
@@ -43,4 +43,47 @@ const WORLD_ERRORS: Record<string, string> = {
 export function worldErrorText(code: string | null): string {
   if (code !== null && Object.hasOwn(WORLD_ERRORS, code)) return WORLD_ERRORS[code];
   return `Failed (${code ?? 'unknown'}).`;
+}
+
+/** A world name's limit, as the API's (Story 31.2). */
+export const WORLD_NAME_MAX = 64;
+
+/** What the New world dialog holds. Empty strings are unset. */
+export interface NewWorldForm {
+  name: string;
+  startFrom: 'blank' | 'mods' | 'copy';
+  /** The source world's id (mods, copy) */
+  source: string;
+  seed: string;
+  copyModConfig: boolean;
+  /** The world to copy the whitelist, bans and roles from, or '' for none */
+  copyPlayersFrom: string;
+}
+
+/**
+ * The create request for the dialog's form: only the chosen kind's fields, since the API
+ * refuses a field of another kind (with FastAPI's own 422, which has no message for
+ * people). Seed and players only when set; the name and the seed trimmed.
+ */
+export function createRequestFrom(form: NewWorldForm): CreateWorldRequest {
+  const request: CreateWorldRequest = { name: form.name.trim(), startFrom: form.startFrom };
+  if (form.startFrom !== 'blank') request.source = form.source;
+  if (form.startFrom === 'copy') return request;
+  const seed = form.seed.trim();
+  if (seed) request.seed = seed;
+  if (form.startFrom === 'mods') request.copyModConfig = form.copyModConfig;
+  if (form.copyPlayersFrom) request.copyPlayersFrom = form.copyPlayersFrom;
+  return request;
+}
+
+/** Why a name cannot be used, or null; `except` is the world being renamed. */
+export function worldNameProblem(name: string, worlds: World[], except?: string): string | null {
+  const trimmed = name.trim();
+  if (trimmed.length === 0) return 'Enter a name.';
+  if (trimmed.length > WORLD_NAME_MAX) return `At most ${WORLD_NAME_MAX} characters.`;
+  const lower = trimmed.toLowerCase();
+  if (worlds.some((w) => w.id !== except && w.name.toLowerCase() === lower)) {
+    return 'Another world has this name.';
+  }
+  return null;
 }

@@ -1,7 +1,14 @@
 import type { ApiResponse, WorldsData } from '@/api/types';
 import { describe, it, expect } from 'vitest';
 import { twoWorlds, world, worldsData } from '../../../tests/worlds';
-import { findWorld, worldErrorText, worldSourceText } from './world-display';
+import {
+  createRequestFrom,
+  findWorld,
+  worldErrorText,
+  worldNameProblem,
+  worldSourceText,
+  type NewWorldForm,
+} from './world-display';
 
 describe('worldSourceText', () => {
   const worlds = twoWorlds();
@@ -60,5 +67,99 @@ describe('findWorld', () => {
     expect(findWorld(undefined, 'main')).toBeUndefined();
     expect(findWorld(null, 'main')).toBeUndefined();
     expect(findWorld({ status: 'ok', data: {} as WorldsData }, 'main')).toBeUndefined();
+  });
+});
+
+describe('createRequestFrom', () => {
+  const form: NewWorldForm = {
+    name: '  Test  ',
+    startFrom: 'blank',
+    source: 'main',
+    seed: '',
+    copyModConfig: true,
+    copyPlayersFrom: '',
+  };
+
+  it('sends a blank world its name alone', () => {
+    expect(createRequestFrom(form)).toEqual({ name: 'Test', startFrom: 'blank' });
+  });
+
+  it('sends a blank world its seed, trimmed, and the players source when set', () => {
+    expect(createRequestFrom({ ...form, seed: ' 42 ', copyPlayersFrom: 'main' })).toEqual({
+      name: 'Test',
+      startFrom: 'blank',
+      seed: '42',
+      copyPlayersFrom: 'main',
+    });
+  });
+
+  it('leaves out a seed of spaces', () => {
+    expect(createRequestFrom({ ...form, seed: '   ' })).toEqual({
+      name: 'Test',
+      startFrom: 'blank',
+    });
+  });
+
+  it('sends a mods world its source and the ModConfig choice', () => {
+    expect(createRequestFrom({ ...form, startFrom: 'mods' })).toEqual({
+      name: 'Test',
+      startFrom: 'mods',
+      source: 'main',
+      copyModConfig: true,
+    });
+    expect(createRequestFrom({ ...form, startFrom: 'mods', copyModConfig: false })).toEqual({
+      name: 'Test',
+      startFrom: 'mods',
+      source: 'main',
+      copyModConfig: false,
+    });
+  });
+
+  it('sends a mods world its seed and players source when set', () => {
+    expect(
+      createRequestFrom({ ...form, startFrom: 'mods', seed: 'abc', copyPlayersFrom: 'test' })
+    ).toEqual({
+      name: 'Test',
+      startFrom: 'mods',
+      source: 'main',
+      seed: 'abc',
+      copyModConfig: true,
+      copyPlayersFrom: 'test',
+    });
+  });
+
+  it('sends a copy its source alone, whatever else the form holds', () => {
+    expect(
+      createRequestFrom({
+        ...form,
+        startFrom: 'copy',
+        seed: 'abc',
+        copyModConfig: false,
+        copyPlayersFrom: 'test',
+      })
+    ).toEqual({ name: 'Test', startFrom: 'copy', source: 'main' });
+  });
+});
+
+describe('worldNameProblem', () => {
+  const worlds = twoWorlds();
+
+  it.each([
+    ['', 'Enter a name.'],
+    ['   ', 'Enter a name.'],
+    ['A'.repeat(65), 'At most 64 characters.'],
+    ['main WORLD', 'Another world has this name.'],
+    [' Test world ', 'Another world has this name.'],
+  ])('refuses %j', (name, problem) => {
+    expect(worldNameProblem(name, worlds)).toBe(problem);
+  });
+
+  it.each(['New', 'A'.repeat(64), `  ${'B'.repeat(64)}  `])('accepts %j', (name) => {
+    expect(worldNameProblem(name, worlds)).toBeNull();
+  });
+
+  it("does not count the renamed world's own name", () => {
+    expect(worldNameProblem('TEST WORLD', worlds, 'test')).toBeNull();
+    expect(worldNameProblem('Main world', worlds, 'test')).toBe('Another world has this name.');
   });
 });

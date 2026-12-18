@@ -3,10 +3,11 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useGameSetting } from '@/hooks/use-game-config';
-import { useRefreshOnWorldChange } from '@/hooks/use-worlds';
+import { toast } from 'sonner';
+import { WORLDS_CREATING_POLL_INTERVAL, useRefreshOnWorldChange } from '@/hooks/use-worlds';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -372,6 +373,172 @@ describe('WorldsPage', () => {
       );
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       expect(within(row('test')).getByTestId('world-active')).toBeInTheDocument();
+    });
+  });
+
+  describe('New world', () => {
+    it('opens the dialog, and the new world shows as being created at once', async () => {
+      let created = false;
+      const creatingWorld = world({ id: 'new', name: 'Spring', state: 'creating' });
+      stubApi((_url, init) => {
+        if (init?.method === 'POST') {
+          created = true;
+          return Promise.resolve(
+            worldsResponse([...twoWorlds(), creatingWorld], { world_id: 'new' })
+          );
+        }
+        // The next read is slow: the row comes from the create's answer
+        return created ? new Promise(() => {}) : Promise.resolve(worldsResponse(twoWorlds()));
+      });
+      const user = userEvent.setup();
+      renderPage('admin');
+      await user.click(await screen.findByRole('button', { name: 'New world' }));
+      await user.type(screen.getByLabelText('Name'), 'Spring');
+      await user.click(screen.getByTestId('new-world-create'));
+
+      const row = await screen.findByTestId('world-row-new');
+      expect(within(row).getByRole('status')).toHaveTextContent('Creating…');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(toast.success).toHaveBeenCalledWith('Creating world "Spring"');
+    });
+
+    it('opens with an empty form each time', async () => {
+      stubApi(twoWorlds());
+      const user = userEvent.setup();
+      renderPage('admin');
+      await user.click(await screen.findByRole('button', { name: 'New world' }));
+      await user.type(screen.getByLabelText('Name'), 'Draft');
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      await user.click(screen.getByRole('button', { name: 'New world' }));
+      expect(screen.getByLabelText('Name')).toHaveValue('');
+    });
+
+    it('is disabled, with a note, while a world is being created', async () => {
+      stubApi([
+        ...twoWorlds(),
+        world({ id: 'new', state: 'creating', source: { startFrom: 'blank', worldId: null } }),
+      ]);
+      renderPage('admin');
+      await screen.findByTestId('world-row-new');
+      const button = screen.getByRole('button', { name: 'New world' });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAccessibleDescription('A world is being created; one at a time.');
+      expect(screen.queryByTestId('worlds-copying-active')).not.toBeInTheDocument();
+    });
+
+    it('says the game cannot start while the active world is being copied', async () => {
+      stubApi([
+        ...twoWorlds(),
+        world({ id: 'new', state: 'creating', source: { startFrom: 'copy', worldId: 'main' } }),
+      ]);
+      renderPage('monitor');
+      expect(await screen.findByTestId('worlds-copying-active')).toHaveTextContent(
+        'The game server cannot be started until the copy is done.'
+      );
+    });
+
+    it.each([
+      ['a mods world of the active one', { startFrom: 'mods' as const, worldId: 'main' }],
+      ['a copy of another world', { startFrom: 'copy' as const, worldId: 'test' }],
+    ])('says nothing about starting for %s', async (_, source) => {
+      stubApi([...twoWorlds(), world({ id: 'new', state: 'creating', source })]);
+      renderPage('admin');
+      await screen.findByTestId('world-row-new');
+      expect(screen.queryByTestId('worlds-copying-active')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('a world being created', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.mocked(toast.success).mockClear();
+      vi.mocked(toast.error).mockClear();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    function creating(after: World['state'], error: string | null = null) {
+      let reads = 0;
+      const fetchMock = stubApi(() => {
+        reads += 1;
+        const state = reads < 3 ? 'creating' : after;
+        return Promise.resolve(
+          worldsResponse([
+            ...twoWorlds(),
+            world({ id: 'new', name: 'Spring', state, error: state === 'failed' ? error : null }),
+          ])
+        );
+      });
+      return { fetchMock, reads: () => reads };
+    }
+
+    it('polls every 2 s until it is ready, and says so once', async () => {
+      const { reads } = creating('ready');
+      renderPage('admin');
+      const row = await screen.findByTestId('world-row-new');
+      expect(within(row).getByRole('status')).toHaveTextContent('Creating…');
+      expect(within(row).getByRole('status').querySelector('svg')).toHaveClass('animate-spin');
+      expect(reads()).toBe(1);
+
+      await act(() => vi.advanceTimersByTimeAsync(WORLDS_CREATING_POLL_INTERVAL));
+      expect(reads()).toBe(2);
+      await act(() => vi.advanceTimersByTimeAsync(WORLDS_CREATING_POLL_INTERVAL));
+      expect(reads()).toBe(3);
+
+      await waitFor(() =>
+        expect(
+          within(screen.getByTestId('world-row-new')).queryByTestId('world-state')
+        ).not.toBeInTheDocument()
+      );
+      expect(toast.success).toHaveBeenCalledWith('World "Spring" is ready');
+      expect(toast.success).toHaveBeenCalledTimes(1);
+
+      // Ready now: back to 15 s, and no second toast
+      await act(() => vi.advanceTimersByTimeAsync(WORLDS_CREATING_POLL_INTERVAL * 2));
+      expect(reads()).toBe(3);
+      await act(() => vi.advanceTimersByTimeAsync(15_000));
+      expect(reads()).toBe(4);
+      expect(toast.success).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['copy_failed', 'Copying failed. Nothing was left behind; delete this entry and try again.'],
+      [
+        'no_space',
+        'The disk filled up while copying. Free some space, delete this entry and try again.',
+      ],
+      [
+        'source_changed',
+        "The source world's mods changed during the copy. Delete this entry and try again.",
+      ],
+      ['paths_shared', "Its serverconfig.json would have pointed into another world's folder."],
+      ['interrupted', 'The manager stopped while the world was being created.'],
+    ])('shows a failure (%s) on the row and in one toast', async (code, text) => {
+      creating('failed', code);
+      renderPage('admin');
+      await screen.findByTestId('world-row-new');
+      await act(() => vi.advanceTimersByTimeAsync(WORLDS_CREATING_POLL_INTERVAL * 2));
+
+      await waitFor(() =>
+        expect(
+          within(screen.getByTestId('world-row-new')).getByTestId('world-state')
+        ).toHaveTextContent(`Failed: ${text}`)
+      );
+      expect(toast.error).toHaveBeenCalledWith(`World "Spring" could not be created: ${text}`);
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(toast.error).toHaveBeenCalledTimes(1);
+    });
+
+    it('says nothing for a world that was already ready or failed when the page opened', async () => {
+      stubApi([...twoWorlds(), world({ id: 'old', state: 'failed', error: 'copy_failed' })]);
+      renderPage('admin');
+      await screen.findByTestId('world-row-old');
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(toast.error).not.toHaveBeenCalled();
     });
   });
 });
