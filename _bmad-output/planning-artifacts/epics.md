@@ -4,8 +4,10 @@ inputDocuments:
   - '_bmad-output/planning-artifacts/prd.md'
   - '_bmad-output/planning-artifacts/architecture.md'
   - '_bmad-output/planning-artifacts/ux-design-specification.md'
-lastUpdated: '2026-12-13'
+lastUpdated: '2026-12-17'
 updates:
+  - date: '2026-12-17'
+    description: 'Added Epic 31 (4 stories) for World Profiles; FR399-FR414, scope named by the maintainer in conversation'
   - date: '2026-12-13'
     description: 'Added Epic 30 (3 stories) for Player Records; FR389-FR398, scope named by the maintainer (VSS-5ood, VSS-l8q6)'
   - date: '2026-11-29'
@@ -632,6 +634,22 @@ This document provides the complete epic and story breakdown for vintagestory-se
 | FR396 | Epic 30 | The Players page shows history |
 | FR397 | Epic 30 | Notes show wherever a player is listed |
 | FR398 | Epic 30 | The ban dialog takes a note |
+| FR399 | Epic 31 | Several worlds, one active |
+| FR400 | Epic 31 | The existing world becomes main |
+| FR401 | Epic 31 | Worlds can be listed |
+| FR402 | Epic 31 | Switching only while stopped |
+| FR403 | Epic 31 | Every page follows the active world |
+| FR404 | Epic 31 | Create a blank world |
+| FR405 | Epic 31 | Create a world with another's mods |
+| FR406 | Epic 31 | Create a full copy |
+| FR407 | Epic 31 | New worlds are whitelisted |
+| FR408 | Epic 31 | No world names another's folders |
+| FR409 | Epic 31 | One protected primary world |
+| FR410 | Epic 31 | Rename and delete worlds |
+| FR411 | Epic 31 | Player notes are shared |
+| FR412 | Epic 31 | The header shows the active world |
+| FR413 | Epic 31 | The Worlds page |
+| FR414 | Epic 31 | Failed creation leaves nothing behind |
 
 ## Epic List
 
@@ -9398,3 +9416,74 @@ As an administrator, I want history and notes on the Players page, so that I see
 5. **Given** Monitor, **then** history shows, no note or note control shows, and no note request is sent.
 6. **Given** a note holding HTML or Markdown, **then** it shows as the plain text typed.
 7. `just check` green; E2E for a note and the Players section in the CI set.
+
+## Epic 31: World Profiles
+
+**Goal:** An admin keeps several worlds on one server and runs one at a time, so a test world or new mods can be tried without touching the main world.
+
+**Architecture:** `architecture/epic-31-world-profiles.md` (ADR-1 to ADR-7, with the facts checked at `ed35816a`). There is no preparation story: Story 31.1 is the refactor that the rest needs.
+
+**Decided by the maintainer (Matt, 2026-12-17):** one world runs at a time; new worlds have the whitelist on; one world is the primary, which can be renamed and handed to another world but not deleted; a switch leaves the game stopped; a new world can start with another world's mods. Promoting a mod list onto an existing world is deferred. The other decisions are the planner's, listed for review in `sprint-change-proposal-2026-12-17-epic-31.md`, section 5.
+
+**FRs:** FR399 to FR414. Order: 31.1, then 31.2, then 31.3 and 31.4 in parallel (31.4 builds against the API contract in ADR-6), each PR to `main`.
+
+### Story 31.1: The API Reads Every World Path From the Active World
+
+As a maintainer, I want every per-world path to come from one place, so that the manager can switch worlds without any service writing into the wrong one.
+
+**Acceptance criteria:**
+
+1. **Given** the code, **then** every per-world use of the data folder and of per-world manager state goes through the active `World` (ADR-2 decision 1), `Settings.serverdata_dir` no longer exists, and global state still uses `Settings`.
+2. **Given** a server with only `main`, **then** every path, file and API response is unchanged, and the existing tests pass with only setup changes (ADR-2 decision 3).
+3. **Given** `reset_world_services()` and a test world with other folders, **then** each per-world service, including `ServerService.player_access` and `.player_history`, uses the new folders afterwards (ADR-2 decision 2).
+4. **Given** the file manager, the config file editor and the log listing, **then** none of them reaches outside the active world's data folder (ADR-2 decision 4).
+5. `just check` green.
+
+### Story 31.2: The API Keeps a List of Worlds and Switches Between Them
+
+As an administrator, I want to switch the server between worlds, so that I can run a test world and go back to the main one.
+
+**Acceptance criteria:**
+
+1. **Given** the first start after an upgrade, **then** `worlds.json` lists `main`, active and primary, and main's per-world state is moved into `vsmanager/worlds/main` as ADR-1 decision 5 says, also after a start interrupted at any point; `players/notes.json` does not move (FR400, FR411).
+2. **Given** `GET /worlds`, **then** it answers as ADR-6 decision 2 for Admin and Monitor (FR401).
+3. **Given** `POST /worlds/{id}/activate` while the game runs, starts, stops or installs, or a world is being created, **then** 409 `WORLD_SWITCH_BLOCKED` with the reason, and nothing changes (FR402; ADR-3 decision 1).
+4. **Given** a successful switch, **then** the game is still stopped, the pending-restart state is clear, the console has the switch line, and mods, game settings, config files, files, players and logs answer for the new world (FR402, FR403). Tested with two worlds made by hand in the test data folder.
+5. **Given** a world whose `serverconfig.json` names another world's folder, **then** activating it is refused with 409 `WORLD_PATHS_SHARED` (FR408; ADR-3 decision 6).
+6. **Given** `PATCH /worlds/{id}`, **then** a rename changes the name only, and `{"primary": true}` moves the primary; `{"primary": false}` answers 422 (FR409, FR410; ADR-5 decisions 1 and 3).
+7. **Given** a restart of the manager, **then** the active and primary worlds are kept.
+8. **Given** an unreadable or newer-version `worlds.json`, **then** it is not overwritten, `main` runs, and every world change and `GET /worlds` answer 502 `WORLDS_INVALID` (ADR-1 decision 6).
+9. **Given** a Monitor key, **then** every change answers 403; without a key, 401.
+10. `vintagestory_active_world_info` names the active world (ADR-6 decision 5).
+11. `just check` green.
+
+### Story 31.3: The API Creates and Deletes Worlds
+
+As an administrator, I want to create a world blank, with another world's mods, or as a full copy, so that I can test without touching the primary world.
+
+**Acceptance criteria:**
+
+1. **Given** `POST /worlds` with `blank`, **then** 202, and the world becomes `ready` with the config ADR-4 decision 5 describes: the primary's settings, its own name, seed or none, `WhitelistMode` on and `ServerName` marked (FR404, FR407).
+2. **Given** `mods` from another world, also a running one, **then** the new world has its mod files and `mods.json`, so each mod keeps its enabled state, and its `ModConfig/` unless `copy_mod_config` is false (FR405; ADR-4 decision 7). A source in a mod operation answers 409 `WORLD_BUSY`.
+3. **Given** `copy` of a stopped world, **then** everything ADR-4 decision 7 lists is copied and nothing else. The running world answers 409 `WORLD_SOURCE_RUNNING` (FR406).
+4. **Given** the template's `"/data/serverdata/Mods"`, a relative `Mods`, an entry inside another world, a save inside the source and a save outside every world, **then** each is rewritten, kept, dropped or refused as ADR-4 decision 6 says, and no new world's config names another world's folder (FR408).
+5. **Given** `copy_players_from`, **then** that world's whitelist, bans and roles are copied; without it the whitelist is on and empty (FR407).
+6. **Given** too little free space, a second creation, a failure part way, or a manager killed during a creation, **then** ADR-4 decisions 3 and 4 hold and no other world changes (FR414).
+7. **Given** `DELETE /worlds/{id}`, **then** the primary, the active world and a world being created answer 409 `WORLD_PROTECTED`, a wrong `confirm` answers 422, and otherwise the world's folders are removed as ADR-5 decisions 4 and 5 say (FR410).
+8. **Given** a new world, **then** player notes show as in every other world and it has no player history (FR411; ADR-4 decision 8).
+9. `just check` green.
+
+### Story 31.4: The Web Shows and Changes Worlds
+
+As an administrator, I want to see which world is running and manage the worlds from the web UI, so that I never mistake the test world for the main one.
+
+**Acceptance criteria:**
+
+1. **Given** any page, **then** the header shows the active world, in the warning colour and marked "Not primary" when it is not the primary, and links to the Worlds page (FR412; ADR-7 decision 1).
+2. **Given** the Worlds tab, **then** it lists the worlds as ADR-7 decision 2 says; Monitor sees no change controls and sends no change request (FR413).
+3. **Given** a switch while the game runs, **then** the dialog offers "Stop and switch" with the players online, stops the game, switches, and leaves it stopped. A refusal shows its reason (ADR-7 decision 3).
+4. **Given** the New world dialog, **then** it creates each kind of world with the options ADR-7 decision 4 lists, shows the world while it is being created, and shows the reason when creation fails.
+5. **Given** Rename, Make primary and Delete, **then** they work as ADR-7 decision 5 says; the primary and the active world have no Delete.
+6. **Given** a switch, **then** every page shows the new world's data without a reload (ADR-7 decision 6).
+7. Phone width as ADR-7 decision 7.
+8. `just check` green; E2E for creating a world and switching to it in the CI set.
