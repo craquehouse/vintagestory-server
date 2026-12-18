@@ -24,6 +24,7 @@ from vintagestory_api.services.game_config import (
     SettingUpdateFailedError,
     SettingValueInvalidError,
 )
+from vintagestory_api.services.worlds import active_world
 
 NOTE = "29.11.2026 18:50:54 [Server Notification] "
 ENV_VAR = "VS_CFG_WHITELIST_MODE"
@@ -68,17 +69,17 @@ def no_env_var(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
     settings = Settings(data_dir=tmp_path, api_key_admin="admin-key", debug=True)
-    settings.serverdata_dir.mkdir(parents=True)
+    active_world(settings).data_dir.mkdir(parents=True)
     write_config(settings, {"ServerName": "Test", "WhitelistMode": 0})
     return settings
 
 
 def write_config(settings: Settings, config: dict[str, Any]) -> None:
-    (settings.serverdata_dir / "serverconfig.json").write_text(json.dumps(config, indent=2))
+    (active_world(settings).data_dir / "serverconfig.json").write_text(json.dumps(config, indent=2))
 
 
 def read_config(settings: Settings) -> dict[str, Any]:
-    return json.loads((settings.serverdata_dir / "serverconfig.json").read_text())
+    return json.loads((active_world(settings).data_dir / "serverconfig.json").read_text())
 
 
 def whitelist_mode(service: GameConfigService) -> dict[str, Any]:

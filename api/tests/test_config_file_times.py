@@ -23,7 +23,8 @@ def serverdata(tmp_path: Path) -> Path:
 @pytest.fixture
 def service(serverdata: Path) -> ConfigFilesService:
     settings = MagicMock()
-    settings.serverdata_dir = serverdata
+    # The main world's data folder is data_dir/serverdata (Epic 31 ADR-1)
+    settings.data_dir = serverdata.parent
     return ConfigFilesService(settings=settings)
 
 
@@ -72,7 +73,8 @@ class TestTimes:
 
     def test_no_server_data_is_no_times(self, tmp_path: Path) -> None:
         settings = MagicMock()
-        settings.serverdata_dir = tmp_path / "missing"
+        # No serverdata folder under it
+        settings.data_dir = tmp_path / "missing"
 
         assert ConfigFilesService(settings=settings).modified_times(["a.json"]) == {}
 

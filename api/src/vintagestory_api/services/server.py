@@ -63,6 +63,7 @@ from vintagestory_api.services.player_history import (
 )
 from vintagestory_api.services.player_lists import PLAYERDATA_DIRNAME
 from vintagestory_api.services.players import PlayerTracker
+from vintagestory_api.services.worlds import active_world
 
 # Lazy import to avoid circular dependency - imported at runtime when needed
 _mod_service_module = None
@@ -282,11 +283,26 @@ class ServerService:
 
         # Commands waiting for the game's reply (Story 27.1, Epic 27 ADR-1)
         self._console_replies = ConsoleReplyWatcher()
+        # Player lists, player history and Entity Spawning of the active world (Story 31.1)
+        self._build_world_services()
+        # Keys the last start could not write back; they flag a restart again after it
+        self._last_start_reapply_failed_keys: list[str] = []
+
+        # Set by stop_for_api_shutdown and never cleared: no start once the API's
+        # shutdown has begun (Story 22.8, Epic 22 ADR-16 decision 4)
+        self._shutting_down = False
+
+    def _build_world_services(self) -> None:
+        """Build the services that hold the active world's paths (Epic 31 ADR-2 decision 2).
+
+        Called once from __init__ and again by rebind_world() after a switch.
+        """
+        world = active_world(self._settings)
         # Whitelist and ban commands, one at a time (Story 27.1, Epic 27 ADR-1)
         self._player_access = PlayerAccessService(
             self._console_replies,
             self.send_command,
-            playerdata_dir=self._settings.serverdata_dir / PLAYERDATA_DIRNAME,
+            playerdata_dir=world.data_dir / PLAYERDATA_DIRNAME,
             # The game answers commands once it is ready (Story 25.3's ready line)
             is_ready=lambda: self.game_ready,
             # Story 27.5: only while a game process runs, as the player count
@@ -298,7 +314,8 @@ class ServerService:
         # Who played and when (Story 30.1, Epic 30 ADR-2)
         self._player_history = PlayerHistory(
             PlayerHistoryStore(
-                self._settings.state_dir / PLAYER_RECORDS_DIRNAME, self._player_access.playerdata
+                world.state_dir / PLAYER_RECORDS_DIRNAME,
+                self._player_access.playerdata,
             ),
             is_running=lambda: self.game_server_pid is not None,
         )
@@ -307,18 +324,39 @@ class ServerService:
 
         # Entity Spawning as the game reports it (Story 25.3, Epic 25 ADR-4, ADR-5)
         self._entity_spawning = EntitySpawningWatcher(
-            self._settings.state_dir, self.send_command, replies=self._console_replies
+            world.state_dir,
+            self.send_command,
+            replies=self._console_replies,
         )
 
         # Restart-required settings saved while a game process lives (Story 22.7, ADR-15);
         # the one store, read from disk on first use
-        self._pending_config_edits = PendingConfigEdits(self._settings.state_dir)
-        # Keys the last start could not write back; they flag a restart again after it
-        self._last_start_reapply_failed_keys: list[str] = []
+        self._pending_config_edits = PendingConfigEdits(world.state_dir)
 
-        # Set by stop_for_api_shutdown and never cleared: no start once the API's
-        # shutdown has begun (Story 22.8, Epic 22 ADR-16 decision 4)
-        self._shutting_down = False
+    def ensure_no_game_process(self) -> None:
+        """Raise if a game process lives: a world's services cannot change under it.
+
+        Raises:
+            RuntimeError: A game process is running.
+        """
+        if self.game_server_pid is not None:
+            raise RuntimeError("A game process is running; stop it before changing worlds.")
+
+    async def rebind_world(self) -> None:
+        """Build the per-world services again for the active world (Epic 31 ADR-2).
+
+        The player history of the old world is closed first, so its worker thread has
+        written everything. The console buffer, the reply watcher, the process state and
+        the lifecycle lock stay as they are.
+
+        Raises:
+            RuntimeError: A game process is running; nothing is changed.
+        """
+        self.ensure_no_game_process()
+        await self._player_history.close()
+        self._build_world_services()
+        self._last_start_reapply_failed_keys = []
+        logger.info("world_services_rebound", world=active_world(self._settings).id)
 
     @property
     def settings(self) -> Settings:
@@ -370,6 +408,11 @@ class ServerService:
     def player_history(self) -> PlayerHistory:
         """Who played and when (Story 30.1)."""
         return self._player_history
+
+    @property
+    def player_tracker(self) -> PlayerTracker:
+        """Players online, counted from the game's output; reports to player_history."""
+        return self._player_tracker
 
     @property
     def entity_spawning(self) -> EntitySpawningWatcher:
@@ -512,7 +555,7 @@ class ServerService:
         edits = self._pending_config_edits.edits
         if not edits:
             return ReapplyOutcome({}, False)
-        config_path = self._settings.serverdata_dir / "serverconfig.json"
+        config_path = active_world(self._settings).data_dir / "serverconfig.json"
         if not config_path.exists():
             # Nothing is written, so nothing may be dropped after a start
             return ReapplyOutcome({}, False)
@@ -1054,8 +1097,8 @@ class ServerService:
         self._install_stage = InstallationStage.CONFIGURING
 
         # Ensure serverdata directory exists (VintageStory will populate it on first run)
-        self._settings.serverdata_dir.mkdir(parents=True, exist_ok=True)
-        logger.info("serverdata_dir_ready", path=str(self._settings.serverdata_dir))
+        active_world(self._settings).data_dir.mkdir(parents=True, exist_ok=True)
+        logger.info("serverdata_dir_ready", path=str(active_world(self._settings).data_dir))
 
         # Ensure vsmanager directory exists (for version tracking, etc)
         self._settings.vsmanager_dir.mkdir(parents=True, exist_ok=True)
@@ -1479,8 +1522,9 @@ class ServerService:
         # Build command to run server
         # --dataPath tells VintageStory where to store persistent data (Mods, Saves, configs)
         # VintageStory expects a path relative to its data root (/data), so we extract
-        # just the relative portion (e.g., "serverdata" from "/data/serverdata")
-        serverdata_relative = self._settings.serverdata_dir.relative_to(self._settings.data_dir)
+        # just the relative portion: "serverdata" for main, "worlds/<id>" for another world
+        world = active_world(self._settings)
+        serverdata_relative = world.data_dir.relative_to(self._settings.data_dir)
         command = [
             "dotnet",
             str(self._settings.server_dir / "VintagestoryServer.dll"),
@@ -1493,8 +1537,9 @@ class ServerService:
             command=command,
             cwd=str(self._settings.data_dir),
             data_dir=str(self._settings.data_dir),
-            serverdata_dir=str(self._settings.serverdata_dir),
+            serverdata_dir=str(world.data_dir),
             serverdata_relative=str(serverdata_relative),
+            world=world.id,
         )
 
         self._server_state = ServerState.STARTING

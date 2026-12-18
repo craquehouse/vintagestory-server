@@ -18,6 +18,7 @@ from vintagestory_api.routers import config as config_router
 from vintagestory_api.services import mods as mods_module
 from vintagestory_api.services.mods import ModService, get_mod_service, get_restart_state
 from vintagestory_api.services.server import ServerService, get_server_service
+from vintagestory_api.services.worlds import active_world
 
 ADMIN_KEY = "shared-restart-admin-KEY-1"
 HEADERS = {"X-API-Key": ADMIN_KEY}
@@ -44,8 +45,8 @@ def service(settings: Settings) -> Generator[ServerService]:
     (settings.server_dir / "VintagestoryLib.dll").touch()
     settings.vsmanager_dir.mkdir(parents=True, exist_ok=True)
     (settings.vsmanager_dir / "current_version").write_text("1.22.7")
-    settings.serverdata_dir.mkdir(parents=True, exist_ok=True)
-    (settings.serverdata_dir / "serverconfig.json").write_text(json.dumps({"Port": 42420}))
+    active_world(settings).data_dir.mkdir(parents=True, exist_ok=True)
+    (active_world(settings).data_dir / "serverconfig.json").write_text(json.dumps({"Port": 42420}))
     yield ServerService(settings)
 
 
@@ -260,7 +261,7 @@ def test_port_saved_while_running_survives_the_game_write_through_stop_and_start
     """Story 22.7 AC 1 through the routes."""
     # The stop and start tell the mod service; never one built from Settings() (dev/)
     monkeypatch.setattr(mods_module, "_mod_service", mod_service)
-    config_path = settings.serverdata_dir / "serverconfig.json"
+    config_path = active_world(settings).data_dir / "serverconfig.json"
     process = _StoppableProcess()
 
     monkeypatch.setattr(service, "_process", process)

@@ -17,6 +17,7 @@ from starlette.websockets import WebSocketDisconnect
 from vintagestory_api.config import Settings
 from vintagestory_api.services.logs import LogFileNotFoundError
 from vintagestory_api.services.server import ServerService
+from vintagestory_api.services.worlds import active_world
 
 from .ws_helpers import receive_text_within
 
@@ -29,7 +30,7 @@ class TestLogsWebSocketRealFileOperations:
     ) -> None:
         """Lines appended to the file are streamed to the client."""
         admin_key = test_settings.api_key_admin
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
         log_file = logs_dir / "growing.log"
@@ -51,7 +52,7 @@ class TestLogsWebSocketRealFileOperations:
     ) -> None:
         """A file that shrinks is reported as rotated and streamed from the start."""
         admin_key = test_settings.api_key_admin
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
         log_file = logs_dir / "rotating.log"
@@ -73,7 +74,7 @@ class TestLogsWebSocketRealFileOperations:
     ) -> None:
         """The connection closes with 4005 when reading history reports a missing file."""
         admin_key = test_settings.api_key_admin
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
         (logs_dir / "disappearing.log").write_text("Content\n")
@@ -96,7 +97,7 @@ class TestLogsWebSocketRealFileOperations:
         import os
 
         admin_key = test_settings.api_key_admin
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
         log_file = logs_dir / "deleted.log"
@@ -125,7 +126,7 @@ class TestLogsWebSocketRealFileOperations:
         # We can at least verify the happy path works, which ensures
         # the surrounding code is executed
         admin_key = test_settings.api_key_admin
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
         log_file = logs_dir / "normal.log"
@@ -148,7 +149,7 @@ class TestLogsWebSocketEmptyLinesHandling:
     ) -> None:
         """Blank lines in new content are not sent to the client."""
         admin_key = test_settings.api_key_admin
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
         log_file = logs_dir / "empty-lines.log"
@@ -176,7 +177,7 @@ class TestLogsWebSocketTailFailure:
         from vintagestory_api.services.logs import LogFileNotFoundError
 
         admin_key = test_settings.api_key_admin
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
         # Create a file that exists for validation
@@ -208,7 +209,7 @@ class TestLogsWebSocketTailFailure:
         from vintagestory_api.services.logs import LogFileAccessError
 
         admin_key = test_settings.api_key_admin
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
         # Create a file that exists for validation
@@ -243,7 +244,7 @@ class TestLogsWebSocketStreamingOSError:
     ) -> None:
         """Test that OSError during file.stat() is caught and logged (lines 630-631)."""
         admin_key = test_settings.api_key_admin
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
         log_file = logs_dir / "problematic.log"

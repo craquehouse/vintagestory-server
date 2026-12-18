@@ -31,6 +31,7 @@ from vintagestory_api.services.install_recovery import (
     write_version_marker,
 )
 from vintagestory_api.services.server import ServerService
+from vintagestory_api.services.worlds import active_world
 
 OLD = "1.22.6"
 NEW = "1.22.7"
@@ -90,15 +91,15 @@ def settings(tmp_path: Path) -> Settings:
     """The data directory after `ensure_data_directories`, with a world to leave alone."""
     settings = Settings(data_dir=tmp_path / "data", api_key_admin="test-admin-key")
     settings.ensure_data_directories()
-    (settings.serverdata_dir / "Saves").mkdir()
-    (settings.serverdata_dir / "Saves" / "default.vcdbs").write_text("world")
+    (active_world(settings).data_dir / "Saves").mkdir()
+    (active_world(settings).data_dir / "Saves" / "default.vcdbs").write_text("world")
     return settings
 
 
 @pytest.fixture(autouse=True)
 def serverdata_is_untouched(settings: Settings) -> Any:
     yield
-    assert (settings.serverdata_dir / "Saves" / "default.vcdbs").read_text() == "world"
+    assert (active_world(settings).data_dir / "Saves" / "default.vcdbs").read_text() == "world"
 
 
 class TestNothingInterrupted:

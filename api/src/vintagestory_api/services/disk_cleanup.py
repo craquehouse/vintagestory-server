@@ -76,7 +76,7 @@ class DiskCleanupService:
 
     def __init__(self, serverdata_dir: Path) -> None:
         """Args:
-        serverdata_dir: The game's data path (`Settings.serverdata_dir`).
+        serverdata_dir: The active world's game data folder (`active_world(settings).data_dir`).
         """
         self._serverdata_dir = serverdata_dir
 

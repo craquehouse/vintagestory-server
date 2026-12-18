@@ -26,6 +26,7 @@ from vintagestory_api.routers.config import get_game_config_service
 from vintagestory_api.services.game_config import GameConfigService
 from vintagestory_api.services.server import get_server_service
 from vintagestory_api.services.server_config_paths import check_paths
+from vintagestory_api.services.worlds import active_world
 
 ROOT = hasattr(os, "geteuid") and os.geteuid() == 0
 needs_permissions = pytest.mark.skipif(ROOT, reason="root ignores file permissions")
@@ -130,7 +131,7 @@ class TestModPaths:
         assert statuses(result) == ["missing"]
 
     def test_the_managers_folder_before_the_first_install(self, settings: Settings) -> None:
-        result = check(settings, {"ModPaths": [str(settings.serverdata_dir / "Mods")]})
+        result = check(settings, {"ModPaths": [str(active_world(settings).data_dir / "Mods")]})
 
         assert statuses(result) == ["not_created_yet"]
         assert result.mod_paths[0].problem is False
@@ -140,9 +141,11 @@ class TestModPaths:
     def test_the_managers_folder_is_listed_in_either_form(
         self, settings: Settings, form: str
     ) -> None:
-        (settings.serverdata_dir / "Mods").mkdir(parents=True)
+        (active_world(settings).data_dir / "Mods").mkdir(parents=True)
         given = (
-            str(settings.serverdata_dir / "Mods") if form == "absolute" else "../serverdata/Mods"
+            str(active_world(settings).data_dir / "Mods")
+            if form == "absolute"
+            else "../serverdata/Mods"
         )
 
         result = check(settings, {"ModPaths": ["Mods", given]})
@@ -155,7 +158,7 @@ class TestModPaths:
 
         assert result.manager_mods_folder_listed is False
         # Story 25.2: the response names the folder, so the warning can
-        assert result.manager_mods_folder == str(settings.serverdata_dir / "Mods")
+        assert result.manager_mods_folder == str(active_world(settings).data_dir / "Mods")
 
     def test_no_mod_paths_lists_nothing(self, settings: Settings) -> None:
         result = check(settings, {})
@@ -224,7 +227,9 @@ class TestSaveFile:
         result = check(settings, {"WorldConfig": {"SaveFileLocation": None}})
 
         assert result.save_file.given is None
-        assert result.save_file.resolved == str(settings.serverdata_dir / "Saves" / "default.vcdbs")
+        assert result.save_file.resolved == str(
+            active_world(settings).data_dir / "Saves" / "default.vcdbs"
+        )
         assert result.save_file.status == "not_created_yet"
         assert result.save_file.problem is False
 
@@ -232,12 +237,12 @@ class TestSaveFile:
         assert check(settings, {}).save_file.status == "not_created_yet"
 
     def test_the_default_save_in_an_existing_folder(self, settings: Settings) -> None:
-        (settings.serverdata_dir / "Saves").mkdir(parents=True)
+        (active_world(settings).data_dir / "Saves").mkdir(parents=True)
 
         assert check(settings, {}).save_file.status == "ok"
 
     def test_an_existing_save(self, settings: Settings) -> None:
-        saves = settings.serverdata_dir / "Saves"
+        saves = active_world(settings).data_dir / "Saves"
         saves.mkdir(parents=True)
         (saves / "default.vcdbs").write_bytes(b"")
 
@@ -286,8 +291,8 @@ class TestSaveFile:
 
     def test_a_file_named_saves_is_a_problem_for_the_default(self, settings: Settings) -> None:
         """Review M2: the game cannot create Saves when a file holds the name."""
-        settings.serverdata_dir.mkdir(parents=True)
-        (settings.serverdata_dir / "Saves").write_text("x")
+        active_world(settings).data_dir.mkdir(parents=True)
+        (active_world(settings).data_dir / "Saves").write_text("x")
 
         result = check(settings, {})
 
@@ -315,7 +320,7 @@ class TestFreshInstall:
         fixture = Path(__file__).parents[2] / "web" / "e2e" / "fixtures" / "serverconfig.json"
         raw = json.loads(fixture.read_text())
         # The fixture names the container's paths
-        raw["ModPaths"] = ["Mods", str(settings.serverdata_dir / "Mods")]
+        raw["ModPaths"] = ["Mods", str(active_world(settings).data_dir / "Mods")]
 
         result = check(settings, raw, game_installed=False)
 
@@ -350,9 +355,9 @@ def routed_app(settings: Settings, server_service: MagicMock) -> Generator[FastA
 
 
 def write_config(settings: Settings, content: object | str) -> None:
-    settings.serverdata_dir.mkdir(parents=True, exist_ok=True)
+    active_world(settings).data_dir.mkdir(parents=True, exist_ok=True)
     text = content if isinstance(content, str) else json.dumps(content)
-    (settings.serverdata_dir / "serverconfig.json").write_text(text)
+    (active_world(settings).data_dir / "serverconfig.json").write_text(text)
 
 
 URL = "/api/v1alpha1/config/game/paths"
@@ -379,7 +384,7 @@ class TestRoute:
         data = response.json()["data"]
         assert [entry["status"] for entry in data["mod_paths"]] == ["missing", "missing"]
         assert data["manager_mods_folder_listed"] is False
-        assert data["manager_mods_folder"] == str(settings.serverdata_dir / "Mods")
+        assert data["manager_mods_folder"] == str(active_world(settings).data_dir / "Mods")
         assert data["save_file"]["status"] == "not_created_yet"
 
     def test_the_install_state_comes_from_the_server_service(

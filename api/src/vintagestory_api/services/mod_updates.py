@@ -46,6 +46,7 @@ from vintagestory_api.services.mod_releases import (
 )
 from vintagestory_api.services.mod_update_alerts import send_update_alert
 from vintagestory_api.services.safe_fetch import AddressBlockedError, parse_private_hosts
+from vintagestory_api.services.worlds import active_world
 
 if TYPE_CHECKING:
     from vintagestory_api.services.mods import VersionChangeResult
@@ -723,6 +724,16 @@ def default_release_lookup() -> ReleaseLookup:
     )
 
 
+def drop_mod_update_service() -> None:
+    """Forget the mod update service, so the next call builds it for the active world.
+
+    Called by `reset_world_services()` (Epic 31 ADR-2): the service holds the active
+    world's mod-updates.json and the mod service it was built on.
+    """
+    global _mod_update_service
+    _mod_update_service = None
+
+
 def get_mod_update_service() -> ModUpdateService:
     """Get or create the mod update service singleton."""
     global _mod_update_service
@@ -730,7 +741,7 @@ def get_mod_update_service() -> ModUpdateService:
         from vintagestory_api.services.mods import get_mod_service
 
         _mod_update_service = ModUpdateService(
-            store=ModUpdateStore(Settings().state_dir),
+            store=ModUpdateStore(active_world(Settings()).state_dir),
             mod_source=get_mod_service(),
             game_version_provider=installed_game_version,
             webhook_url_provider=_configured_webhook_url,

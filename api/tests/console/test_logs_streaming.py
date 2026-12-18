@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from vintagestory_api.config import Settings
+from vintagestory_api.services.worlds import active_world
 
 from .ws_helpers import receive_text_within
 
@@ -27,7 +28,7 @@ class TestLogsWebSocketStreaming:
     ) -> None:
         """Client messages get no reply and do not interrupt the stream."""
         admin_key = test_settings.api_key_admin
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
         log_file = logs_dir / "server-main.log"
@@ -50,7 +51,7 @@ class TestLogsWebSocketStreaming:
     ) -> None:
         """Streaming continues after idle polling cycles."""
         admin_key = test_settings.api_key_admin
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
         log_file = logs_dir / "server-main.log"
@@ -71,7 +72,7 @@ class TestLogsWebSocketStreaming:
     ) -> None:
         """Truncation is reported as rotation, then the new content is streamed."""
         admin_key = test_settings.api_key_admin
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
         log_file = logs_dir / "server-main.log"
@@ -95,7 +96,7 @@ class TestLogsWebSocketStreaming:
         import os
 
         admin_key = test_settings.api_key_admin
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
         log_file = logs_dir / "server-main.log"
@@ -118,7 +119,7 @@ class TestLogsWebSocketStreaming:
     ) -> None:
         """Test that OSError during file reading is handled gracefully (line 630-631)."""
         admin_key = test_settings.api_key_admin
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
         log_file = logs_dir / "server-main.log"
@@ -142,7 +143,7 @@ class TestLogsWebSocketStreaming:
     ) -> None:
         """New content is read from the last position and sent to the client."""
         admin_key = test_settings.api_key_admin
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
         log_file = logs_dir / "server-main.log"
@@ -167,7 +168,7 @@ class TestLogsWebSocketPathValidation:
     ) -> None:
         """Test that ValueError during path resolution is handled (lines 527-535)."""
         admin_key = test_settings.api_key_admin
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
         # Create a valid file
@@ -198,7 +199,7 @@ class TestLogsWebSocketPathValidation:
     ) -> None:
         """Test that OSError during path resolution is handled (lines 527-535)."""
         admin_key = test_settings.api_key_admin
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
         # Create a valid file
@@ -233,7 +234,7 @@ class TestLogsWebSocketLargeFiles:
     ) -> None:
         """New content is read and sent in chunks of at most 1MB."""
         admin_key = test_settings.api_key_admin
-        logs_dir = test_settings.serverdata_dir / "Logs"
+        logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
         log_file = logs_dir / "large.log"

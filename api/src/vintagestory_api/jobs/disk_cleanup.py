@@ -22,6 +22,7 @@ from vintagestory_api.services.disk_cleanup import (
     CleanupResult,
     DiskCleanupService,
 )
+from vintagestory_api.services.worlds import active_world
 
 DISK_CLEANUP_JOB_ID = "disk_cleanup"
 DISK_CLEANUP_CRON = "0 3 * * *"
@@ -36,7 +37,7 @@ async def run_disk_cleanup(settings: Settings) -> CleanupResult:
     """
     api_settings = ApiSettingsService(settings).get_settings()
     limits = CleanupLimits(backup_keep_count=api_settings.backup_keep_count)
-    service = DiskCleanupService(settings.serverdata_dir)
+    service = DiskCleanupService(active_world(settings).data_dir)
     return await asyncio.to_thread(service.run, limits)
 
 

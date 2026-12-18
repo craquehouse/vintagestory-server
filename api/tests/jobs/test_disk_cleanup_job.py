@@ -30,12 +30,13 @@ from vintagestory_api.services.disk_cleanup import (
     CleanupResult,
     DiskCleanupService,
 )
+from vintagestory_api.services.worlds import active_world
 
 NOW = datetime(2026, 11, 18, 12, 0, 0)
 
 
 def _backup(settings: Settings, name: str, days_old: int) -> None:
-    path = settings.serverdata_dir / BACKUP_DIR / name
+    path = active_world(settings).data_dir / BACKUP_DIR / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"backup")
     stamp = (NOW - timedelta(days=days_old)).timestamp()
@@ -43,7 +44,7 @@ def _backup(settings: Settings, name: str, days_old: int) -> None:
 
 
 def _backups(settings: Settings) -> list[str]:
-    return sorted(entry.name for entry in (settings.serverdata_dir / BACKUP_DIR).iterdir())
+    return sorted(entry.name for entry in (active_world(settings).data_dir / BACKUP_DIR).iterdir())
 
 
 def _write_api_settings(settings: Settings, values: dict[str, int]) -> None:
@@ -111,7 +112,7 @@ class TestRunDiskCleanup:
     async def test_logs_are_left_alone(self, settings: Settings) -> None:
         """The game keeps its own log archives (maintainer's decision, 2026-11-19)."""
         _write_api_settings(settings, {"backup_keep_count": 1})
-        archive = settings.serverdata_dir / "Logs" / "Archive" / "2020-01-01_03_00_00"
+        archive = active_world(settings).data_dir / "Logs" / "Archive" / "2020-01-01_03_00_00"
         archive.mkdir(parents=True)
         (archive / "server-main.log").write_bytes(b"old log")
 

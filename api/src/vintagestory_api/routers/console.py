@@ -21,6 +21,7 @@ from vintagestory_api.models.console import (
 from vintagestory_api.models.errors import ErrorCode
 from vintagestory_api.models.responses import ApiResponse
 from vintagestory_api.services.server import ServerService, get_server_service
+from vintagestory_api.services.worlds import active_world
 from vintagestory_api.services.ws_token_service import (
     WebSocketTokenService,
     get_ws_token_service,
@@ -130,7 +131,7 @@ async def list_log_files(
     """
     from datetime import UTC, datetime
 
-    logs_dir = settings.serverdata_dir / "Logs"
+    logs_dir = active_world(settings).data_dir / "Logs"
     files: list[LogFileInfo] = []
 
     if logs_dir.exists() and logs_dir.is_dir():
@@ -508,7 +509,7 @@ async def logs_websocket(
         await websocket.close(code=4005, reason=f"Invalid filename: {file}")
         return
 
-    logs_dir = settings.serverdata_dir / "Logs"
+    logs_dir = active_world(settings).data_dir / "Logs"
     file_path = logs_dir / file
 
     # Resolve path and verify it's within logs_dir (prevents symlink attacks)

@@ -31,6 +31,7 @@ from vintagestory_api.services.server import (
     ServerService,
     reapply_pending_config_edits_at_api_start,
 )
+from vintagestory_api.services.worlds import active_world
 
 
 class _EmptyStream:
@@ -116,7 +117,7 @@ def no_real_mod_service(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def config_path(installed_settings: Settings) -> Path:
-    path = installed_settings.serverdata_dir / "serverconfig.json"
+    path = active_world(installed_settings).data_dir / "serverconfig.json"
     path.write_text(json.dumps({"Port": 42420, "ServerName": "x"}, indent=2))
     return path
 

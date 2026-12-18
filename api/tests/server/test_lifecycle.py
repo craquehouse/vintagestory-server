@@ -16,6 +16,7 @@ from vintagestory_api.models.server import (
     ServerState,
 )
 from vintagestory_api.services.server import ServerService
+from vintagestory_api.services.worlds import active_world, set_active_world_id
 
 # pyright: reportPrivateUsage=false
 # pyright: reportUnknownParameterType=false
@@ -177,8 +178,8 @@ class TestPostInstallSetup:
         service = ServerService(test_settings)
         service.setup_post_install()
 
-        assert test_settings.serverdata_dir.exists()
-        assert test_settings.serverdata_dir.is_dir()
+        assert active_world(test_settings).data_dir.exists()
+        assert active_world(test_settings).data_dir.is_dir()
 
     def test_setup_creates_vsmanager_dir(self, test_settings: Settings) -> None:
         """setup_post_install creates vsmanager directory."""
@@ -309,6 +310,21 @@ class TestStartServer:
 
         call_args = mock_exec.call_args[0]
         assert "--dataPath" in call_args
+        # Main's data folder, relative to the data directory the game runs in
+        assert call_args[call_args.index("--dataPath") + 1] == "serverdata"
+
+    @pytest.mark.asyncio
+    async def test_start_server_data_path_is_the_active_worlds(
+        self, installed_service: ServerService, mock_subprocess: tuple[MagicMock, AsyncMock]
+    ) -> None:
+        """Another world active: --dataPath is its folder (Story 31.1, Epic 31 ADR-1)."""
+        mock_exec, _ = mock_subprocess
+        set_active_world_id("test")
+
+        await installed_service.start_server()
+
+        call_args = mock_exec.call_args[0]
+        assert call_args[call_args.index("--dataPath") + 1] == "worlds/test"
 
 
 class TestStopServer:

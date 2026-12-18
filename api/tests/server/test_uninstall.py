@@ -9,6 +9,7 @@ from vintagestory_api.config import Settings
 from vintagestory_api.models.errors import ErrorCode
 from vintagestory_api.models.server import ServerState
 from vintagestory_api.services.server import ServerService
+from vintagestory_api.services.worlds import active_world
 
 # pyright: reportPrivateUsage=false
 
@@ -67,16 +68,16 @@ class TestUninstallServer:
         service = ServerService(settings=test_settings)
 
         # Create test files in serverdata
-        test_settings.serverdata_dir.mkdir(parents=True, exist_ok=True)
-        config_file = test_settings.serverdata_dir / "serverconfig.json"
+        active_world(test_settings).data_dir.mkdir(parents=True, exist_ok=True)
+        config_file = active_world(test_settings).data_dir / "serverconfig.json"
         config_file.write_text('{"test": true}')
-        mods_dir = test_settings.serverdata_dir / "Mods"
+        mods_dir = active_world(test_settings).data_dir / "Mods"
         mods_dir.mkdir()
         (mods_dir / "test_mod.zip").touch()
 
         await service.uninstall_server()
 
-        assert test_settings.serverdata_dir.exists()
+        assert active_world(test_settings).data_dir.exists()
         assert config_file.exists()
         assert config_file.read_text() == '{"test": true}'
         assert (mods_dir / "test_mod.zip").exists()

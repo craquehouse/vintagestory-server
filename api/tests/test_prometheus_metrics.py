@@ -32,6 +32,7 @@ from vintagestory_api.services.prometheus_metrics import (
     get_metrics_registry,
 )
 from vintagestory_api.services.server import ServerService
+from vintagestory_api.services.worlds import active_world
 
 # Placeholder names only (Story 22.1)
 PLAYERS = {"ExamplePlayer", "AnotherPlayer"}
@@ -128,8 +129,8 @@ def install(settings: Settings, version: str = "1.22.7") -> None:
 
 
 def write_serverconfig(settings: Settings, **values: object) -> None:
-    settings.serverdata_dir.mkdir(parents=True, exist_ok=True)
-    (settings.serverdata_dir / "serverconfig.json").write_text(json.dumps(values))
+    active_world(settings).data_dir.mkdir(parents=True, exist_ok=True)
+    (active_world(settings).data_dir / "serverconfig.json").write_text(json.dumps(values))
 
 
 def run(
@@ -412,7 +413,7 @@ def test_one_failing_source_leaves_the_others(
     elif source == "pending_restart":
         provider = raising_restart_state
     elif source == "max_clients":
-        (settings.serverdata_dir / "serverconfig.json").write_text("{not json")
+        (active_world(settings).data_dir / "serverconfig.json").write_text("{not json")
     else:
         monkeypatch.setattr(prometheus_metrics.psutil, "Process", raising_process)
 

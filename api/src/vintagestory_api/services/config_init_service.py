@@ -21,6 +21,7 @@ from vintagestory_api.services.config_init import (
     get_config_key_path,
     parse_env_value,
 )
+from vintagestory_api.services.worlds import active_world
 
 # Type alias for value types
 ValueType = EnvValueType
@@ -61,7 +62,7 @@ class ConfigInitService:
     @property
     def config_path(self) -> Path:
         """Path to serverconfig.json."""
-        return self._settings.serverdata_dir / "serverconfig.json"
+        return active_world(self._settings).data_dir / "serverconfig.json"
 
     def needs_initialization(self) -> bool:
         """Check if configuration needs to be initialized.

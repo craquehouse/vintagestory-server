@@ -35,6 +35,7 @@ from vintagestory_api.services.game_config import (
     SettingNoReplyError,
 )
 from vintagestory_api.services.server import get_server_service
+from vintagestory_api.services.worlds import active_world
 
 TS = "21.11.2026 01:32:28"
 READY = f"{TS} [Server Event] Dedicated Server now running on Port 42420 and all ips!"
@@ -99,8 +100,8 @@ def settings(
         api_key_monitor=monitor_headers["X-API-Key"],
         debug=True,
     )
-    settings.serverdata_dir.mkdir(parents=True)
-    (settings.serverdata_dir / "serverconfig.json").write_text(json.dumps(SAMPLE, indent=2))
+    active_world(settings).data_dir.mkdir(parents=True)
+    (active_world(settings).data_dir / "serverconfig.json").write_text(json.dumps(SAMPLE, indent=2))
     return settings
 
 
@@ -115,7 +116,7 @@ def entity_spawning(service: GameConfigService, role: str = "admin") -> dict[str
 
 
 def config_text(settings: Settings) -> str:
-    return (settings.serverdata_dir / "serverconfig.json").read_text()
+    return (active_world(settings).data_dir / "serverconfig.json").read_text()
 
 
 class TestDefinition:

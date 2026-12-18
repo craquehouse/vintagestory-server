@@ -29,6 +29,7 @@ from vintagestory_api.services.server import (
     get_server_service,
 )
 from vintagestory_api.services.versions_cache import get_versions_cache, reset_versions_cache
+from vintagestory_api.services.worlds import active_world
 
 
 def _build_server_tarball(
@@ -62,7 +63,7 @@ def _seed_installed_server(
     """Create a working server installation on disk."""
     settings.server_dir.mkdir(parents=True, exist_ok=True)
     settings.vsmanager_dir.mkdir(parents=True, exist_ok=True)
-    settings.serverdata_dir.mkdir(parents=True, exist_ok=True)
+    active_world(settings).data_dir.mkdir(parents=True, exist_ok=True)
     (settings.server_dir / "VintagestoryServer.dll").write_bytes(server_dll)
     (settings.server_dir / "VintagestoryLib.dll").write_bytes(lib_dll)
     if extra_files:
@@ -394,7 +395,7 @@ class TestStageThenSwapSafety:
             version="1.22.3",
             extra_files={"obsolete.dll": b"remove-me"},
         )
-        config_path = test_settings.serverdata_dir / "serverconfig.json"
+        config_path = active_world(test_settings).data_dir / "serverconfig.json"
         config_path.write_text('{"ServerName": "Test"}')
 
         tarball_bytes, md5 = _build_server_tarball(

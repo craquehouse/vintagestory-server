@@ -26,6 +26,7 @@ from vintagestory_api.services.config_files import (
 )
 from vintagestory_api.services.config_parse import CONFIG_FILE_MAX_DEPTH
 from vintagestory_api.services.game_config import REDACTED
+from vintagestory_api.services.worlds import active_world
 
 # Story 17.5: a made-up password for the redaction tests; never a real value.
 SECRET = "pw-Zq9-monitor-must-not-see"
@@ -35,8 +36,9 @@ SECRET = "pw-Zq9-monitor-must-not-see"
 def mock_settings(tmp_path: Path) -> MagicMock:
     """Create mock settings with a temporary serverdata directory."""
     settings = MagicMock()
-    settings.serverdata_dir = tmp_path / "serverdata"
-    settings.serverdata_dir.mkdir(parents=True, exist_ok=True)
+    # The main world's data folder is data_dir/serverdata (Epic 31 ADR-1)
+    settings.data_dir = tmp_path
+    active_world(settings).data_dir.mkdir(parents=True, exist_ok=True)
     return settings
 
 
@@ -53,7 +55,7 @@ class TestListDirectories:
         self, service: ConfigFilesService, mock_settings: MagicMock
     ) -> None:
         """Should return list of subdirectory names in serverdata_dir."""
-        serverdata = mock_settings.serverdata_dir
+        serverdata = active_world(mock_settings).data_dir
         (serverdata / "ModConfigs").mkdir()
         (serverdata / "Playerdata").mkdir()
         (serverdata / "Macros").mkdir()
@@ -73,7 +75,7 @@ class TestListDirectories:
         self, service: ConfigFilesService, mock_settings: MagicMock
     ) -> None:
         """Should return empty list when serverdata_dir doesn't exist."""
-        mock_settings.serverdata_dir.rmdir()
+        active_world(mock_settings).data_dir.rmdir()
 
         result = service.list_directories()
 
@@ -83,7 +85,7 @@ class TestListDirectories:
         self, service: ConfigFilesService, mock_settings: MagicMock
     ) -> None:
         """Should include hidden directories (frontend handles filtering)."""
-        serverdata = mock_settings.serverdata_dir
+        serverdata = active_world(mock_settings).data_dir
         (serverdata / "ModConfigs").mkdir()
         (serverdata / ".hidden").mkdir()
 
@@ -95,7 +97,7 @@ class TestListDirectories:
         self, service: ConfigFilesService, mock_settings: MagicMock
     ) -> None:
         """Should only return directories, not files."""
-        serverdata = mock_settings.serverdata_dir
+        serverdata = active_world(mock_settings).data_dir
         (serverdata / "ModConfigs").mkdir()
         (serverdata / "serverconfig.json").write_text("{}")
         (serverdata / "not-a-dir.txt").write_text("text")
@@ -108,7 +110,7 @@ class TestListDirectories:
         self, service: ConfigFilesService, mock_settings: MagicMock
     ) -> None:
         """Should list directories within a subdirectory (nested browsing)."""
-        serverdata = mock_settings.serverdata_dir
+        serverdata = active_world(mock_settings).data_dir
         cache_dir = serverdata / "Cache"
         cache_dir.mkdir()
         (cache_dir / "unpack").mkdir()
@@ -123,7 +125,7 @@ class TestListDirectories:
         self, service: ConfigFilesService, mock_settings: MagicMock
     ) -> None:
         """Should list directories at any nesting level."""
-        serverdata = mock_settings.serverdata_dir
+        serverdata = active_world(mock_settings).data_dir
         deep_dir = serverdata / "Cache" / "unpack" / "modname"
         deep_dir.mkdir(parents=True)
         (deep_dir / "assets").mkdir()
@@ -137,7 +139,7 @@ class TestListDirectories:
         self, service: ConfigFilesService, mock_settings: MagicMock
     ) -> None:
         """Should reject path traversal attempts in directory parameter."""
-        serverdata = mock_settings.serverdata_dir
+        serverdata = active_world(mock_settings).data_dir
         (serverdata / "ModConfigs").mkdir()
 
         with pytest.raises(ConfigPathInvalidError):
@@ -160,7 +162,7 @@ class TestListFiles:
     ) -> None:
         """Should return list of JSON filenames in serverdata_dir."""
         # Create some JSON files
-        serverdata = mock_settings.serverdata_dir
+        serverdata = active_world(mock_settings).data_dir
         (serverdata / "serverconfig.json").write_text('{"key": "value"}')
         (serverdata / "other-config.json").write_text('{"foo": "bar"}')
         (serverdata / "not-json.txt").write_text("plain text")
@@ -173,7 +175,7 @@ class TestListFiles:
         self, service: ConfigFilesService, mock_settings: MagicMock
     ) -> None:
         """Should return JSON files from specified subdirectory."""
-        serverdata = mock_settings.serverdata_dir
+        serverdata = active_world(mock_settings).data_dir
         subdir = serverdata / "ModConfigs"
         subdir.mkdir()
         (subdir / "mod1.json").write_text('{"enabled": true}')
@@ -197,7 +199,7 @@ class TestListFiles:
     ) -> None:
         """Should reject path traversal in directory parameter."""
         # Create a file outside serverdata that we shouldn't be able to access
-        outside_dir = mock_settings.serverdata_dir.parent / "secret"
+        outside_dir = active_world(mock_settings).data_dir.parent / "secret"
         outside_dir.mkdir()
         (outside_dir / "passwords.json").write_text('{"admin": "secret"}')
 
@@ -214,7 +216,7 @@ class TestListFiles:
     ) -> None:
         """Should return empty list when serverdata_dir doesn't exist."""
         # Remove the directory
-        mock_settings.serverdata_dir.rmdir()
+        active_world(mock_settings).data_dir.rmdir()
 
         result = service.list_files()
 
@@ -224,7 +226,7 @@ class TestListFiles:
         self, service: ConfigFilesService, mock_settings: MagicMock, tmp_path: Path
     ) -> None:
         """Story 19.1 AC 1: the listing holds exactly the files the viewer can read."""
-        serverdata = mock_settings.serverdata_dir
+        serverdata = active_world(mock_settings).data_dir
         (serverdata / "a.json").write_text("{}")
         (serverdata / "B.JSON").write_text("{}")
         (serverdata / "notes.txt").write_text("text")
@@ -245,7 +247,7 @@ class TestListFiles:
         self, service: ConfigFilesService, mock_settings: MagicMock
     ) -> None:
         """Should not include files from subdirectories."""
-        serverdata = mock_settings.serverdata_dir
+        serverdata = active_world(mock_settings).data_dir
         (serverdata / "serverconfig.json").write_text('{"key": "value"}')
         subdir = serverdata / "subdir"
         subdir.mkdir()
@@ -261,7 +263,7 @@ class TestReadFile:
 
     def test_read_file_success(self, service: ConfigFilesService, mock_settings: MagicMock) -> None:
         """Should return filename and parsed JSON content."""
-        serverdata = mock_settings.serverdata_dir
+        serverdata = active_world(mock_settings).data_dir
         content = {"Port": 42420, "ServerName": "Test Server"}
         (serverdata / "serverconfig.json").write_text(json.dumps(content))
 
@@ -281,7 +283,7 @@ class TestReadFile:
         self, service: ConfigFilesService, mock_settings: MagicMock
     ) -> None:
         """Should handle malformed JSON gracefully: Admin gets the text as _raw."""
-        serverdata = mock_settings.serverdata_dir
+        serverdata = active_world(mock_settings).data_dir
         (serverdata / "broken.json").write_text("not valid json {")
 
         result = service.read_file("broken.json", "admin")
@@ -296,7 +298,7 @@ class TestReadFile:
         self, service: ConfigFilesService, mock_settings: MagicMock
     ) -> None:
         """Story 17.5: without the Admin role the text of a broken file is withheld."""
-        serverdata = mock_settings.serverdata_dir
+        serverdata = active_world(mock_settings).data_dir
         (serverdata / "broken.json").write_text("not valid json {")
 
         result = service.read_file("broken.json")
@@ -337,7 +339,7 @@ class TestViewableFiles:
     ) -> None:
         """AC 2: a name that does not end in .json is refused before the file is opened."""
         if exists:
-            (mock_settings.serverdata_dir / name).write_text('{"a": 1}')
+            (active_world(mock_settings).data_dir / name).write_text('{"a": 1}')
         _forbid_reads(monkeypatch)
 
         with pytest.raises(ConfigFileNotSupportedError) as exc_info:
@@ -353,7 +355,7 @@ class TestViewableFiles:
         self, service: ConfigFilesService, mock_settings: MagicMock, role: str
     ) -> None:
         """AC 3: a directory, a directory named x.json, a symlink to another type, a FIFO."""
-        serverdata = mock_settings.serverdata_dir
+        serverdata = active_world(mock_settings).data_dir
         (serverdata / "Logs").mkdir()
         (serverdata / "dir.json").mkdir()
         (serverdata / "notes.txt").write_text('{"a": 1}')
@@ -372,7 +374,7 @@ class TestViewableFiles:
         self, service: ConfigFilesService, mock_settings: MagicMock, role: str, data: bytes
     ) -> None:
         """AC 3: a .json file that is not UTF-8 text is refused, never a 500."""
-        (mock_settings.serverdata_dir / "bin.json").write_bytes(data)
+        (active_world(mock_settings).data_dir / "bin.json").write_bytes(data)
 
         with pytest.raises(ConfigFileNotSupportedError):
             service.read_file("bin.json", role)
@@ -386,7 +388,9 @@ class TestViewableFiles:
         role: str,
     ) -> None:
         """AC 4: a file larger than 2 MiB is refused before it is read."""
-        (mock_settings.serverdata_dir / "big.json").write_bytes(b" " * (CONFIG_FILE_MAX_BYTES + 1))
+        (active_world(mock_settings).data_dir / "big.json").write_bytes(
+            b" " * (CONFIG_FILE_MAX_BYTES + 1)
+        )
         _forbid_reads(monkeypatch)
 
         with pytest.raises(ConfigFileTooLargeError) as exc_info:
@@ -403,7 +407,7 @@ class TestViewableFiles:
     ) -> None:
         """AC 4: a file of exactly 2,097,152 bytes is served."""
         text = '"' + "a" * (CONFIG_FILE_MAX_BYTES - 2) + '"'
-        (mock_settings.serverdata_dir / "exact.json").write_text(text)
+        (active_world(mock_settings).data_dir / "exact.json").write_text(text)
 
         assert service.read_file("exact.json", role)["content"] == "a" * (CONFIG_FILE_MAX_BYTES - 2)
 
@@ -412,7 +416,9 @@ class TestViewableFiles:
         self, service: ConfigFilesService, mock_settings: MagicMock, role: str
     ) -> None:
         """AC 5: a UTF-8 file with a byte order mark is parsed."""
-        (mock_settings.serverdata_dir / "bom.json").write_bytes(b"\xef\xbb\xbf" + b'{"a": 1}')
+        (active_world(mock_settings).data_dir / "bom.json").write_bytes(
+            b"\xef\xbb\xbf" + b'{"a": 1}'
+        )
 
         assert service.read_file("bom.json", role)["content"] == {"a": 1}
 
@@ -421,7 +427,7 @@ class TestViewableFiles:
         self, service: ConfigFilesService, mock_settings: MagicMock, role: str
     ) -> None:
         """AC 1: .json is compared without letter case."""
-        (mock_settings.serverdata_dir / "X.JSON").write_text('{"a": 1}')
+        (active_world(mock_settings).data_dir / "X.JSON").write_text('{"a": 1}')
 
         assert service.read_file("X.JSON", role)["content"] == {"a": 1}
         assert service.list_files() == ["X.JSON"]
@@ -434,7 +440,7 @@ class TestViewableFiles:
         """AC 5: content nested exactly CONFIG_FILE_MAX_DEPTH levels deep is parsed."""
         closing = "]" if opening == "[" else "}"
         text = opening * CONFIG_FILE_MAX_DEPTH + "1" + closing * CONFIG_FILE_MAX_DEPTH
-        (mock_settings.serverdata_dir / "deep.json").write_text(text)
+        (active_world(mock_settings).data_dir / "deep.json").write_text(text)
 
         assert service.read_file("deep.json", role)["content"] == json.loads(text)
 
@@ -446,7 +452,7 @@ class TestViewableFiles:
         """AC 5: deeper content (and content the parser gives up on) is the _raw form."""
         closing = "]" if opening == "[" else "}"
         text = opening * levels + "1" + closing * levels
-        (mock_settings.serverdata_dir / "deep.json").write_text(text)
+        (active_world(mock_settings).data_dir / "deep.json").write_text(text)
 
         admin = service.read_file("deep.json", "admin")["content"]
         monitor = service.read_file("deep.json", "monitor")["content"]
@@ -472,7 +478,7 @@ class TestViewableFiles:
         role: str,
     ) -> None:
         """ADR-1 decision 8: any other OSError is ConfigFileReadError, logged at error level."""
-        (mock_settings.serverdata_dir / "locked.json").write_text("{}")
+        (active_world(mock_settings).data_dir / "locked.json").write_text("{}")
 
         def denied(self: Path) -> bytes:
             raise PermissionError(13, "Permission denied")
@@ -496,7 +502,7 @@ class TestViewableFiles:
         role: str,
     ) -> None:
         """A file removed between the checks and the read is 404, not a read error."""
-        (mock_settings.serverdata_dir / "gone.json").write_text("{}")
+        (active_world(mock_settings).data_dir / "gone.json").write_text("{}")
 
         def gone(self: Path) -> bytes:
             raise FileNotFoundError(2, "No such file or directory")
@@ -512,9 +518,9 @@ class TestReadFileSecrets:
 
     @pytest.fixture
     def serverconfig(self, mock_settings: MagicMock) -> Path:
-        path = mock_settings.serverdata_dir / "serverconfig.json"
+        path = active_world(mock_settings).data_dir / "serverconfig.json"
         path.write_text(json.dumps({"ServerName": "Test", "Password": SECRET, "Port": 42420}))
-        (mock_settings.serverdata_dir / "ModConfig").mkdir()
+        (active_world(mock_settings).data_dir / "ModConfig").mkdir()
         return path
 
     @pytest.mark.parametrize(
@@ -551,7 +557,7 @@ class TestReadFileSecrets:
         self, service: ConfigFilesService, serverconfig: Path, mock_settings: MagicMock
     ) -> None:
         """AC 3: a symlink that resolves to the file is redacted too."""
-        (mock_settings.serverdata_dir / "ModConfig" / "link.json").symlink_to(serverconfig)
+        (active_world(mock_settings).data_dir / "ModConfig" / "link.json").symlink_to(serverconfig)
 
         monitor = service.read_file("ModConfig/link.json", "monitor")
         admin = service.read_file("ModConfig/link.json", "admin")
@@ -569,7 +575,7 @@ class TestReadFileSecrets:
         self, service: ConfigFilesService, mock_settings: MagicMock, value: str | None
     ) -> None:
         """AC 3: null and "" are returned as they are."""
-        (mock_settings.serverdata_dir / "serverconfig.json").write_text(
+        (active_world(mock_settings).data_dir / "serverconfig.json").write_text(
             json.dumps({"Password": value})
         )
 
@@ -581,7 +587,7 @@ class TestReadFileSecrets:
         """AC 4: a serverconfig.json that does not parse returns no text to Monitor."""
         # Story 23.1: a trailing comma is JSON5 now; a missing brace still does not parse
         text = '{"Password": "' + SECRET + '", "Port": 1'
-        (mock_settings.serverdata_dir / "serverconfig.json").write_text(text)
+        (active_world(mock_settings).data_dir / "serverconfig.json").write_text(text)
 
         monitor = service.read_file("serverconfig.json", "monitor")
         admin = service.read_file("serverconfig.json", "admin")
@@ -601,7 +607,7 @@ class TestRoleDirectories:
 
     @pytest.fixture
     def data(self, mock_settings: MagicMock) -> Path:
-        serverdata: Path = mock_settings.serverdata_dir
+        serverdata: Path = active_world(mock_settings).data_dir
         nested = serverdata / "ModConfig" / "a" / "b"
         nested.mkdir(parents=True)
         (nested / "c.json").write_text('{"c": 1}')
@@ -679,12 +685,12 @@ class TestRoleDirectories:
         self, tmp_path: Path, role: str | None
     ) -> None:
         """ADR against the code 2: the rule is on resolved paths, not on names."""
-        serverdata = tmp_path / "other-serverdata"
+        serverdata = tmp_path / "other" / "serverdata"
         (serverdata / "Saves").mkdir(parents=True)
         (serverdata / "Saves" / "x.json").write_text('{"x": 1}')
         (serverdata / "ModConfig").symlink_to(serverdata / "Saves")
         settings = MagicMock()
-        settings.serverdata_dir = serverdata
+        settings.data_dir = serverdata.parent
         service = ConfigFilesService(settings=settings)
 
         assert service.list_directories(role=role) == []
@@ -744,7 +750,7 @@ class TestReviewFixes:
     ) -> None:
         """M2: json.loads' plain ValueError gives the _raw form, no file content in the error."""
         text = '{"n": ' + "1" * 5000 + "}"
-        (mock_settings.serverdata_dir / "bigint.json").write_text(text)
+        (active_world(mock_settings).data_dir / "bigint.json").write_text(text)
 
         admin = service.read_file("bigint.json", "admin")["content"]
         monitor = service.read_file("bigint.json", "monitor")["content"]
@@ -766,7 +772,7 @@ class TestReviewFixes:
         role: str,
     ) -> None:
         """L1: the size is checked again on the bytes read."""
-        (mock_settings.serverdata_dir / "grows.json").write_text("{}")
+        (active_world(mock_settings).data_dir / "grows.json").write_text("{}")
 
         def grown(self: Path) -> bytes:
             return b" " * (CONFIG_FILE_MAX_BYTES + 1)
@@ -857,7 +863,7 @@ class TestPathTraversalPrevention:
         the serverdata_dir boundary. This allows reading config files
         that VintageStory might place in subdirectories.
         """
-        serverdata = mock_settings.serverdata_dir
+        serverdata = active_world(mock_settings).data_dir
         subdir = serverdata / "subdir"
         subdir.mkdir()
         (subdir / "config.json").write_text('{"nested": true}')
@@ -879,7 +885,7 @@ class TestSafePathMethod:
         self, service: ConfigFilesService, mock_settings: MagicMock
     ) -> None:
         """Should return resolved path for valid filename."""
-        base_dir = mock_settings.serverdata_dir
+        base_dir = active_world(mock_settings).data_dir
         # pyright: ignore[reportPrivateUsage] - Testing private security method
         result = service._safe_path(base_dir, "serverconfig.json")  # pyright: ignore[reportPrivateUsage]
 
@@ -889,7 +895,7 @@ class TestSafePathMethod:
         self, service: ConfigFilesService, mock_settings: MagicMock
     ) -> None:
         """Should raise ConfigPathInvalidError for path traversal."""
-        base_dir = mock_settings.serverdata_dir
+        base_dir = active_world(mock_settings).data_dir
 
         with pytest.raises(ConfigPathInvalidError):
             service._safe_path(base_dir, "../etc/passwd")  # pyright: ignore[reportPrivateUsage]
@@ -901,7 +907,7 @@ class TestLinksOutsideTheDataDirectory:
 
     @pytest.fixture
     def linked(self, mock_settings: MagicMock, tmp_path: Path) -> Path:
-        serverdata = mock_settings.serverdata_dir
+        serverdata = active_world(mock_settings).data_dir
         outside = tmp_path / "outside"
         outside.mkdir()
         (outside / "x.json").write_text("{}")
@@ -939,7 +945,7 @@ class TestMissingDataDirectory:
 
     @pytest.fixture(autouse=True)
     def missing(self, mock_settings: MagicMock) -> None:
-        mock_settings.serverdata_dir.rmdir()
+        active_world(mock_settings).data_dir.rmdir()
 
     @pytest.mark.parametrize("role", ["monitor", None])
     def test_a_forbidden_directory_is_forbidden(
@@ -994,7 +1000,7 @@ class TestJson5Read:
     """Story 23.1 (FR309-FR311): JSON5, parse_error, and text/version for Admin."""
 
     def _write(self, mock_settings: MagicMock, name: str, data: bytes) -> None:
-        mod_config = mock_settings.serverdata_dir / "ModConfig"
+        mod_config = active_world(mock_settings).data_dir / "ModConfig"
         mod_config.mkdir(exist_ok=True)
         (mod_config / name).write_bytes(data)
 

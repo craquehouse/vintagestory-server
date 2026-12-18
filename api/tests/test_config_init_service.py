@@ -20,6 +20,7 @@ import pytest
 
 from vintagestory_api.config import Settings
 from vintagestory_api.services.config_init_service import ConfigInitService
+from vintagestory_api.services.worlds import active_world
 
 if TYPE_CHECKING:
     from vintagestory_api.services.server import ServerService
@@ -177,7 +178,7 @@ class TestConfigPath:
         temp_settings: Settings,
     ) -> None:
         """Config path resolves to serverdata/serverconfig.json."""
-        expected = temp_settings.serverdata_dir / "serverconfig.json"
+        expected = active_world(temp_settings).data_dir / "serverconfig.json"
         assert config_service.config_path == expected
 
 
@@ -654,7 +655,7 @@ class TestServerServiceIntegration:
         (temp_settings.server_dir / "VintagestoryLib.dll").touch()
 
         # Ensure serverdata dir exists
-        temp_settings.serverdata_dir.mkdir(parents=True, exist_ok=True)
+        active_world(temp_settings).data_dir.mkdir(parents=True, exist_ok=True)
 
         # Config should not exist yet
         config_path = service.config_init_service.config_path
@@ -741,7 +742,7 @@ class TestServerServiceIntegration:
         temp_settings.server_dir.mkdir(parents=True, exist_ok=True)
         (temp_settings.server_dir / "VintagestoryServer.dll").touch()
         (temp_settings.server_dir / "VintagestoryLib.dll").touch()
-        temp_settings.serverdata_dir.mkdir(parents=True, exist_ok=True)
+        active_world(temp_settings).data_dir.mkdir(parents=True, exist_ok=True)
 
         # Mock the subprocess creation
         mock_process = AsyncMock()

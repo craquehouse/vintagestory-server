@@ -11,8 +11,10 @@ documentCounts:
   research: 0
   brainstorming: 1
   projectDocs: 1
-lastUpdated: '2026-12-13'
+lastUpdated: '2026-12-17'
 updates:
+  - date: '2026-12-17'
+    description: 'Added FR399-FR414 for Epic 31 (World Profiles), scope named by the maintainer in conversation'
   - date: '2026-12-13'
     description: 'Added FR389-FR398 for Epic 30 (Player Records), scope named by the maintainer (VSS-5ood, VSS-l8q6)'
   - date: '2026-11-29'
@@ -1102,3 +1104,24 @@ These complete FR25 and FR26.
 - FR396: The Players page lists the players with last seen and time played, sortable, with each one's recent sessions
 - FR397: For an Admin, notes show, are edited and can be searched in the players list, the whitelist and the bans
 - FR398: The ban dialog takes a private note besides the reason
+
+### Epic 31: World Profiles
+
+#### Several Worlds, One Running at a Time (Matt, 2026-12-17)
+
+- FR399: The manager keeps several worlds, each with its own game data folder, mods, mod settings, server config, whitelist, player history and config history; exactly one is active and only the active one can run
+- FR400: The world from before this feature becomes the world `main`, active and primary, without moving its game data; its per-world manager state moves once into its own folder
+- FR401: Any role can list the worlds with which is active and primary, state, created date, source and size
+- FR402: An Admin can switch the active world only while the game is stopped and nothing is starting, stopping, installing or being created; the game stays stopped after a switch
+- FR403: Mods, game settings, config files, files, players and logs all work on the active world only
+- FR404: An Admin can create a blank world, with an optional seed
+- FR405: An Admin can create a world with another world's mods, each keeping its enabled state, and optionally its mod settings, also while that world runs
+- FR406: An Admin can create a full copy of a stopped world, without its logs, backups and cache
+- FR407: Every new world has the whitelist on, and it is empty unless the Admin copies the whitelist, bans and roles from another world
+- FR408: No world's server config names another world's save or mods folder: creating a world rewrites such paths or refuses, and switching to a world that names one is refused
+- FR409: Exactly one world is primary; it cannot be deleted, and an Admin can make another world primary
+- FR410: An Admin can rename a world (its display name only) and delete one that is neither primary nor active, after typing its name
+- FR411: Player notes are shared by every world
+- FR412: The header always shows the active world, in a warning colour when it is not the primary
+- FR413: A Worlds page in Game Server lists the worlds and, for an Admin, creates, switches, renames, makes primary and deletes them
+- FR414: A world whose creation fails or is interrupted leaves nothing half made and changes no other world

@@ -70,6 +70,7 @@ from vintagestory_api.services.game_config import GameConfigService
 from vintagestory_api.services.pending_restart import PendingRestartState
 from vintagestory_api.services.scheduler import SchedulerService
 from vintagestory_api.services.server import ServerService, get_server_service
+from vintagestory_api.services.worlds import active_world
 
 
 @pytest.fixture
@@ -109,7 +110,7 @@ def sample_config() -> dict[str, object]:
 @pytest.fixture
 def config_file(temp_settings: Settings, sample_config: dict[str, object]) -> Path:
     """Create a sample serverconfig.json file."""
-    config_path = temp_settings.serverdata_dir / "serverconfig.json"
+    config_path = active_world(temp_settings).data_dir / "serverconfig.json"
     config_path.parent.mkdir(parents=True, exist_ok=True)
     config_path.write_text(json.dumps(sample_config, indent=2))
     return config_path
@@ -1032,7 +1033,7 @@ class TestListConfigDirectories:
     ) -> None:
         """Returns list of subdirectory names in serverdata."""
         # Create directories
-        serverdata = temp_settings.serverdata_dir
+        serverdata = active_world(temp_settings).data_dir
         serverdata.mkdir(parents=True, exist_ok=True)
         (serverdata / "ModConfigs").mkdir()
         (serverdata / "Playerdata").mkdir()
@@ -1100,7 +1101,7 @@ class TestListConfigDirectories:
     ) -> None:
         """Story 9.7: Returns subdirectories within a specified directory."""
         # Create nested directories
-        serverdata = temp_settings.serverdata_dir
+        serverdata = active_world(temp_settings).data_dir
         serverdata.mkdir(parents=True, exist_ok=True)
         cache_dir = serverdata / "Cache"
         cache_dir.mkdir()
@@ -1171,7 +1172,7 @@ class TestListConfigFiles:
     ) -> None:
         """Story 9.7: Returns files from specified subdirectory."""
         # Create subdirectory with files
-        serverdata = temp_settings.serverdata_dir
+        serverdata = active_world(temp_settings).data_dir
         serverdata.mkdir(parents=True, exist_ok=True)
         subdir = serverdata / "ModConfigs"
         subdir.mkdir()
@@ -1224,7 +1225,7 @@ class TestListConfigFiles:
     ) -> None:
         """AC 1: GET returns empty list when no JSON files exist."""
         # Create empty serverdata dir (no config files)
-        temp_settings.serverdata_dir.mkdir(parents=True, exist_ok=True)
+        active_world(temp_settings).data_dir.mkdir(parents=True, exist_ok=True)
 
         def get_test_settings() -> Settings:
             return temp_settings
