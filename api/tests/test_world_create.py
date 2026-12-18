@@ -575,3 +575,36 @@ class TestRequest:
 
         assert response.status_code == 409
         assert response.json()["detail"]["code"] == "WORLD_BUSY"
+
+
+async def test_two_creations_racing_through_the_size_check_make_one_world(
+    api: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both pass the first checks while the sizes are measured; only one may go on."""
+    measuring = 0
+    both = asyncio.Event()
+    original = create_module.asyncio.to_thread
+
+    async def held(func: Any, *args: Any) -> Any:
+        nonlocal measuring
+        if func.__name__ == "_bytes_to_copy":
+            measuring += 1
+            if measuring == 2:
+                both.set()
+            await both.wait()
+        return await original(func, *args)
+
+    monkeypatch.setattr(create_module.asyncio, "to_thread", held)
+
+    first, second = await asyncio.gather(
+        api.post(f"{API}/worlds", json={"name": "First", "start_from": "blank"}, headers=ADMIN),
+        api.post(f"{API}/worlds", json={"name": "Second", "start_from": "blank"}, headers=ADMIN),
+    )
+    await wait_for_creation()
+
+    assert sorted([first.status_code, second.status_code]) == [202, 409]
+    refused = first if first.status_code == 409 else second
+    assert refused.json()["detail"]["code"] == "WORLD_BUSY"
+    registry = current_registry()
+    assert registry is not None
+    assert len(registry.worlds) == 2
