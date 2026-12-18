@@ -105,7 +105,7 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 ### Debug Log References
 
-- `just check` (2026-12-17, at `9d89b4ef`): exit 0; API 4949 passed, web 4612 passed, script tests passed, lint and typecheck clean.
+- `just check` (2026-12-17, at Task 4's commit, now `75f1b5d6`): exit 0; API 4949 passed, web 4612 passed, script tests passed, lint and typecheck clean.
 - `grep -rn serverdata_dir api/src`: only local variable names and the kept log fields (`serverdata_dir_ready`, `starting_server`'s `serverdata_dir`), all fed from `active_world(...)`. `settings.state_dir` remains only in `api_settings.py` and `routers/player_notes.py` (global) and in `worlds.py` (main's state until Story 31.2).
 - Not done: the Docker start of the dev stack the Testing notes suggest (`just docker restart`, start and stop the game). It restarts the maintainer's dev stack, so it is left to the maintainer; the unit test of `--dataPath` covers the command line.
 - Mutation checks for AC 3 (2026-12-17): pointing `PendingConfigEdits` at `settings.state_dir`, or `ModUpdateStore` at `Settings().state_dir`, each fails `test_every_per_world_service_writes_into_the_active_world`.
@@ -125,7 +125,7 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 ### Completion Notes List
 
-- Task 1 was committed as `62d8c023` with the subject `feat(api): resolve data paths from the active world`. That commit was not made by the dev agent (it appeared during the task's test run, under the maintainer's identity); its content is Task 1's. Its type makes it a release note; rewording it to `refactor(story-31.1/task-1): ...` is proposed to the maintainer.
+- Task 1 was first committed outside the dev agent, under the maintainer's identity during the task's test run, as `feat(api): resolve data paths from the active world`. Its content was Task 1's. At the maintainer's request it was reworded to `refactor(story-31.1/task-1): add the World module and resolve data paths from the active world` (`91e25f1c`), so it is not a release note; the later commits were replayed on it with the same trees.
 
 ### Review
 
