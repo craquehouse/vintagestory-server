@@ -8,6 +8,8 @@ node_modules/
 # Data (runtime volumes)
 data/
 !data/.gitkeep
+# Local data folder of the just test-* and dev-api recipes (VS_DATA_DIR=../dev); the API writes its state there
+/dev/
 
 # Logs
 logs/
