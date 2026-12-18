@@ -6,7 +6,7 @@
  * Tests verify the default route behavior for /game-server path.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
@@ -20,7 +20,9 @@ import {
 } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode } from 'react';
-import { ModsRedirect, NotFoundPage, PageLoading } from './App';
+import App, { ModsRedirect, NotFoundPage, PageLoading } from './App';
+import { setTestUrl } from '../tests/location';
+import { twoWorlds, worldsResponse } from '../tests/worlds';
 
 // Create a fresh QueryClient for each test
 function createTestQueryClient() {
@@ -122,6 +124,36 @@ describe('App routing', () => {
       await waitFor(() => {
         expect(screen.getByTestId('console-page')).toBeInTheDocument();
       });
+    });
+  });
+
+  describe('Story 31.4: /game-server/worlds', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      delete window.__VSM_CONFIG__;
+    });
+
+    it('renders the Worlds page in the real app', async () => {
+      window.__VSM_CONFIG__ = { apiKey: 'k' };
+      setTestUrl('http://localhost:3000/game-server/worlds');
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url: string) =>
+          url.endsWith('/worlds')
+            ? Promise.resolve(worldsResponse(twoWorlds()))
+            : new Promise(() => {})
+        )
+      );
+      vi.stubGlobal('WebSocket', vi.fn());
+
+      render(
+        <QueryClientProvider client={createTestQueryClient()}>
+          <App />
+        </QueryClientProvider>
+      );
+
+      expect(await screen.findByRole('heading', { name: 'Worlds' })).toBeInTheDocument();
+      expect(await screen.findByTestId('world-row-main')).toBeInTheDocument();
     });
   });
 

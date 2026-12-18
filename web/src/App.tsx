@@ -36,6 +36,9 @@ const ConsolePage = lazy(() =>
 const FilesPage = lazy(() =>
   import('@/features/game-server/FilesPage').then((m) => ({ default: m.FilesPage }))
 );
+const WorldsPage = lazy(() =>
+  import('@/features/game-server/WorldsPage').then((m) => ({ default: m.WorldsPage }))
+);
 const PlayersPage = lazy(() =>
   import('@/features/game-server/PlayersPage').then((m) => ({ default: m.PlayersPage }))
 );
@@ -155,6 +158,7 @@ function App() {
                       <Route path="/game-server" element={<GameServerLayout />}>
                         <Route index element={<Navigate to="version" replace />} />
                         <Route path="version" element={<VersionPage />} />
+                        <Route path="worlds" element={<WorldsPage />} />
                         <Route path="settings" element={<GameServerSettingsPage />} />
                         {/* Story 29.2: the file manager, out of the VSManager tabs (Epic 29 ADR-3) */}
                         <Route path="files" element={<FilesPage />} />

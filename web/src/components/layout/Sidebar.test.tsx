@@ -121,6 +121,15 @@ describe('Sidebar', () => {
       expect(screen.getByRole('link', { name: /console/i })).toBeInTheDocument();
     });
 
+    it('lists Worlds after Version (Story 31.4)', () => {
+      renderWithProviders(<Sidebar />);
+
+      expect(screen.getByRole('link', { name: 'Worlds' })).toHaveAttribute(
+        'href',
+        '/game-server/worlds'
+      );
+    });
+
     it('lists Config Files after Settings (Story 29.2)', () => {
       renderWithProviders(<Sidebar />);
 
@@ -130,6 +139,7 @@ describe('Sidebar', () => {
         .filter((href) => href?.startsWith('/game-server/'));
       expect(order).toEqual([
         '/game-server/version',
+        '/game-server/worlds',
         '/game-server/settings',
         '/game-server/files',
         '/game-server/mods',

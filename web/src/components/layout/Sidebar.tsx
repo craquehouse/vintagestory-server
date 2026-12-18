@@ -1,5 +1,6 @@
 import {
   FolderOpen,
+  Globe,
   HardDrive,
   LayoutDashboard,
   Package,
@@ -74,6 +75,8 @@ export function Sidebar({ className, inSheet = false }: SidebarProps) {
   // Build game server sub-items with dynamic label
   const gameServerSubItems: SubNavItem[] = [
     { to: '/game-server/version', icon: HardDrive, label: versionLabel },
+    // Story 31.4: the worlds (Epic 31 ADR-7 decision 2)
+    { to: '/game-server/worlds', icon: Globe, label: 'Worlds' },
     { to: '/game-server/settings', icon: Settings2, label: 'Settings' },
     // Story 29.2: the file manager (Epic 29 ADR-3)
     { to: '/game-server/files', icon: FolderOpen, label: 'Config Files' },

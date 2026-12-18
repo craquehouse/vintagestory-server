@@ -5,6 +5,7 @@ import { useSidebar } from '@/contexts/SidebarContext';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { PendingRestartBanner } from '@/components/PendingRestartBanner';
 import { ServerStatusBadge } from '@/components/ServerStatusBadge';
+import { WorldBadge } from './WorldBadge';
 import { useGameSetting } from '@/hooks/use-game-config';
 import { MD_UP_QUERY, useMediaQuery } from '@/hooks/use-media-query';
 import { useServerStatus } from '@/hooks/use-server-status';
@@ -50,6 +51,8 @@ export function Header() {
               className="shrink-0 gap-1 px-2 py-0.5 text-xs whitespace-nowrap [&_svg]:size-3"
             />
           )}
+          {/* Story 31.4: the active world, warning when it is not the primary */}
+          <WorldBadge />
         </div>
 
         {/* Center: Pending restart indicator */}

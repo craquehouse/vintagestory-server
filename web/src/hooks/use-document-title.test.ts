@@ -6,6 +6,7 @@ describe('useDocumentTitle', () => {
   it.each([
     ['/', 'Dashboard'],
     ['/game-server/version', 'Version'],
+    ['/game-server/worlds', 'Worlds'],
     ['/game-server/settings', 'Game Settings'],
     ['/game-server/files', 'Config Files'],
     ['/game-server/mods', 'Mods'],

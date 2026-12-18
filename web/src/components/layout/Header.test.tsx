@@ -8,6 +8,7 @@ import { PreferencesProvider } from '@/contexts/PreferencesContext';
 import { mockUseGameSetting } from '@/test/mocks/use-game-config';
 import * as cookies from '@/lib/cookies';
 import { setViewportWidth } from '../../../tests/viewport';
+import { twoWorlds, worldsResponse } from '../../../tests/worlds';
 
 // Mock cookies module
 vi.mock('@/lib/cookies', () => ({
@@ -45,13 +46,19 @@ function createTestQueryClient() {
 }
 
 /** Answer the status and the mods requests; `state` null fails the status request. */
-function stubApi(state: string | null, pendingRestart = false) {
+function stubApi(
+  state: string | null,
+  pendingRestart = false,
+  activeWorld: 'main' | 'test' = 'main'
+) {
   globalThis.fetch = vi.fn().mockImplementation((url: string) => {
     if (url.endsWith('/server/status')) {
       if (state === null) return Promise.reject(new Error('unreachable'));
       const data = { state, version: '1.22.7', uptime_seconds: null, last_exit_code: null };
       return Promise.resolve({ ok: true, json: () => Promise.resolve({ status: 'ok', data }) });
     }
+    // Story 31.4: the world badge
+    if (url.endsWith('/worlds')) return Promise.resolve(worldsResponse(twoWorlds(activeWorld)));
     const data = { mods: [], pendingRestart };
     return Promise.resolve({ ok: true, json: () => Promise.resolve({ status: 'ok', data }) });
   });
@@ -289,6 +296,17 @@ describe('Header', () => {
 
     const badge = await screen.findByRole('status', { name: 'Server status: Running' });
     expect(badge).toHaveClass('shrink-0', 'text-xs');
+  });
+
+  it('shows the active world after the server status (Story 31.4)', async () => {
+    stubApi('running', false, 'test');
+    renderHeader();
+
+    const badge = await screen.findByRole('link', {
+      name: 'Active world: Test world, not primary',
+    });
+    const status = await screen.findByRole('status', { name: 'Server status: Running' });
+    expect(status.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('shows no server status when it cannot be read', async () => {

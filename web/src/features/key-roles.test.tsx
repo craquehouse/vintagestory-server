@@ -19,9 +19,11 @@ import { Dashboard } from '@/features/dashboard/Dashboard';
 import { ConsolePage } from '@/features/game-server/ConsolePage';
 import { PlayersPage } from '@/features/game-server/PlayersPage';
 import { VersionPage } from '@/features/game-server/VersionPage';
+import { WorldsPage } from '@/features/game-server/WorldsPage';
 import { InstalledTab } from '@/features/mods/InstalledTab';
 import { ModDetailPage } from '@/features/mods/ModDetailPage';
 import { setViewportWidth } from '../../tests/viewport';
+import { rawWorldsData, twoWorlds } from '../../tests/worlds';
 
 vi.mock('next-themes', () => ({
   useTheme: () => ({ theme: 'dark', setTheme: vi.fn(), resolvedTheme: 'dark' }),
@@ -68,6 +70,8 @@ const INSTALLED_MOD = {
 };
 
 function answer(url: string, mods: unknown[], state: string): unknown {
+  // Story 31.4: two worlds, the active one not primary
+  if (url.includes('/worlds')) return rawWorldsData(twoWorlds('test'));
   if (url.includes('/server/status'))
     return { state, version: '1.22.6', available_stable_version: '1.22.7', uptime_seconds: 5 };
   if (url.includes('/server/install/status'))
@@ -165,6 +169,9 @@ function answer(url: string, mods: unknown[], state: string): unknown {
   throw new Error(`unexpected ${url}`);
 }
 
+/** Every request of the last `visit`, with its method. */
+let requests: { url: string; method: string }[] = [];
+
 /** Render with the app's query defaults and let a minute pass. Returns the requested URLs. */
 async function visit(
   ui: ReactElement,
@@ -172,10 +179,12 @@ async function visit(
   { mods = [INSTALLED_MOD] as unknown[], state = 'running' } = {}
 ) {
   const urls: string[] = [];
+  requests = [];
   vi.stubGlobal(
     'fetch',
-    vi.fn((url: string) => {
+    vi.fn((url: string, init?: RequestInit) => {
       urls.push(url);
+      requests.push({ url, method: init?.method ?? 'GET' });
       if (url.includes('/auth/me')) {
         if (role === 'loading') return new Promise(() => {});
         return Promise.resolve({
@@ -308,6 +317,36 @@ describe('pages by key role', () => {
       expect(screen.getByTestId('console-page-role-loading')).toBeInTheDocument();
       expect(screen.queryByTestId('console-panel')).not.toBeInTheDocument();
       expect(screen.queryByTestId('console-page-admin-only')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('WorldsPage', () => {
+    it('lets an Admin create worlds', async () => {
+      await visit(<WorldsPage />, 'admin');
+
+      expect(screen.getByTestId('world-row-test')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'New world' })).toBeEnabled();
+      expect(screen.queryByTestId('worlds-read-only')).not.toBeInTheDocument();
+    });
+
+    it('shows a Monitor the worlds, no control, the note, and sends no change', async () => {
+      await visit(<WorldsPage />, 'monitor');
+
+      expect(screen.getByTestId('world-row-main')).toBeInTheDocument();
+      expect(screen.getByTestId('world-row-test')).toBeInTheDocument();
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+      expect(screen.getByTestId('worlds-read-only')).toHaveTextContent(
+        'Only an Admin key can create, switch, rename or delete worlds.'
+      );
+      expect(requests.filter((request) => request.method !== 'GET')).toEqual([]);
+      expect(requests.some((request) => request.url.endsWith('/worlds'))).toBe(true);
+    });
+
+    it('shows New world disabled and no note while the role loads', async () => {
+      await visit(<WorldsPage />, 'loading');
+
+      expect(screen.getByRole('button', { name: 'New world' })).toBeDisabled();
+      expect(screen.queryByTestId('worlds-read-only')).not.toBeInTheDocument();
     });
   });
 

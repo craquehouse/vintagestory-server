@@ -1,0 +1,264 @@
+/**
+ * Story 31.4: the Worlds page (FR413, Epic 31 ADR-7 decision 2).
+ */
+
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
+import { MemoryRouter } from 'react-router';
+import { queryKeys } from '@/api/query-keys';
+import type { World } from '@/api/types';
+import { setViewportWidth } from '../../../tests/viewport';
+import { refusal, twoWorlds, world, worldsResponse } from '../../../tests/worlds';
+import { WorldsPage } from './WorldsPage';
+
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
+}));
+
+type Answer = (url: string, init?: RequestInit) => Promise<unknown>;
+
+/** Answers the worlds with `worlds` (or `answer`), and the server as stopped. */
+function stubApi(worlds: World[] | Answer) {
+  const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+    // The role is seeded, or stays unknown
+    if (url.endsWith('/auth/me')) return new Promise(() => {});
+    if (typeof worlds === 'function' && url.includes('/worlds')) return worlds(url, init);
+    if (url.includes('/worlds')) return Promise.resolve(worldsResponse(worlds as World[]));
+    if (url.endsWith('/server/status')) {
+      return Promise.resolve({
+        ok: true,
+        json: () =>
+          Promise.resolve({ status: 'ok', data: { state: 'installed', version: '1.22.7' } }),
+      });
+    }
+    return Promise.reject(new Error(`unexpected ${url}`));
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+function renderPage(role: 'admin' | 'monitor' | null) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (role) queryClient.setQueryData(queryKeys.auth.me, { status: 'ok', data: { role } });
+  function Wrapper({ children }: { children: ReactNode }) {
+    return (
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>{children}</MemoryRouter>
+      </QueryClientProvider>
+    );
+  }
+  return { queryClient, ...render(<WorldsPage />, { wrapper: Wrapper }) };
+}
+
+const ALL_KINDS: World[] = [
+  world({
+    id: 'main',
+    name: 'Main world',
+    primary: true,
+    source: { startFrom: 'existing', worldId: null },
+    sizeBytes: Math.round(1.7 * 1024 ** 3),
+    sizeAt: new Date(Date.now() - 3 * 3600_000).toISOString(),
+  }),
+  world({
+    id: 'mods',
+    name: 'Mods world',
+    active: true,
+    source: { startFrom: 'mods', worldId: 'main' },
+    sizeBytes: 5 * 1024 * 1024,
+  }),
+  world({
+    id: 'blank',
+    name: 'Blank world',
+    source: { startFrom: 'blank', worldId: null },
+    sizeBytes: null,
+    sizeAt: null,
+  }),
+  world({
+    id: 'copy',
+    name: 'Copy world',
+    state: 'creating',
+    source: { startFrom: 'copy', worldId: 'gone' },
+    sizeBytes: null,
+    sizeAt: null,
+  }),
+  world({
+    id: 'broken',
+    name: 'Broken world',
+    state: 'failed',
+    error: 'no_space',
+    source: { startFrom: 'copy', worldId: 'main' },
+  }),
+];
+
+function row(id: string) {
+  return screen.getByTestId(`world-row-${id}`);
+}
+
+describe('WorldsPage', () => {
+  beforeEach(() => {
+    import.meta.env.VITE_API_KEY = 'test-api-key';
+    import.meta.env.VITE_API_BASE_URL = '';
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('lists every world with its name, marks, state, created date, source and size', async () => {
+    stubApi(ALL_KINDS);
+    renderPage('admin');
+
+    expect(await screen.findByRole('heading', { name: 'Worlds' })).toBeInTheDocument();
+    await screen.findByTestId('world-row-main');
+    expect(within(screen.getByTestId('world-rows')).getAllByRole('listitem')).toHaveLength(5);
+
+    const main = row('main');
+    expect(within(main).getByTestId('world-name')).toHaveTextContent('Main world');
+    expect(within(main).getByTestId('world-primary')).toHaveTextContent('Primary');
+    expect(within(main).queryByTestId('world-active')).not.toBeInTheDocument();
+    expect(within(main).queryByTestId('world-state')).not.toBeInTheDocument();
+    expect(within(main).getByTestId('world-source')).toHaveTextContent('Existing world');
+    expect(within(main).getByTestId('world-size')).toHaveTextContent('1.7 GiB');
+    expect(within(main).getByTestId('world-size')).toHaveAttribute('title', 'Measured 3 hours ago');
+    const created = within(main).getByTestId('world-created');
+    expect(created).toHaveTextContent(new Date('2026-12-01T10:00:00Z').toLocaleDateString());
+    expect(created).toHaveAttribute('title', new Date('2026-12-01T10:00:00Z').toLocaleString());
+
+    const mods = row('mods');
+    expect(within(mods).getByTestId('world-active')).toHaveTextContent('Active');
+    expect(within(mods).queryByTestId('world-primary')).not.toBeInTheDocument();
+    expect(within(mods).getByTestId('world-source')).toHaveTextContent('Mods from Main world');
+    expect(within(mods).getByTestId('world-size')).toHaveTextContent('5.0 MiB');
+
+    const blank = row('blank');
+    expect(within(blank).getByTestId('world-source')).toHaveTextContent('Blank');
+    expect(within(blank).getByTestId('world-size')).toHaveTextContent('Not measured yet');
+    expect(within(blank).getByTestId('world-size')).not.toHaveAttribute('title');
+
+    const copy = row('copy');
+    const creating = within(copy).getByRole('status');
+    expect(creating).toHaveTextContent('Creating…');
+    expect(creating.querySelector('svg')).toHaveClass('animate-spin');
+    expect(within(copy).getByTestId('world-source')).toHaveTextContent('Copy of gone');
+
+    const broken = row('broken');
+    expect(within(broken).getByTestId('world-state')).toHaveTextContent(
+      'Failed: The disk filled up while copying. Free some space, delete this entry and try again.'
+    );
+    expect(within(broken).getByTestId('world-source')).toHaveTextContent('Copy of Main world');
+  });
+
+  it.each([
+    ['copy_failed', 'Copying failed. Nothing was left behind; delete this entry and try again.'],
+    [
+      'source_changed',
+      "The source world's mods changed during the copy. Delete this entry and try again.",
+    ],
+    ['paths_shared', "Its serverconfig.json would have pointed into another world's folder."],
+    ['interrupted', 'The manager stopped while the world was being created.'],
+    ['other', 'Failed (other).'],
+  ])('shows why a world failed: %s', async (code, text) => {
+    stubApi([...twoWorlds(), world({ id: 'x', state: 'failed', error: code })]);
+    renderPage('admin');
+    const state = await within(await screen.findByTestId('world-row-x')).findByTestId(
+      'world-state'
+    );
+    expect(state).toHaveTextContent(text);
+  });
+
+  it('explains an unreadable worlds.json (502), with the API message', async () => {
+    stubApi(() =>
+      Promise.resolve(
+        refusal(
+          502,
+          'WORLDS_INVALID',
+          'The worlds list cannot be read (bad JSON); it is left as it is'
+        )
+      )
+    );
+    renderPage('admin');
+    const alert = await screen.findByTestId('worlds-invalid');
+    expect(alert).toHaveTextContent(
+      'The worlds list (worlds.json) cannot be read, so worlds cannot be shown or changed. The manager runs the main world until it is repaired; see the README, Worlds.'
+    );
+    expect(alert).toHaveTextContent(
+      'The worlds list cannot be read (bad JSON); it is left as it is'
+    );
+    expect(screen.queryByTestId('world-rows')).not.toBeInTheDocument();
+    expect(screen.getByTestId('world-new')).toBeDisabled();
+  });
+
+  it('shows another error and keeps the last list', async () => {
+    let fail = false;
+    stubApi(() =>
+      fail
+        ? Promise.resolve(refusal(500, 'INTERNAL_ERROR', 'boom'))
+        : Promise.resolve(worldsResponse(twoWorlds()))
+    );
+    const { queryClient } = renderPage('admin');
+    await screen.findByTestId('world-row-main');
+    fail = true;
+    await queryClient.refetchQueries({ queryKey: queryKeys.worlds.all });
+    expect(await screen.findByTestId('worlds-error')).toHaveTextContent(
+      'Could not read the worlds: boom Showing the last list read.'
+    );
+    expect(screen.getByTestId('world-row-main')).toBeInTheDocument();
+  });
+
+  it('shows the error alone when nothing was read', async () => {
+    stubApi(() => Promise.reject(new Error('unreachable')));
+    renderPage('admin');
+    expect(await screen.findByTestId('worlds-error')).toHaveTextContent(
+      /^Could not read the worlds: unreachable$/
+    );
+  });
+
+  it('shows a loading text first', () => {
+    stubApi(() => new Promise(() => {}));
+    renderPage('admin');
+    expect(screen.getByText('Loading worlds…')).toBeInTheDocument();
+  });
+
+  it('gives an Admin the New world button and no note', async () => {
+    stubApi(twoWorlds());
+    renderPage('admin');
+    await screen.findByTestId('world-row-main');
+    expect(screen.getByRole('button', { name: 'New world' })).toBeEnabled();
+    expect(screen.queryByTestId('worlds-read-only')).not.toBeInTheDocument();
+  });
+
+  it('shows New world disabled and no note while the role loads', async () => {
+    stubApi(twoWorlds());
+    renderPage(null);
+    await screen.findByTestId('world-row-main');
+    expect(screen.getByRole('button', { name: 'New world' })).toBeDisabled();
+    expect(screen.queryByTestId('worlds-read-only')).not.toBeInTheDocument();
+  });
+
+  it('gives a Monitor the list only, with the note and no button', async () => {
+    const fetchMock = stubApi(twoWorlds('test'));
+    renderPage('monitor');
+    await screen.findByTestId('world-row-main');
+    expect(screen.getByTestId('world-row-test')).toBeInTheDocument();
+    expect(screen.getByTestId('worlds-read-only')).toHaveTextContent(
+      'Only an Admin key can create, switch, rename or delete worlds.'
+    );
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    for (const [, init] of fetchMock.mock.calls) {
+      expect((init as RequestInit | undefined)?.method ?? 'GET').toBe('GET');
+    }
+  });
+
+  it('fits a phone: rows wrap and the button is 44px high', async () => {
+    setViewportWidth(320);
+    stubApi(twoWorlds());
+    renderPage('admin');
+    const main = await screen.findByTestId('world-row-main');
+    expect(main).toHaveClass('flex-wrap');
+    expect(within(main).getByTestId('world-name')).toHaveClass('break-all');
+    expect(screen.getByRole('button', { name: 'New world' })).toHaveClass('min-h-11');
+    await waitFor(() => expect(screen.getByTestId('world-row-test')).toBeInTheDocument());
+  });
+});
