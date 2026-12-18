@@ -484,3 +484,112 @@ class TestMainWorldName:
         main = registry.get("main")
         assert main is not None
         assert main.name == "Main"
+
+
+class TestRecoveryAtStart:
+    """Story 31.3 Task 4 (ADR-4 decision 4, ADR-5 decision 5; AC 6 and 7)."""
+
+    def _registry_with(self, settings: Settings, *worlds: dict[str, Any], **changes: Any) -> None:
+        raw = _registry_json(**changes)
+        raw["worlds"] = [raw["worlds"][0], *worlds]
+        _write_json(registry_path(settings), raw)
+
+    def test_leftovers_are_cleaned_and_a_creating_world_fails(self, tmp_path: Path) -> None:
+        settings = _settings(tmp_path)
+        self._registry_with(
+            settings,
+            _world("new", "New", state="creating"),
+            _world("gone", "Gone"),
+            _world("kept", "Kept"),
+        )
+        data_worlds = tmp_path / "worlds"
+        state_worlds = settings.vsmanager_dir / "worlds"
+        for parent in (data_worlds, state_worlds):
+            (parent / ".incoming-new" / "Mods").mkdir(parents=True)
+            (parent / ".deleting-gone").mkdir(parents=True)
+            (parent / "kept").mkdir(parents=True)
+        # A world made by hand that is not listed: never touched
+        (data_worlds / "handmade").mkdir()
+
+        prepare_worlds(settings, now=lambda: T1)
+
+        for parent in (data_worlds, state_worlds):
+            assert not any(
+                p.name.startswith((".incoming-", ".deleting-")) for p in parent.iterdir()
+            )
+            assert (parent / "kept").is_dir()
+        assert (data_worlds / "handmade").is_dir()
+        stored = read_registry(registry_path(settings))
+        assert stored is not None
+        assert [w.id for w in stored.worlds] == ["main", "new", "kept"]
+        new = stored.get("new")
+        assert new is not None
+        assert (new.state, new.error) == ("failed", "interrupted")
+
+    def test_a_deleted_main_is_retired(self, tmp_path: Path) -> None:
+        settings = _settings(tmp_path)
+        self._registry_with(settings, _world("test", "Test"), active="test", primary="test")
+        (tmp_path / "worlds" / ".deleting-main").mkdir(parents=True)
+
+        prepare_worlds(settings, now=lambda: T1)
+
+        stored = read_registry(registry_path(settings))
+        assert stored is not None
+        assert [w.id for w in stored.worlds] == ["test"]
+        assert stored.retired_ids == ["main"]
+
+    def test_nothing_is_removed_with_an_invalid_registry(self, tmp_path: Path) -> None:
+        settings = _settings(tmp_path)
+        registry_path(settings).parent.mkdir(parents=True)
+        registry_path(settings).write_text("not json")
+        leftover = tmp_path / "worlds" / ".incoming-new"
+        leftover.mkdir(parents=True)
+
+        prepare_worlds(settings, now=lambda: T1)
+
+        assert leftover.is_dir()
+        assert registry_path(settings).read_text() == "not json"
+
+    def test_a_clean_start_writes_nothing(self, tmp_path: Path) -> None:
+        settings = _settings(tmp_path)
+        self._registry_with(settings, _world("test", "Test"))
+        os.utime(registry_path(settings), (1_000_000, 1_000_000))
+
+        prepare_worlds(settings, now=lambda: T1)
+
+        assert registry_path(settings).stat().st_mtime == 1_000_000
+
+    def test_a_live_world_with_the_id_of_one_being_deleted_stays(self, tmp_path: Path) -> None:
+        """Review H1: a newer world of the same id is not dropped."""
+        settings = _settings(tmp_path)
+        self._registry_with(settings, _world("test", "Test"))
+        (tmp_path / "worlds" / "test").mkdir(parents=True)
+        (tmp_path / "worlds" / ".deleting-test").mkdir()
+
+        prepare_worlds(settings, now=lambda: T1)
+
+        stored = read_registry(registry_path(settings))
+        assert stored is not None
+        assert [w.id for w in stored.worlds] == ["main", "test"]
+        assert (tmp_path / "worlds" / "test").is_dir()
+        assert not (tmp_path / "worlds" / ".deleting-test").exists()
+
+    def test_a_failed_write_keeps_the_folders_of_a_listed_world(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Review M4: the registry is written before the folders go."""
+        settings = _settings(tmp_path)
+        self._registry_with(settings, _world("gone", "Gone"))
+        deleting = tmp_path / "worlds" / ".deleting-gone"
+        deleting.mkdir(parents=True)
+
+        def fail(*_: object, **__: object) -> None:
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(world_registry, "write_atomically", fail)
+        prepare_worlds(settings, now=lambda: T1)
+
+        assert deleting.is_dir()
+        stored = read_registry(registry_path(settings))
+        assert stored is not None
+        assert stored.get("gone") is not None

@@ -80,6 +80,13 @@ class ErrorCode:
     WORLD_PATHS_SHARED = "WORLD_PATHS_SHARED"
     WORLDS_INVALID = "WORLDS_INVALID"
     WORLDS_WRITE_FAILED = "WORLDS_WRITE_FAILED"
+    # Story 31.3 (Epic 31 ADR-4, ADR-5): creating and deleting worlds
+    WORLD_BUSY = "WORLD_BUSY"
+    WORLD_SOURCE_RUNNING = "WORLD_SOURCE_RUNNING"
+    WORLD_SAVE_OUTSIDE = "WORLD_SAVE_OUTSIDE"
+    WORLD_DISK_SPACE = "WORLD_DISK_SPACE"
+    WORLD_PROTECTED = "WORLD_PROTECTED"
+    WORLD_CONFIRM_MISMATCH = "WORLD_CONFIRM_MISMATCH"
 
     # API Settings (Story 6.3) - api-settings.json for management API configuration
     # These apply to API operational settings (auto_start, refresh intervals, etc.)

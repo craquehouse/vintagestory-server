@@ -1,6 +1,6 @@
 # Story 31.2: The API Keeps a List of Worlds and Switches Between Them
 
-Status: review
+Status: done
 
 <!-- Implements Epic 31 ADR-1, ADR-3, ADR-5 decisions 1 to 3 and ADR-6 (FR400 to FR403, FR408 to FR411). Builds on Story 31.1 (merged in PR #302, 1f1c2788). Bead: epic VSS-7t7o. Branch story/31-2-the-api-keeps-a-list-of-worlds-and-switches-between-them; the PR targets main. API only: the web comes in Story 31.4, creating and deleting worlds in Story 31.3. -->
 

@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import unicodedata
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -53,6 +55,11 @@ MAIN_STATE_ITEMS: tuple[str, ...] = (
 )
 """Main's per-world state, relative to `state_dir` (ADR-1 decision 4). `api-settings.json`
 and `players/notes.json` are shared by every world and stay."""
+
+INCOMING_PREFIX = ".incoming-"
+"""Where a world is put together before it is renamed into place (ADR-4 decision 4)."""
+DELETING_PREFIX = ".deleting-"
+"""A deleted world's folders, renamed before they are removed (ADR-5 decision 5)."""
 
 WorldState = Literal["creating", "ready", "failed"]
 StartFrom = Literal["existing", "blank", "mods", "copy"]
@@ -275,3 +282,64 @@ def move_main_state(state_dir: Path, main_state_dir: Path) -> bool:
             continue
         logger.info("worlds_state_moved", item=item)
     return done
+
+
+def recover_leftovers(
+    registry: WorldsRegistry,
+    folders: tuple[Path, ...],
+    live_folders: Callable[[str], tuple[Path, ...]],
+) -> tuple[WorldsRegistry, list[tuple[str, Path]]]:
+    """Finish what a stopped manager left half done (ADR-4 decision 4, ADR-5 decision 5).
+
+    In each of `folders` (the parents of the worlds' game data and manager state), every
+    `.incoming-*` folder is removed now: nothing refers to it. A `.deleting-<id>` folder
+    means `<id>` was being deleted: its entry leaves the registry if it is still listed
+    and its live folders (`live_folders(id)`) are gone, a stop between the rename and the
+    registry write. A listed world whose live folders exist is a newer world of that id,
+    and stays. A world still `creating` becomes `failed` with `interrupted`. Nothing
+    else in those folders is touched: a world made by hand is never removed.
+
+    Returns:
+        The registry to use, and the `.deleting-*` folders to remove. The caller writes
+        the registry first and removes the folders after (review M4), so a failed write
+        never leaves an entry whose folders are already gone.
+    """
+    deleting: list[tuple[str, Path]] = []
+    for parent in folders:
+        try:
+            entries = sorted(parent.iterdir())
+        except FileNotFoundError:
+            continue
+        for entry in entries:
+            if not entry.is_dir() or entry.is_symlink():
+                continue
+            if entry.name.startswith(INCOMING_PREFIX):
+                shutil.rmtree(entry, ignore_errors=True)
+                logger.info("world_incoming_removed", world=entry.name[len(INCOMING_PREFIX) :])
+            elif entry.name.startswith(DELETING_PREFIX):
+                deleting.append((entry.name[len(DELETING_PREFIX) :], entry))
+
+    deleted = {world_id for world_id, _ in deleting}
+    protected = {registry.active, registry.primary}
+    worlds: list[WorldEntry] = []
+    for world in registry.worlds:
+        live = any(os.path.lexists(folder) for folder in live_folders(world.id))
+        if world.id in deleted and world.id not in protected and not live:
+            logger.info("world_delete_finished", world=world.id)
+            continue
+        if world.state == "creating":
+            logger.warning("world_create_interrupted", world=world.id)
+            world = world.model_copy(update={"state": "failed", "error": "interrupted"})
+        worlds.append(world)
+    retired = registry.retired_ids
+    if MAIN_WORLD_ID in deleted and all(w.id != MAIN_WORLD_ID for w in worlds):
+        retired = sorted({*retired, MAIN_WORLD_ID})
+    updated = registry.model_copy(update={"worlds": worlds, "retired_ids": retired})
+    return updated, deleting
+
+
+def remove_deleting(deleting: list[tuple[str, Path]]) -> None:
+    """Remove `.deleting-*` folders that `recover_leftovers` found."""
+    for world_id, folder in deleting:
+        shutil.rmtree(folder, ignore_errors=True)
+        logger.info("world_deleting_removed", world=world_id)

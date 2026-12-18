@@ -99,13 +99,7 @@ class ConfigInitService:
             )
             return
 
-        # Load template
-        config = self._load_template()
-
-        # Collect and apply environment variable overrides
-        overrides = self._collect_env_overrides()
-        if overrides:
-            config = self._apply_overrides(config, overrides)
+        config, overrides_applied = self._build()
 
         # Ensure parent directory exists
         self.config_path.parent.mkdir(parents=True, exist_ok=True)
@@ -116,8 +110,28 @@ class ConfigInitService:
         logger.info(
             "config_initialized",
             config_path=str(self.config_path),
-            overrides_applied=len(overrides),
+            overrides_applied=overrides_applied,
         )
+
+    def build_config(self) -> dict[str, Any]:
+        """The config `initialize_config` would write: the template with `VS_CFG_*` overrides.
+
+        Story 31.3: a new world's config starts from this when the primary world has none
+        (Epic 31 ADR-4 decision 5). Nothing is written.
+
+        Raises:
+            FileNotFoundError: If template file does not exist.
+        """
+        config, _ = self._build()
+        return config
+
+    def _build(self) -> tuple[dict[str, Any], int]:
+        """The template with the valid overrides applied, and how many overrides were set."""
+        config = self._load_template()
+        overrides = self._collect_env_overrides()
+        if overrides:
+            config = self._apply_overrides(config, overrides)
+        return config, len(overrides)
 
     def _load_template(self) -> dict[str, Any]:
         """Load the serverconfig template.

@@ -86,6 +86,10 @@ class WorldPrimaryInvalidError(Exception):
         )
 
 
+class WorldBusyError(Exception):
+    """The world, or the creation of one, is busy (ADR-6 decision 3, `WORLD_BUSY`)."""
+
+
 class WorldsWriteError(Exception):
     """`worlds.json` could not be written; nothing changed."""
 
@@ -139,7 +143,7 @@ def _settings() -> Settings:
     return get_server_service().settings
 
 
-def _registry() -> WorldsRegistry:
+def require_registry() -> WorldsRegistry:
     """The registry in use.
 
     Raises:
@@ -151,7 +155,7 @@ def _registry() -> WorldsRegistry:
     return registry
 
 
-def _save(registry: WorldsRegistry) -> None:
+def save_registry(registry: WorldsRegistry) -> None:
     """Write the registry, then use it.
 
     Raises:
@@ -171,7 +175,7 @@ def list_worlds() -> WorldsView:
     Raises:
         WorldsInvalidError: `worlds.json` cannot be used.
     """
-    registry = _registry()
+    registry = require_registry()
     return WorldsView(
         active=registry.active,
         primary=registry.primary,
@@ -202,9 +206,9 @@ def update_world(world_id: str, *, name: str | None = None, primary: bool | None
 
     Raises:
         WorldsInvalidError, WorldNotFoundError, WorldPrimaryInvalidError,
-        WorldNameInvalidError, WorldNameTakenError, WorldsWriteError.
+        WorldNameInvalidError, WorldNameTakenError, WorldBusyError, WorldsWriteError.
     """
-    registry = _registry()
+    registry = require_registry()
     entry = registry.get(world_id)
     if entry is None:
         raise WorldNotFoundError(world_id)
@@ -220,10 +224,13 @@ def update_world(world_id: str, *, name: str | None = None, primary: bool | None
         ]
         updated = updated.model_copy(update={"worlds": worlds})
     if primary:
+        if entry.state != "ready":
+            # New worlds take their config from the primary (Story 31.3)
+            raise WorldBusyError("A world that is being created or failed cannot be primary")
         updated = updated.model_copy(update={"primary": world_id})
     if updated == registry:
         return
-    _save(updated)
+    save_registry(updated)
     logger.info(
         "world_updated",
         world=world_id,
@@ -232,9 +239,92 @@ def update_world(world_id: str, *, name: str | None = None, primary: bool | None
     )
 
 
-def _realpath(path: Path) -> Path:
+def resolve_path(path: Path) -> Path:
     """The path with `..` and symbolic links resolved, also where it does not exist yet."""
     return Path(os.path.realpath(path))
+
+
+class WorldFolders:
+    """Whose data folder a path is in (Epic 31 ADR-3 decision 6, ADR-4 decision 6).
+
+    Paths resolve as game 1.22.7 resolves them: `ModPaths` entries against the server
+    install and `SaveFileLocation` against the game's working directory, the data
+    directory (Epic 25 ADR-2; `services/server_config_paths.py`). `..` and symbolic links
+    are followed (`os.path.realpath`). Every listed world counts, `main` always, and any
+    folder under `data_dir/worlds/` the registry does not list (left by hand, or being
+    created) counts as the world of that name.
+    """
+
+    def __init__(self, settings: Settings, registry: WorldsRegistry) -> None:
+        self._settings = settings
+        ids = [w.id for w in registry.worlds]
+        if MAIN_WORLD_ID not in ids:
+            ids.append(MAIN_WORLD_ID)
+        self._folders = [(i, resolve_path(world_for(settings, i).data_dir)) for i in ids]
+        self._worlds_root = resolve_path(settings.data_dir / WORLDS_DIRNAME)
+
+    def owner(self, path: Path) -> str | None:
+        """The id of the world whose data folder holds `path`, or None for no world's."""
+        try:
+            resolved = resolve_path(path)
+        except OSError, ValueError:
+            # A NUL byte or a link loop names no folder at all; the game reports it
+            return None
+        for world_id, folder in self._folders:
+            if resolved.is_relative_to(folder):
+                return world_id
+        if resolved.is_relative_to(self._worlds_root) and resolved != self._worlds_root:
+            return resolved.relative_to(self._worlds_root).parts[0]
+        return None
+
+    def mod_path(self, given: str) -> Path:
+        """Where the game looks for a `ModPaths` entry."""
+        return self._settings.server_dir / given
+
+    def save_path(self, given: str) -> Path:
+        """Where the game looks for a `SaveFileLocation`."""
+        return self._settings.data_dir / given
+
+
+def config_paths(config: dict[str, object]) -> tuple[list[str], str | None]:
+    """The `ModPaths` entries and the `SaveFileLocation` of a parsed serverconfig.json.
+
+    Entries that are not non-blank strings are left out; they name no folder.
+    """
+    mod_paths = config.get("ModPaths")
+    entries = (
+        [e for e in cast(list[object], mod_paths) if isinstance(e, str) and e.strip()]
+        if isinstance(mod_paths, list)
+        else []
+    )
+    world_config = config.get("WorldConfig")
+    save = (
+        cast(dict[str, object], world_config).get("SaveFileLocation")
+        if isinstance(world_config, dict)
+        else None
+    )
+    return entries, save if isinstance(save, str) and save.strip() else None
+
+
+def shared_path_in(
+    config: dict[str, object], folders: WorldFolders, world_id: str
+) -> tuple[str, str] | None:
+    """The setting of `config` that names another world's folder than `world_id`'s.
+
+    Returns:
+        (setting, other world's id), or None when every path is the world's own or no
+        world's.
+    """
+    entries, save = config_paths(config)
+    for given in entries:
+        found = folders.owner(folders.mod_path(given))
+        if found is not None and found != world_id:
+            return ("ModPaths", found)
+    if save is not None:
+        found = folders.owner(folders.save_path(save))
+        if found is not None and found != world_id:
+            return ("WorldConfig.SaveFileLocation", found)
+    return None
 
 
 def find_shared_path(
@@ -242,14 +332,11 @@ def find_shared_path(
 ) -> tuple[str, str] | None:
     """The setting of `world_id`'s serverconfig.json that names another world's folder.
 
-    `ModPaths` entries resolve against the server install and `SaveFileLocation` against
-    the game's working directory, the data directory, as game 1.22.7 does (Epic 25 ADR-2;
-    `services/server_config_paths.py`). A missing or unparseable file is not refused:
-    the game reports it.
+    A missing or unparseable file is not refused: the game reports it.
 
     Returns:
-        (setting, other world's id), or None when every path is the world's own or shared
-        by none.
+        (setting, other world's id), or None when every path is the world's own or no
+        world's.
     """
     target = world_for(settings, world_id)
     try:
@@ -259,52 +346,12 @@ def find_shared_path(
         return None
     if not isinstance(config, dict):
         return None
-
-    own = _realpath(target.data_dir)
-    others = [
-        (w.id, _realpath(world_for(settings, w.id).data_dir))
-        for w in registry.worlds
-        if w.id != world_id
-    ]
-    if world_id != MAIN_WORLD_ID:
-        others.append((MAIN_WORLD_ID, _realpath(world_for(settings, MAIN_WORLD_ID).data_dir)))
-    worlds_root = _realpath(settings.data_dir / WORLDS_DIRNAME)
-
-    def other_world(path: Path) -> str | None:
-        try:
-            resolved = _realpath(path)
-        except OSError, ValueError:
-            # A NUL byte or a link loop names no folder at all; the game reports it
-            return None
-        if resolved.is_relative_to(own):
-            return None
-        for other_id, folder in others:
-            if resolved.is_relative_to(folder):
-                return other_id
-        if resolved.is_relative_to(worlds_root) and resolved != worlds_root:
-            # A world folder the registry does not list (left by hand, or being created)
-            return resolved.relative_to(worlds_root).parts[0]
-        return None
-
-    fields = cast(dict[str, object], config)
-    mod_paths = fields.get("ModPaths")
-    if isinstance(mod_paths, list):
-        for given in cast(list[object], mod_paths):
-            if isinstance(given, str) and given.strip():
-                found = other_world(settings.server_dir / given)
-                if found is not None:
-                    return ("ModPaths", found)
-    world_config = fields.get("WorldConfig")
-    if isinstance(world_config, dict):
-        save = cast(dict[str, object], world_config).get("SaveFileLocation")
-        if isinstance(save, str) and save.strip():
-            found = other_world(settings.data_dir / save)
-            if found is not None:
-                return ("WorldConfig.SaveFileLocation", found)
-    return None
+    return shared_path_in(
+        cast(dict[str, object], config), WorldFolders(settings, registry), world_id
+    )
 
 
-def _mod_operation_running() -> bool:
+def mods_busy() -> bool:
     # Imported here: services/mods.py imports services/worlds.py
     from vintagestory_api.services.mod_updates import mod_update_running
     from vintagestory_api.services.mods import mod_operation_running
@@ -321,7 +368,7 @@ async def activate(world_id: str) -> None:
         WorldsInvalidError, WorldNotFoundError, WorldSwitchBlockedError,
         WorldPathsSharedError, WorldsWriteError.
     """
-    registry = _registry()
+    registry = require_registry()
     entry = registry.get(world_id)
     if entry is None:
         raise WorldNotFoundError(world_id)
@@ -335,7 +382,7 @@ async def activate(world_id: str) -> None:
     async with server.world_switch():
         # Inside the lock and before any await, so nothing starts in between. The registry
         # is read again: a switch queued behind another may find the world already active
-        registry = _registry()
+        registry = require_registry()
         entry = registry.get(world_id)
         if entry is None:
             raise WorldNotFoundError(world_id)
@@ -343,7 +390,7 @@ async def activate(world_id: str) -> None:
             return
         if entry.state != "ready":
             raise WorldSwitchBlockedError("world_not_ready")
-        if _mod_operation_running():
+        if mods_busy():
             raise WorldSwitchBlockedError("mod_operation")
         if any(w.state == "creating" for w in registry.worlds):
             raise WorldSwitchBlockedError("world_creating")
@@ -351,7 +398,7 @@ async def activate(world_id: str) -> None:
         if shared is not None:
             raise WorldPathsSharedError(*shared)
         previous = active_world(settings)
-        _save(registry.model_copy(update={"active": world_id}))
+        save_registry(registry.model_copy(update={"active": world_id}))
         try:
             await reset_world_services()
         except Exception as e:
@@ -360,16 +407,23 @@ async def activate(world_id: str) -> None:
         world = active_world(settings)
         await server.console_buffer.append(f'Switched to world "{world.name}"')
         logger.info("world_switched", previous=previous.id, world=world.id)
-    _measure_in_background(settings, previous.id)
+    measure_in_background(settings, previous.id)
 
 
 _size_tasks: set[asyncio.Task[None]] = set()
 
 
-def _folder_size(folders: list[Path]) -> int:
-    """The bytes of every regular file under `folders`; links are not followed."""
+def folder_size(folders: list[Path]) -> int:
+    """The bytes of every regular file in or under `folders`; links are not followed."""
     total = 0
     for folder in folders:
+        if folder.is_file() and not folder.is_symlink():
+            try:
+                total += folder.stat().st_size
+            except OSError:
+                # Gone since it was listed (a mod removed meanwhile): nothing to copy
+                pass
+            continue
         for root, _dirs, files in os.walk(folder):
             for name in files:
                 try:
@@ -381,7 +435,7 @@ def _folder_size(folders: list[Path]) -> int:
     return total
 
 
-def _measure_in_background(
+def measure_in_background(
     settings: Settings, world_id: str, *, now: Callable[[], datetime] = _utc_now
 ) -> None:
     """Measure a world that stopped being active and store its size (ADR-6 decision 2)."""
@@ -389,7 +443,7 @@ def _measure_in_background(
     async def measure() -> None:
         world = world_for(settings, world_id)
         try:
-            size = await asyncio.to_thread(_folder_size, [world.data_dir, world.state_dir])
+            size = await asyncio.to_thread(folder_size, [world.data_dir, world.state_dir])
         except Exception as e:
             logger.warning("world_size_failed", world=world_id, error_type=type(e).__name__)
             return
@@ -401,7 +455,7 @@ def _measure_in_background(
             for w in registry.worlds
         ]
         try:
-            _save(registry.model_copy(update={"worlds": worlds}))
+            save_registry(registry.model_copy(update={"worlds": worlds}))
         except WorldsWriteError:
             return
         logger.info("world_size_measured", world=world_id, size_bytes=size)
@@ -412,6 +466,12 @@ def _measure_in_background(
 
 
 async def wait_for_size_measurements() -> None:
-    """Wait for the sizes being measured; for tests and shutdown."""
-    while _size_tasks:
-        await asyncio.gather(*_size_tasks, return_exceptions=True)
+    """Wait for the sizes being measured on this event loop; for tests.
+
+    Only unfinished tasks of the running loop count: a task whose loop has closed (another
+    test's) may never run its done callback, so it would stay in the set.
+    """
+    loop = asyncio.get_running_loop()
+    while pending := [t for t in _size_tasks if not t.done() and t.get_loop() is loop]:
+        await asyncio.gather(*pending, return_exceptions=True)
+    _size_tasks.difference_update({t for t in _size_tasks if t.done()})

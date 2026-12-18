@@ -276,6 +276,14 @@ async def start_server(
                     "message": "Cannot start server while installation is in progress.",
                 },
             )
+        elif error_code == ErrorCode.WORLD_BUSY:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": ErrorCode.WORLD_BUSY,
+                    "message": "A copy of this world is being made; start it when that is done.",
+                },
+            )
         elif error_code == ErrorCode.SERVER_NOT_INSTALLED:
             raise HTTPException(
                 status_code=400,
@@ -411,6 +419,14 @@ async def restart_server(
                 detail={
                     "code": ErrorCode.INSTALLATION_IN_PROGRESS,
                     "message": "Cannot restart server while installation is in progress.",
+                },
+            )
+        elif error_code == ErrorCode.WORLD_BUSY:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": ErrorCode.WORLD_BUSY,
+                    "message": "A copy of this world is being made; restart it when that is done.",
                 },
             )
         elif error_code == ErrorCode.SERVER_NOT_INSTALLED:
