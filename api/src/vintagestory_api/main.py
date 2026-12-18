@@ -42,6 +42,7 @@ from vintagestory_api.routers import (
     server,
     test_rbac,
     versions,
+    worlds,
     ws_token,
 )
 from vintagestory_api.services.install_recovery import recover_interrupted_install
@@ -523,6 +524,7 @@ def create_app(settings: Settings, static_dir: Path = STATIC_DIR) -> FastAPI:
     api_v1.include_router(player_notes.router)
     api_v1.include_router(server.router)
     api_v1.include_router(versions.router)
+    api_v1.include_router(worlds.router)
     api_v1.include_router(ws_token.router)
 
     # Test RBAC endpoints - only exposed in DEBUG mode for development/testing

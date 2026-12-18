@@ -71,6 +71,16 @@ class ErrorCode:
     PLAYER_RECORDS_INVALID = "PLAYER_RECORDS_INVALID"
     PLAYER_RECORDS_WRITE_FAILED = "PLAYER_RECORDS_WRITE_FAILED"
 
+    # Story 31.2 (Epic 31 ADR-6 decision 3): the worlds list and switching
+    WORLD_NOT_FOUND = "WORLD_NOT_FOUND"
+    WORLD_NAME_INVALID = "WORLD_NAME_INVALID"
+    WORLD_NAME_TAKEN = "WORLD_NAME_TAKEN"
+    WORLD_PRIMARY_INVALID = "WORLD_PRIMARY_INVALID"
+    WORLD_SWITCH_BLOCKED = "WORLD_SWITCH_BLOCKED"
+    WORLD_PATHS_SHARED = "WORLD_PATHS_SHARED"
+    WORLDS_INVALID = "WORLDS_INVALID"
+    WORLDS_WRITE_FAILED = "WORLDS_WRITE_FAILED"
+
     # API Settings (Story 6.3) - api-settings.json for management API configuration
     # These apply to API operational settings (auto_start, refresh intervals, etc.)
     API_SETTING_UNKNOWN = "API_SETTING_UNKNOWN"
