@@ -57,8 +57,8 @@ so that **I can test without touching the primary world**.
 - [x] Task 4: Recovery at start + tests (AC 6, 7)
   - [x] In `prepare_worlds`, after the registry is read and valid: remove every `data_dir/worlds/.incoming-*` and `vsmanager_dir/worlds/.incoming-*` folder; set every world still `creating` to `failed` with error `interrupted` and write the registry once; for every `.deleting-<id>` folder, remove the entry `<id>` from the registry if it is still listed (a crash between the rename and the registry write) and then remove the folder. Log each (`world_incoming_removed`, `world_create_interrupted`, `world_delete_finished`). With an invalid registry, nothing is removed (the registry cannot say which world a folder belongs to).
   - [x] Tests: each leftover kind is cleaned; a `creating` world becomes `failed` with `interrupted`; a `.deleting-x` whose entry is still listed is removed from the list; nothing is touched with an invalid registry; a hand-made folder `data_dir/worlds/other` that is not a leftover is never touched.
-- [ ] Task 5: The README (AC 9)
-  - [ ] README "Worlds": creating (the three kinds, what each copies, whitelist on, `ServerName` marked, the seed, free space), deleting (the confirm, what cannot be deleted, main's id retired), what happens if the manager stops part way, and the new error codes.
+- [x] Task 5: The README (AC 9)
+  - [x] README "Worlds": creating (the three kinds, what each copies, whitelist on, `ServerName` marked, the seed, free space), deleting (the confirm, what cannot be deleted, main's id retired), what happens if the manager stops part way, and the new error codes.
 - [ ] Task 6: Validation (AC 9)
   - [ ] `just check` green; record the counts in the Debug Log.
   - [ ] Mutation checks, **restoring each file from a copy, never `git checkout`** (31.2's lesson): drop the path rewrite of `/data/serverdata/Mods`; drop the disk space check; skip removing `.incoming-*` on failure; skip the `creating` → `failed` recovery; allow deleting the active world. A test fails each time.
@@ -149,6 +149,7 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 ### File List
 
+- Task 5: `README.md`
 - Task 4: `api/src/vintagestory_api/services/world_registry.py`, `services/worlds.py`, `services/world_create.py`; `api/tests/test_world_registry.py`
 - Task 3: `api/src/vintagestory_api/services/world_create.py`, `routers/worlds.py` (`DELETE /worlds/{id}`); `api/tests/test_world_delete.py` (new)
 - Task 2: `api/src/vintagestory_api/services/world_create.py`, `services/world_service.py`, `services/server.py` (`world_copy_running`), `routers/worlds.py` (`POST /worlds`), `routers/server.py`, `models/errors.py`; `api/tests/test_world_create.py` (new)
