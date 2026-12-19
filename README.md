@@ -143,6 +143,8 @@ In the web UI, the header shows the active world on every page, beside the serve
 
 If `worlds.json` is damaged or comes from a newer version of the manager, it is left as it is, `main` runs, and the worlds routes answer `502 WORLDS_INVALID` until you repair it or move it away.
 
+`GET /api/v1alpha1/world-options` (any key) lists the installed game's play styles and world options, as the game's world creation screen shows them: each option with its category, allowed values, default and English label (from the game's `assets/game/lang/en.json`). The game keeps them inside its own mod assemblies (`Mods/VSSurvivalMod.dll`, `VSCreativeMod.dll`), so the list follows the installed version and is read again after a game install or update. Without an installed game, or when its assemblies hold no options, it answers `available: false` with a `reason`. It also answers the primary world's current `PlayStyle`, `PlayStyleLangCode`, `WorldType` and `WorldConfiguration` from its `serverconfig.json`. The game reads `WorldConfiguration` only when it creates a world's save, so these are the values a new world would start from, not necessarily the ones the running world uses.
+
 ### Logs and disk use
 
 Who rotates what:
