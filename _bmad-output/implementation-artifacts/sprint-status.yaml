@@ -307,7 +307,7 @@ development_status:
   31-4-the-web-shows-and-changes-worlds: done
   epic-32: in-progress
   epic-32-retrospective: optional
-  32-1-the-api-reads-the-games-world-options: review
+  32-1-the-api-reads-the-games-world-options: done
   32-2-a-new-world-takes-a-play-style-and-world-options: backlog
   32-3-the-api-resets-a-world: backlog
   32-4-the-api-copies-a-mod-list-onto-the-active-world: backlog

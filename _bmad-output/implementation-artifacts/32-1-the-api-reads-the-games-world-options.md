@@ -1,6 +1,6 @@
 # Story 32.1: The API Reads the Game's World Options
 
-Status: review
+Status: done
 
 <!-- Implements Epic 32 ADR-1 and the research of ADR-2 decision 3. FR415. Bead: VSS-ic59 (closes with Stories 32.1, 32.2 and 32.5). Branch story/32-1-the-api-reads-the-games-world-options; the PR targets main. API only. -->
 
