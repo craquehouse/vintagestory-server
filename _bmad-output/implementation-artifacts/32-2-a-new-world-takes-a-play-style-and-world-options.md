@@ -1,6 +1,6 @@
 # Story 32.2: A New World Takes a Play Style and World Options
 
-Status: review
+Status: done
 
 <!-- Implements Epic 32 ADR-2 (decisions 4 and 5 as the maintainer changed them on 2026-12-18, after Story 32.1's research). FR416, FR417, FR418. Bead: VSS-ic59 (closes with Stories 32.1, 32.2 and 32.5). Branch story/32-2-a-new-world-takes-a-play-style-and-world-options, first stacked on Story 32.1's branch, then rebased onto main after PR #307 merged (1629619e); the PR targets main. API only. -->
 
