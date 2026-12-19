@@ -144,7 +144,7 @@ describe('the world changes', () => {
     ['activate', useActivateWorld, 'test'],
     ['update', useUpdateWorld, { id: 'test', change: { primary: true } }],
     ['delete', useDeleteWorld, 'test'],
-    ['reset', useResetWorld, { id: 'test', request: { seed: null } }],
+    ['reset', useResetWorld, { id: 'test', request: { seed: null }, active: false }],
   ];
 
   it.each(cases)('%s writes the answer into the cache', async (_, useChange, arg) => {
@@ -163,6 +163,80 @@ describe('the world changes', () => {
       queryClient.getQueryData<ApiResponse<WorldsData>>(queryKeys.worlds.all)?.data
     ).not.toHaveProperty('worldId');
     expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.worlds.all });
+  });
+
+  describe('the other queries a change makes stale (Story 32.5 review)', () => {
+    const SERVER_CONFIG_KEYS = [
+      { queryKey: queryKeys.config.file('serverconfig.json') },
+      { queryKey: queryKeys.config.history('serverconfig.json'), exact: true },
+      { queryKey: queryKeys.config.game },
+    ];
+
+    async function staleAfter<T extends { mutate: (arg: never) => void; isSuccess: boolean }>(
+      useChange: () => T,
+      arg: unknown
+    ) {
+      changeAnswer = () => worldsResponse(twoWorlds(), { world_id: 'test', old_save: null });
+      const { result, queryClient } = renderChange(useChange);
+      const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+      act(() => result.current.mutate(arg as never));
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      return invalidate.mock.calls.map(([filters]) => filters);
+    }
+
+    it('a new primary refetches the world options', async () => {
+      const stale = await staleAfter(useUpdateWorld, { id: 'test', change: { primary: true } });
+      expect(stale).toContainEqual({ queryKey: queryKeys.worldOptions.all });
+    });
+
+    it('a rename does not', async () => {
+      const stale = await staleAfter(useUpdateWorld, { id: 'test', change: { name: 'New' } });
+      expect(stale).not.toContainEqual({ queryKey: queryKeys.worldOptions.all });
+    });
+
+    it.each<[string, Record<string, unknown>]>([
+      ['a new random seed', { seed: null }],
+      ['a typed seed', { seed: '42' }],
+      ['a play style', { playStyle: 'exploration' }],
+      ['options', { worldOptions: { daysPerMonth: '3' } }],
+    ])(
+      "a reset of another world with %s refetches the world options, not the config's",
+      async (_, request) => {
+        const stale = await staleAfter(useResetWorld, { id: 'test', request, active: false });
+        expect(stale).toContainEqual({ queryKey: queryKeys.worldOptions.all });
+        for (const filters of SERVER_CONFIG_KEYS) expect(stale).not.toContainEqual(filters);
+      }
+    );
+
+    it("a reset of the active world with a seed also refetches serverconfig.json's reads", async () => {
+      const stale = await staleAfter(useResetWorld, {
+        id: 'test',
+        request: { seed: '42', keepOldSave: true },
+        active: true,
+      });
+      expect(stale).toContainEqual({ queryKey: queryKeys.worldOptions.all });
+      for (const filters of SERVER_CONFIG_KEYS) expect(stale).toContainEqual(filters);
+    });
+
+    it('a reset that keeps the seed and chooses nothing writes no config: nothing more', async () => {
+      const stale = await staleAfter(useResetWorld, {
+        id: 'test',
+        request: { keepOldSave: true },
+        active: true,
+      });
+      expect(stale).toEqual([{ queryKey: queryKeys.worlds.all }]);
+    });
+
+    it('the world options of every world are under the key a change refetches', async () => {
+      const queryClient = appClient();
+      queryClient.setQueryData(queryKeys.worldOptions.all, { status: 'ok' });
+      queryClient.setQueryData(queryKeys.worldOptions.forWorld('test'), { status: 'ok' });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.worldOptions.all });
+      expect(queryClient.getQueryState(queryKeys.worldOptions.all)?.isInvalidated).toBe(true);
+      expect(
+        queryClient.getQueryState(queryKeys.worldOptions.forWorld('test'))?.isInvalidated
+      ).toBe(true);
+    });
   });
 
   it.each(cases)('a failed %s shows no global toast', async (_, useChange, arg) => {

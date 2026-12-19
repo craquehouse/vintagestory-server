@@ -80,7 +80,7 @@ export function ResetWorldDialog({ world, onClose }: ResetWorldDialogProps) {
       generation: showGeneration ? generation : null,
     });
     reset.mutate(
-      { id: world.id, request },
+      { id: world.id, request, active: world.active },
       {
         onSuccess: (response) => {
           onClose();

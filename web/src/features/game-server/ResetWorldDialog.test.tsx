@@ -159,6 +159,29 @@ describe('ResetWorldDialog', () => {
     expect(posts[0].body).toEqual({ confirm: 'test', seed: '3232', keep_old_save: true });
   });
 
+  it.each([
+    ['the active world', true],
+    ['another world', false],
+  ])(
+    'refetches the world options after a reset of %s with a seed, and serverconfig.json only for the active one',
+    async (_, active) => {
+      const user = userEvent.setup();
+      const { queryClient } = renderDialog({ ...TEST, active });
+      const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+      await user.click(screen.getByRole('radio', { name: 'New random seed' }));
+      await confirmAndReset(user, 'Test world');
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      await waitFor(() =>
+        expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.worldOptions.all })
+      );
+      const calledWith = (filters: object) =>
+        invalidate.mock.calls.some(([f]) => JSON.stringify(f) === JSON.stringify(filters));
+      expect(calledWith({ queryKey: queryKeys.config.game })).toBe(active);
+      expect(calledWith({ queryKey: queryKeys.config.file('serverconfig.json') })).toBe(active);
+    }
+  );
+
   it('has no World generation section when the options are not available', async () => {
     renderDialog(TEST);
     await waitFor(() => expect(screen.getByRole('radio', { name: 'Keep the seed' })).toBeVisible());
