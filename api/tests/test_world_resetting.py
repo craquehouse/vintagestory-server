@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 from collections.abc import Generator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,7 +25,12 @@ import vintagestory_api.services.world_reset as reset_module
 from vintagestory_api.config import Settings
 from vintagestory_api.models.server import ServerState
 from vintagestory_api.services import world_registry
-from vintagestory_api.services.config_files import ConfigFilesService, ConfigFileWriteError
+from vintagestory_api.services.config_files import (
+    CONFIG_FILE_MAX_BYTES,
+    ConfigFilesService,
+    ConfigFileWriteError,
+)
+from vintagestory_api.services.config_init_service import ConfigInitService
 from vintagestory_api.services.entity_spawning import ENTITY_SPAWNING_FILENAME
 from vintagestory_api.services.mods import ModService
 from vintagestory_api.services.server import ServerService, WorldSwitchBlockedError
@@ -519,6 +525,44 @@ class TestRefusals:
         assert _files(world.data_dir / "Saves") == ["other.vcdbs"]
         assert list(outside.iterdir()) == []
 
+    async def test_a_config_that_links_outside_the_world(
+        self, settings: Settings, server: ServerService, tmp_path: Path
+    ) -> None:
+        """Review: the config write path refuses it, so the reset does before the save moves."""
+        outside = tmp_path / "outside.json"
+        outside.write_text(json.dumps({"WorldConfig": {"Seed": "1"}}))
+        config = world_for(settings, "test").data_dir / "serverconfig.json"
+        config.unlink()
+        os.symlink(outside, config)
+
+        error = await self._refused(settings, _request("test", seed_given=True, seed="42"))
+
+        assert isinstance(error, WorldResetBlockedError) and error.reason == "config_not_savable"
+        assert json.loads(outside.read_text()) == {"WorldConfig": {"Seed": "1"}}
+
+    async def test_a_config_too_large_to_save(
+        self, settings: Settings, server: ServerService
+    ) -> None:
+        config = {"WorldConfig": {"Seed": "1"}, "Padding": "x" * CONFIG_FILE_MAX_BYTES}
+        (world_for(settings, "test").data_dir / "serverconfig.json").write_text(json.dumps(config))
+
+        error = await self._refused(settings, _request("test", seed_given=True, seed="42"))
+
+        assert isinstance(error, WorldResetBlockedError) and error.reason == "config_not_savable"
+
+    async def test_a_config_that_links_outside_is_fine_when_it_is_not_written(
+        self, settings: Settings, server: ServerService, tmp_path: Path
+    ) -> None:
+        outside = tmp_path / "outside.json"
+        outside.write_text(json.dumps({"WorldConfig": {"Seed": "1"}}))
+        config = world_for(settings, "test").data_dir / "serverconfig.json"
+        config.unlink()
+        os.symlink(outside, config)
+
+        result = await reset_world(_request("test"))
+
+        assert result.old_save == f"BackupSaves/{BACKUP}"
+
     async def test_a_config_that_does_not_parse(
         self, settings: Settings, server: ServerService
     ) -> None:
@@ -597,6 +641,27 @@ class TestFailures:
 
         assert caught.value.step == "cache"
         assert not (world_for(settings, "test").data_dir / "Saves" / "default.vcdbs").exists()
+
+    async def test_a_failed_state_step_names_the_step(
+        self, settings: Settings, server: ServerService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Review: `WORLD_RESET_FAILED` with step `state`, after the game data steps."""
+
+        def fail(*_: object, **__: object) -> None:
+            raise PermissionError("no")
+
+        monkeypatch.setattr(reset_module.EntitySpawningStore, "forget", fail)
+
+        with pytest.raises(WorldResetFailedError) as caught:
+            await reset_world(_request("test"))
+
+        assert caught.value.step == "state"
+        world = world_for(settings, "test")
+        assert not (world.data_dir / "Saves" / "default.vcdbs").exists()
+        registry = current_registry()
+        assert registry is not None
+        entry = registry.get("test")
+        assert entry is not None and entry.reset_at is None
 
 
 class TestWhileAWorldResets:
@@ -713,6 +778,25 @@ class TestTheConfig:
         assert path.read_bytes() == before
         assert _history(settings).history.list("serverconfig.json") == []
 
+    @pytest.mark.parametrize(
+        "changes",
+        [
+            {"generation": WorldGeneration(play_style=None)},
+            {"seed_given": True, "seed": "123"},
+        ],
+    )
+    async def test_changes_that_change_nothing_leave_the_config_alone(
+        self, settings: Settings, server: ServerService, changes: dict[str, Any]
+    ) -> None:
+        """Review: empty options, or the seed it has, rewrite nothing and add no revision."""
+        path = world_for(settings, "test").data_dir / "serverconfig.json"
+        before = path.read_bytes()
+
+        await reset_world(_request("test", **changes))
+
+        assert path.read_bytes() == before
+        assert _history(settings).history.list("serverconfig.json") == []
+
     async def test_the_change_is_in_config_history(
         self, settings: Settings, server: ServerService
     ) -> None:
@@ -810,3 +894,31 @@ class TestTheConfig:
         await reset_world(_request("test", seed_given=True, seed="42"))
 
         assert _config(settings)["WorldConfig"]["Seed"] == "42"
+
+    async def test_the_primary_with_no_config_gets_the_template(
+        self, settings: Settings, server: ServerService
+    ) -> None:
+        """Review: `main` with no config gets what its first start would write."""
+        (world_for(settings, "main").data_dir / "serverconfig.json").unlink()
+        template = ConfigInitService(settings).build_config()
+
+        await reset_world(_request("main", seed_given=True, seed="42", generation=GENERATION))
+
+        written = _config(settings, "main")
+        assert written["ServerName"] == template["ServerName"]
+        assert written["ModPaths"] == template["ModPaths"]
+        assert written["WorldConfig"]["Seed"] == "42"
+        assert written["WorldConfig"]["PlayStyle"] == "exploration"
+        assert _history(settings, "main").history.list("serverconfig.json") == []
+
+    async def test_a_world_with_no_data_folder_gets_its_config(
+        self, settings: Settings, server: ServerService
+    ) -> None:
+        """Review: the data folder is made, as world creation makes it."""
+        world = world_for(settings, "other")
+        shutil.rmtree(world.data_dir)
+
+        result = await reset_world(_request("other", seed_given=True, seed="42"))
+
+        assert result.old_save is None
+        assert _config(settings, "other")["WorldConfig"]["Seed"] == "42"

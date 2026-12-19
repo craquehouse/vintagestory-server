@@ -194,6 +194,17 @@ async def test_invalid_options(
     assert (world_for(settings, "test").data_dir / "Saves" / "default.vcdbs").exists()
 
 
+async def test_empty_options_change_nothing(api: httpx.AsyncClient, settings: Settings) -> None:
+    """Review: `world_options: {}` is checked against the game but rewrites nothing."""
+    path = world_for(settings, "test").data_dir / "serverconfig.json"
+    before = path.read_bytes()
+
+    await _reset(api, "test", {"confirm": "test", "world_options": {}}, 200)
+
+    assert path.read_bytes() == before
+    assert not (world_for(settings, "test").state_dir / "config-history").exists()
+
+
 async def test_options_not_available(api: httpx.AsyncClient, settings: Settings) -> None:
     for name in ("VSSurvivalMod.dll", "VSCreativeMod.dll"):
         (settings.server_dir / "Mods" / name).unlink()

@@ -20,6 +20,7 @@ the job.
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import os
 import shutil
@@ -100,6 +101,7 @@ ResetReason = Literal[
     "config_unreadable",
     "save_not_a_file",
     "backup_saves_not_a_folder",
+    "config_not_savable",
 ]
 ResetStep = Literal["save", "cache", "config", "state", "record"]
 
@@ -144,6 +146,11 @@ class WorldResetBlockedError(Exception):
             "This world's BackupSaves is a link or not a folder, so the old save cannot be "
             "kept there; fix it by hand, or reset without keeping the old save"
         ),
+        "config_not_savable": (
+            "This world's serverconfig.json cannot be saved through the config editor (a "
+            "link outside the world's folder, not a regular file, or too large), so the "
+            "seed and world options cannot be written; fix the file first"
+        ),
     }
 
     def __init__(self, reason: ResetReason) -> None:
@@ -185,9 +192,11 @@ class ResetResult:
 
 @dataclass(frozen=True)
 class _ConfigChange:
-    """The world's new `serverconfig.json`, and the bytes it replaces (None: no file)."""
+    """The world's new `serverconfig.json`, its text, and the bytes it replaces (None: no
+    file)."""
 
     config: dict[str, object]
+    text: str
     replaces: bytes | None
 
 
@@ -197,7 +206,8 @@ class _Plan:
     active: bool
     save: Path
     config: _ConfigChange | None
-    """None when neither a seed nor options were given: the config is not touched."""
+    """None when neither a seed nor options were given, or they change nothing: the config
+    is not touched."""
 
 
 def _utc_now() -> datetime:
@@ -259,16 +269,19 @@ def _config_change(
     """The seed and options written into the config (ADR-3 decisions 2 and 5).
 
     A world with no config gets the one its first start would write (`main` the template
-    with its `VS_CFG_*` overrides, another world the primary's), with the changes.
+    with its `VS_CFG_*` overrides, another world the primary's), with the changes. When the
+    changes leave the config as it was (`world_options: {}`, the seed it has), None: the
+    file is not rewritten and config history gains no revision.
     """
     if not request.seed_given and request.generation is None:
         return None
     if current is not None:
-        config, replaces = current
+        config, replaces = copy.deepcopy(current[0]), current[1]
     elif world.id == MAIN_WORLD_ID:
         config, replaces = cast(dict[str, object], ConfigInitService(settings).build_config()), None
     else:
         config, replaces = build_new_config(settings, registry, world.id, world.name, None), None
+    unchanged = copy.deepcopy(config)
     if request.seed_given:
         world_config = config.get("WorldConfig")
         if not isinstance(world_config, dict):
@@ -277,7 +290,10 @@ def _config_change(
         cast(dict[str, object], world_config)["Seed"] = request.seed
     if request.generation is not None:
         apply_world_generation(config, request.generation)
-    return _ConfigChange(config=config, replaces=replaces)
+    text = json.dumps(config, indent=2, ensure_ascii=False) + "\n"
+    if text == json.dumps(unchanged, indent=2, ensure_ascii=False) + "\n":
+        return None
+    return _ConfigChange(config=config, text=text, replaces=replaces)
 
 
 def _plan(
@@ -287,7 +303,7 @@ def _plan(
 
     Raises:
         WorldResetBlockedError: `config_unreadable`, `save_not_a_file`,
-            `backup_saves_not_a_folder`.
+            `backup_saves_not_a_folder`, `config_not_savable`.
         WorldSaveOutsideError: The save is outside the world's folder.
     """
     entry = registry.get(world_id)
@@ -303,12 +319,34 @@ def _plan(
             "cannot be reset; point it inside the world's folder or remove it by hand"
         )
     _check_save_files(world, save, request.keep_old_save)
-    return _Plan(
-        world=world,
-        active=world_id == registry.active,
-        save=save,
-        config=_config_change(settings, registry, world, current, request),
-    )
+    change = _config_change(settings, registry, world, current, request)
+    if change is not None and change.replaces is not None:
+        _check_config_savable(settings, world, change.text)
+    return _Plan(world=world, active=world_id == registry.active, save=save, config=change)
+
+
+def _check_config_savable(settings: Settings, world: World, text: str) -> None:
+    """The config write path will take the new text, so the save never moves for a config
+    that cannot then be written (ADR-3 decision 6): the path rules of a config save, a
+    regular file, and the size limit.
+
+    Raises:
+        WorldResetBlockedError: `config_not_savable`.
+    """
+    service = ConfigFilesService(settings, world=world)
+    try:
+        if not service.target_for_history(SERVERCONFIG_FILENAME).is_file():
+            raise WorldResetBlockedError("config_not_savable")
+        problem = service.check_text(SERVERCONFIG_FILENAME, text)
+    except (
+        ConfigPathInvalidError,
+        ConfigDirectoryForbiddenError,
+        ConfigFileNotSupportedError,
+        ConfigFileTooLargeError,
+    ):
+        raise WorldResetBlockedError("config_not_savable") from None
+    if problem is not None:
+        raise WorldResetBlockedError("config_not_savable")
 
 
 def _check_save_files(world: World, save: Path, keep: bool) -> None:
@@ -431,12 +469,16 @@ def _write_config(settings: Settings, plan: _Plan) -> SavedConfigFile | None:
         if path.exists():
             # Made since the plan (a start of a world made by hand): not overwritten
             raise ConfigFileChangedError(SERVERCONFIG_FILENAME)
+        # A world whose data folder is gone gets it back, as creation makes it
+        path.parent.mkdir(parents=True, exist_ok=True)
         write_config(path, change.config)
         return None
-    text = json.dumps(change.config, indent=2, ensure_ascii=False) + "\n"
     service = ConfigFilesService(settings, world=plan.world)
     return service.save_file(
-        SERVERCONFIG_FILENAME, text, content_version(change.replaces), saved_by=UserRole.ADMIN
+        SERVERCONFIG_FILENAME,
+        change.text,
+        content_version(change.replaces),
+        saved_by=UserRole.ADMIN,
     )
 
 
