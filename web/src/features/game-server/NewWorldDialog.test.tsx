@@ -72,6 +72,13 @@ function renderDialog(worlds: World[] = WORLDS) {
   return { onOpenChange, queryClient };
 }
 
+/**
+ * Waits for the dialog's reads (the worlds, the world options) to answer, so a test that
+ * checks only what renders first does not end with an update outside act (Story 32.5 review).
+ */
+async function settled(queryClient: QueryClient) {
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+}
 const nameField = () => screen.getByLabelText('Name');
 const createButton = () => screen.getByTestId('new-world-create');
 
@@ -115,8 +122,9 @@ describe('NewWorldDialog', () => {
   });
 
   describe('fields per kind', () => {
-    it('Blank: name, seed and players; no source, no ModConfig', () => {
-      renderDialog();
+    it('Blank: name, seed and players; no source, no ModConfig', async () => {
+      const { queryClient } = renderDialog();
+      await settled(queryClient);
       expect(screen.getByRole('radio', { name: 'Blank' })).toBeChecked();
       expect(screen.getByRole('group', { name: 'Start from' })).toBeInTheDocument();
       expect(screen.getByLabelText('Seed')).toHaveAccessibleDescription(
@@ -485,8 +493,9 @@ describe('NewWorldDialog', () => {
     });
   });
 
-  it('gives every control a 44px target', () => {
-    renderDialog();
+  it('gives every control a 44px target', async () => {
+    const { queryClient } = renderDialog();
+    await settled(queryClient);
     expect(nameField()).toHaveClass('min-h-11');
     expect(screen.getByLabelText('Seed')).toHaveClass('min-h-11');
     for (const radio of screen.getAllByRole('radio')) {

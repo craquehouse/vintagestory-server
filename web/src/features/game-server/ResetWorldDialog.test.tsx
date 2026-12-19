@@ -68,6 +68,13 @@ function renderDialog(target: World) {
   return { onClose, queryClient };
 }
 
+/**
+ * Waits for the dialog's reads (the worlds, the world options) to answer, so a test that
+ * checks only what renders first does not end with an update outside act (Story 32.5 review).
+ */
+async function settled(queryClient: QueryClient) {
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+}
 const [MAIN, TEST] = twoWorlds();
 const submit = () => screen.getByTestId('reset-world-submit');
 const confirmField = (name: string) => screen.getByLabelText(`Type ${name} to confirm`);
@@ -97,8 +104,9 @@ describe('ResetWorldDialog', () => {
     vi.unstubAllGlobals();
   });
 
-  it('says what is lost and what is kept', () => {
-    renderDialog(TEST);
+  it('says what is lost and what is kept', async () => {
+    const { queryClient } = renderDialog(TEST);
+    await settled(queryClient);
     expect(screen.getByRole('dialog')).toHaveAccessibleName('Reset Test world?');
     expect(screen.getByTestId('reset-world-lost')).toHaveTextContent(
       "the save: the terrain, buildings and chests, and every player's inventory and position"
@@ -303,9 +311,10 @@ describe('ResetWorldDialog', () => {
     });
   });
 
-  it('says the game must be stopped when it runs the world', () => {
+  it('says the game must be stopped when it runs the world', async () => {
     state = 'running';
-    renderDialog({ ...TEST, active: true });
+    const { queryClient } = renderDialog({ ...TEST, active: true });
+    await settled(queryClient);
     expect(screen.getByTestId('reset-world-running')).toHaveTextContent(
       'The game server runs this world; stop it before resetting.'
     );
@@ -314,9 +323,10 @@ describe('ResetWorldDialog', () => {
     );
   });
 
-  it('says nothing about the game for a world it does not run', () => {
+  it('says nothing about the game for a world it does not run', async () => {
     state = 'running';
-    renderDialog(TEST);
+    const { queryClient } = renderDialog(TEST);
+    await settled(queryClient);
     expect(screen.queryByTestId('reset-world-running')).not.toBeInTheDocument();
   });
 
@@ -367,8 +377,9 @@ describe('ResetWorldDialog', () => {
     await waitFor(() => expect(submit()).not.toHaveAttribute('aria-disabled', 'true'));
   });
 
-  it('gives every control a 44px target', () => {
-    renderDialog(TEST);
+  it('gives every control a 44px target', async () => {
+    const { queryClient } = renderDialog(TEST);
+    await settled(queryClient);
     for (const radio of screen.getAllByRole('radio')) {
       expect(radio.closest('label')).toHaveClass('min-h-11');
     }
