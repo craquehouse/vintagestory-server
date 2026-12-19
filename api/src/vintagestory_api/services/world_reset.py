@@ -20,6 +20,7 @@ the job.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import shutil
 from dataclasses import dataclass
@@ -30,6 +31,23 @@ from typing import ClassVar, Literal, cast
 import structlog
 
 from vintagestory_api.config import Settings
+from vintagestory_api.middleware.auth import UserRole
+from vintagestory_api.services.config_files import (
+    ConfigDirectoryForbiddenError,
+    ConfigFileChangedError,
+    ConfigFileInvalidError,
+    ConfigFileNotFoundError,
+    ConfigFileNotSupportedError,
+    ConfigFileReadError,
+    ConfigFilesService,
+    ConfigFileTooLargeError,
+    ConfigFileWriteError,
+    ConfigPathInvalidError,
+    SavedConfigFile,
+    content_version,
+)
+from vintagestory_api.services.config_history import ConfigHistoryWriteError
+from vintagestory_api.services.config_init_service import ConfigInitService
 from vintagestory_api.services.entity_spawning import EntitySpawningStore
 from vintagestory_api.services.server import (
     ServerService,
@@ -40,11 +58,13 @@ from vintagestory_api.services.server_config_paths import DEFAULT_SAVE_FILE
 from vintagestory_api.services.world_create import (
     WorldConfirmMismatchError,
     WorldSaveOutsideError,
+    build_new_config,
     creation_sources,
     read_config,
+    write_config,
 )
-from vintagestory_api.services.world_generation import WorldGeneration
-from vintagestory_api.services.world_registry import WorldsRegistry
+from vintagestory_api.services.world_generation import WorldGeneration, apply_world_generation
+from vintagestory_api.services.world_registry import MAIN_WORLD_ID, WorldsRegistry
 from vintagestory_api.services.world_service import (
     SERVERCONFIG_FILENAME,
     WorldFolders,
@@ -79,6 +99,21 @@ ResetReason = Literal[
     "config_unreadable",
 ]
 ResetStep = Literal["save", "cache", "config", "state", "record"]
+
+_CONFIG_SAVE_ERRORS = (
+    OSError,
+    ConfigPathInvalidError,
+    ConfigDirectoryForbiddenError,
+    ConfigFileNotSupportedError,
+    ConfigFileNotFoundError,
+    ConfigFileTooLargeError,
+    ConfigFileReadError,
+    ConfigFileInvalidError,
+    ConfigFileChangedError,
+    ConfigFileWriteError,
+    ConfigHistoryWriteError,
+)
+"""What `ConfigFilesService.save_file` raises when the file cannot be saved."""
 
 
 class WorldResetBlockedError(Exception):
@@ -137,10 +172,20 @@ class ResetResult:
 
 
 @dataclass(frozen=True)
+class _ConfigChange:
+    """The world's new `serverconfig.json`, and the bytes it replaces (None: no file)."""
+
+    config: dict[str, object]
+    replaces: bytes | None
+
+
+@dataclass(frozen=True)
 class _Plan:
     world: World
     active: bool
     save: Path
+    config: _ConfigChange | None
+    """None when neither a seed nor options were given: the config is not touched."""
 
 
 def _utc_now() -> datetime:
@@ -172,19 +217,55 @@ def _refuse(server: ServerService, registry: WorldsRegistry, world_id: str) -> N
             raise WorldResetBlockedError("mod_operation")
 
 
-def _read_config(world: World) -> dict[str, object] | None:
-    """The world's `serverconfig.json`; None when there is none.
+def _read_config(world: World) -> tuple[dict[str, object], bytes] | None:
+    """The world's `serverconfig.json` and its bytes; None when there is none.
 
     Raises:
-        WorldResetBlockedError: `config_unreadable`, when it exists but does not parse.
+        WorldResetBlockedError: `config_unreadable`, when it exists but cannot be read or
+            does not parse.
     """
     path = world.data_dir / SERVERCONFIG_FILENAME
-    if not path.exists():
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
         return None
+    except OSError:
+        raise WorldResetBlockedError("config_unreadable") from None
     config = read_config(path)
     if config is None:
         raise WorldResetBlockedError("config_unreadable")
-    return config
+    return config, data
+
+
+def _config_change(
+    settings: Settings,
+    registry: WorldsRegistry,
+    world: World,
+    current: tuple[dict[str, object], bytes] | None,
+    request: ResetRequest,
+) -> _ConfigChange | None:
+    """The seed and options written into the config (ADR-3 decisions 2 and 5).
+
+    A world with no config gets the one its first start would write (`main` the template
+    with its `VS_CFG_*` overrides, another world the primary's), with the changes.
+    """
+    if not request.seed_given and request.generation is None:
+        return None
+    if current is not None:
+        config, replaces = current
+    elif world.id == MAIN_WORLD_ID:
+        config, replaces = cast(dict[str, object], ConfigInitService(settings).build_config()), None
+    else:
+        config, replaces = build_new_config(settings, registry, world.id, world.name, None), None
+    if request.seed_given:
+        world_config = config.get("WorldConfig")
+        if not isinstance(world_config, dict):
+            world_config = {}
+            config["WorldConfig"] = world_config
+        cast(dict[str, object], world_config)["Seed"] = request.seed
+    if request.generation is not None:
+        apply_world_generation(config, request.generation)
+    return _ConfigChange(config=config, replaces=replaces)
 
 
 def _plan(
@@ -200,15 +281,20 @@ def _plan(
     assert entry is not None
     world = world_for(settings, world_id)
     world = World(id=world.id, name=entry.name, data_dir=world.data_dir, state_dir=world.state_dir)
-    config = _read_config(world)
-    _, given = config_paths(config) if config is not None else ([], None)
+    current = _read_config(world)
+    _, given = config_paths(current[0]) if current is not None else ([], None)
     save = world.data_dir / DEFAULT_SAVE_FILE if given is None else settings.data_dir / given
     if WorldFolders(settings, registry).owner(save) != world_id:
         raise WorldSaveOutsideError(
             "This world's save (WorldConfig.SaveFileLocation) is outside its folder, so it "
             "cannot be reset; point it inside the world's folder or remove it by hand"
         )
-    return _Plan(world=world, active=world_id == registry.active, save=save)
+    return _Plan(
+        world=world,
+        active=world_id == registry.active,
+        save=save,
+        config=_config_change(settings, registry, world, current, request),
+    )
 
 
 async def reset_world(request: ResetRequest) -> ResetResult:
@@ -248,7 +334,10 @@ async def _reset(server: ServerService, settings: Settings, request: ResetReques
     plan = _plan(settings, registry, request.world_id, request)
     with resetting(request.world_id):
         now = _utc_now()
-        old_save = await asyncio.to_thread(_files, plan, request, now)
+        old_save, saved = await asyncio.to_thread(_files, settings, plan, request, now)
+        if saved is not None and plan.active:
+            # As a config save does: a pending edit of a key the save changed is dropped
+            server.drop_pending_edits_changed_by_save(saved.previous_bytes, saved.value)
         await asyncio.to_thread(_forget_state, server, plan)
         _record(plan.world.id, now)
         if plan.active:
@@ -270,8 +359,14 @@ def _failed(step: ResetStep, world_id: str, error: Exception) -> WorldResetFaile
     return WorldResetFailedError(step)
 
 
-def _files(plan: _Plan, request: ResetRequest, now: datetime) -> str | None:
-    """The game data steps, in a worker thread: the save, then `Cache/`."""
+def _files(
+    settings: Settings, plan: _Plan, request: ResetRequest, now: datetime
+) -> tuple[str | None, SavedConfigFile | None]:
+    """The game data steps, in a worker thread: the save, `Cache/`, then the config.
+
+    Returns:
+        Where the old save went, and the config save when an existing file was replaced.
+    """
     try:
         old_save = _take_save(plan, request.keep_old_save, now)
     except OSError as e:
@@ -280,7 +375,35 @@ def _files(plan: _Plan, request: ResetRequest, now: datetime) -> str | None:
         _empty_cache(plan.world.data_dir / CACHE_DIRNAME)
     except OSError as e:
         raise _failed("cache", plan.world.id, e) from None
-    return old_save
+    try:
+        saved = _write_config(settings, plan)
+    except _CONFIG_SAVE_ERRORS as e:
+        raise _failed("config", plan.world.id, e) from None
+    return old_save, saved
+
+
+def _write_config(settings: Settings, plan: _Plan) -> SavedConfigFile | None:
+    """Write the new config through the config write path, so config history keeps the
+    text it replaces (ADR-3 decision 5); a new file has nothing to keep.
+
+    Raises:
+        One of _CONFIG_SAVE_ERRORS: It could not be written; the file is unchanged.
+    """
+    change = plan.config
+    if change is None:
+        return None
+    path = plan.world.data_dir / SERVERCONFIG_FILENAME
+    if change.replaces is None:
+        if path.exists():
+            # Made since the plan (a start of a world made by hand): not overwritten
+            raise ConfigFileChangedError(SERVERCONFIG_FILENAME)
+        write_config(path, change.config)
+        return None
+    text = json.dumps(change.config, indent=2, ensure_ascii=False) + "\n"
+    service = ConfigFilesService(settings, world=plan.world)
+    return service.save_file(
+        SERVERCONFIG_FILENAME, text, content_version(change.replaces), saved_by=UserRole.ADMIN
+    )
 
 
 def _save_files(save: Path) -> list[Path]:

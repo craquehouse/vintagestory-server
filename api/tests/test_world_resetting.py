@@ -24,6 +24,7 @@ import vintagestory_api.services.world_reset as reset_module
 from vintagestory_api.config import Settings
 from vintagestory_api.models.server import ServerState
 from vintagestory_api.services import world_registry
+from vintagestory_api.services.config_files import ConfigFilesService, ConfigFileWriteError
 from vintagestory_api.services.entity_spawning import ENTITY_SPAWNING_FILENAME
 from vintagestory_api.services.mods import ModService
 from vintagestory_api.services.server import ServerService, WorldSwitchBlockedError
@@ -35,6 +36,8 @@ from vintagestory_api.services.world_create import (
     delete_world,
     wait_for_deletions,
 )
+from vintagestory_api.services.world_generation import WorldGeneration
+from vintagestory_api.services.world_options import PlayStyle
 from vintagestory_api.services.world_registry import (
     WorldEntry,
     WorldSource,
@@ -567,3 +570,157 @@ class TestWhileAWorldResets:
         release.set()
         await resetting
         assert not server.lifecycle_busy
+
+
+# --- The seed and world options (Task 3, AC 3) ---
+
+EXPLORATION = PlayStyle(
+    code="exploration",
+    label="Exploration",
+    description=None,
+    lang_code="preset-exploration",
+    world_type="standard",
+    play_list_code=None,
+    mods=[],
+    list_order=2,
+    world_config={"creatureHostility": "passive", "allowFallingBlocks": "false"},
+)
+GENERATION = WorldGeneration(
+    play_style=EXPLORATION,
+    world_options={"worldWidth": "1024", "temporalStorms": False},
+    listed_options=frozenset(
+        {"creatureHostility", "allowFallingBlocks", "worldWidth", "temporalStorms", "playerlives"}
+    ),
+    bool_options=frozenset({"allowFallingBlocks", "temporalStorms"}),
+)
+
+
+def _config(settings: Settings, world_id: str = "test") -> dict[str, Any]:
+    return json.loads((world_for(settings, world_id).data_dir / "serverconfig.json").read_text())
+
+
+def _history(settings: Settings, world_id: str = "test") -> ConfigFilesService:
+    return ConfigFilesService(settings, world=world_for(settings, world_id))
+
+
+class TestTheConfig:
+    @pytest.mark.parametrize(
+        ("changes", "seed"),
+        [({}, "123"), ({"seed_given": True}, None), ({"seed_given": True, "seed": "42"}, "42")],
+    )
+    async def test_the_seed(
+        self, settings: Settings, server: ServerService, changes: dict[str, Any], seed: str | None
+    ) -> None:
+        await reset_world(_request("test", **changes))
+
+        assert _config(settings)["WorldConfig"]["Seed"] == seed
+        assert _config(settings)["ServerName"] == "test"
+
+    async def test_no_seed_and_no_options_leave_the_config_alone(
+        self, settings: Settings, server: ServerService
+    ) -> None:
+        path = world_for(settings, "test").data_dir / "serverconfig.json"
+        before = path.read_bytes()
+
+        await reset_world(_request("test"))
+
+        assert path.read_bytes() == before
+        assert _history(settings).history.list("serverconfig.json") == []
+
+    async def test_the_change_is_in_config_history(
+        self, settings: Settings, server: ServerService
+    ) -> None:
+        path = world_for(settings, "test").data_dir / "serverconfig.json"
+        before = path.read_bytes()
+
+        await reset_world(_request("test", seed_given=True, seed="42"))
+
+        history = _history(settings).history
+        revisions = history.list("serverconfig.json")
+        assert len(revisions) == 1
+        assert revisions[0].saved_by == "admin"
+        assert history.read("serverconfig.json", revisions[0].id)[1] == before
+        assert _history(settings, "main").history.list("serverconfig.json") == []
+
+    async def test_a_play_style_and_options(
+        self, settings: Settings, server: ServerService
+    ) -> None:
+        """Written as Story 32.2 writes them; a mod's option is kept."""
+        world = world_for(settings, "test")
+        config = {
+            "WorldConfig": {
+                "Seed": "123",
+                "PlayStyle": "surviveandbuild",
+                "WorldConfiguration": {"playerlives": "3", "mymod-option": "kept"},
+            }
+        }
+        (world.data_dir / "serverconfig.json").write_text(json.dumps(config))
+
+        await reset_world(_request("test", generation=GENERATION))
+
+        written = _config(settings)["WorldConfig"]
+        assert written["Seed"] == "123"
+        assert written["PlayStyle"] == "exploration"
+        assert written["PlayStyleLangCode"] == "preset-exploration"
+        assert written["WorldType"] == "standard"
+        assert written["WorldConfiguration"] == {
+            "mymod-option": "kept",
+            "creatureHostility": "passive",
+            "allowFallingBlocks": False,
+            "worldWidth": "1024",
+            "temporalStorms": False,
+        }
+
+    async def test_the_active_world_drops_pending_edits_the_save_changed(
+        self, settings: Settings, server: ServerService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        dropped: list[bytes] = []
+
+        def drop(previous: bytes, _value: object) -> None:
+            dropped.append(previous)
+
+        monkeypatch.setattr(server, "drop_pending_edits_changed_by_save", drop)
+
+        await reset_world(_request("main", seed_given=True, seed="7"))
+
+        assert len(dropped) == 1
+        assert _config(settings, "main")["WorldConfig"]["Seed"] == "7"
+
+    async def test_a_world_with_no_config_gets_the_first_start_config(
+        self, settings: Settings, server: ServerService
+    ) -> None:
+        main = world_for(settings, "main")
+        primary = {"ServerName": "Server", "Port": 42421, "WorldConfig": {"Seed": "1"}}
+        (main.data_dir / "serverconfig.json").write_text(json.dumps(primary))
+        (world_for(settings, "test").data_dir / "serverconfig.json").unlink()
+
+        await reset_world(_request("test", seed_given=True, seed="42"))
+
+        written = _config(settings)
+        assert written["Port"] == 42421
+        assert written["ServerName"] == "Server - Test"
+        assert written["WorldConfig"]["WorldName"] == "Test"
+        assert written["WorldConfig"]["Seed"] == "42"
+        assert _history(settings).history.list("serverconfig.json") == []
+
+    async def test_a_failed_config_write_names_the_step_and_a_repeat_finishes(
+        self, settings: Settings, server: ServerService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        world = world_for(settings, "test")
+        original = ConfigFilesService._write_atomically
+
+        def fail(*_: object, **__: object) -> None:
+            raise ConfigFileWriteError("serverconfig.json")
+
+        monkeypatch.setattr(ConfigFilesService, "_write_atomically", fail)
+        with pytest.raises(WorldResetFailedError) as caught:
+            await reset_world(_request("test", seed_given=True, seed="42"))
+        assert caught.value.step == "config"
+        assert not (world.data_dir / "Saves" / "default.vcdbs").exists()
+        assert _config(settings)["WorldConfig"]["Seed"] == "123"
+        assert _history(settings).history.list("serverconfig.json") == []
+
+        monkeypatch.setattr(ConfigFilesService, "_write_atomically", original)
+        await reset_world(_request("test", seed_given=True, seed="42"))
+
+        assert _config(settings)["WorldConfig"]["Seed"] == "42"
