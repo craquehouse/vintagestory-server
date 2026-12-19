@@ -7,7 +7,7 @@ Playwright tests against a running Docker stack (the API serving the built web U
 - `just test-e2e-ci` runs the set CI runs on every pull request, in two passes, and removes
   everything it started afterwards, also after a failure. It never touches the dev stack,
   `./data` or `dev/`, and starts no game server.
-  - First pass: the tests with no tag (438, of which 162 run in the `chromium-wide-font`
+  - First pass: the tests with no tag (438, of which 163 run in the `chromium-wide-font`
     project: the width specs once more and the font check, below), then the `@worlds` tests (4) in a Playwright
     run of their own with one worker (its report goes to `playwright-report-worlds/` and
     `test-results-worlds/`), then the API's E2E tests, against a throwaway

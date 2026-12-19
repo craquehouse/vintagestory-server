@@ -34,6 +34,18 @@ router = APIRouter(prefix="/world-options", tags=["Worlds"])
 RequireAuth = Annotated[str, Depends(get_current_user)]
 
 
+def _require_known(world: str | None) -> None:
+    """404 `WORLD_NOT_FOUND` for a `?world=` the registry does not list."""
+    if world is not None and not known_world(world):
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "code": ErrorCode.WORLD_NOT_FOUND,
+                "message": str(WorldNotFoundError(world)),
+            },
+        )
+
+
 @router.get("", response_model=ApiResponse, summary="The game's play styles and world options")
 async def get_world_options(
     _: RequireAuth,
@@ -50,16 +62,11 @@ async def get_world_options(
     holds that world's own current values (null without the parameter); `primary` stays
     the primary's. An unknown world answers 404 `WORLD_NOT_FOUND`.
     """
-    if world is not None and not known_world(world):
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "code": ErrorCode.WORLD_NOT_FOUND,
-                "message": str(WorldNotFoundError(world)),
-            },
-        )
+    _require_known(world)
     # The first read after an install parses about 10 MB of assemblies: off the event loop
     catalogue = await asyncio.to_thread(read_catalogue, settings)
+    # Again after the read: the world may have been deleted meanwhile
+    _require_known(world)
     data = catalogue.model_dump(mode="json")
     data["primary"] = primary_world_values(settings).model_dump(mode="json")
     data["world"] = (

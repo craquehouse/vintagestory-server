@@ -16,6 +16,7 @@ from conftest import TEST_ADMIN_KEY, TEST_MONITOR_KEY
 from fastapi.testclient import TestClient
 from world_options_helpers import CREATIVE, SURVIVAL, fake_assembly
 
+import vintagestory_api.routers.world_options as world_options_router
 from vintagestory_api.config import Settings
 from vintagestory_api.main import app
 from vintagestory_api.middleware.auth import get_settings
@@ -366,6 +367,30 @@ class TestAWorldsOwnValues:
             response = api.get(URL, params={"world": world}, headers=headers)
             assert response.status_code == 404
             assert response.json()["detail"]["code"] == "WORLD_NOT_FOUND"
+
+    def test_a_world_deleted_during_the_catalogue_read_is_404(
+        self,
+        api: TestClient,
+        admin_headers: dict[str, str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Re-check: the world is checked again after the (slow) catalogue read."""
+        real_read = world_options_router.read_catalogue
+
+        def deleted(_world: str) -> bool:
+            return False
+
+        def read_then_delete(settings: Settings) -> Any:
+            catalogue = real_read(settings)
+            monkeypatch.setattr(world_options_router, "known_world", deleted)
+            return catalogue
+
+        monkeypatch.setattr(world_options_router, "read_catalogue", read_then_delete)
+
+        response = api.get(URL, params={"world": "test"}, headers=admin_headers)
+
+        assert response.status_code == 404
+        assert response.json()["detail"]["code"] == "WORLD_NOT_FOUND"
 
     def test_without_a_registry_only_main_is_known(
         self, api: TestClient, settings: Settings, admin_headers: dict[str, str]

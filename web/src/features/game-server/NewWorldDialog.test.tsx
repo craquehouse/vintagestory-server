@@ -335,7 +335,8 @@ describe('NewWorldDialog', () => {
 
     it('chooses None again to copy no players', async () => {
       const user = userEvent.setup();
-      const { onOpenChange } = renderDialog();
+      const { onOpenChange, queryClient } = renderDialog();
+      await settled(queryClient);
       await user.type(nameField(), 'Spring');
       await pick(user, 'Copy whitelist, bans and roles from…', 'new-world-players-main');
       await pick(user, 'Copy whitelist, bans and roles from…', 'new-world-players-none');
