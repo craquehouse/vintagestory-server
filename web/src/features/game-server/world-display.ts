@@ -2,8 +2,14 @@
  * How the Worlds page and the header describe a world (Story 31.4, Epic 31 ADR-7).
  */
 
-import type { ApiResponse, CreateWorldRequest, World, WorldsData } from '@/api/types';
-import type { GenerationFields } from './world-generation';
+import type {
+  ApiResponse,
+  CreateWorldRequest,
+  ResetWorldRequest,
+  World,
+  WorldsData,
+} from '@/api/types';
+import { generationFields, type GenerationChoice, type GenerationFields } from './world-generation';
 
 /** The world with `id` in the list, or undefined (also while the list is not read). */
 export function findWorld(
@@ -93,6 +99,29 @@ export function createRequestFrom(form: NewWorldForm): CreateWorldRequest {
   if (form.copyPlayersFrom) request.copyPlayersFrom = form.copyPlayersFrom;
   if (form.generation?.playStyle) request.playStyle = form.generation.playStyle;
   if (form.generation?.worldOptions) request.worldOptions = form.generation.worldOptions;
+  return request;
+}
+
+/** Story 32.5: the Reset dialog's seed: keep it, a new random one, or the one typed. */
+export type SeedChoice = 'keep' | 'random' | 'typed';
+
+/**
+ * The reset request for the Reset dialog's form: the seed left out to keep it, null for a
+ * random one, the typed one trimmed; the play style and options only when chosen, and none
+ * when the section was not shown (`generation` null).
+ */
+export function resetRequestFrom(form: {
+  seedChoice: SeedChoice;
+  seed: string;
+  keepOldSave: boolean;
+  generation: GenerationChoice | null;
+}): ResetWorldRequest {
+  const request: ResetWorldRequest = {
+    keepOldSave: form.keepOldSave,
+    ...(form.generation ? generationFields(form.generation) : {}),
+  };
+  if (form.seedChoice === 'random') request.seed = null;
+  if (form.seedChoice === 'typed') request.seed = form.seed.trim();
   return request;
 }
 

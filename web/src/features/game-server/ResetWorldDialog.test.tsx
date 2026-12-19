@@ -1,0 +1,270 @@
+/**
+ * Story 32.5: the Reset dialog (Epic 32 ADR-5 decision 2; API: Story 32.3).
+ */
+
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { queryKeys } from '@/api/query-keys';
+import type { ServerState, World } from '@/api/types';
+import { refusal, twoWorlds, worldsResponse } from '../../../tests/worlds';
+import {
+  rawWorldOptions,
+  unavailableWorldOptions,
+  worldOptionsData,
+} from '../../../tests/world-options';
+import { ResetWorldDialog } from './ResetWorldDialog';
+
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
+}));
+
+let posts: { url: string; body: unknown }[];
+let resetAnswer: () => unknown;
+let optionsAnswer: () => unknown;
+let state: ServerState;
+
+const optionsOk = (data = worldOptionsData()) => ({
+  ok: true,
+  status: 200,
+  json: () => Promise.resolve({ status: 'ok', data: rawWorldOptions(data) }),
+});
+
+function renderDialog(target: World) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url.endsWith('/reset') && init?.method === 'POST') {
+        posts.push({ url, body: JSON.parse(String(init.body)) });
+        return Promise.resolve(resetAnswer());
+      }
+      if (url.endsWith('/worlds')) return Promise.resolve(worldsResponse(twoWorlds()));
+      if (url.endsWith('/world-options')) return Promise.resolve(optionsAnswer());
+      if (url.endsWith('/server/status')) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ status: 'ok', data: { state, version: '1.22.7' } }),
+        });
+      }
+      return Promise.reject(new Error(`unexpected ${url}`));
+    })
+  );
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  queryClient.setQueryData(queryKeys.server.status, { status: 'ok', data: { state } });
+  const onClose = vi.fn();
+  render(
+    <QueryClientProvider client={queryClient}>
+      <ResetWorldDialog world={target} onClose={onClose} />
+    </QueryClientProvider>
+  );
+  return { onClose, queryClient };
+}
+
+const [MAIN, TEST] = twoWorlds();
+const submit = () => screen.getByTestId('reset-world-submit');
+const confirmField = (name: string) => screen.getByLabelText(`Type ${name} to confirm`);
+
+async function confirmAndReset(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.type(confirmField(name), name);
+  await user.click(submit());
+}
+
+describe('ResetWorldDialog', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    import.meta.env.VITE_API_KEY = 'test-api-key';
+    import.meta.env.VITE_API_BASE_URL = '';
+    posts = [];
+    state = 'installed';
+    optionsAnswer = () => optionsOk(unavailableWorldOptions());
+    resetAnswer = () =>
+      worldsResponse(twoWorlds(), {
+        world_id: 'test',
+        old_save: 'BackupSaves/default-before-reset-20261219T020546Z.vcdbs',
+      });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('says what is lost and what is kept', () => {
+    renderDialog(TEST);
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('Reset Test world?');
+    expect(screen.getByTestId('reset-world-lost')).toHaveTextContent(
+      "the save: the terrain, buildings and chests, and every player's inventory and position"
+    );
+    expect(screen.getByTestId('reset-world-kept')).toHaveTextContent(
+      "the world's name, mods and mod settings, serverconfig.json, whitelist, bans and roles"
+    );
+    expect(screen.getByRole('radio', { name: 'Keep the seed' })).toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Keep the old save in BackupSaves' })).toBeChecked();
+  });
+
+  it('resets only once the name is typed exactly, keeping the seed and the old save', async () => {
+    const user = userEvent.setup();
+    const { onClose } = renderDialog(TEST);
+    expect(submit()).toBeDisabled();
+    await user.type(confirmField('Test world'), 'test world');
+    expect(submit()).toBeDisabled();
+    await user.clear(confirmField('Test world'));
+    await confirmAndReset(user, 'Test world');
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(posts).toEqual([
+      { url: '/api/v1alpha1/worlds/test/reset', body: { confirm: 'test', keep_old_save: true } },
+    ]);
+    expect(toast.success).toHaveBeenCalledWith(
+      'World "Test world" was reset. Its old save is in BackupSaves/default-before-reset-20261219T020546Z.vcdbs.'
+    );
+  });
+
+  it('asks for a new random seed with null, and deletes the old save when told to', async () => {
+    resetAnswer = () => worldsResponse(twoWorlds(), { world_id: 'main', old_save: null });
+    const user = userEvent.setup();
+    renderDialog(MAIN);
+    await user.click(screen.getByRole('radio', { name: 'New random seed' }));
+    await user.click(screen.getByRole('switch', { name: 'Keep the old save in BackupSaves' }));
+    expect(screen.getByTestId('reset-world-delete-note')).toHaveTextContent(
+      'The old save is deleted. This cannot be undone.'
+    );
+    await confirmAndReset(user, 'Main world');
+
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body).toEqual({ confirm: 'main', seed: null, keep_old_save: false });
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith('World "Main world" was reset.')
+    );
+  });
+
+  it('sends a typed seed, trimmed, and needs one', async () => {
+    const user = userEvent.setup();
+    renderDialog(TEST);
+    await user.click(screen.getByRole('radio', { name: 'This seed:' }));
+    await user.type(confirmField('Test world'), 'Test world');
+    expect(submit()).toBeDisabled();
+    await user.type(screen.getByRole('textbox', { name: 'Seed' }), ' 3232 ');
+    await user.click(submit());
+
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body).toEqual({ confirm: 'test', seed: '3232', keep_old_save: true });
+  });
+
+  it('has no World generation section when the options are not available', async () => {
+    renderDialog(TEST);
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Keep the seed' })).toBeVisible());
+    expect(screen.queryByRole('button', { name: 'World generation' })).not.toBeInTheDocument();
+  });
+
+  it('sends the play style and options chosen in World generation', async () => {
+    optionsAnswer = () => optionsOk();
+    const user = userEvent.setup();
+    renderDialog(MAIN);
+    await user.click(await screen.findByRole('button', { name: 'World generation' }));
+    expect(screen.getByTestId('world-generation-note')).toHaveTextContent(
+      "Starts from this world's settings."
+    );
+    await user.click(screen.getByRole('button', { name: "Use the play style's defaults" }));
+    await user.click(screen.getByRole('switch', { name: 'Gravity' }));
+    await confirmAndReset(user, 'Main world');
+
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body).toEqual({
+      confirm: 'main',
+      keep_old_save: true,
+      play_style: 'surviveandbuild',
+      world_options: { allowFallingBlocks: false },
+    });
+  });
+
+  it("says that another world's section shows the primary's settings", async () => {
+    optionsAnswer = () => optionsOk();
+    const user = userEvent.setup();
+    renderDialog(TEST);
+    await user.click(await screen.findByRole('button', { name: 'World generation' }));
+    expect(screen.getByTestId('world-generation-note')).toHaveTextContent(
+      "Shows the primary world's settings, not this world's. Only what you change here is written to this world's config; everything else stays as this world has it."
+    );
+  });
+
+  it('says the game must be stopped when it runs the world', () => {
+    state = 'running';
+    renderDialog({ ...TEST, active: true });
+    expect(screen.getByTestId('reset-world-running')).toHaveTextContent(
+      'The game server runs this world; stop it before resetting.'
+    );
+    expect(submit()).toHaveAccessibleDescription(
+      'The game server runs this world; stop it before resetting.'
+    );
+  });
+
+  it('says nothing about the game for a world it does not run', () => {
+    state = 'running';
+    renderDialog(TEST);
+    expect(screen.queryByTestId('reset-world-running')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'WORLD_RESET_BLOCKED',
+      409,
+      'Stop the game server before resetting the world it runs',
+      { reason: 'game_running' },
+    ],
+    [
+      'WORLD_RESET_BLOCKED',
+      409,
+      'A new world is being made from this one; try again when it is done',
+      { reason: 'creation_source' },
+    ],
+    ['WORLD_CONFIRM_MISMATCH', 422, "confirm must be the world's id, 'test'", {}],
+    [
+      'WORLD_SAVE_OUTSIDE',
+      409,
+      "This world's save (WorldConfig.SaveFileLocation) is outside its folder",
+      {},
+    ],
+    [
+      'WORLD_RESET_FAILED',
+      500,
+      "The reset stopped at step 'config'; the steps before it are done. Reset the world again to finish it",
+      { step: 'config' },
+    ],
+    [
+      'WORLD_OPTION_INVALID',
+      422,
+      "The game offers no option 'gone'",
+      { field: 'world_options.gone' },
+    ],
+  ])('shows %s (%s) in the dialog and keeps the form', async (code, status, message, extra) => {
+    resetAnswer = () => refusal(status, code, message, extra);
+    const user = userEvent.setup();
+    const { onClose } = renderDialog(TEST);
+    await user.click(screen.getByRole('radio', { name: 'New random seed' }));
+    await confirmAndReset(user, 'Test world');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('radio', { name: 'New random seed' })).toBeChecked();
+    expect(confirmField('Test world')).toHaveValue('Test world');
+    expect(toast.error).not.toHaveBeenCalled();
+    await waitFor(() => expect(submit()).not.toHaveAttribute('aria-disabled', 'true'));
+  });
+
+  it('gives every control a 44px target', () => {
+    renderDialog(TEST);
+    for (const radio of screen.getAllByRole('radio')) {
+      expect(radio.closest('label')).toHaveClass('min-h-11');
+    }
+    expect(
+      screen.getByRole('switch', { name: 'Keep the old save in BackupSaves' }).closest('label')
+    ).toHaveClass('min-h-11');
+    expect(confirmField('Test world')).toHaveClass('min-h-11');
+    expect(submit()).toHaveClass('min-h-11');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveClass('min-h-11');
+  });
+});

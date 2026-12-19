@@ -2,14 +2,14 @@
  * Worlds page (Story 31.4, FR413, Epic 31 ADR-7 decision 2).
  *
  * Lists every world with its marks, state, created date, source and size. An Admin key
- * creates, switches, renames, makes primary and deletes worlds from here; a Monitor key
- * sees the list only, with no change control rendered at all. Worlds exist whether or not
+ * creates, switches, renames, makes primary, resets (Story 32.5) and deletes worlds from
+ * here; a Monitor key sees the list only, with no change control rendered at all. Worlds exist whether or not
  * a game server is installed, so the page always shows.
  */
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { ArrowRightLeft, Loader2, Pencil, Plus, Star, Trash2 } from 'lucide-react';
+import { ArrowRightLeft, Loader2, Pencil, Plus, RotateCcw, Star, Trash2 } from 'lucide-react';
 import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { ApiError } from '@/api/errors';
 import type { World } from '@/api/types';
@@ -24,6 +24,7 @@ import { relativeTime } from '@/lib/relative-time';
 import { DeleteWorldDialog } from './DeleteWorldDialog';
 import { NewWorldDialog } from './NewWorldDialog';
 import { RenameWorldDialog } from './RenameWorldDialog';
+import { ResetWorldDialog } from './ResetWorldDialog';
 import { SwitchWorldDialog } from './SwitchWorldDialog';
 import { findWorld, worldErrorText, worldSourceText } from './world-display';
 
@@ -151,6 +152,7 @@ export function WorldsPage() {
   const [switchTarget, setSwitchTarget] = useState<World | null>(null);
   const [renaming, setRenaming] = useState<World | null>(null);
   const [deleting, setDeleting] = useState<World | null>(null);
+  const [resetting, setResetting] = useState<World | null>(null);
   const [makingPrimary, setMakingPrimary] = useState<World | null>(null);
   const [primaryError, setPrimaryError] = useState<string | null>(null);
   const update = useUpdateWorld();
@@ -240,6 +242,23 @@ export function WorldsPage() {
           Make primary
         </Button>
       ),
+      // Story 32.5 (Epic 32 ADR-5 decision 2): every ready world, the primary and the active
+      // one included
+      ready && (
+        <Button
+          key="reset"
+          variant="outline"
+          size="sm"
+          className="min-h-11 text-destructive"
+          disabled={!isAdmin}
+          aria-label={`Reset ${world.name}`}
+          onClick={() => setResetting(world)}
+          data-testid="world-reset"
+        >
+          <RotateCcw className="mr-2 h-4 w-4" aria-hidden="true" />
+          Reset
+        </Button>
+      ),
       // The primary, the active world and one being created cannot be deleted (ADR-7 5)
       !world.primary && !world.active && world.state !== 'creating' && (
         <Button
@@ -259,7 +278,7 @@ export function WorldsPage() {
     ].filter(Boolean);
     return buttons.length > 0 ? buttons : null;
   };
-  const readOnlyNote = adminOnlyNote(role, 'create, switch, rename or delete worlds');
+  const readOnlyNote = adminOnlyNote(role, 'create, switch, rename, reset or delete worlds');
 
   return (
     <div className="h-full overflow-auto" data-testid="worlds-page">
@@ -371,6 +390,14 @@ export function WorldsPage() {
             world={renaming}
             worlds={worlds}
             onClose={() => setRenaming(null)}
+          />
+        )}
+
+        {isAdmin && resetting && (
+          <ResetWorldDialog
+            key={resetting.id}
+            world={resetting}
+            onClose={() => setResetting(null)}
           />
         )}
 

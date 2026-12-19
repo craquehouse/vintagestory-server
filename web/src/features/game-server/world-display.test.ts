@@ -4,6 +4,7 @@ import { twoWorlds, world, worldsData } from '../../../tests/worlds';
 import {
   createRequestFrom,
   findWorld,
+  resetRequestFrom,
   serverNameWithoutWorld,
   worldErrorText,
   worldNameProblem,
@@ -209,5 +210,42 @@ describe('serverNameWithoutWorld', () => {
     expect(serverNameWithoutWorld('Craque VS - Test world', undefined)).toBe(
       'Craque VS - Test world'
     );
+  });
+});
+
+// Story 32.5
+describe('resetRequestFrom', () => {
+  const form = { seedChoice: 'keep' as const, seed: '', keepOldSave: true, generation: null };
+
+  it('leaves the seed out to keep it', () => {
+    expect(resetRequestFrom(form)).toEqual({ keepOldSave: true });
+  });
+
+  it('sends null for a random seed and the typed seed trimmed', () => {
+    expect(resetRequestFrom({ ...form, seedChoice: 'random', seed: '7' })).toEqual({
+      keepOldSave: true,
+      seed: null,
+    });
+    expect(resetRequestFrom({ ...form, seedChoice: 'typed', seed: ' 42 ' })).toEqual({
+      keepOldSave: true,
+      seed: '42',
+    });
+  });
+
+  it('sends the play style and options chosen, and whether to keep the old save', () => {
+    expect(
+      resetRequestFrom({
+        ...form,
+        keepOldSave: false,
+        generation: { playStyle: 'exploration', changed: { daysPerMonth: '3' } },
+      })
+    ).toEqual({
+      keepOldSave: false,
+      playStyle: 'exploration',
+      worldOptions: { daysPerMonth: '3' },
+    });
+    expect(resetRequestFrom({ ...form, generation: { playStyle: null, changed: {} } })).toEqual({
+      keepOldSave: true,
+    });
   });
 });

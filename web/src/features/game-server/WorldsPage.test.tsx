@@ -15,6 +15,7 @@ import { queryKeys } from '@/api/query-keys';
 import type { World } from '@/api/types';
 import { setViewportWidth } from '../../../tests/viewport';
 import { refusal, twoWorlds, world, worldsResponse } from '../../../tests/worlds';
+import { rawWorldOptions, unavailableWorldOptions } from '../../../tests/world-options';
 import { WorldsPage } from './WorldsPage';
 
 vi.mock('sonner', () => ({
@@ -35,6 +36,14 @@ function stubApi(worlds: World[] | Answer) {
         ok: true,
         json: () =>
           Promise.resolve({ status: 'ok', data: { state: 'installed', version: '1.22.7' } }),
+      });
+    }
+    // Story 32.5: the Reset dialog reads the world options
+    if (url.endsWith('/world-options')) {
+      return Promise.resolve({
+        ok: true,
+        json: () =>
+          Promise.resolve({ status: 'ok', data: rawWorldOptions(unavailableWorldOptions()) }),
       });
     }
     return Promise.reject(new Error(`unexpected ${url}`));
@@ -296,7 +305,7 @@ describe('WorldsPage', () => {
     await screen.findByTestId('world-row-main');
     expect(screen.getByTestId('world-row-test')).toBeInTheDocument();
     expect(screen.getByTestId('worlds-read-only')).toHaveTextContent(
-      'Only an Admin key can create, switch, rename or delete worlds.'
+      'Only an Admin key can create, switch, rename, reset or delete worlds.'
     );
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     for (const [, init] of fetchMock.mock.calls) {
@@ -587,13 +596,33 @@ describe('WorldsPage', () => {
       renderPage('admin');
       await screen.findByTestId('world-row-main');
       // The primary (not active): no Make primary, no Delete
-      expect(actionsOf('main')).toEqual(['Switch', 'Rename']);
+      expect(actionsOf('main')).toEqual(['Switch', 'Rename', 'Reset']);
       // The active world: no Switch, no Delete
-      expect(actionsOf('mods')).toEqual(['Rename', 'Make primary']);
+      expect(actionsOf('mods')).toEqual(['Rename', 'Make primary', 'Reset']);
       // A ready world: everything
-      expect(actionsOf('blank')).toEqual(['Switch', 'Rename', 'Make primary', 'Delete']);
-      // A failed world: rename or delete it
+      expect(actionsOf('blank')).toEqual(['Switch', 'Rename', 'Make primary', 'Reset', 'Delete']);
+      // A failed world: rename or delete it (nothing to reset)
       expect(actionsOf('broken')).toEqual(['Rename', 'Delete']);
+    });
+
+    // Story 32.5 (Epic 32 ADR-5 decision 2)
+    it('offers Reset on the primary and the active world, and opens its dialog', async () => {
+      const user = userEvent.setup();
+      stubApi(twoWorlds('test'));
+      renderPage('admin');
+      await screen.findByTestId('world-row-main');
+      expect(within(row('main')).getByRole('button', { name: 'Reset Main world' })).toBeEnabled();
+      await user.click(within(row('test')).getByRole('button', { name: 'Reset Test world' }));
+      expect(await screen.findByRole('dialog')).toHaveTextContent('Reset Test world?');
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    });
+
+    it('shows Reset disabled while the role loads', async () => {
+      stubApi(twoWorlds());
+      renderPage(null);
+      await screen.findByTestId('world-row-main');
+      expect(within(row('main')).getByTestId('world-reset')).toBeDisabled();
     });
 
     it('gives a world being created no action', async () => {

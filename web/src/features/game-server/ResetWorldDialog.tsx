@@ -1,0 +1,259 @@
+/**
+ * The dialog that resets a world (Story 32.5, Epic 32 ADR-5 decision 2; API: Story 32.3).
+ *
+ * It says what is kept and what is lost, offers the seed (keep it, a new random one, or one
+ * typed in), the "World generation" section when the game's options are known, and "Keep
+ * the old save in BackupSaves" (checked), and enables Reset only once the world's name is
+ * typed exactly. The request sends the world's id as `confirm`, and only the seed, play
+ * style and options chosen. A refusal stays in the dialog with the API's reason.
+ */
+
+import { useId, useState, type FormEvent } from 'react';
+import { toast } from 'sonner';
+import { Loader2 } from 'lucide-react';
+import type { World } from '@/api/types';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
+import { useServerStatus } from '@/hooks/use-server-status';
+import { useResetWorld, useWorldOptions } from '@/hooks/use-worlds';
+import { isServerActive } from '@/lib/server-utils';
+import { WorldGenerationSection } from './WorldGenerationSection';
+import { resetRequestFrom, type SeedChoice } from './world-display';
+import { NO_CHOICE, hasWorldOptions, type GenerationChoice } from './world-generation';
+
+const SEED_CHOICES: { value: SeedChoice; label: string }[] = [
+  { value: 'keep', label: 'Keep the seed' },
+  { value: 'random', label: 'New random seed' },
+  { value: 'typed', label: 'This seed:' },
+];
+
+/** What the section starts from and writes, for the primary and for another world. */
+const PRIMARY_NOTE =
+  "Starts from this world's settings. Only what you change here is written to its config; the game uses it when it makes the new save.";
+const OTHER_NOTE =
+  "Shows the primary world's settings, not this world's. Only what you change here is written to this world's config; everything else stays as this world has it. The game uses it when it makes the new save.";
+
+interface ResetWorldDialogProps {
+  world: World;
+  onClose: () => void;
+}
+
+export function ResetWorldDialog({ world, onClose }: ResetWorldDialogProps) {
+  const reset = useResetWorld();
+  const worldOptions = useWorldOptions().data?.data;
+  const serverState = useServerStatus().data?.data?.state;
+  const [seedChoice, setSeedChoice] = useState<SeedChoice>('keep');
+  const [seed, setSeed] = useState('');
+  const [generation, setGeneration] = useState<GenerationChoice>(NO_CHOICE);
+  const [keepOldSave, setKeepOldSave] = useState(true);
+  const [typed, setTyped] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const ids = { seed: useId(), keep: useId(), confirm: useId(), running: useId() };
+
+  const busy = reset.isPending;
+  const showGeneration = hasWorldOptions(worldOptions);
+  const seedMissing = seedChoice === 'typed' && seed.trim() === '';
+  const canReset = typed === world.name && !seedMissing;
+  // The API refuses the active world while its game runs; say so before it is asked
+  const gameRuns = world.active && isServerActive(serverState);
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!canReset || busy) return;
+    setError(null);
+    const request = resetRequestFrom({
+      seedChoice,
+      seed,
+      keepOldSave,
+      generation: showGeneration ? generation : null,
+    });
+    reset.mutate(
+      { id: world.id, request },
+      {
+        onSuccess: (response) => {
+          onClose();
+          const oldSave = response.data.oldSave;
+          toast.success(
+            oldSave
+              ? `World "${world.name}" was reset. Its old save is in ${oldSave}.`
+              : `World "${world.name}" was reset.`
+          );
+        },
+        onError: (failure) => setError(failure.message),
+      }
+    );
+  };
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next && !busy) onClose();
+      }}
+    >
+      <DialogContent data-testid="reset-world-dialog">
+        <form onSubmit={submit} className="min-w-0 space-y-4">
+          <DialogHeader>
+            <DialogTitle className="px-6 leading-tight wrap-anywhere sm:pl-0">
+              Reset {world.name}?
+            </DialogTitle>
+            <DialogDescription>
+              The game makes a new save for this world at its next start: new terrain, and every
+              player starts over.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-1 text-sm">
+            <p className="font-medium">Lost</p>
+            <ul className="list-disc space-y-1 pl-5" data-testid="reset-world-lost">
+              <li>
+                the save: the terrain, buildings and chests, and every player&apos;s inventory and
+                position
+              </li>
+              <li>the game&apos;s cache and the Entity Spawning record of the old save</li>
+            </ul>
+          </div>
+          <div className="space-y-1 text-sm">
+            <p className="font-medium">Kept</p>
+            <ul className="list-disc space-y-1 pl-5" data-testid="reset-world-kept">
+              <li>
+                the world&apos;s name, mods and mod settings, serverconfig.json, whitelist, bans and
+                roles, logs and backups
+              </li>
+              <li>its config history and player history, and the player notes</li>
+            </ul>
+          </div>
+
+          {gameRuns && (
+            <p id={ids.running} className="text-sm text-warning" data-testid="reset-world-running">
+              The game server runs this world; stop it before resetting.
+            </p>
+          )}
+
+          <fieldset className="space-y-1">
+            <legend className="text-sm font-medium">Seed</legend>
+            <div className="flex flex-col">
+              {SEED_CHOICES.map((choice) => (
+                <label
+                  key={choice.value}
+                  className="flex min-h-11 cursor-pointer items-center gap-2 text-sm"
+                >
+                  <input
+                    type="radio"
+                    name="reset-seed"
+                    value={choice.value}
+                    checked={seedChoice === choice.value}
+                    onChange={() => setSeedChoice(choice.value)}
+                    disabled={busy}
+                    className="size-4"
+                    data-testid={`reset-world-seed-${choice.value}`}
+                  />
+                  {choice.label}
+                </label>
+              ))}
+            </div>
+            {seedChoice === 'typed' && (
+              <Input
+                id={ids.seed}
+                aria-label="Seed"
+                value={seed}
+                onChange={(event) => setSeed(event.target.value)}
+                className="min-h-11"
+                autoComplete="off"
+                disabled={busy}
+                data-testid="reset-world-seed"
+              />
+            )}
+          </fieldset>
+
+          {showGeneration && (
+            <WorldGenerationSection
+              data={worldOptions}
+              choice={generation}
+              onChange={setGeneration}
+              note={world.primary ? PRIMARY_NOTE : OTHER_NOTE}
+              disabled={busy}
+            />
+          )}
+
+          <label
+            htmlFor={ids.keep}
+            className="flex min-h-11 cursor-pointer items-center gap-2 text-sm"
+          >
+            <Switch
+              id={ids.keep}
+              checked={keepOldSave}
+              onCheckedChange={setKeepOldSave}
+              disabled={busy}
+              data-testid="reset-world-keep-old-save"
+            />
+            Keep the old save in BackupSaves
+          </label>
+          {!keepOldSave && (
+            <p className="text-sm text-destructive" data-testid="reset-world-delete-note">
+              The old save is deleted. This cannot be undone.
+            </p>
+          )}
+
+          <div className="space-y-1">
+            <label htmlFor={ids.confirm} className="text-sm font-medium wrap-anywhere">
+              Type {world.name} to confirm
+            </label>
+            <Input
+              id={ids.confirm}
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+              className="min-h-11"
+              autoComplete="off"
+              spellCheck={false}
+              data-testid="reset-world-confirm-name"
+            />
+          </div>
+
+          {error && (
+            <p
+              role="alert"
+              className="text-sm wrap-anywhere text-destructive"
+              data-testid="reset-world-error"
+            >
+              {error}
+            </p>
+          )}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              onClick={onClose}
+              disabled={busy}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="destructive"
+              className="min-h-11 aria-disabled:opacity-50"
+              disabled={!canReset}
+              aria-disabled={busy}
+              aria-describedby={gameRuns ? ids.running : undefined}
+              data-testid="reset-world-submit"
+            >
+              {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+              {busy ? 'Resetting…' : 'Reset'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
