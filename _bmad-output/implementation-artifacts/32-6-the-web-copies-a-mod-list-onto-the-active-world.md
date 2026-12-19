@@ -1,6 +1,6 @@
 # Story 32.6: The Web Copies a Mod List Onto the Active World
 
-Status: ready-for-dev
+Status: in-progress
 
 <!-- Implements Epic 32 ADR-5 decisions 3, 4 and 6 (and decision 5 for the new dialog only). FR421, FR422, FR423; closes VSS-hnt1 (the orchestrator closes the bead). Branch story/32-6-the-web-copies-a-mod-list-onto-the-active-world, stacked on story/32-4 (PR #309), which adds the API; the PR targets main once #309 is merged. Web only, on the Mods page and the mod hooks. Story 32.5 changes the Worlds page and VSS-wshu's existing places in parallel: this story does not touch them. -->
 
@@ -20,10 +20,10 @@ so that **I move a tested mod set safely**.
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: Enable, disable and remove take the restart notice from the API's answer + tests (AC 4)
-  - [ ] `useSetModEnabled` (`web/src/hooks/use-mods.ts`): `onMutate` changes only the row's `enabled`, never `pendingRestart`; `onSuccess` writes `pendingRestart: true` into the cached list only when the answer's `pendingRestart` is true (an answer of false leaves the cached value: an earlier change may still need the restart); the rollback in `onError` restores only the row.
-  - [ ] `useRemoveMod`: `onMutate` removes the row and leaves `pendingRestart`; `onSuccess` as above.
-  - [ ] Tests (`use-mods.test.tsx`): while a toggle or remove is in flight the cached `pendingRestart` stays false; an answer with `pending_restart: true` sets it before the refetch; with `false` it stays false; the rollback restores the row. A `PendingRestartBanner` test renders the banner with a stopped game, disables and removes a mod with answers of `pending_restart: false`, and records the banner on every render: it never appears. Running (answer `true`), it appears.
+- [x] Task 1: Enable, disable and remove take the restart notice from the API's answer + tests (AC 4)
+  - [x] `useSetModEnabled` (`web/src/hooks/use-mods.ts`): `onMutate` changes only the row's `enabled`, never `pendingRestart`; `onSuccess` writes `pendingRestart: true` into the cached list only when the answer's `pendingRestart` is true (an answer of false leaves the cached value: an earlier change may still need the restart); the rollback in `onError` restores only the row.
+  - [x] `useRemoveMod`: `onMutate` removes the row and leaves `pendingRestart`; `onSuccess` as above.
+  - [x] Tests (`use-mods.test.tsx`): while a toggle or remove is in flight the cached `pendingRestart` stays false; an answer with `pending_restart: true` sets it before the refetch; with `false` it stays false; the rollback restores the row. A `PendingRestartBanner` test renders the banner with a stopped game, disables and removes a mod with answers of `pending_restart: false`, and records the banner on every render: it never appears. Running (answer `true`), it appears.
 - [ ] Task 2: "Copy from world…" opens a comparison with another world + tests (AC 1, 3)
   - [ ] Types (`web/src/api/types.ts`): `ModCopyChangeKind`, `ModCopySide`, `ModDifference`, `ModComparisonData` (`from`, `active`, `differences`, `fingerprint`, `hasModConfig`), `ModCopyRequest`, `ModCopyFailure`, `ModCopyResultData`. API functions (`web/src/api/mods.ts`): `compareMods(from)` (`GET /mods/compare?from=`), `copyModsFrom(request)` (`POST /mods/copy-from`, body `from`, `fingerprint`, `slugs`, `copyModConfig`, turned into snake_case by the client).
   - [ ] Query key `queryKeys.mods.compare(from)` = `['mods', '@compare', from]` ('@' cannot start a mod ID, and it is three long, so neither the detail predicate nor `invalidateInstalledMods` touches it). `useModComparison(from)`: enabled only with a world, no polling, `staleTime: 0`, no retry for a 4xx.
@@ -78,8 +78,16 @@ Component tests mock `fetch` as `InstalledTab.test.tsx` and `UpdateAllDialog.tes
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5)
+
 ### Debug Log References
 
 ### Completion Notes List
 
+- Task 1 (VSS-hnt1): `useSetModEnabled` and `useRemoveMod` no longer write `pendingRestart: true` in `onMutate`; `notePendingRestart` sets it in `onSuccess` only when the answer says so, and a false answer leaves the cached value. The banner test with the game stopped watches the DOM with a `MutationObserver` through disable, enable and remove; it failed on the old hooks (the banner appeared) and passes now.
+
 ### File List
+
+- `web/src/hooks/use-mods.ts`
+- `web/src/hooks/use-mods.test.tsx`
+- `web/src/components/PendingRestartBanner.test.tsx`
