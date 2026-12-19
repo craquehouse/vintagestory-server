@@ -90,6 +90,9 @@ class ErrorCode:
     # Story 32.2 (Epic 32 ADR-2 decision 2): a play style and world options
     WORLD_OPTION_INVALID = "WORLD_OPTION_INVALID"
     WORLD_OPTIONS_UNAVAILABLE = "WORLD_OPTIONS_UNAVAILABLE"
+    # Story 32.3 (Epic 32 ADR-3): resetting a world
+    WORLD_RESET_BLOCKED = "WORLD_RESET_BLOCKED"
+    WORLD_RESET_FAILED = "WORLD_RESET_FAILED"
 
     # API Settings (Story 6.3) - api-settings.json for management API configuration
     # These apply to API operational settings (auto_start, refresh intervals, etc.)

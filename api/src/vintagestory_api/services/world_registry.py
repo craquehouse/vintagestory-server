@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Literal
 
 import structlog
-from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 
 from vintagestory_api.services.durable_files import write_atomically
 
@@ -87,6 +87,9 @@ class WorldEntry(BaseModel):
     source: WorldSource
     size_bytes: int | None
     size_at: AwareDatetime | None
+    reset_at: AwareDatetime | None = Field(default=None, exclude_if=lambda v: v is None)
+    """When the world was last reset (Epic 32 ADR-3 decision 6). Left out of the file while
+    None, so a registry with no reset stays readable by a manager from before Story 32.3."""
 
 
 class WorldsRegistry(BaseModel):

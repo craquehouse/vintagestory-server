@@ -139,9 +139,11 @@ WorldSwitchReason = Literal[
     "mod_operation",
     "world_creating",
     "world_not_ready",
+    "world_resetting",
 ]
 """Why a world switch is refused (Epic 31 ADR-3 decision 1; `world_not_ready` is Story
-31.2's addition for a world that is being created or failed)."""
+31.2's addition for a world that is being created or failed, `world_resetting` Story
+32.3's for a world being reset)."""
 
 
 class WorldSwitchBlockedError(Exception):
@@ -154,6 +156,7 @@ class WorldSwitchBlockedError(Exception):
         "mod_operation": "A mod operation is running; try again when it is done",
         "world_creating": "A world is being created; try again when it is done",
         "world_not_ready": "That world is being created or failed, so it cannot be switched to",
+        "world_resetting": "That world is being reset; try again when it is done",
     }
 
     def __init__(self, reason: WorldSwitchReason) -> None:
@@ -520,7 +523,8 @@ class ServerService:
 
     @asynccontextmanager
     async def world_switch(self) -> AsyncGenerator[None]:
-        """Hold the lifecycle lock while the active world changes (Story 31.2).
+        """Hold the lifecycle lock while the active world changes (Story 31.2), or while
+        the active world is reset (Story 32.3).
 
         Epic 31 ADR-3 decisions 1 and 2: refused at once while an install runs, a start,
         stop, restart or uninstall holds its lock or is under way, or a game process lives.

@@ -1,7 +1,8 @@
-"""The worlds: list, switch, rename, primary (Epic 31 ADR-6).
+"""The worlds: list, switch, rename, primary (Epic 31 ADR-6), and reset (Epic 32 ADR-3).
 
 Story 31.2: The API Keeps a List of Worlds and Switches Between Them (FR401, FR402, FR408
 to FR410)
+Story 32.3: The API Resets a World (FR419, FR420)
 
 Any role can list the worlds; every change takes an Admin key (Monitor 403, none 401).
 Every change answers with the list as `GET /worlds` gives it, so the caller needs no
@@ -10,6 +11,7 @@ second request. No other route takes a world id (ADR-6 decision 4).
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated, Any, Literal, Self
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -45,6 +47,12 @@ from vintagestory_api.services.world_generation import (
     resolve_world_generation,
 )
 from vintagestory_api.services.world_registry import NAME_MAX, WorldNameInvalidError
+from vintagestory_api.services.world_reset import (
+    ResetRequest,
+    WorldResetBlockedError,
+    WorldResetFailedError,
+    reset_world,
+)
 from vintagestory_api.services.world_service import (
     WorldBusyError,
     WorldNameTakenError,
@@ -56,6 +64,7 @@ from vintagestory_api.services.world_service import (
     WorldsWriteError,
     activate,
     list_worlds,
+    require_registry,
     update_world,
 )
 
@@ -127,8 +136,37 @@ class WorldCreateRequest(BaseModel):
         return self
 
 
+class WorldResetRequest(BaseModel):
+    """A reset (Epic 32 ADR-3 decision 2). `seed` left out keeps the world's seed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    confirm: StrictStr | None = Field(default=None, description="The world's id, as for delete")
+    seed: StrictStr | None = Field(
+        default=None,
+        description="Left out keeps the seed; null lets the game choose one; a string sets it",
+    )
+    play_style: StrictStr | None = Field(
+        default=None, description="A play style code from GET /world-options"
+    )
+    world_options: dict[str, JsonValue] | None = Field(
+        default=None,
+        description=(
+            "World option code to value, from GET /world-options: a dropdown's value as a "
+            "string, a bool as true or false"
+        ),
+    )
+    keep_old_save: StrictBool = Field(
+        default=True, description="Move the old save into BackupSaves (true) or delete it"
+    )
+
+
+def _time(value: datetime | None) -> str | None:
+    return None if value is None else value.isoformat().replace("+00:00", "Z")
+
+
 def _data(view: WorldsView) -> dict[str, Any]:
-    """ADR-6 decision 2."""
+    """ADR-6 decision 2; `reset_at` from Epic 32 ADR-3 decision 6."""
     return {
         "active": view.active,
         "primary": view.primary,
@@ -143,9 +181,8 @@ def _data(view: WorldsView) -> dict[str, Any]:
                 "created_at": w.created_at.isoformat().replace("+00:00", "Z"),
                 "source": {"start_from": w.start_from, "world_id": w.source_world_id},
                 "size_bytes": w.size_bytes,
-                "size_at": None
-                if w.size_at is None
-                else w.size_at.isoformat().replace("+00:00", "Z"),
+                "size_at": _time(w.size_at),
+                "reset_at": _time(w.reset_at),
             }
             for w in view.worlds
         ],
@@ -196,6 +233,10 @@ def _translate(error: Exception) -> HTTPException:
         return _refused(422, ErrorCode.WORLD_OPTION_INVALID, error, field=error.field)
     if isinstance(error, WorldOptionsUnavailableError):
         return _refused(422, ErrorCode.WORLD_OPTIONS_UNAVAILABLE, error)
+    if isinstance(error, WorldResetBlockedError):
+        return _refused(409, ErrorCode.WORLD_RESET_BLOCKED, error, reason=error.reason)
+    if isinstance(error, WorldResetFailedError):
+        return _refused(500, ErrorCode.WORLD_RESET_FAILED, error, step=error.step)
     raise error
 
 
@@ -216,6 +257,8 @@ _REFUSALS = (
     WorldConfirmMismatchError,
     WorldOptionInvalidError,
     WorldOptionsUnavailableError,
+    WorldResetBlockedError,
+    WorldResetFailedError,
 )
 
 
@@ -308,3 +351,48 @@ async def remove_world(world_id: str, _: RequireAdmin, confirm: str | None = Non
     except _REFUSALS as e:
         raise _translate(e) from None
     return ApiResponse(status="ok", data=_data(view))
+
+
+@router.post("/{world_id}/reset", response_model=ApiResponse, summary="Reset a world")
+async def post_world_reset(
+    world_id: str,
+    body: WorldResetRequest,
+    _: RequireAdmin,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> ApiResponse:
+    """Take the world's save away, so the game makes a new one at its next start (ADR-3).
+
+    The save and its `-wal`, `-shm` and `-journal` files move into the world's
+    `BackupSaves/` as `<name>-before-reset-<UTC time>.vcdbs` (deleted with
+    `keep_old_save: false`) and `Cache/` is emptied; mods, mod settings, the config's other
+    keys, `Playerdata/`, logs and player history are kept. A `seed`, `play_style` and
+    `world_options` are checked as for a new world and written through the config history.
+
+    Refusals: 404 `WORLD_NOT_FOUND`; 422 `WORLD_OPTION_INVALID` or
+    `WORLD_OPTIONS_UNAVAILABLE`; 409 `WORLD_RESET_BLOCKED` with the `reason`; 422
+    `WORLD_CONFIRM_MISMATCH` when `confirm` is not the id; 409 `WORLD_SAVE_OUTSIDE`. A step
+    that fails answers 500 `WORLD_RESET_FAILED` with the `step`; resetting again finishes.
+
+    The answer is the list as `GET /worlds` gives it, with `world_id` and `old_save`, the
+    old save's path in the world's data folder (null when it was deleted or there was none).
+    """
+    try:
+        if require_registry().get(world_id) is None:
+            raise WorldNotFoundError(world_id)
+        generation = await resolve_world_generation(settings, body.play_style, body.world_options)
+        result = await reset_world(
+            ResetRequest(
+                world_id=world_id,
+                confirm=body.confirm,
+                seed_given="seed" in body.model_fields_set,
+                seed=body.seed,
+                generation=generation,
+                keep_old_save=body.keep_old_save,
+            )
+        )
+        view = list_worlds()
+    except _REFUSALS as e:
+        raise _translate(e) from None
+    return ApiResponse(
+        status="ok", data={**_data(view), "world_id": result.world_id, "old_save": result.old_save}
+    )
