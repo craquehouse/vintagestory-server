@@ -1,6 +1,6 @@
 # Story 32.3: The API Resets a World
 
-Status: review
+Status: done
 
 <!-- Implements Epic 32 ADR-3 (decisions 3 and 5 by the maintainer, 2026-12-18: the primary can be reset like any other world; a reset keeps player history). FR419, FR420. Branch story/32-3-the-api-resets-a-world, stacked on Story 32.2's branch (PR #308, not yet merged when this story started; 49c3d85d); rebase onto main once #308 merges. API only; Story 32.5 adds the web. Story 32.4 (mod list copy) is developed in parallel and owns the mod code: this story does not edit `services/mods.py`. -->
 
