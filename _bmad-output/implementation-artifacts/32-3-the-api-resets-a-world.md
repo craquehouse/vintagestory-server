@@ -1,6 +1,6 @@
 # Story 32.3: The API Resets a World
 
-Status: in-progress
+Status: review
 
 <!-- Implements Epic 32 ADR-3 (decisions 3 and 5 by the maintainer, 2026-12-18: the primary can be reset like any other world; a reset keeps player history). FR419, FR420. Branch story/32-3-the-api-resets-a-world, stacked on Story 32.2's branch (PR #308, not yet merged when this story started; 49c3d85d); rebase onto main once #308 merges. API only; Story 32.5 adds the web. Story 32.4 (mod list copy) is developed in parallel and owns the mod code: this story does not edit `services/mods.py`. -->
 
@@ -47,8 +47,8 @@ so that **I get fresh terrain without setting up its mods, config and whitelist 
   - [x] README, Worlds section: a short paragraph on resetting a world.
 - [x] Task 5: Docker check: a reset world starts and makes a new save (AC 7)
   - [x] Build this branch's image as `vss-323-*` and run it on a scratch data folder with a copy of the installed game 1.22.7 (read only from the root checkout's `data/server`); start the world so it has a save, stop, reset it with a new seed and an option, start again: the game logs a new save with the new seed and reports the option; the old save is in `BackupSaves/`. File operations inside the container or through the API. Record what was run and seen below. Remove only the containers, images and folders made for it.
-- [ ] Task 6: Validation (AC 8)
-  - [ ] `just check` green; record the counts; move the story to review.
+- [x] Task 6: Validation (AC 8)
+  - [x] `just check` green; record the counts; move the story to review.
 
 ## Dev Notes
 
@@ -96,8 +96,46 @@ Claude Opus 5.5 (claude-opus-5-5).
 - Stopped (the game checkpointed the WAL: only `default.vcdbs`, 10 MB, remained). A marker file put into `Cache/`; MD5 sums of every file in `Mods/`, `Playerdata/` and `Logs/` taken. `POST /worlds/reset-check/reset` `{"confirm": "reset-check", "seed": "3232", "world_options": {"daysPerMonth": "6", "temporalStorms": "rare"}}`: 200, `old_save` `BackupSaves/default-before-reset-20261219T020546Z.vcdbs`, `reset_at` `2026-12-19T02:05:46.482513Z`. Inside the container: `Saves/` empty, the 10 MB save in `BackupSaves/` under that name, `Cache/` empty, every MD5 sum unchanged, `serverconfig.json` `Seed` `3232` and `WorldConfiguration` `{"daysPerMonth": "6", "temporalStorms": "rare"}`, a revision in `vsmanager/worlds/reset-check/config-history/serverconfig.json/`, and `entity_spawning.json` gone. The console showed `World "Reset check" was reset`.
 - Started again: **"Using world seed: 3232"**, **"Create new save game data. Playstyle: surviveandbuild"**, "Dedicated Server now running"; a new `Saves/default.vcdbs` (4 KB with a 1.7 MB WAL). `/worldconfig daysPerMonth` answered "daysPerMonth currently has value: 6", `/worldconfig temporalStorms` "temporalStorms currently has value: rare".
 
+**`just check` (Task 6, 2026-12-18, about 9:15 PM ET, at `f9b15f86`):** exit 0. API 5372 passed (5301 at Story 32.2's last commit; 71 added: 9 for Task 1, 40 for Tasks 2 and 3, 17 route, plus the parametrized cases), web 4833 passed, script tests passed, ruff, Prettier and pyright clean.
+
 ### Implementation decisions
+
+- **A module of its own, `services/world_reset.py`.** It imports `world_create` (confirm and save errors, `build_new_config`, `creation_sources`) and `world_service`; the "being reset" mark lives in `world_service` (`resetting()`, `reset_running()`), so `activate`, `delete_world` and creation can check it without a circular import.
+- **Locks.** The active world is reset inside `ServerService.world_switch()` (the lifecycle lock, refused at once while the game runs, starts, stops or installs; the reasons keep the switch's names). A start asked for during the reset waits for the lock and then starts the reset world. Another world is reset without the lifecycle lock, so a game running a different world is not held up; while it resets, a switch to it answers `WORLD_SWITCH_BLOCKED` `world_resetting` (a new switch reason), its delete and a creation from it `WORLD_BUSY`, and a second reset `WORLD_RESET_BLOCKED` `reset_running`. Every check runs again right before the world is marked, with no `await` between; the file work runs in a worker thread.
+- **Reasons.** Besides ADR-3's cases: `world_not_ready` (a failed world has nothing to reset), `creation_source` covers both a creation reading the world and a full copy of the active world, and `config_unreadable` (the config exists but does not parse, so the save's place is unknown). Mod operations are checked only for the active world, the only one they run on.
+- **Order of refusals:** unknown world (404, before the options are read), options (422), busy (409), `confirm` (422), save outside (409). A left-out `confirm` answers `WORLD_CONFIRM_MISMATCH`, as delete does, not a validation error.
+- **The old save** is found as the game finds it (`Saves/default.vcdbs` when `SaveFileLocation` is null, else against the data directory) and must be inside the world's own folder (`WorldFolders.owner`), else `WORLD_SAVE_OUTSIDE`. The backup name uses the save's own stem and suffix with the UTC time to the second, `-2`, `-3`... when the name or any companion name is taken. Each file moves by one rename. `old_save` in the answer is the save's new path in the world's data folder.
+- **Config.** Written only when a seed is given (`model_fields_set` tells a left-out `seed` from `null`) or a play style/options are; through `ConfigFilesService(settings, world=...).save_file`, so the revision goes into that world's own `config-history/` and the file keeps its mode, owner and byte order mark. `ConfigFilesService` gained an optional `world` for this. For the active world, pending config edits the save changed are dropped, as a config save does. A world with no config given a seed or options gets the config its first start would write, as a new file.
+- **`reset_at`** is left out of `worlds.json` while None (`Field(exclude_if=...)`), so a manager from before this story still reads a registry with no reset; one with a reset would be refused by it as "does not parse" (the registry model forbids unknown fields), which is a downgrade only.
+- **Entity Spawning:** the active world's watcher forgets its record in memory too (`EntitySpawningWatcher.forget()`), so Game Settings does not show the old save's value.
+- **Failure and repeat.** A failed step answers 500 `WORLD_RESET_FAILED` with `step` (`save`, `cache`, `config`, `state`, `record`), logged without paths. A repeat finishes: companions left without their save still move, an empty `Cache/` is fine, the config is written from the then current file.
 
 ### Completion Notes List
 
+- AC 1: Task 2 (`_take_save`, `_empty_cache`); service tests check every other file in the data folder is unchanged; Docker check (MD5 sums of `Mods/`, `Playerdata/`, `Logs/` unchanged).
+- AC 2: `keep_old_save: false` deletes the save and companions (service and route tests).
+- AC 3: Task 3; each seed form in service and route tests, options validated by Story 32.2's `resolve_world_generation` (422s tested), the revision in the world's config history; Docker check.
+- AC 4: every reason tested with nothing changed; the primary reset; `WORLD_CONFIRM_MISMATCH`; `WORLD_SAVE_OUTSIDE` for three outside places; Docker check (409 `game_running`).
+- AC 5: `entity_spawning.json` removed (and forgotten in memory for the active world), `players/history.json` kept, `reset_at` in the record and `GET /worlds`.
+- AC 6: route test; Docker check (Monitor 403).
+- AC 7: Task 5, the Docker check above: the reset world started with the new seed and options and made a new save.
+- AC 8: `just check` green.
+- Open, not in this story: a reset that stops after the save moved but before its companions moved, then repeated, puts the companions under a later time stamp than the save, so SQLite would not pair them if the backup were restored by hand (the game checkpoints the WAL at a clean stop, so the companions are normally gone already, as the Docker check saw). Restoring a backup is not a feature of this story.
+
 ### File List
+
+- `README.md` (modified: Worlds section, resetting a world)
+- `api/src/vintagestory_api/models/errors.py` (modified: `WORLD_RESET_BLOCKED`, `WORLD_RESET_FAILED`)
+- `api/src/vintagestory_api/routers/worlds.py` (modified: `POST /worlds/{id}/reset`, `reset_at`)
+- `api/src/vintagestory_api/services/config_files.py` (modified: optional `world`)
+- `api/src/vintagestory_api/services/entity_spawning.py` (modified: `forget()`)
+- `api/src/vintagestory_api/services/server.py` (modified: switch reason `world_resetting`)
+- `api/src/vintagestory_api/services/world_create.py` (modified: messages for reset, refusals while a world resets)
+- `api/src/vintagestory_api/services/world_registry.py` (modified: `reset_at`)
+- `api/src/vintagestory_api/services/world_reset.py` (new)
+- `api/src/vintagestory_api/services/world_service.py` (modified: `reset_at` in the view, the resetting mark, `activate` refusal)
+- `api/tests/test_world_reset_pieces.py` (new)
+- `api/tests/test_world_resetting.py` (new)
+- `api/tests/test_worlds_reset_router.py` (new)
+- `api/tests/test_worlds_router.py` (modified: `reset_at` in the expected answer)
+- `_bmad-output/implementation-artifacts/32-3-the-api-resets-a-world.md` (new)
