@@ -25,6 +25,7 @@ from vintagestory_api.services.mod_copy import (
     is_plain_archive_name,
     read_world_mods,
 )
+from vintagestory_api.services.mod_state import ModStateManager
 
 T0 = datetime(2026, 12, 1, tzinfo=UTC)
 
@@ -36,6 +37,19 @@ def zip_bytes(modid: str, version: str, name: str | None = None) -> bytes:
             "modinfo.json", json.dumps({"modid": modid, "name": name or modid, "version": version})
         )
     return buffer.getvalue()
+
+
+def corrupt_zip_bytes(modid: str) -> bytes:
+    """An archive whose modinfo.json is a broken deflate stream (`zlib.error` on read)."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("modinfo.json", json.dumps({"modid": modid, "version": "1.0.0"}))
+    data = bytearray(buffer.getvalue())
+    info = zipfile.ZipFile(io.BytesIO(bytes(data))).infolist()[0]
+    start = info.header_offset + 30 + len(info.filename.encode()) + len(info.extra)
+    # 0xff starts a deflate block of the reserved type 3: "invalid block type"
+    data[start : start + info.compress_size] = b"\xff" * info.compress_size
+    return bytes(data)
 
 
 def entry(filename: str, slug: str, version: str = "1.0.0", **extra: Any) -> ModState:
@@ -155,6 +169,49 @@ class TestReadWorldMods:
         world.save()
 
         assert world.read() == []
+
+    def test_a_symlinked_mods_folder_is_not_read(self, world: World, tmp_path: Path) -> None:
+        """Review (2026-12-18) L4: no other path of the copy reads through a symlink."""
+        world.add("a.zip", "a")
+        outside = tmp_path / "outside"
+        world.mods_dir.rename(outside)
+        os.symlink(outside, world.mods_dir)
+
+        assert world.read() == []
+
+    def test_a_file_gone_while_it_is_read_is_left_out(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Review (2026-12-18) L4: removed between the listing and its stat()."""
+        world.add("a.zip", "a")
+        world.add("b.zip", "b")
+
+        def vanish(self: ModStateManager, slug: str, version: str) -> None:
+            if slug == "a":
+                (world.mods_dir / "a.zip").unlink()
+
+        monkeypatch.setattr(ModStateManager, "get_cached_metadata", vanish)
+
+        assert [m.entry.slug for m in world.read()] == ["b"]
+
+    def test_an_entry_whose_file_is_gone_hides_no_other_file(self, world: World) -> None:
+        """Review (2026-12-18) L5: a gone `Foo.zip` entry and a present `foo.zip` file."""
+        world.add("Foo.zip", "foo")
+        (world.mods_dir / "Foo.zip").unlink()
+        (world.mods_dir / "foo.zip").write_bytes(zip_bytes("foo", "2.0.0"))
+
+        mods = world.read()
+
+        assert [(m.entry.filename, m.entry.version, m.entry.source) for m in mods] == [
+            ("foo.zip", "2.0.0", "folder")
+        ]
+
+    def test_an_unreadable_unlisted_archive_is_left_out(self, world: World) -> None:
+        """Review (2026-12-18) M3: a corrupt archive is logged and skipped, not raised."""
+        world.add("a.zip", "a")
+        (world.mods_dir / "broken.zip").write_bytes(corrupt_zip_bytes("broken"))
+
+        assert [m.entry.slug for m in world.read()] == ["a"]
 
     def test_no_mods_json_is_no_mods(self, world: World) -> None:
         assert world.read() == []

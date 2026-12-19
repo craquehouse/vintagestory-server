@@ -321,6 +321,26 @@ class ModStateManager:
             logger.warning("modinfo_invalid", filename=zip_path.name, error=str(e))
             return None
 
+    def read_modinfo_or_none(self, zip_path: Path) -> ModMetadata | None:
+        """As `read_modinfo`, but None for anything an archive or the read can raise.
+
+        `read_modinfo` lets a corrupt deflate stream (`zlib.error`), an encrypted entry
+        (`RuntimeError`), an unsupported compression (`NotImplementedError`) or an
+        `OSError` through. The set zipfile raises for a broken or hostile archive is
+        open, so every exception is caught and logged, as `_read_new_archive` does: one
+        bad file in another world must not fail the request (Story 32.4 review).
+        """
+        try:
+            return self.read_modinfo(zip_path)
+        except Exception as e:
+            logger.warning(
+                "modinfo_unreadable",
+                filename=zip_path.name,
+                error_type=type(e).__name__,
+                error=str(e),
+            )
+            return None
+
     def _is_safe_zip_path(self, name: str) -> bool:
         """Validate that a zip member path is safe (no path traversal).
 

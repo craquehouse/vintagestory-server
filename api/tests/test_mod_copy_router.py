@@ -14,6 +14,7 @@ import pytest
 from conftest import TEST_ADMIN_KEY, TEST_MONITOR_KEY
 from fastapi.testclient import TestClient
 
+import vintagestory_api.services.mod_copy as copy_module
 import vintagestory_api.services.world_create as create_module
 from vintagestory_api.config import Settings
 from vintagestory_api.main import app
@@ -340,6 +341,29 @@ class TestCopy:
         assert response.status_code == 409
         assert response.json()["detail"]["code"] == "MODS_BUSY"
         assert mods_files(service) == []
+
+    def test_a_busy_world_is_refused_without_reading_the_other_world(
+        self, client: TestClient, service: ModService, source: World, monkeypatch: Any
+    ) -> None:
+        """Review (2026-12-18) L7: the busy checks come before any read of the other world."""
+        put(source, "new.zip", "new")
+        fingerprint = compare(client).json()["data"]["fingerprint"]
+        reads: list[str] = []
+
+        def read(world_id: str, data_dir: Path, state_dir: Path) -> list[Any]:
+            reads.append(world_id)
+            return []
+
+        monkeypatch.setattr(copy_module, "read_world_mods", read)
+
+        with service._hold("something"):
+            busy = copy(client, ["new"], fingerprint=fingerprint)
+        monkeypatch.setattr(create_module, "_creation", _Creation("new", frozenset({"main"})))
+        creating = copy(client, ["new"], fingerprint=fingerprint)
+
+        assert (busy.status_code, busy.json()["detail"]["code"]) == (409, "MODS_BUSY")
+        assert (creating.status_code, creating.json()["detail"]["code"]) == (409, "WORLD_BUSY")
+        assert reads == []
 
     def test_refused_while_a_world_is_created_from_the_active_world(
         self, client: TestClient, service: ModService, source: World, monkeypatch: Any

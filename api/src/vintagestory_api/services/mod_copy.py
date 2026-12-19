@@ -151,10 +151,12 @@ def _read_entries(state_file: Path, world_id: str) -> dict[str, ModState]:
 def read_world_mods(world_id: str, data_dir: Path, state_dir: Path) -> list[SourceMod]:
     """The mods of a world that is not active, as a rescan would list them; writes nothing.
 
+    - A `Mods/` that is a symlink is not read: no file is listed.
     - An entry is kept only when its file name is a plain archive name and the file is a
       regular file (not a symlink) in the world's `Mods/`. Others are logged and left out.
     - An archive in `Mods/` with no entry is listed with source `folder`, enabled unless
-      its name ends in `.disabled`, when its modinfo.json is readable.
+      its name ends in `.disabled`, when its modinfo.json is readable; an archive that
+      cannot be read is logged and left out.
     - A mod ID listed twice (ignoring case) keeps the first file by name, as the sync does.
 
     Raises:
@@ -163,11 +165,15 @@ def read_world_mods(world_id: str, data_dir: Path, state_dir: Path) -> list[Sour
     mods_dir = data_dir / MODS_DIRNAME
     reader = ModStateManager(state_dir=state_dir, mods_dir=mods_dir)
     entries = _read_entries(state_dir / MODS_STATE_FILENAME, world_id)
-    try:
-        listing = sorted(p.name for p in mods_dir.iterdir()) if mods_dir.is_dir() else []
-    except OSError as e:
-        logger.warning("mod_copy_source_unlisted", world=world_id, error=str(e))
-        listing = []
+    listing: list[str] = []
+    if mods_dir.is_symlink():
+        # Never read through it, as no other path of the copy does
+        logger.warning("mod_copy_source_unlisted", world=world_id, error="Mods is a symlink")
+    else:
+        try:
+            listing = sorted(p.name for p in mods_dir.iterdir()) if mods_dir.is_dir() else []
+        except OSError as e:
+            logger.warning("mod_copy_source_unlisted", world=world_id, error=str(e))
     present = set(listing)
 
     mods: dict[str, SourceMod] = {}
@@ -182,7 +188,14 @@ def read_world_mods(world_id: str, data_dir: Path, state_dir: Path) -> list[Sour
                 reason="mod ID listed twice",
             )
             return
-        info = path.stat()
+        try:
+            info = path.stat()
+        except OSError as e:
+            # Gone or unreadable since it was listed
+            logger.warning(
+                "mod_copy_source_entry_skipped", world=world_id, filename=path.name, reason=str(e)
+            )
+            return
         mods[key] = SourceMod(entry, path, info.st_size, info.st_mtime_ns, name)
 
     for filename in sorted(entries):
@@ -209,18 +222,20 @@ def read_world_mods(world_id: str, data_dir: Path, state_dir: Path) -> list[Sour
         entry = entry.model_copy(update={"filename": filename})
         add(entry, path, cached.name if cached is not None else entry.slug)
 
-    listed = {name.casefold() for name in entries}
+    # As the sync: only an entry whose own name is listed keeps its file from being
+    # read as unlisted, so a gone `Foo.zip` entry does not hide a present `foo.zip`
+    listed = present & entries.keys()
     now = datetime.now(UTC)
     for filename in listing:
         path = mods_dir / filename
         if (
-            filename.casefold() in listed
+            filename in listed
             or not ModStateManager.is_archive_name(filename)
             or path.is_symlink()
             or not path.is_file()
         ):
             continue
-        metadata = reader.read_modinfo(path)
+        metadata = reader.read_modinfo_or_none(path)
         if metadata is None:
             logger.warning(
                 "mod_copy_source_entry_skipped",
@@ -423,13 +438,14 @@ def copy_onto_active(
         ModsChangedError: The fingerprint is not the lists' now.
         ModCopyUnknownSlugError: A chosen mod is not a difference.
     """
-    comparison = compare_with(settings, from_world, service)
-    if comparison.active_world in creation_sources():
+    # The busy checks first: a busy world is refused without reading the other world
+    if require_registry().active in creation_sources():
         raise WorldBusyError(
             "A world is being created from the active world; try again when it is done"
         )
     if other_operation_running or service.busy_mod_ids:
         raise ModsBusyError()
+    comparison = compare_with(settings, from_world, service)
     if comparison.fingerprint != expected_fingerprint:
         raise ModsChangedError()
     by_key = {mod_key(d.slug): d for d in comparison.differences}
