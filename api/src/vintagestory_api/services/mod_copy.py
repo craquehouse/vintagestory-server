@@ -24,6 +24,7 @@ from typing import cast
 import structlog
 from pydantic import ValidationError
 
+from vintagestory_api.config import Settings
 from vintagestory_api.models.mods import (
     ModCopyChangeKind,
     ModCopySide,
@@ -31,11 +32,29 @@ from vintagestory_api.models.mods import (
     ModState,
 )
 from vintagestory_api.services.mod_state import ModStateManager
+from vintagestory_api.services.mods import ModService
+from vintagestory_api.services.world_service import (
+    WorldBusyError,
+    WorldNotFoundError,
+    require_registry,
+)
+from vintagestory_api.services.worlds import world_for
 
 logger = structlog.get_logger()
 
 MODS_STATE_FILENAME = "mods.json"
 MODS_DIRNAME = "Mods"
+MOD_CONFIG_DIRNAME = "ModConfig"
+
+
+class ModsCopySameWorldError(Exception):
+    """The world to compare with is the active world itself (ADR-4 decision 1)."""
+
+    def __init__(self, world_id: str) -> None:
+        super().__init__(
+            f"World {world_id!r} is the active world; compare with another world, "
+            "or switch to the world to copy onto first"
+        )
 
 
 class SourceModsUnreadableError(Exception):
@@ -298,3 +317,63 @@ def fingerprint(
     }
     text = json.dumps(payload, sort_keys=True)
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class ModComparison:
+    """The active world's mods compared with another world's (ADR-4 decision 2)."""
+
+    from_world: str
+    active_world: str
+    differences: list[ModDifference]
+    fingerprint: str
+    source_mods: dict[str, SourceMod]
+    """The other world's mods by mod key, for a copy."""
+    source_mod_config: Path
+    """The other world's `ModConfig/` folder."""
+
+    @property
+    def has_mod_config(self) -> bool:
+        return self.source_mod_config.is_dir() and not self.source_mod_config.is_symlink()
+
+
+def active_mods(service: ModService) -> list[ActiveMod]:
+    """The active world's mods from the mod service's state, with their names."""
+    mods: list[ActiveMod] = []
+    for entry in service.state_manager.list_mods():
+        cached = service.state_manager.get_cached_metadata(entry.slug, entry.version)
+        mods.append(ActiveMod(entry, cached.name if cached is not None else entry.slug))
+    return mods
+
+
+def compare_with(settings: Settings, from_world: str, service: ModService) -> ModComparison:
+    """Compare the active world's mods with `from_world`'s; reads, never writes.
+
+    Synchronous: nothing else runs between reading the two lists.
+
+    Raises:
+        WorldsInvalidError: `worlds.json` cannot be used.
+        WorldNotFoundError: No world has this id.
+        ModsCopySameWorldError: It is the active world.
+        WorldBusyError: It is being created or failed.
+        SourceModsUnreadableError: Its `mods.json` cannot be used.
+    """
+    registry = require_registry()
+    entry = registry.get(from_world)
+    if entry is None:
+        raise WorldNotFoundError(from_world)
+    if from_world == registry.active:
+        raise ModsCopySameWorldError(from_world)
+    if entry.state != "ready":
+        raise WorldBusyError(f"World {from_world!r} is being created or failed")
+    world = world_for(settings, from_world)
+    source = read_world_mods(from_world, world.data_dir, world.state_dir)
+    mine = active_mods(service)
+    return ModComparison(
+        from_world=from_world,
+        active_world=registry.active,
+        differences=compare(mine, source),
+        fingerprint=fingerprint(registry.active, from_world, mine, source),
+        source_mods={mod_key(m.entry.slug): m for m in source},
+        source_mod_config=world.data_dir / MOD_CONFIG_DIRNAME,
+    )

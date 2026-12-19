@@ -28,10 +28,10 @@ so that **the primary world gets exactly the tested set**.
   - [x] `compare(active_entries, source_entries)`: matched by mod ID ignoring case (as the mod lock does); `added` (only in the source), `removed` (only in the active world), `version` (both, other version), `enabled` (same version, other enabled state). Each difference carries the slug, a display name, and both sides (`file`, `version`, `enabled`, `source`, `source_url`, `asset_id`; null for the missing side). Sorted by slug.
   - [x] `fingerprint(...)`: SHA-256 over a canonical JSON of the active world id, the source world id, both lists (file, slug, version, enabled, source, source_url, asset_id; not `installed_at`) and each source file's size and modification time.
   - [x] Tests: each kind; case-insensitive match; missing entry file; unlisted archive; duplicate mod ID; unsafe names (`../x.zip`, `a/b.zip`, symlink, folder); missing and corrupt `mods.json`; fingerprint stable, and changed by any list change or a source file change.
-- [ ] Task 2: `GET /mods/compare?from=<world id>` + tests (AC 1)
-  - [ ] In `routers/mods.py`, any role. Validates `from`: `WORLDS_INVALID` (502) when `worlds.json` cannot be used; `WORLD_NOT_FOUND` (404) for an unknown world; `MODS_COPY_SAME_WORLD` (400, new) for the active world itself; `WORLD_BUSY` (409) for a world not `ready`; `MODS_SOURCE_UNREADABLE` (409, new) for an unreadable source `mods.json`.
-  - [ ] Answer: `from`, `active`, `differences`, `fingerprint`, `has_mod_config` (the source has a `ModConfig/` folder).
-  - [ ] Tests: Admin and Monitor 200, no key 401; each refusal; differences as the service gives them.
+- [x] Task 2: `GET /mods/compare?from=<world id>` + tests (AC 1)
+  - [x] In `routers/mods.py`, any role. Validates `from`: `WORLDS_INVALID` (502) when `worlds.json` cannot be used; `WORLD_NOT_FOUND` (404) for an unknown world; `MODS_COPY_SAME_WORLD` (400, new) for the active world itself; `WORLD_BUSY` (409) for a world not `ready`; `MODS_SOURCE_UNREADABLE` (409, new) for an unreadable source `mods.json`.
+  - [x] Answer: `from`, `active`, `differences`, `fingerprint`, `has_mod_config` (the source has a `ModConfig/` folder).
+  - [x] Tests: Admin and Monitor 200, no key 401; each refusal; differences as the service gives them.
 - [ ] Task 3: Apply chosen changes onto the active world in `ModService.copy_from` + tests (AC 2, 5, 6)
   - [ ] `ModService.copy_from(source_mods_dir, changes, *, other_operation_running, ...)`: refuses with `ModsBusyError` while any mod's lock is held or an update check or update all runs. Synchronous after the busy check, like `rescan`: no other mod operation can start or interleave, which is how it holds the mod lock (ADR-4 decision 4).
   - [ ] `added`: the source file is copied in through a working file and a rename (`_copy_and_record`, now taking `enabled`), under the source's file name (with `.disabled` when the source entry is disabled), keeping the source entry's `source`, `source_url` and `asset_id`; refused if the name is taken (ADR-8) or the archive is not that mod.
@@ -93,3 +93,6 @@ Claude Opus 5.5 (claude-opus-5-5)
 - `api/src/vintagestory_api/services/mod_copy.py` (new)
 - `api/src/vintagestory_api/models/mods.py`
 - `api/tests/test_mod_copy.py` (new)
+- `api/src/vintagestory_api/routers/mods.py`
+- `api/src/vintagestory_api/models/errors.py`
+- `api/tests/test_mod_copy_router.py` (new)
