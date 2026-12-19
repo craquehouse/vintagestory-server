@@ -1,6 +1,6 @@
 # Story 32.6: The Web Copies a Mod List Onto the Active World
 
-Status: review
+Status: done
 
 <!-- Implements Epic 32 ADR-5 decisions 3, 4 and 6 (and decision 5 for the new dialog only). FR421, FR422, FR423; closes VSS-hnt1 (the orchestrator closes the bead). Branch story/32-6-the-web-copies-a-mod-list-onto-the-active-world, stacked on story/32-4 (PR #309), which adds the API; the PR targets main once #309 is merged. Web only, on the Mods page and the mod hooks. Story 32.5 changes the Worlds page and VSS-wshu's existing places in parallel: this story does not touch them. -->
 
