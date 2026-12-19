@@ -1887,6 +1887,17 @@ describe('what a change to the installed mods refetches', () => {
       true,
       () => bind(useAddModFromFileOrLink(), { url: 'https://example.com/a.zip' }),
     ],
+    [
+      'useCopyModsFrom',
+      true,
+      () =>
+        bind(useCopyModsFrom(), {
+          from: 'test',
+          fingerprint: 'fp',
+          slugs: ['carryon'],
+          copyModConfig: false,
+        }),
+    ],
   ])('%s leaves the mod database queries alone', async (_name, details, useChange) => {
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
