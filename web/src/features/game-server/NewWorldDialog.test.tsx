@@ -10,6 +10,11 @@ import { toast } from 'sonner';
 import { queryKeys } from '@/api/query-keys';
 import type { ServerState, World } from '@/api/types';
 import { refusal, twoWorlds, world, worldsResponse } from '../../../tests/worlds';
+import {
+  rawWorldOptions,
+  unavailableWorldOptions,
+  worldOptionsData,
+} from '../../../tests/world-options';
 import { NewWorldDialog } from './NewWorldDialog';
 
 vi.mock('sonner', () => ({
@@ -19,6 +24,14 @@ vi.mock('sonner', () => ({
 let state: ServerState;
 let posts: unknown[];
 let createAnswer: () => unknown;
+/** Story 32.5: the world options answer (unavailable unless a test says otherwise) */
+let optionsAnswer: () => unknown;
+
+const optionsOk = (data = worldOptionsData()) => ({
+  ok: true,
+  status: 200,
+  json: () => Promise.resolve({ status: 'ok', data: rawWorldOptions(data) }),
+});
 
 const WORLDS: World[] = [
   ...twoWorlds(),
@@ -36,6 +49,7 @@ function renderDialog(worlds: World[] = WORLDS) {
         return Promise.resolve(createAnswer());
       }
       if (url.endsWith('/worlds')) return Promise.resolve(worldsResponse(worlds));
+      if (url.endsWith('/world-options')) return Promise.resolve(optionsAnswer());
       if (url.endsWith('/server/status')) {
         return Promise.resolve({
           ok: true,
@@ -79,6 +93,7 @@ describe('NewWorldDialog', () => {
     import.meta.env.VITE_API_BASE_URL = '';
     state = 'installed';
     posts = [];
+    optionsAnswer = () => optionsOk(unavailableWorldOptions());
     createAnswer = () =>
       worldsResponse([...twoWorlds(), world({ id: 'new', name: 'New', state: 'creating' })], {
         world_id: 'new',
@@ -351,6 +366,121 @@ describe('NewWorldDialog', () => {
     expect(screen.getByLabelText('Seed')).toHaveValue('abc');
     expect(toast.error).not.toHaveBeenCalled();
     await waitFor(() => expect(createButton()).not.toHaveAttribute('aria-disabled', 'true'));
+  });
+
+  // Story 32.5 (Epic 32 ADR-5 decision 1)
+  describe('World generation', () => {
+    const section = () => screen.queryByRole('button', { name: 'World generation' });
+
+    it('is offered, closed, for Blank and Mods from…, and not for Copy of…', async () => {
+      optionsAnswer = () => optionsOk();
+      const user = userEvent.setup();
+      renderDialog();
+      expect(await screen.findByRole('button', { name: 'World generation' })).toHaveAttribute(
+        'aria-expanded',
+        'false'
+      );
+      await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+      expect(section()).toBeInTheDocument();
+      await user.click(screen.getByRole('radio', { name: 'Copy of…' }));
+      expect(section()).not.toBeInTheDocument();
+    });
+
+    it('says what it starts from', async () => {
+      optionsAnswer = () => optionsOk();
+      const user = userEvent.setup();
+      renderDialog();
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      expect(screen.getByTestId('world-generation-note')).toHaveTextContent(
+        "Starts from the primary world's settings. Only what you change here is written"
+      );
+    });
+
+    it('creates a world with the play style and options chosen', async () => {
+      optionsAnswer = () => optionsOk();
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Spring');
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      await pick(user, 'Play style', 'world-generation-play-style-exploration');
+      await user.click(screen.getByRole('switch', { name: 'Gravity' }));
+      await user.click(createButton());
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toEqual({
+        name: 'Spring',
+        start_from: 'blank',
+        play_style: 'exploration',
+        world_options: { allowFallingBlocks: true },
+      });
+    });
+
+    it('sends neither field when nothing was chosen', async () => {
+      optionsAnswer = () => optionsOk();
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Spring');
+      await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      await user.click(createButton());
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toEqual({
+        name: 'Spring',
+        start_from: 'mods',
+        source: 'main',
+        copy_mod_config: true,
+      });
+    });
+
+    it('sends no option chosen before switching to Copy of…', async () => {
+      optionsAnswer = () => optionsOk();
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Spring');
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      await user.click(screen.getByRole('switch', { name: 'Gravity' }));
+      await user.click(screen.getByRole('radio', { name: 'Copy of…' }));
+      await user.click(createButton());
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toEqual({ name: 'Spring', start_from: 'copy', source: 'main' });
+    });
+
+    it.each([
+      ['not available', () => optionsOk(unavailableWorldOptions())],
+      ['not readable', () => refusal(500, 'INTERNAL_ERROR', 'Broken')],
+    ])('is not shown when the options are %s, and a seed still works', async (_, answer) => {
+      optionsAnswer = answer;
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Spring');
+      await user.type(screen.getByLabelText('Seed'), '42');
+      await user.click(createButton());
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toEqual({ name: 'Spring', start_from: 'blank', seed: '42' });
+      expect(section()).not.toBeInTheDocument();
+    });
+
+    it('shows WORLD_OPTION_INVALID in the dialog', async () => {
+      optionsAnswer = () => optionsOk();
+      createAnswer = () =>
+        refusal(422, 'WORLD_OPTION_INVALID', "The game offers no option 'gone'", {
+          field: 'world_options.gone',
+        });
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Spring');
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      await user.click(screen.getByRole('switch', { name: 'Gravity' }));
+      await user.click(createButton());
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        "The game offers no option 'gone'"
+      );
+      expect(screen.getByRole('switch', { name: 'Gravity' })).not.toBeChecked();
+    });
   });
 
   it('gives every control a 44px target', () => {

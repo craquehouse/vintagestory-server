@@ -85,6 +85,28 @@ describe('createRequestFrom', () => {
     expect(createRequestFrom(form)).toEqual({ name: 'Test', startFrom: 'blank' });
   });
 
+  // Story 32.5
+  it('sends blank and mods worlds the play style and options, and a copy neither', () => {
+    const generation = { playStyle: 'exploration', worldOptions: { worldClimate: 'hot' } };
+    expect(createRequestFrom({ ...form, generation })).toEqual({
+      name: 'Test',
+      startFrom: 'blank',
+      playStyle: 'exploration',
+      worldOptions: { worldClimate: 'hot' },
+    });
+    expect(createRequestFrom({ ...form, startFrom: 'mods', generation: {} })).toEqual({
+      name: 'Test',
+      startFrom: 'mods',
+      source: 'main',
+      copyModConfig: true,
+    });
+    expect(createRequestFrom({ ...form, startFrom: 'copy', generation })).toEqual({
+      name: 'Test',
+      startFrom: 'copy',
+      source: 'main',
+    });
+  });
+
   it('sends a blank world its seed, trimmed, and the players source when set', () => {
     expect(createRequestFrom({ ...form, seed: ' 42 ', copyPlayersFrom: 'main' })).toEqual({
       name: 'Test',

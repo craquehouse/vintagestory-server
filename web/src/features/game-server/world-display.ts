@@ -3,6 +3,7 @@
  */
 
 import type { ApiResponse, CreateWorldRequest, World, WorldsData } from '@/api/types';
+import type { GenerationFields } from './world-generation';
 
 /** The world with `id` in the list, or undefined (also while the list is not read). */
 export function findWorld(
@@ -72,12 +73,15 @@ export interface NewWorldForm {
   copyModConfig: boolean;
   /** The world to copy the whitelist, bans and roles from, or '' for none */
   copyPlayersFrom: string;
+  /** Story 32.5: the play style and options chosen (blank, mods); none when not shown */
+  generation?: GenerationFields;
 }
 
 /**
  * The create request for the dialog's form: only the chosen kind's fields, since the API
  * refuses a field of another kind (with FastAPI's own 422, which has no message for
- * people). Seed and players only when set; the name and the seed trimmed.
+ * people). Seed, players, play style and options only when set; the name and the seed
+ * trimmed.
  */
 export function createRequestFrom(form: NewWorldForm): CreateWorldRequest {
   const request: CreateWorldRequest = { name: form.name.trim(), startFrom: form.startFrom };
@@ -87,6 +91,8 @@ export function createRequestFrom(form: NewWorldForm): CreateWorldRequest {
   if (seed) request.seed = seed;
   if (form.startFrom === 'mods') request.copyModConfig = form.copyModConfig;
   if (form.copyPlayersFrom) request.copyPlayersFrom = form.copyPlayersFrom;
+  if (form.generation?.playStyle) request.playStyle = form.generation.playStyle;
+  if (form.generation?.worldOptions) request.worldOptions = form.generation.worldOptions;
   return request;
 }
 
