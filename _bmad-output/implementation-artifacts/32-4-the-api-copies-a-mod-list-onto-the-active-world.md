@@ -1,6 +1,6 @@
 # Story 32.4: The API Copies a Mod List Onto the Active World
 
-Status: review
+Status: done
 
 <!-- Implements Epic 32 ADR-4 (decision 1 confirmed by the maintainer, 2026-12-18). FR421, FR422. Branch story/32-4-the-api-copies-a-mod-list-onto-the-active-world; the PR targets main. API only; Story 32.6 builds the web on it. Stories 32.2 and 32.3 change world creation and reset in parallel: this story stays in the mod code and does not touch world_create.py or the worlds router. -->
 
