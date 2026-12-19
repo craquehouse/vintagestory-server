@@ -4,8 +4,10 @@ inputDocuments:
   - '_bmad-output/planning-artifacts/prd.md'
   - '_bmad-output/planning-artifacts/architecture.md'
   - '_bmad-output/planning-artifacts/ux-design-specification.md'
-lastUpdated: '2026-12-17'
+lastUpdated: '2026-12-18'
 updates:
+  - date: '2026-12-18'
+    description: 'Added Epic 32 (6 stories) for Making and Remaking Worlds; FR415-FR424, scope named by the maintainer in conversation (VSS-ic59, VSS-hnt1, VSS-wshu)'
   - date: '2026-12-17'
     description: 'Added Epic 31 (4 stories) for World Profiles; FR399-FR414, scope named by the maintainer in conversation'
   - date: '2026-12-13'
@@ -650,6 +652,16 @@ This document provides the complete epic and story breakdown for vintagestory-se
 | FR412 | Epic 31 | The header shows the active world |
 | FR413 | Epic 31 | The Worlds page |
 | FR414 | Epic 31 | Failed creation leaves nothing behind |
+| FR415 | Epic 32 | World options come from the game |
+| FR416 | Epic 32 | Play style and options for a new world |
+| FR417 | Epic 32 | Unknown options are kept |
+| FR418 | Epic 32 | No world starts with another's folders |
+| FR419 | Epic 32 | Reset a world |
+| FR420 | Epic 32 | A reset keeps the old save |
+| FR421 | Epic 32 | Compare two worlds' mods |
+| FR422 | Epic 32 | Copy a mod list onto the active world |
+| FR423 | Epic 32 | No restart notice while stopped |
+| FR424 | Epic 32 | Layouts take a wide font |
 
 ## Epic List
 
@@ -9487,3 +9499,93 @@ As an administrator, I want to see which world is running and manage the worlds 
 6. **Given** a switch, **then** every page shows the new world's data without a reload (ADR-7 decision 6).
 7. Phone width as ADR-7 decision 7.
 8. `just check` green; E2E for creating a world and switching to it in the CI set.
+
+## Epic 32: Making and Remaking Worlds
+
+**Goal:** An admin shapes a new world's terrain and rules when creating it, makes an existing world fresh again, and moves a tested mod list onto the world players use.
+
+**Architecture:** `architecture/epic-32-making-and-remaking-worlds.md` (ADR-1 to ADR-5, with the facts checked at `e15eb46e` and in the installed game 1.22.7). Story 32.1 starts by finding out from the game how it writes world options (ADR-2 decision 3).
+
+**Decided by the maintainer (Matt, 2026-12-18):** the scope: world options when creating a world (`VSS-ic59`), resetting a world, copying a mod list onto an existing world, the hand-made-world gap from Story 31.2, and the open beads `VSS-hnt1` and `VSS-wshu`; the primary can be reset, a reset keeps player history, and a mod list is copied onto the active world only. The other design decisions are the planner's, listed for review in `sprint-change-proposal-2026-12-18-epic-32.md`, section 5.
+
+**FRs:** FR415 to FR424. Order: 32.1, then 32.2; 32.3 and 32.4 in parallel after 32.2 (32.3 reuses its validation); 32.5 after 32.2 and 32.3; 32.6 after 32.4. Each PR to `main`.
+
+### Story 32.1: The API Reads the Game's World Options
+
+As an administrator, I want the manager to know the installed game's play styles and world options, so that I can pick from them instead of editing JSON.
+
+**Acceptance criteria:**
+
+1. **Given** the game's own behaviour, **then** the story records, before any code, how the game writes `WorldConfiguration` values, the `PlayStyleLangCode` of each play style, and which keys set the world's size, and raises any surprise with the maintainer (ADR-2 decision 3).
+2. **Given** game 1.22.7 installed, **then** `GET /world-options` answers its 5 play styles and 64 options in the game's categories and order, with values, labels and defaults, and the primary world's current values, for Admin and Monitor (FR415; ADR-1 decisions 1, 2 and 6).
+3. **Given** no game installed, or assemblies without world options, **then** it answers `available: false` with a reason, not an error (ADR-1 decision 4).
+4. **Given** a game install or update, **then** the next answer is read from the new version (ADR-1 decision 3).
+5. Tests use a small test assembly or bytes built in the test, not the game's files.
+6. `just check` green.
+
+### Story 32.2: A New World Takes a Play Style and World Options
+
+As an administrator, I want to choose the play style and world options of a new world, so that it is generated the way I want at its first start.
+
+**Acceptance criteria:**
+
+1. **Given** `POST /worlds` with `blank` or `mods` and `play_style` and `world_options`, **then** the new world's config has them as ADR-2 decisions 4 and 5 say, and every other key is as Epic 31 makes it (FR416).
+2. **Given** an unknown play style, option or value, **then** 422 `WORLD_OPTION_INVALID` naming it; options not available answers 422 `WORLD_OPTIONS_UNAVAILABLE`; `copy` with either field answers 422 (ADR-2 decisions 1 and 2).
+3. **Given** a primary whose `WorldConfiguration` has keys the game does not list, **then** the new world keeps them (FR417).
+4. **Given** a non-main world with no `serverconfig.json`, **then** its first start writes the config ADR-2 decision 6 describes and it does not name main's folder; **given** a config that names another world's folder, **then** start answers 409 `WORLD_PATHS_SHARED` and the game does not start (FR418).
+5. **Given** a world created with options, **then** the game starts it and reports those options (Docker check, recorded in the story).
+6. `just check` green.
+
+### Story 32.3: The API Resets a World
+
+As an administrator, I want to reset a world, so that I get fresh terrain without setting up its mods, config and whitelist again.
+
+**Acceptance criteria:**
+
+1. **Given** `POST /worlds/{id}/reset` for a stopped world, **then** its save and companions are in `BackupSaves/` under the ADR-3 decision 4 name, `Cache/` is empty, and mods, mod settings, config, `Playerdata/` and logs are unchanged (FR419, FR420).
+2. **Given** `keep_old_save: false`, **then** the save is deleted instead.
+3. **Given** a seed (absent, `null`, a string) and options, **then** the config has them, validated as Story 32.2, and config history records the change (ADR-3 decisions 2 and 5).
+4. **Given** the active world while the game runs, starts, stops or installs, a creation from or into the world, or a mod operation on it, **then** 409 `WORLD_RESET_BLOCKED` with the reason and nothing changes; the primary is reset like any other world; a wrong `confirm` 422 `WORLD_CONFIRM_MISMATCH`; a save outside the world 409 `WORLD_SAVE_OUTSIDE` (ADR-3 decision 3).
+5. **Given** a reset, **then** `entity_spawning.json` is gone, player history is kept, and the world has `reset_at` (ADR-3 decisions 5 and 6).
+6. **Given** a Monitor key, **then** 403; without a key, 401.
+7. **Given** the reset world started, **then** the game makes a new save (Docker check, recorded in the story).
+8. `just check` green.
+
+### Story 32.4: The API Copies a Mod List Onto the Active World
+
+As an administrator, I want to copy the mods I tested in another world onto the active world, so that the primary world gets exactly the tested set.
+
+**Acceptance criteria:**
+
+1. **Given** `GET /mods/compare?from=<id>`, **then** it lists each difference as ADR-4 decision 2 says, with a fingerprint, for Admin and Monitor (FR421).
+2. **Given** `POST /mods/copy-from` with the fingerprint and chosen slugs, **then** each chosen change is made from the source's files, keeping `source`, `source_url` and `asset_id`, and unchosen ones are not (FR422; ADR-4 decision 3).
+3. **Given** `copy_mod_config`, **then** the source's `ModConfig/` files overwrite the active world's and none is deleted.
+4. **Given** a changed list since the compare, **then** 409 `MODS_CHANGED` and nothing changes.
+5. **Given** another mod operation, **then** refused as other mod changes are; **given** the game running, **then** the copy works and a restart is required; stopped, no restart is required (ADR-4 decision 4).
+6. **Given** a failure part way, **then** the answer names the changes made and `mods.json` matches the folder (ADR-4 decision 5).
+7. `just check` green.
+
+### Story 32.5: The Web Sets World Options and Resets Worlds
+
+As an administrator, I want world options in the New world dialog and a Reset action on the Worlds page, so that I can make and remake worlds without touching files.
+
+**Acceptance criteria:**
+
+1. **Given** the New world dialog with Blank or Mods from…, **then** a closed "World generation" section offers the play style and options by category, prefilled from the primary, and creates the world with them; Copy of… does not show it (FR416; ADR-5 decision 1).
+2. **Given** options not available, **then** the section is not shown and creation works with a seed.
+3. **Given** Reset on any world, the primary included, **then** the dialog works as ADR-5 decision 2 says, and a refusal shows its reason (FR419, FR420).
+4. **Given** a Monitor key, **then** the Worlds page shows no Reset (ADR-5 decision 6).
+5. **Given** a wide default font, **then** the places `VSS-wshu` names and the new dialogs do not overflow at their widths, and the width specs run once with a wide font forced (FR424; ADR-5 decision 5).
+6. `just check` green; E2E for resetting a world in the CI set.
+
+### Story 32.6: The Web Copies a Mod List Onto the Active World
+
+As an administrator, I want to see how another world's mods differ from the active world's and copy the ones I choose, so that I move a tested mod set safely.
+
+**Acceptance criteria:**
+
+1. **Given** the Installed tab with more than one world, **then** an Admin has "Copy from world…", which shows the differences grouped, all checked, and copies the checked ones (FR421, FR422; ADR-5 decision 3).
+2. **Given** `MODS_CHANGED`, **then** the dialog says the lists changed and compares again.
+3. **Given** a Monitor key, **then** the comparison shows but nothing can be copied.
+4. **Given** the game stopped, **then** enabling, disabling or removing a mod never shows the restart banner, not even briefly; running, it shows as the API answers (FR423; ADR-5 decision 4; closes `VSS-hnt1`).
+5. `just check` green; E2E for copying a mod list in the CI set.

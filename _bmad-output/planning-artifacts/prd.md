@@ -11,8 +11,10 @@ documentCounts:
   research: 0
   brainstorming: 1
   projectDocs: 1
-lastUpdated: '2026-12-17'
+lastUpdated: '2026-12-18'
 updates:
+  - date: '2026-12-18'
+    description: 'Added FR415-FR424 for Epic 32 (Making and Remaking Worlds), scope named by the maintainer in conversation (VSS-ic59, VSS-hnt1, VSS-wshu)'
   - date: '2026-12-17'
     description: 'Added FR399-FR414 for Epic 31 (World Profiles), scope named by the maintainer in conversation'
   - date: '2026-12-13'
@@ -1125,3 +1127,18 @@ These complete FR25 and FR26.
 - FR412: The header always shows the active world, in a warning colour when it is not the primary
 - FR413: A Worlds page in Game Server lists the worlds and, for an Admin, creates, switches, renames, makes primary and deletes them
 - FR414: A world whose creation fails or is interrupted leaves nothing half made and changes no other world
+
+### Epic 32: Making and Remaking Worlds
+
+#### World Options, Reset and Mod Lists (Matt, 2026-12-18)
+
+- FR415: The play styles and world options offered, with their allowed values, labels and defaults, come from the installed game version
+- FR416: An Admin can choose a play style and set world options when creating a blank or mods world; they start from the primary world's values
+- FR417: World options the manager does not know, such as a mod's, are kept as the starting config has them
+- FR418: A world started without a server config gets one that names only its own folders, and no world starts while its config names another world's folder
+- FR419: An Admin can reset any world, the primary included, while it is not running: the game makes a new save at its next start, with the same seed, a new one or one the game picks, and optionally new world options; mods, mod settings, server config, whitelist, bans, roles and logs are kept
+- FR420: A reset keeps the old save in the world's BackupSaves unless the Admin chooses otherwise, after the Admin types the world's name
+- FR421: Any role can compare the active world's mods with another world's: added, removed, another version, enabled or disabled
+- FR422: An Admin can copy chosen differences from another world onto the active world, optionally with its mod settings; nothing changes if either list changed since the comparison
+- FR423: Changing mods while the game is stopped never shows a restart notice
+- FR424: Layouts at their supported widths do not overflow when the browser's font is wider than usual
