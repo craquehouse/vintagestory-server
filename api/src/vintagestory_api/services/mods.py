@@ -6,9 +6,10 @@ ModStateManager for state persistence, ModApiClient for external API access,
 and PendingRestartState for restart tracking.
 """
 
+import os
 import shutil
 import zipfile
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -18,12 +19,17 @@ from typing import Literal
 import structlog
 
 from vintagestory_api.config import DEFAULT_MOD_DB_URL, Settings
+from vintagestory_api.models.errors import ErrorCode
 from vintagestory_api.models.mod_updates import StoredRelease
 from vintagestory_api.models.mods import (
     MANUAL_SOURCES,
     CompatibilityInfo,
     DisableResult,
     EnableResult,
+    ModCopyChange,
+    ModCopyChangeKind,
+    ModCopyFailure,
+    ModCopyResult,
     ModInfo,
     ModLookupResponse,
     ModMetadata,
@@ -57,6 +63,7 @@ from vintagestory_api.services.mod_compatibility import (
     compare_game_versions,
     supported_game_versions,
 )
+from vintagestory_api.services.mod_config_copy import ModConfigCopyError, copy_mod_config
 from vintagestory_api.services.mod_file_recovery import (
     KEPT_ASIDE_SUFFIX,
     WORKING_COPY_SUFFIX,
@@ -281,7 +288,9 @@ class ModOperationInProgressError(Exception):
         )
 
 
-ModFileOperation = Literal["install", "enable", "disable", "change the version of", "replace"]
+ModFileOperation = Literal[
+    "install", "enable", "disable", "change the version of", "replace", "copy"
+]
 """The mod operations that place or rename a file, as their messages name them."""
 
 
@@ -347,6 +356,51 @@ class ModVersionChangeFailedError(Exception):
     def __init__(self, slug: str, message: str) -> None:
         self.slug = slug
         super().__init__(f"Version change for mod '{slug}' failed: {message}")
+
+
+class ModCopySourceMissingError(Exception):
+    """The other world's file of a mod to copy is gone or not a regular file (Story 32.4)."""
+
+    def __init__(self, slug: str, filename: str) -> None:
+        self.slug = slug
+        self.filename = filename
+        super().__init__(
+            f"Cannot copy '{slug}': its file {filename} is no longer in the other world's "
+            "mods folder."
+        )
+
+
+@dataclass(frozen=True)
+class ModCopyStep:
+    """One chosen difference for `ModService.copy_from` to make (Story 32.4)."""
+
+    slug: str
+    """The mod ID as the comparison names it."""
+    change: ModCopyChangeKind
+    source_entry: ModState | None = None
+    """The other world's entry (its file name, enabled state and provenance); None for
+    `removed`."""
+    source_path: Path | None = None
+    """The other world's file; None for `removed`."""
+
+
+_COPY_FAILURE_CODES: dict[type[Exception], str] = {
+    ModCopySourceMissingError: ErrorCode.MOD_FILE_MISSING,
+    ModFileMissingError: ErrorCode.MOD_FILE_MISSING,
+    ModFileConflictError: ErrorCode.MOD_FILE_CONFLICT,
+    ModFileInvalidError: ErrorCode.MOD_FILE_INVALID,
+    ModVersionChangeFailedError: ErrorCode.MOD_VERSION_CHANGE_FAILED,
+    ModNotFoundError: ErrorCode.MOD_NOT_INSTALLED,
+    ModAlreadyInstalledError: ErrorCode.MOD_ALREADY_INSTALLED,
+    ModOperationInProgressError: ErrorCode.MOD_OPERATION_IN_PROGRESS,
+    OSError: ErrorCode.MOD_FILE_WRITE_FAILED,
+}
+"""What a failed step of a mod list copy answers, as the single operation would."""
+_COPY_FAILURES = tuple(_COPY_FAILURE_CODES)
+
+
+def _copy_failure_code(error: Exception) -> str:
+    return next(code for kind, code in _COPY_FAILURE_CODES.items() if isinstance(error, kind))
 
 
 @dataclass(frozen=True)
@@ -644,6 +698,228 @@ class ModService:
             removed=summary.removed,
             skipped=summary.skipped,
             pending_restart=pending_restart,
+        )
+
+    def copy_from(
+        self,
+        steps: Sequence[ModCopyStep],
+        *,
+        from_world: str,
+        mod_config: tuple[Path, Path] | None = None,
+        other_operation_running: bool = False,
+    ) -> ModCopyResult:
+        """Make the chosen differences from another world on this world (Epic 32 ADR-4).
+
+        Each step is made from the other world's file and entry (never the mod database):
+        `added` copies the file in with its entry's source, link and asset ID; `version`
+        swaps the installed file for it (atomic, rolled back on failure) with the same;
+        `enabled` renames; `removed` removes. Steps run in order and stop at the first
+        failure (decision 5). When every step succeeded and `mod_config` is given, the
+        other world's mod settings files are copied over this world's, none deleted
+        (decision 3); a failure there has no slug. Afterwards the mod state is always
+        brought in line with the mods directory, as a rescan does, and saved when any
+        step ran, so `mods.json` matches the folder even when a step failed to save it
+        after its file change.
+
+        Synchronous after the busy check, like `rescan`: no other mod operation can start
+        or interleave, which is how it holds the mod lock (decision 4). If it ever becomes
+        `async` or moves to a thread, it must hold every mod's lock. A restart is required
+        only while the game runs and something changed: a step or the settings copy, or
+        the mods directory, which a failed step may have changed before it failed.
+
+        Args:
+            steps: The changes to make, already checked against the comparison.
+            from_world: The other world's id, for the restart reason and the log.
+            mod_config: The other world's `ModConfig/` folder and this world's.
+            other_operation_running: An update check or update all is running.
+
+        Raises:
+            ModsBusyError: A mod operation is running; nothing changed.
+        """
+        self._refuse_while_mods_busy(other_operation_running)
+        copied: list[ModCopyChange] = []
+        failed: ModCopyFailure | None = None
+        config_files = 0
+        files_before = self._mods_dir_snapshot()
+        try:
+            for step in steps:
+                try:
+                    self._copy_step(step)
+                except _COPY_FAILURES as e:
+                    failed = ModCopyFailure(
+                        slug=step.slug,
+                        change=step.change,
+                        code=_copy_failure_code(e),
+                        message=str(e),
+                    )
+                    logger.warning(
+                        "mod_copy_step_failed",
+                        slug=step.slug,
+                        change=step.change,
+                        error_type=type(e).__name__,
+                        error=str(e),
+                    )
+                    break
+                copied.append(ModCopyChange(slug=step.slug, change=step.change))
+            if failed is None and mod_config is not None:
+                try:
+                    config_files = copy_mod_config(*mod_config)
+                except ModConfigCopyError as e:
+                    config_files = e.copied
+                    failed = ModCopyFailure(
+                        slug=None, change=None, code=ErrorCode.MOD_FILE_WRITE_FAILED, message=str(e)
+                    )
+                    logger.warning("mod_copy_config_failed", copied=e.copied, error=str(e))
+        finally:
+            # A failure part way leaves the folder as each atomic step left it; this makes
+            # the state say so (decision 5). The sync saves only what it changes itself: a
+            # step whose own save failed left the change in memory alone, so save it too
+            self._state_manager.sync_state_with_disk()
+            if steps:
+                self._save_after_copy()
+        files_changed = bool(steps) and (
+            files_before is None or files_before != self._mods_dir_snapshot()
+        )
+        pending_restart = False
+        if (copied or config_files or files_changed) and self._server_running:
+            self._restart_state.require_restart(
+                f"Mods or mod settings were copied from world '{from_world}'"
+            )
+            pending_restart = True
+        logger.info(
+            "mod_copy_complete",
+            from_world=from_world,
+            copied=len(copied),
+            mod_config_files=config_files,
+            failed=failed is not None,
+            pending_restart=pending_restart,
+        )
+        return ModCopyResult(
+            copied=copied,
+            failed=failed,
+            mod_config_files=config_files,
+            pending_restart=pending_restart,
+        )
+
+    def _save_after_copy(self) -> None:
+        """Save the mod state at the end of a copy; a failure is logged, never raised."""
+        try:
+            self._state_manager.save()
+        except OSError as e:
+            logger.error("mod_copy_state_save_failed", error=str(e))
+
+    def _mods_dir_snapshot(self) -> frozenset[tuple[str, int, int, int]] | None:
+        """Each entry of the mods directory as (name, inode, size, mtime); None if unreadable.
+
+        Two snapshots differ when a file was added, removed, renamed or replaced. A
+        missing directory is empty.
+        """
+        try:
+            with os.scandir(self._state_manager.mods_dir) as found:
+                return frozenset(
+                    (entry.name, info.st_ino, info.st_size, info.st_mtime_ns)
+                    for entry in found
+                    for info in (entry.stat(follow_symlinks=False),)
+                )
+        except FileNotFoundError:
+            return frozenset()
+        except OSError as e:
+            logger.warning("mod_copy_mods_directory_unreadable", error=str(e))
+            return None
+
+    def _active_entry(self, slug: str) -> ModState:
+        """The installed entry of `slug`, ignoring case (as the lock key compares).
+
+        A mod ID listed twice gives the first file by name, as the comparison resolves it
+        (`mod_copy.index_active`), so the copy changes the file the comparison showed.
+
+        Raises:
+            ModNotFoundError: It is not installed.
+        """
+        key = self._lock_key(slug)
+        found = sorted(
+            (m for m in self._state_manager.list_mods() if self._lock_key(m.slug) == key),
+            key=lambda m: m.filename,
+        )
+        if not found:
+            raise ModNotFoundError(slug)
+        return found[0]
+
+    def _copy_source(self, step: ModCopyStep) -> tuple[ModState, Path, ModMetadata]:
+        """The other world's entry, file and modinfo of a step that copies a file.
+
+        Raises:
+            ModCopySourceMissingError: The file is gone, or not a regular file.
+            ModFileInvalidError: The file is not the mod the step names.
+        """
+        entry, path = step.source_entry, step.source_path
+        if entry is None or path is None:
+            raise ModCopySourceMissingError(step.slug, "(none)")
+        if path.is_symlink() or not path.is_file():
+            raise ModCopySourceMissingError(step.slug, path.name)
+        metadata = self._state_manager.read_modinfo_or_none(path)
+        if metadata is None or self._lock_key(metadata.modid) != self._lock_key(step.slug):
+            raise ModFileInvalidError(
+                f"Cannot copy '{step.slug}': the other world's file {path.name} is not that mod."
+            )
+        return entry, path, metadata
+
+    def _copy_step(self, step: ModCopyStep) -> None:
+        """Make one difference; see `copy_from`. Raises one of `_COPY_FAILURES`."""
+        if step.change == "removed":
+            installed = self._active_entry(step.slug)
+            self._remove_entry(installed.slug, installed)
+            return
+        if step.change == "enabled":
+            if step.source_entry is None:
+                raise ModCopySourceMissingError(step.slug, "(none)")
+            installed = self._active_entry(step.slug)
+            if step.source_entry.enabled:
+                self._enable_entry(installed.slug, installed)
+            else:
+                self._disable_entry(installed.slug, installed)
+            return
+
+        entry, path, metadata = self._copy_source(step)
+        base = entry.filename.removesuffix(".disabled")
+        if step.change == "added":
+            self._refuse_if_installed(metadata.modid)
+            self._refuse_taken_names(metadata.modid, (base, f"{base}.disabled"), None, "copy")
+            self._copy_and_record(
+                path,
+                base if entry.enabled else f"{base}.disabled",
+                asset_id=entry.asset_id,
+                source=entry.source,
+                source_url=entry.source_url,
+                enabled=entry.enabled,
+            )
+            logger.info("mod_copied", slug=metadata.modid, version=metadata.version)
+            return
+
+        installed = self._active_entry(step.slug)
+        # As a version change checks (Epic 24 ADR-5): the swap needs the old file
+        if not (self._state_manager.mods_dir / installed.filename).is_file():
+            raise ModFileMissingError(installed.slug, installed.filename, operation="copy")
+        prepared = PreparedVersionChange(
+            target=StoredRelease(modversion=metadata.version, modidstr=metadata.modid),
+            archive=path,
+            compatibility="not_verified",
+            releases=[],
+        )
+        self._apply_version_change(
+            installed,
+            prepared,
+            replacement=_Replacement(
+                source=entry.source, source_url=entry.source_url, asset_id=entry.asset_id
+            ),
+            name=base,
+            enabled=entry.enabled,
+        )
+        logger.info(
+            "mod_copied",
+            slug=installed.slug,
+            previous_version=installed.version,
+            version=metadata.version,
         )
 
     def _refuse_while_mods_busy(self, other_operation_running: bool) -> None:
@@ -1146,7 +1422,14 @@ class ModService:
         if state is None:
             logger.debug("enable_mod_not_found", slug=slug)
             raise ModNotFoundError(slug)
+        return self._enable_entry(slug, state)
 
+    def _enable_entry(self, slug: str, state: ModState) -> EnableResult:
+        """Enable this entry's file; `enable_mod` after its checks and look-up.
+
+        Raises:
+            ModFileMissingError, ModFileConflictError: As `enable_mod`.
+        """
         # Already enabled - idempotent success
         if state.enabled:
             logger.debug("mod_already_enabled", slug=slug)
@@ -1214,7 +1497,14 @@ class ModService:
         if state is None:
             logger.debug("disable_mod_not_found", slug=slug)
             raise ModNotFoundError(slug)
+        return self._disable_entry(slug, state)
 
+    def _disable_entry(self, slug: str, state: ModState) -> DisableResult:
+        """Disable this entry's file; `disable_mod` after its checks and look-up.
+
+        Raises:
+            ModFileMissingError, ModFileConflictError: As `disable_mod`.
+        """
         # Already disabled - idempotent success
         if not state.enabled:
             logger.debug("mod_already_disabled", slug=slug)
@@ -1278,7 +1568,10 @@ class ModService:
         if state is None:
             logger.debug("remove_mod_not_found", slug=slug)
             raise ModNotFoundError(slug)
+        return self._remove_entry(slug, state)
 
+    def _remove_entry(self, slug: str, state: ModState) -> RemoveResult:
+        """Remove this entry and its file; `remove_mod` after its checks and look-up."""
         # Delete mod file from disk (handle both enabled and disabled)
         file_path = self._state_manager.mods_dir / state.filename
         if file_path.exists():
@@ -1438,6 +1731,8 @@ class ModService:
         prepared: PreparedVersionChange,
         *,
         replacement: _Replacement | None = None,
+        name: str | None = None,
+        enabled: bool | None = None,
     ) -> str:
         """Swap the validated archive into the mods directory and update state.
 
@@ -1447,22 +1742,28 @@ class ModService:
 
         A `replacement` (a file install that replaces the mod, Epic 28 ADR-4 decision 4)
         gives the new entry its own source, link and asset ID instead of the old ones.
+        A mod list copy (Story 32.4) also gives the new file's `name` (without
+        `.disabled`; default: the archive's name) and its `enabled` state (default: the
+        installed mod's).
 
         Raises:
             ModFileConflictError: A name the change would create is taken.
             ModVersionChangeFailedError: Placing the file or saving state failed.
         """
         slug = state.slug
-        release_name = prepared.archive.name
+        release_name = prepared.archive.name if name is None else name
+        is_enabled = state.enabled if enabled is None else enabled
+        operation: ModFileOperation = (
+            "copy"
+            if name is not None
+            else ("change the version of" if replacement is None else "replace")
+        )
         self._refuse_taken_names(
-            slug,
-            (release_name, f"{release_name}.disabled"),
-            state.filename,
-            "change the version of" if replacement is None else "replace",
+            slug, (release_name, f"{release_name}.disabled"), state.filename, operation
         )
         mods_dir = self._state_manager.mods_dir
         mods_dir.mkdir(parents=True, exist_ok=True)
-        new_name = release_name if state.enabled else f"{release_name}.disabled"
+        new_name = release_name if is_enabled else f"{release_name}.disabled"
         old_path = mods_dir / state.filename
         new_path = mods_dir / new_name
         # A name that differs only in case is the same file on a case-insensitive volume,
@@ -1490,7 +1791,7 @@ class ModService:
             filename=new_name,
             slug=slug,
             version=prepared.target.modversion,
-            enabled=state.enabled,
+            enabled=is_enabled,
             installed_at=state.installed_at,
             asset_id=state.asset_id if replacement is None else replacement.asset_id,
             source=state.source if replacement is None else replacement.source,
@@ -1844,8 +2145,12 @@ class ModService:
         asset_id: int,
         source: ModSource,
         source_url: str | None,
+        enabled: bool = True,
     ) -> ModMetadata:
         """Copy an archive into the mods directory as `filename`, import it, save state.
+
+        `enabled` False is for a mod list copy of a disabled mod (Story 32.4), whose
+        `filename` ends in `.disabled`.
 
         The caller has refused a taken name. The copy goes through a working file and a
         rename; on a failure to import or save, the placed file and the entry are removed.
@@ -1889,7 +2194,7 @@ class ModService:
                 filename=filename,
                 slug=metadata.modid,
                 version=metadata.version,
-                enabled=True,
+                enabled=enabled,
                 installed_at=datetime.now(UTC),
                 asset_id=asset_id,
                 source=source,

@@ -10,7 +10,7 @@ from typing import Annotated, Any, Literal
 import httpx
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from vintagestory_api.config import Settings
 from vintagestory_api.middleware.auth import get_current_user, get_settings
@@ -32,6 +32,15 @@ from vintagestory_api.services.mod_api import (
 )
 from vintagestory_api.services.mod_api import (
     ModNotFoundError as ApiModNotFoundError,
+)
+from vintagestory_api.services.mod_copy import (
+    ModComparison,
+    ModCopyUnknownSlugError,
+    ModsChangedError,
+    ModsCopySameWorldError,
+    SourceModsUnreadableError,
+    compare_with,
+    copy_onto_active,
 )
 from vintagestory_api.services.mod_link import (
     LinkDownloadError,
@@ -75,6 +84,11 @@ from vintagestory_api.services.mods import (
     get_mod_service,
 )
 from vintagestory_api.services.safe_fetch import AddressBlockedError, parse_private_hosts
+from vintagestory_api.services.world_service import (
+    WorldBusyError,
+    WorldNotFoundError,
+    WorldsInvalidError,
+)
 
 logger = structlog.get_logger()
 
@@ -352,6 +366,123 @@ async def rescan_mods(
         result = service.rescan(other_operation_running=update_service.is_running)
     except ModsBusyError as e:
         raise _mods_busy_error(e) from None
+    return ApiResponse(status="ok", data=result.model_dump(mode="json"))
+
+
+_COPY_REFUSALS: dict[type[Exception], tuple[int, str]] = {
+    WorldsInvalidError: (502, ErrorCode.WORLDS_INVALID),
+    WorldNotFoundError: (404, ErrorCode.WORLD_NOT_FOUND),
+    ModsCopySameWorldError: (400, ErrorCode.MODS_COPY_SAME_WORLD),
+    WorldBusyError: (409, ErrorCode.WORLD_BUSY),
+    SourceModsUnreadableError: (409, ErrorCode.MODS_SOURCE_UNREADABLE),
+    ModsBusyError: (409, ErrorCode.MODS_BUSY),
+    ModsChangedError: (409, ErrorCode.MODS_CHANGED),
+    ModCopyUnknownSlugError: (400, ErrorCode.VALIDATION_ERROR),
+}
+"""The refusals of comparing and copying a mod list (Story 32.4): nothing has changed."""
+_COPY_REFUSAL_TYPES = tuple(_COPY_REFUSALS)
+
+
+def _copy_refusal(error: Exception) -> HTTPException:
+    status, code = next(v for kind, v in _COPY_REFUSALS.items() if isinstance(error, kind))
+    return HTTPException(status_code=status, detail={"code": code, "message": str(error)})
+
+
+FromWorld = Annotated[
+    str, Query(alias="from", min_length=1, max_length=64, description="The world to compare with")
+]
+
+
+def _comparison_data(comparison: ModComparison) -> dict[str, Any]:
+    return {
+        "from": comparison.from_world,
+        "active": comparison.active_world,
+        "differences": [d.model_dump(mode="json") for d in comparison.differences],
+        "fingerprint": comparison.fingerprint,
+        "has_mod_config": comparison.has_mod_config,
+    }
+
+
+@router.get("/compare", response_model=ApiResponse, summary="Compare another world's mods")
+async def compare_mods(
+    from_world: FromWorld,
+    _: RequireAuth,
+    settings: Settings = Depends(get_settings),
+    service: ModService = Depends(get_mod_service),
+) -> ApiResponse:
+    """Compare the active world's mods with another world's (Admin or Monitor).
+
+    Story 32.4 (Epic 32 ADR-4 decision 2, FR421): mods are matched by mod ID, ignoring
+    case. Each difference is `added` (only in the other world), `removed` (only in the
+    active world), `version` (another version) or `enabled` (same version, other enabled
+    state), with both sides. `fingerprint` is what `POST /mods/copy-from` must send.
+
+    Raises:
+        HTTPException: 404 WORLD_NOT_FOUND, 400 MODS_COPY_SAME_WORLD (the active world),
+            409 WORLD_BUSY (being created or failed), 409 MODS_SOURCE_UNREADABLE (its
+            mods.json cannot be read), 502 WORLDS_INVALID.
+    """
+    try:
+        comparison = compare_with(settings, from_world, service)
+    except _COPY_REFUSAL_TYPES as e:
+        raise _copy_refusal(e) from None
+    return ApiResponse(status="ok", data=_comparison_data(comparison))
+
+
+class ModCopyRequest(BaseModel):
+    """`POST /mods/copy-from` (Story 32.4, Epic 32 ADR-4 decision 3)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    from_world: str = Field(alias="from", min_length=1, max_length=64)
+    """The world to copy from, as compared."""
+    fingerprint: str = Field(min_length=1, max_length=128)
+    """The comparison's fingerprint."""
+    slugs: list[str] = Field(default_factory=list, max_length=1000)
+    """The mods whose differences to copy; the others are left as they are."""
+    copy_mod_config: bool = False
+    """Also copy the other world's ModConfig files over the active world's."""
+
+
+@router.post("/copy-from", response_model=ApiResponse, summary="Copy mods from another world")
+async def copy_mods_from(
+    body: ModCopyRequest,
+    _: RequireAdmin,
+    settings: Settings = Depends(get_settings),
+    service: ModService = Depends(get_mod_service),
+    update_service: ModUpdateService = Depends(get_mod_update_service),
+) -> ApiResponse:
+    """Copy the chosen differences from another world onto the active world (Admin only).
+
+    Story 32.4 (Epic 32 ADR-4, FR422). Each chosen mod is changed to match the other
+    world from that world's own files, keeping their source, link and asset ID. Allowed
+    while the game runs, which then needs a restart. The handler is `async` with no
+    `await`, so nothing interleaves with it.
+
+    An error response means nothing changed. Once the copy starts the answer is 200:
+    `copied` lists the changes made; `failed` is the change it stopped at (with its code
+    and message), or null when all succeeded; `mod_config_files` counts the mod settings
+    files copied; the mods state matches the mods folder either way.
+
+    Raises:
+        HTTPException: 409 MODS_CHANGED (either list changed since the comparison), 409
+            MODS_BUSY (another mod operation), 409 WORLD_BUSY (a world is being created
+            from the active world, or the other world is not ready), 400
+            VALIDATION_ERROR (a chosen mod is not a difference), and the refusals of
+            `GET /mods/compare`.
+    """
+    try:
+        result = copy_onto_active(
+            settings,
+            service,
+            from_world=body.from_world,
+            expected_fingerprint=body.fingerprint,
+            slugs=body.slugs,
+            copy_mod_config=body.copy_mod_config,
+            other_operation_running=update_service.is_running,
+        )
+    except _COPY_REFUSAL_TYPES as e:
+        raise _copy_refusal(e) from None
     return ApiResponse(status="ok", data=result.model_dump(mode="json"))
 
 

@@ -424,6 +424,80 @@ class RescanResult(BaseModel):
     """Whether a server restart is required (entries changed while it runs)."""
 
 
+ModCopyChangeKind = Literal["added", "removed", "version", "enabled"]
+"""How a mod differs between another world and the active world (Epic 32 ADR-4 decision 2).
+
+- added: only in the other world
+- removed: only in the active world
+- version: in both, another version
+- enabled: in both, same version, other enabled state
+"""
+
+
+class ModCopySide(BaseModel):
+    """One world's copy of a mod in a comparison (Story 32.4)."""
+
+    filename: str
+    version: str
+    enabled: bool
+    source: ModSource
+    source_url: str | None = None
+    asset_id: int = 0
+
+
+class ModDifference(BaseModel):
+    """One mod that differs between another world and the active world (Story 32.4)."""
+
+    slug: str
+    """The mod ID, as the other world spells it (the active world's for `removed`)."""
+
+    name: str
+    """The mod's name from its cached modinfo.json; the mod ID when none is cached."""
+
+    change: ModCopyChangeKind
+
+    from_mod: ModCopySide | None
+    """The other world's copy; None for `removed`."""
+
+    active_mod: ModCopySide | None
+    """The active world's copy; None for `added`."""
+
+
+class ModCopyChange(BaseModel):
+    """A change a mod list copy made (Story 32.4)."""
+
+    slug: str
+    change: ModCopyChangeKind
+
+
+class ModCopyFailure(BaseModel):
+    """The change a mod list copy stopped at (Epic 32 ADR-4 decision 5)."""
+
+    slug: str | None
+    """The mod the failed change was for; None when copying the mod settings failed."""
+    change: ModCopyChangeKind | None
+    code: str
+    """An `ErrorCode`, as the same failure of a single mod operation answers."""
+    message: str
+
+
+class ModCopyResult(BaseModel):
+    """What a mod list copy did (Story 32.4, Epic 32 ADR-4 decisions 3 and 5)."""
+
+    copied: list[ModCopyChange]
+    """The changes made, in order."""
+
+    failed: ModCopyFailure | None
+    """The change that failed, after which nothing more was done; None when all succeeded."""
+
+    mod_config_files: int
+    """How many `ModConfig/` files were copied (0 unless asked, and only when every mod
+    change succeeded)."""
+
+    pending_restart: bool
+    """Whether a server restart is required (something changed while the game runs)."""
+
+
 class ModBrowseItem(BaseModel):
     """Single mod item in the browse list.
 
