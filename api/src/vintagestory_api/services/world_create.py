@@ -29,6 +29,7 @@ from vintagestory_api.services.config_init_service import ConfigInitService
 from vintagestory_api.services.config_parse import ConfigParseError, parse_config_text
 from vintagestory_api.services.durable_files import write_atomically
 from vintagestory_api.services.mod_state import ModStateManager
+from vintagestory_api.services.world_generation import WorldGeneration, apply_world_generation
 from vintagestory_api.services.world_registry import (
     DELETING_PREFIX,
     INCOMING_PREFIX,
@@ -140,14 +141,20 @@ def _marked_server_name(config: dict[str, object], name: str) -> str:
 
 
 def build_new_config(
-    settings: Settings, registry: WorldsRegistry, world_id: str, name: str, seed: str | None
+    settings: Settings,
+    registry: WorldsRegistry,
+    world_id: str,
+    name: str,
+    seed: str | None,
+    generation: WorldGeneration | None = None,
 ) -> dict[str, object]:
     """The `serverconfig.json` of a new `blank` or `mods` world (ADR-4 decisions 5 and 6).
 
     It starts from the primary world's file, or from the template with its `VS_CFG_*`
     overrides when the primary has none that parses, so the port, password and roles
     carry over. Then its own name, the seed or none, the default save, the whitelist on
-    and a marked `ServerName`, and the paths rewritten.
+    and a marked `ServerName`, the chosen play style and options (Epic 32 ADR-2), and the
+    paths rewritten.
     """
     primary = world_for(settings, registry.primary)
     config = read_config(primary.data_dir / SERVERCONFIG_FILENAME)
@@ -161,6 +168,8 @@ def build_new_config(
     world_config["SaveFileLocation"] = None
     config["WhitelistMode"] = WHITELIST_ON
     config["ServerName"] = _marked_server_name(config, name)
+    if generation is not None:
+        apply_world_generation(config, generation)
     return rewrite_paths(config, settings, registry, source_id, world_id, kind="blank")
 
 
@@ -297,6 +306,8 @@ class CreateRequest:
     seed: str | None = None
     copy_mod_config: bool = True
     copy_players_from: str | None = None
+    generation: WorldGeneration | None = None
+    """The checked play style and options (Epic 32 ADR-2; blank and mods)."""
 
 
 @dataclass(frozen=True)
@@ -377,7 +388,9 @@ def _plan(settings: Settings, registry: WorldsRegistry, request: CreateRequest) 
             copies.append(_Copy(entry, "state", Path(entry.name), ignore))
         return _Plan(world_id, config, tuple(copies), None)
 
-    config = build_new_config(settings, registry, world_id, request.name, request.seed)
+    config = build_new_config(
+        settings, registry, world_id, request.name, request.seed, request.generation
+    )
     if request.copy_players_from is not None:
         players = world_for(settings, request.copy_players_from).data_dir / PLAYERDATA_DIRNAME
         copies += [

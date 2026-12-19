@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
+from typing import cast
 
 from pydantic import JsonValue
 
@@ -155,3 +156,44 @@ async def resolve_world_generation(
         return None
     catalogue = await asyncio.to_thread(read_catalogue, settings)
     return check_world_generation(catalogue, play_style, world_options)
+
+
+def _written(code: str, value: JsonValue, bool_options: frozenset[str]) -> JsonValue:
+    """A play style's value as it is written: a `bool` option's text as a boolean."""
+    if code in bool_options and value in ("true", "false"):
+        return value == "true"
+    return value
+
+
+def apply_world_generation(config: dict[str, object], generation: WorldGeneration) -> None:
+    """Write the choice into a `serverconfig.json` (ADR-2 decisions 4 and 5).
+
+    A play style sets `PlayStyle`, `PlayStyleLangCode` (its `langCode`) and `WorldType`
+    (its `worldType`), removes from `WorldConfiguration` every key the game lists that the
+    play style does not set, and writes its own values. The options go on top. Keys the
+    game does not list (a mod's options) are kept (FR417). The world's size is set only
+    through `worldWidth`/`worldLength`; `MapSizeX`/`MapSizeZ` are not touched.
+    """
+    world_config = config.get("WorldConfig")
+    if not isinstance(world_config, dict):
+        world_config = {}
+        config["WorldConfig"] = world_config
+    world = cast(dict[str, object], world_config)
+    current = world.get("WorldConfiguration")
+    values: dict[str, object] = (
+        dict(cast(dict[str, object], current)) if isinstance(current, dict) else {}
+    )
+    style = generation.play_style
+    if style is not None:
+        world["PlayStyle"] = style.code
+        world["PlayStyleLangCode"] = style.lang_code or style.code
+        if style.world_type is not None:
+            world["WorldType"] = style.world_type
+        # Listed keys left from the primary would override the play style's defaults,
+        # since the game puts WorldConfiguration on top of the play style
+        values = {k: v for k, v in values.items() if k not in generation.listed_options}
+        for code, value in style.world_config.items():
+            values[code] = _written(code, value, generation.bool_options)
+    values.update(generation.world_options)
+    if style is not None or generation.world_options or isinstance(current, dict):
+        world["WorldConfiguration"] = values
