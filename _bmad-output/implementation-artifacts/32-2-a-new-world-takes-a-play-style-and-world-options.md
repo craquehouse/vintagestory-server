@@ -42,8 +42,8 @@ so that **it is generated the way I want at its first start**.
   - [x] `POST /server/start` and `/server/restart` answer 409 `WORLD_PATHS_SHARED` with `setting` and `world_id`.
   - [x] Tests: a hand-made world's first start writes the primary-based config without main's `Mods` folder; main still gets the template; a config naming another world's folder refuses start (no process spawned) and restart (not stopped); route answers.
   - [x] README: the start check, beside the activation check.
-- [ ] Task 5: Docker check: a world created with options starts and reports them (AC 5)
-  - [ ] Build this branch's image as `vss-322-*`, run it on a scratch data folder with a copy of the installed game 1.22.7, create a world with a play style and options, activate and start it, and ask `/worldconfig` for the chosen options; record what was run and seen below. Remove only the containers and images made for it.
+- [x] Task 5: Docker check: a world created with options starts and reports them (AC 5)
+  - [x] Build this branch's image as `vss-322-*`, run it on a scratch data folder with a copy of the installed game 1.22.7, create a world with a play style and options, activate and start it, and ask `/worldconfig` for the chosen options; record what was run and seen below. Remove only the containers and images made for it.
 - [ ] Task 6: Validation (AC 6)
   - [ ] `just check` green; record the counts; move the story to review.
 
@@ -92,6 +92,15 @@ From the research (Story 32.1, "Research findings for Story 32.2"):
 Claude Opus 5.5 (claude-opus-5-5).
 
 ### Debug Log References
+
+**Docker check (Task 5, AC 5; 2026-12-18, about 8:15 to 8:25 PM ET).** Image `vss-322-check` built from this branch at Task 4's commit `5d8af281` (`docker build -t vss-322-check .`, the amd64 base under emulation), container `vss-322-check` (`-p 127.0.0.1:9322:8080`, `VS_DEBUG=true`, its own Admin key) on a scratch data folder holding a copy of the installed game 1.22.7 (`data/server` and `vsmanager/current_version` copied read only from the root checkout) and a main `serverconfig.json` made from the template with `"WorldConfiguration": {"playerlives": "3", "daysPerMonth": "3", "mymod-option": "kept"}`. The maintainer's `data/` and dev stack were not touched. Container, image and scratch folder were removed afterwards. Game log times below are the game's, in UTC (01:19 UTC is 8:19 PM ET).
+
+- `GET /world-options`: available, game 1.22.7, 5 play styles; `primary` showed main's three keys.
+- `POST /worlds` with `"world_options": {"worldWidth": 1024}` (a number): 422 `WORLD_OPTION_INVALID`, `field` `world_options.worldWidth`, the message listing the 20 allowed strings.
+- `POST /worlds` `{"name": "Options check", "start_from": "blank", "seed": "322", "play_style": "exploration", "world_options": {"worldWidth": "1024", "worldLength": "512", "daysPerMonth": "6", "allowFallingBlocks": false, "temporalStorms": "rare"}}`: ready. Its `WorldConfig`: `PlayStyle` `exploration`, `PlayStyleLangCode` `preset-exploration`, `WorldType` `standard`; `WorldConfiguration` the play style's 30 values (bools as JSON booleans, dropdowns as strings) with the five options on top, `mymod-option: "kept"`, and no `playerlives` (main's `"3"` cleared). Top-level `MapSizeX`/`MapSizeZ` stayed `1024000`; `ModPaths` `["Mods", "/data/worlds/options-check/Mods"]`.
+- Activated and started. The game: "Using world seed: 322", "Create new save game data. Playstyle: exploration", then "Dedicated Server now running". `/worldconfig` answered `daysPerMonth` 6, `allowFallingBlocks` False, `temporalStorms` rare, `deathPunishment` keep and `creatureHostility` passive (the play style's), `playerlives` -1 (the default, not main's 3), "No such config found: mymod-option" (the game ignores a key no mod declares, as Story 32.1 found); `worldWidth`/`worldLength` answer "Changing world size is not supported".
+- Restarted: "Loaded existing save game data. Playstyle: exploration, Playstyle Lang code: preset-exploration, WorldType: standard" and **"World size = 1024 256 512"**: the size came from `worldWidth`/`worldLength`, not `MapSizeX`/`MapSizeZ` (the first start's log line "World size = 1024000 256 1024000" is printed before the game applies them, as Story 32.1 recorded).
+- AC 4 in Docker as well: with main's `/data/serverdata/Mods` added to the world's `ModPaths` while the game ran, `POST /server/restart` answered 409 `WORLD_PATHS_SHARED` (`setting` `ModPaths`, `world_id` `main`) and the game stayed `running`; stopped, `POST /server/start` answered the same and the state stayed `installed`. With the world's `serverconfig.json` deleted (inside the container), `POST /server/start` wrote `ServerName` "VSS 322 check - Options check", `WhitelistMode` 2, `ModPaths` `["Mods", "/data/worlds/options-check/Mods"]`, `WorldName` "Options check", `Seed` null (log `world_config_made_at_start primary=main`), and the game loaded the save. A first try that deleted the file from the host side was not seen by the container yet (the API logged `config_init_check exists=True`, and the game then wrote its own default file); deleted inside the container it worked as above. That first try is a Docker Desktop bind mount effect, not the code's.
 
 ### Implementation decisions
 
