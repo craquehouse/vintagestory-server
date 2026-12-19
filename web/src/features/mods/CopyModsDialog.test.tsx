@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -15,6 +15,7 @@ import { toast } from 'sonner';
 import { CopyModsDialog } from './CopyModsDialog';
 import { seedRole } from '../../../tests/role';
 import { refusal, twoWorlds, world, worldsResponse } from '../../../tests/worlds';
+import { queryKeys } from '@/api/query-keys';
 
 type User = ReturnType<typeof userEvent.setup>;
 
@@ -73,21 +74,40 @@ const ok = (data: unknown) => ({
 interface Stub {
   compare?: () => unknown;
   copy?: () => unknown;
+  /** Which world is active, read at each fetch of the worlds list. */
+  active?: () => 'main' | 'test';
 }
 
-/** Answers the worlds list (main active, test ready, new being created) and the compare. */
-function stubApi({ compare = () => ok(COMPARISON), copy = () => ok(DONE) }: Stub = {}) {
+/** A promise the test resolves: holds an answer back until the test lets it go. */
+function gate<T>(): { promise: Promise<T>; open: (value: T) => void } {
+  let open: (value: T) => void = () => {};
+  const promise = new Promise<T>((resolve) => {
+    open = resolve;
+  });
+  return { promise, open };
+}
+
+/**
+ * Answers the worlds list (main active, test ready, new being created, old failed) and the
+ * compare.
+ */
+function stubApi({
+  compare = () => ok(COMPARISON),
+  copy = () => ok(DONE),
+  active = () => 'main',
+}: Stub = {}) {
   const compares: string[] = [];
   const copies: unknown[] = [];
-  globalThis.fetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+  const fetchMock = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
     if (url.includes('/mods/copy-from') && init?.method === 'POST') {
       copies.push(JSON.parse(String(init.body)));
       return copy();
     }
     if (url.includes('/worlds')) {
       return worldsResponse([
-        ...twoWorlds(),
+        ...twoWorlds(active()),
         world({ id: 'new', name: 'New world', state: 'creating' }),
+        world({ id: 'old', name: 'Old world', state: 'failed' }),
       ]);
     }
     if (url.includes('/mods/compare')) {
@@ -96,6 +116,7 @@ function stubApi({ compare = () => ok(COMPARISON), copy = () => ok(DONE) }: Stub
     }
     return ok({});
   });
+  vi.stubGlobal('fetch', fetchMock);
   return { compares, copies };
 }
 
@@ -121,8 +142,6 @@ async function pickWorld(user: User, id: string) {
 }
 
 describe('CopyModsDialog', () => {
-  const originalFetch = globalThis.fetch;
-
   beforeEach(() => {
     vi.clearAllMocks();
     import.meta.env.VITE_API_KEY = 'test-api-key';
@@ -130,11 +149,11 @@ describe('CopyModsDialog', () => {
   });
 
   afterEach(() => {
-    globalThis.fetch = originalFetch;
+    vi.unstubAllGlobals();
   });
 
   describe('the world', () => {
-    it('offers the other worlds, not the active one, and not a world being created', async () => {
+    it('offers the other worlds, not the active one, and not a world being created or failed', async () => {
       stubApi();
       const user = userEvent.setup();
       renderDialog();
@@ -147,6 +166,27 @@ describe('CopyModsDialog', () => {
       const creating = screen.getByTestId('copy-mods-world-new');
       expect(creating).toHaveTextContent('New world (being created)');
       expect(creating).toHaveAttribute('aria-disabled', 'true');
+      const failed = screen.getByTestId('copy-mods-world-old');
+      expect(failed).toHaveTextContent('Old world (failed)');
+      expect(failed).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it('starts again when another world becomes active while it is open', async () => {
+      let active: 'main' | 'test' = 'main';
+      stubApi({ active: () => active });
+      const user = userEvent.setup();
+      const { queryClient } = renderDialog();
+      await pickWorld(user, 'test');
+      await screen.findByTestId('copy-mods-differences');
+      await user.click(screen.getByTestId('copy-mods-submit'));
+      expect(await screen.findByTestId('copy-mods-result')).toBeInTheDocument();
+
+      active = 'test';
+      await act(() => queryClient.invalidateQueries({ queryKey: queryKeys.worlds.all }));
+
+      await waitFor(() => expect(screen.queryByTestId('copy-mods-result')).not.toBeInTheDocument());
+      expect(screen.queryByTestId('copy-mods-differences')).not.toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: 'World' })).toHaveTextContent('Pick a world');
     });
 
     it('compares nothing before a world is picked', async () => {
@@ -344,6 +384,49 @@ describe('CopyModsDialog', () => {
       expect(checkbox('Beta (beta)')).toBeChecked();
     });
 
+    it("checks or clears a group from its title, which labels the group's checkbox", async () => {
+      const user = userEvent.setup();
+      await openComparison(user, {
+        compare: () =>
+          ok({
+            ...COMPARISON,
+            differences: [
+              COMPARISON.differences[0],
+              { ...COMPARISON.differences[0], slug: 'omega', name: 'Omega' },
+            ],
+          }),
+      });
+      const title = screen.getByText('Added (2)');
+      expect(title.tagName).toBe('LABEL');
+      await user.click(title);
+      expect(checkbox('Alpha (alpha)')).not.toBeChecked();
+      expect(checkbox('Omega (omega)')).not.toBeChecked();
+      // Mixed: the title checks the whole group, as the checkbox does
+      await user.click(checkbox('Omega (omega)'));
+      expect((checkbox('All added') as HTMLInputElement).indeterminate).toBe(true);
+      await user.click(title);
+      expect(checkbox('Alpha (alpha)')).toBeChecked();
+      expect(checkbox('Omega (omega)')).toBeChecked();
+      expect((checkbox('All added') as HTMLInputElement).indeterminate).toBe(false);
+    });
+
+    it('cannot change the world or the choice while the copy runs', async () => {
+      const user = userEvent.setup();
+      const answer = gate<unknown>();
+      await openComparison(user, { copy: () => answer.promise });
+      await user.click(submit());
+
+      await waitFor(() => expect(submit()).toBeDisabled());
+      expect(screen.getByRole('combobox', { name: 'World' })).toBeDisabled();
+      expect(checkbox('Alpha (alpha)')).toBeDisabled();
+      expect(checkbox('All added')).toBeDisabled();
+      expect(screen.getByTestId('copy-mods-config')).toBeDisabled();
+
+      answer.open(ok(DONE));
+      expect(await screen.findByTestId('copy-mods-result')).toHaveTextContent('Copied 2 changes.');
+      expect(screen.getByRole('combobox', { name: 'World' })).toBeEnabled();
+    });
+
     it('cannot copy with nothing checked', async () => {
       const user = userEvent.setup();
       await openComparison(user);
@@ -430,36 +513,80 @@ describe('CopyModsDialog', () => {
     it('says the lists changed, compares again and checks everything again (MODS_CHANGED)', async () => {
       const user = userEvent.setup();
       let answer = 0;
+      const again = gate<unknown>();
       const { compares, copies } = await openComparison(user, {
-        compare: () =>
-          ok(
-            answer++ === 0
-              ? COMPARISON
-              : {
-                  ...COMPARISON,
-                  fingerprint: 'fp-2',
-                  differences: COMPARISON.differences.slice(0, 2),
-                }
-          ),
+        compare: () => (answer++ === 0 ? ok(COMPARISON) : again.promise),
         copy: () => refusal(409, 'MODS_CHANGED', 'The mod lists changed since the comparison'),
       });
       await user.click(checkbox('Alpha (alpha)'));
       await user.click(submit());
 
-      expect(await screen.findByTestId('copy-mods-changed')).toHaveTextContent(
-        'The mod lists changed since the comparison, so nothing was copied.'
+      const notice = await screen.findByTestId('copy-mods-changed');
+      expect(notice).toHaveTextContent(
+        'The mod lists changed since the comparison, so nothing was copied. Comparing again…'
       );
       await waitFor(() => expect(compares).toEqual(['test', 'test']));
+      // Until the new comparison answers, nothing can be chosen or copied: the old one shows
+      expect(screen.getByTestId('copy-mods-loading')).toBeInTheDocument();
+      expect(checkbox('Beta (beta)')).toBeDisabled();
+      expect(checkbox('All removed')).toBeDisabled();
+      expect(submit()).toBeDisabled();
+
+      again.open(
+        ok({ ...COMPARISON, fingerprint: 'fp-2', differences: COMPARISON.differences.slice(0, 2) })
+      );
       await waitFor(() =>
         expect(screen.queryByTestId('mod-difference-gamma')).not.toBeInTheDocument()
       );
+      expect(notice).toHaveTextContent(
+        'They were compared again: check the changes and copy again.'
+      );
       expect(checkbox('Alpha (alpha)')).toBeChecked();
+      expect(checkbox('Beta (beta)')).toBeEnabled();
+      expect(submit()).toBeEnabled();
       expect(submit()).toHaveTextContent('Copy 2 changes');
 
       // The next copy sends the new fingerprint
       await user.click(submit());
       await waitFor(() => expect(copies).toHaveLength(2));
       expect(copies[1]).toMatchObject({ fingerprint: 'fp-2' });
+    });
+
+    it('says so when comparing again after MODS_CHANGED fails', async () => {
+      const user = userEvent.setup();
+      let answer = 0;
+      await openComparison(user, {
+        compare: () =>
+          answer++ === 0 ? ok(COMPARISON) : refusal(409, 'WORLD_BUSY', "World 'test' is not ready"),
+        copy: () => refusal(409, 'MODS_CHANGED', 'The mod lists changed since the comparison'),
+      });
+      await user.click(submit());
+
+      expect(await screen.findByTestId('copy-mods-error')).toHaveTextContent(
+        "World 'test' is not ready"
+      );
+      expect(screen.getByTestId('copy-mods-changed')).toHaveTextContent(
+        'The mod lists changed since the comparison, so nothing was copied. Comparing again failed.'
+      );
+      expect(screen.queryByTestId('copy-mods-differences')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('copy-mods-submit')).not.toBeInTheDocument();
+    });
+
+    it('says so when comparing again after MODS_CHANGED finds no differences', async () => {
+      const user = userEvent.setup();
+      let answer = 0;
+      await openComparison(user, {
+        compare: () =>
+          ok(answer++ === 0 ? COMPARISON : { ...COMPARISON, fingerprint: 'fp-2', differences: [] }),
+        copy: () => refusal(409, 'MODS_CHANGED', 'The mod lists changed since the comparison'),
+      });
+      await user.click(submit());
+
+      expect(await screen.findByTestId('copy-mods-none')).toBeInTheDocument();
+      expect(screen.getByTestId('copy-mods-changed')).toHaveTextContent(
+        'The mod lists changed since the comparison, so nothing was copied. Compared again, the worlds no longer differ.'
+      );
+      expect(screen.queryByTestId('copy-mods-submit')).not.toBeInTheDocument();
     });
 
     it('shows another refusal in the dialog, and no toast', async () => {

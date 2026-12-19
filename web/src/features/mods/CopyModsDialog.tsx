@@ -109,14 +109,18 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** A group's checkbox: checks or clears the group, mixed when partly checked. */
 function GroupCheckbox({
+  id,
   label,
   checkedCount,
   total,
+  disabled,
   onChange,
 }: {
+  id: string;
   label: string;
   checkedCount: number;
   total: number;
+  disabled: boolean;
   onChange: (checked: boolean) => void;
 }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -127,10 +131,12 @@ function GroupCheckbox({
   return (
     <input
       ref={ref}
+      id={id}
       type="checkbox"
       className="mt-0.5 h-4 w-4 shrink-0"
       aria-label={label}
       checked={checkedCount === total}
+      disabled={disabled}
       onChange={(e) => onChange(e.target.checked)}
     />
   );
@@ -191,8 +197,17 @@ function CopyResult({ result }: { result: ModCopyResultData }) {
   );
 }
 
+/** What the MODS_CHANGED notice says, by what comparing again gave. */
+function modsChangedText(comparison: { isFetching: boolean; isError: boolean }, none: boolean) {
+  const changed = 'The mod lists changed since the comparison, so nothing was copied.';
+  if (comparison.isFetching) return `${changed} Comparing again…`;
+  if (comparison.isError) return `${changed} Comparing again failed.`;
+  if (none) return `${changed} Compared again, the worlds no longer differ.`;
+  return `${changed} They were compared again: check the changes and copy again.`;
+}
+
 function CopyModsContent() {
-  const ids = { world: useId(), modConfig: useId() };
+  const ids = { world: useId(), modConfig: useId(), group: useId() };
   const { isAdmin } = useIsAdmin();
   const { data: worldsResponse } = useWorlds();
   const worlds = worldsResponse?.data;
@@ -213,13 +228,13 @@ function CopyModsContent() {
     setChecked(new Set(differences.map((d) => d.slug)));
   }
   const [copyModConfig, setCopyModConfig] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [modsChanged, setModsChanged] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
 
   const pickWorld = (id: string) => {
     setFrom(id);
     setCopyModConfig(false);
-    setNotice(null);
+    setModsChanged(false);
     setCopyError(null);
     copy.reset();
   };
@@ -236,12 +251,15 @@ function CopyModsContent() {
   };
 
   const chosen = differences.filter((d) => checked.has(d.slug)).map((d) => d.slug);
+  // Nothing is chosen while a copy runs or a comparison is (re)loading: a new answer checks
+  // every difference again, so a choice made meanwhile would be overwritten
+  const canChoose = !copy.isPending && !comparison.isFetching;
   const hasModConfig = comparison.data?.data.hasModConfig ?? false;
 
   const submit = () => {
     const data = comparison.data?.data;
     if (!data || chosen.length === 0) return;
-    setNotice(null);
+    setModsChanged(false);
     setCopyError(null);
     copy.mutate(
       {
@@ -254,9 +272,7 @@ function CopyModsContent() {
         onError: (error) => {
           if (error instanceof ApiError && error.code === 'MODS_CHANGED') {
             // The hook compares again as it settles; the new answer checks everything again
-            setNotice(
-              'The mod lists changed since the comparison, so nothing was copied. They were compared again: check the changes and copy again.'
-            );
+            setModsChanged(true);
           } else {
             setCopyError(error.message);
           }
@@ -271,7 +287,7 @@ function CopyModsContent() {
         <DialogTitle className="px-6 leading-tight sm:pl-0">
           {isAdmin ? 'Copy mods from another world' : 'Compare mods with another world'}
         </DialogTitle>
-        <DialogDescription>
+        <DialogDescription className="min-w-0 break-words">
           {isAdmin
             ? `Pick a world and the changes to make to the active world${active ? `, ${active.name}` : ''}, so its mods match.`
             : `How another world's mods differ from the active world's${active ? `, ${active.name}` : ''}.`}{' '}
@@ -283,7 +299,7 @@ function CopyModsContent() {
         <label htmlFor={ids.world} className="text-sm font-medium">
           World
         </label>
-        <Select value={from ?? ''} onValueChange={pickWorld}>
+        <Select value={from ?? ''} onValueChange={pickWorld} disabled={copy.isPending}>
           <SelectTrigger id={ids.world} className="min-h-11 w-full" data-testid="copy-mods-world">
             <SelectValue placeholder="Pick a world" />
           </SelectTrigger>
@@ -306,15 +322,15 @@ function CopyModsContent() {
         </Select>
       </div>
 
-      {notice && (
-        <p role="alert" className="break-words text-sm" data-testid="copy-mods-changed">
-          {notice}
+      {modsChanged && (
+        <p role="alert" className="min-w-0 break-words text-sm" data-testid="copy-mods-changed">
+          {modsChangedText(comparison, comparison.isSuccess && differences.length === 0)}
         </p>
       )}
       {copyError && (
         <p
           role="alert"
-          className="break-words text-sm text-destructive"
+          className="min-w-0 break-words text-sm text-destructive"
           data-testid="copy-mods-copy-error"
         >
           {copyError}
@@ -322,7 +338,7 @@ function CopyModsContent() {
       )}
       {copy.data && <CopyResult result={copy.data.data} />}
 
-      {from !== null && comparison.isLoading && (
+      {from !== null && comparison.isFetching && (
         <p
           className="flex items-center text-sm text-muted-foreground"
           data-testid="copy-mods-loading"
@@ -335,7 +351,7 @@ function CopyModsContent() {
       {comparison.isError && (
         <p
           role="alert"
-          className="break-words text-sm text-destructive"
+          className="min-w-0 break-words text-sm text-destructive"
           data-testid="copy-mods-error"
         >
           {comparison.error.message}
@@ -362,6 +378,8 @@ function CopyModsContent() {
                 <div className="flex min-w-0 items-start gap-2">
                   {isAdmin && (
                     <GroupCheckbox
+                      id={`${ids.group}-${kind}`}
+                      disabled={!canChoose}
                       label={`All ${title.toLowerCase()}`}
                       checkedCount={slugs.filter((slug) => checked.has(slug)).length}
                       total={slugs.length}
@@ -370,7 +388,14 @@ function CopyModsContent() {
                   )}
                   <div className="min-w-0">
                     <h3 className="font-medium">
-                      {title} ({items.length})
+                      {isAdmin ? (
+                        // The title checks or clears the group too: a larger target
+                        <label htmlFor={`${ids.group}-${kind}`} className="cursor-pointer">
+                          {title} ({items.length})
+                        </label>
+                      ) : (
+                        `${title} (${items.length})`
+                      )}
                     </h3>
                     <p className="break-words text-muted-foreground">
                       {groupHint(kind, fromWorld?.name ?? 'the other world')}
@@ -387,6 +412,7 @@ function CopyModsContent() {
                             className="mt-0.5 h-4 w-4 shrink-0"
                             aria-label={`${difference.name} (${difference.slug})`}
                             checked={checked.has(difference.slug)}
+                            disabled={!canChoose}
                             onChange={(e) => setSlugs([difference.slug], e.target.checked)}
                           />
                           <DifferenceRow difference={difference} />
@@ -420,7 +446,7 @@ function CopyModsContent() {
                 type="checkbox"
                 className="mt-0.5 h-4 w-4 shrink-0"
                 checked={copyModConfig && hasModConfig}
-                disabled={!hasModConfig}
+                disabled={!hasModConfig || !canChoose}
                 onChange={(e) => setCopyModConfig(e.target.checked)}
                 data-testid="copy-mods-config"
               />
@@ -435,7 +461,7 @@ function CopyModsContent() {
           <DialogFooter>
             <Button
               onClick={submit}
-              disabled={chosen.length === 0 || copy.isPending || comparison.isFetching}
+              disabled={chosen.length === 0 || !canChoose}
               data-testid="copy-mods-submit"
             >
               {copy.isPending && (
@@ -451,11 +477,22 @@ function CopyModsContent() {
 }
 
 export function CopyModsDialog({ open, onOpenChange }: CopyModsDialogProps) {
+  // A comparison and a copy's result are about the active world: when another world becomes
+  // active while the dialog is open, it starts again with no world picked and no result.
+  // The first answer of the worlds list (unknown to known) is not a change.
+  const { data: worldsResponse } = useWorlds();
+  const activeId = worldsResponse?.data?.active ?? '';
+  const [shownFor, setShownFor] = useState(activeId);
+  const [generation, setGeneration] = useState(0);
+  if (activeId !== shownFor) {
+    setShownFor(activeId);
+    if (shownFor !== '') setGeneration((g) => g + 1);
+  }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="min-w-0" data-testid="copy-mods-dialog">
         {/* Mounted only while open, so each opening starts with no world picked */}
-        {open && <CopyModsContent />}
+        {open && <CopyModsContent key={generation} />}
       </DialogContent>
     </Dialog>
   );
