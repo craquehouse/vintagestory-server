@@ -32,13 +32,13 @@ so that **the primary world gets exactly the tested set**.
   - [x] In `routers/mods.py`, any role. Validates `from`: `WORLDS_INVALID` (502) when `worlds.json` cannot be used; `WORLD_NOT_FOUND` (404) for an unknown world; `MODS_COPY_SAME_WORLD` (400, new) for the active world itself; `WORLD_BUSY` (409) for a world not `ready`; `MODS_SOURCE_UNREADABLE` (409, new) for an unreadable source `mods.json`.
   - [x] Answer: `from`, `active`, `differences`, `fingerprint`, `has_mod_config` (the source has a `ModConfig/` folder).
   - [x] Tests: Admin and Monitor 200, no key 401; each refusal; differences as the service gives them.
-- [ ] Task 3: Apply chosen changes onto the active world in `ModService.copy_from` + tests (AC 2, 5, 6)
-  - [ ] `ModService.copy_from(source_mods_dir, changes, *, other_operation_running, ...)`: refuses with `ModsBusyError` while any mod's lock is held or an update check or update all runs. Synchronous after the busy check, like `rescan`: no other mod operation can start or interleave, which is how it holds the mod lock (ADR-4 decision 4).
-  - [ ] `added`: the source file is copied in through a working file and a rename (`_copy_and_record`, now taking `enabled`), under the source's file name (with `.disabled` when the source entry is disabled), keeping the source entry's `source`, `source_url` and `asset_id`; refused if the name is taken (ADR-8) or the archive is not that mod.
-  - [ ] `version`: the active mod's file is swapped for the source's through `_apply_version_change` (atomic, rolled back on failure), with the source's provenance, the source's file name and the source's enabled state.
-  - [ ] `enabled`: `enable_mod` / `disable_mod` (rename). `removed`: `remove_mod`.
-  - [ ] Stops at the first failure; answers the changes made and the failed change (slug, change, code, message). Always rescans the active world's folder afterwards (`sync_state_with_disk`), so `mods.json` matches the folder. A restart is required only while the game runs and something changed.
-  - [ ] Tests: each kind keeps provenance; unchosen changes untouched; a stopped game needs no restart, a running one does; a failure part way (a taken file name, a source file gone) stops there, names the changes made, and the state matches the folder; busy refusal.
+- [x] Task 3: Apply chosen changes onto the active world in `ModService.copy_from` + tests (AC 2, 5, 6)
+  - [x] `ModService.copy_from(source_mods_dir, changes, *, other_operation_running, ...)`: refuses with `ModsBusyError` while any mod's lock is held or an update check or update all runs. Synchronous after the busy check, like `rescan`: no other mod operation can start or interleave, which is how it holds the mod lock (ADR-4 decision 4).
+  - [x] `added`: the source file is copied in through a working file and a rename (`_copy_and_record`, now taking `enabled`), under the source's file name (with `.disabled` when the source entry is disabled), keeping the source entry's `source`, `source_url` and `asset_id`; refused if the name is taken (ADR-8) or the archive is not that mod.
+  - [x] `version`: the active mod's file is swapped for the source's through `_apply_version_change` (atomic, rolled back on failure), with the source's provenance, the source's file name and the source's enabled state.
+  - [x] `enabled`: `enable_mod` / `disable_mod` (rename). `removed`: `remove_mod`.
+  - [x] Stops at the first failure; answers the changes made and the failed change (slug, change, code, message). Always rescans the active world's folder afterwards (`sync_state_with_disk`), so `mods.json` matches the folder. A restart is required only while the game runs and something changed.
+  - [x] Tests: each kind keeps provenance; unchosen changes untouched; a stopped game needs no restart, a running one does; a failure part way (a taken file name, a source file gone) stops there, names the changes made, and the state matches the folder; busy refusal.
 - [ ] Task 4: `copy_mod_config` + tests (AC 3)
   - [ ] Copies every regular file under the source's `ModConfig/` into the active world's `ModConfig/`, same relative path, each through a temporary file in the target folder and a rename; deletes none; skips symlinks; runs after the mod changes, only when they all succeeded.
   - [ ] Tests: files overwritten and added, nested folders, an active-only file kept, a symlink skipped, nothing copied when a mod change failed.
@@ -96,3 +96,5 @@ Claude Opus 5.5 (claude-opus-5-5)
 - `api/src/vintagestory_api/routers/mods.py`
 - `api/src/vintagestory_api/models/errors.py`
 - `api/tests/test_mod_copy_router.py` (new)
+- `api/src/vintagestory_api/services/mods.py`
+- `api/tests/test_mod_copy_service.py` (new)
