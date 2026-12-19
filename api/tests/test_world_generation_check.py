@@ -1,0 +1,183 @@
+"""Checking a play style and world options against the game's catalogue (Story 32.2 Task 1).
+
+AC 2: an unknown play style, option or value is refused naming it; options not available
+are refused. The catalogue is built from fake assemblies (Story 32.1's helpers).
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from world_options_helpers import CREATIVE, SURVIVAL, fake_assembly, option
+
+from vintagestory_api.config import Settings
+from vintagestory_api.services.world_generation import (
+    WorldOptionInvalidError,
+    WorldOptionsUnavailableError,
+    check_world_generation,
+    resolve_world_generation,
+)
+from vintagestory_api.services.world_options import (
+    NOT_INSTALLED,
+    WorldOptionsCatalogue,
+    build_catalogue,
+    clear_cache,
+    merge,
+    read_assembly,
+)
+
+
+def catalogue(*configs: dict[str, Any]) -> WorldOptionsCatalogue:
+    parsed = [c for config in configs for c in read_assembly(fake_assembly(config))]
+    return build_catalogue(merge(parsed), {}, "1.22.7")
+
+
+GAME = catalogue(SURVIVAL, CREATIVE)
+UNAVAILABLE = WorldOptionsCatalogue(
+    available=False, reason=NOT_INSTALLED, game_version=None, play_styles=[], categories=[]
+)
+
+
+def test_neither_field_is_no_choice() -> None:
+    assert check_world_generation(GAME, None, None) is None
+    # Not even asked of an unavailable catalogue: a world needs no game to be created
+    assert check_world_generation(UNAVAILABLE, None, None) is None
+
+
+def test_a_play_style_and_options() -> None:
+    generation = check_world_generation(
+        GAME, "exploration", {"worldClimate": "patchy", "allowFallingBlocks": False}
+    )
+
+    assert generation is not None
+    assert generation.play_style is not None
+    assert generation.play_style.code == "exploration"
+    assert generation.world_options == {"worldClimate": "patchy", "allowFallingBlocks": False}
+    assert generation.listed_options == {
+        "gameMode",
+        "allowFallingBlocks",
+        "worldClimate",
+        "playerlives",
+    }
+    assert generation.bool_options == {"allowFallingBlocks"}
+
+
+def test_options_without_a_play_style() -> None:
+    generation = check_world_generation(GAME, None, {"playerlives": "1"})
+
+    assert generation is not None
+    assert generation.play_style is None
+    assert generation.world_options == {"playerlives": "1"}
+
+
+def test_an_empty_options_object_is_a_choice() -> None:
+    generation = check_world_generation(GAME, None, {})
+
+    assert generation is not None
+    assert generation.world_options == {}
+
+
+@pytest.mark.parametrize(("given", "written"), [(True, True), ("true", True), ("false", False)])
+def test_a_bool_is_written_as_a_boolean(given: Any, written: bool) -> None:
+    generation = check_world_generation(GAME, None, {"allowFallingBlocks": given})
+
+    assert generation is not None
+    assert generation.world_options == {"allowFallingBlocks": written}
+
+
+def test_an_unknown_play_style_is_refused_naming_it() -> None:
+    with pytest.raises(WorldOptionInvalidError) as caught:
+        check_world_generation(GAME, "hardcore", None)
+
+    assert caught.value.field == "play_style"
+    assert "'hardcore'" in str(caught.value)
+    assert "'surviveandbuild'" in str(caught.value)
+
+
+def test_an_unknown_option_is_refused_naming_it() -> None:
+    with pytest.raises(WorldOptionInvalidError) as caught:
+        check_world_generation(GAME, "exploration", {"worldClimate": "patchy", "tides": "on"})
+
+    assert caught.value.field == "world_options.tides"
+    assert "'tides'" in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("code", "value"),
+    [
+        ("worldClimate", "tropical"),
+        ("playerlives", 1),  # a number for a dropdown: the game would drop it silently
+        ("playerlives", None),
+        ("allowFallingBlocks", "yes"),
+        ("allowFallingBlocks", 1),
+        ("allowFallingBlocks", None),
+    ],
+)
+def test_a_value_the_option_does_not_have_is_refused(code: str, value: Any) -> None:
+    with pytest.raises(WorldOptionInvalidError) as caught:
+        check_world_generation(GAME, None, {code: value})
+
+    assert caught.value.field == f"world_options.{code}"
+    assert repr(code) in str(caught.value)
+
+
+def test_an_option_of_a_type_the_manager_cannot_check_is_refused() -> None:
+    game = catalogue(
+        {
+            "playstyles": [],
+            "worldConfigAttributes": [
+                {"code": "seaLevel", "category": "worldgen", "dataType": "intinput"},
+                option("blockGravity", "worldgen", default="true"),
+            ],
+        }
+    )
+
+    with pytest.raises(WorldOptionInvalidError) as caught:
+        check_world_generation(game, None, {"seaLevel": "110"})
+
+    assert caught.value.field == "world_options.seaLevel"
+    assert "'intinput'" in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("play_style", "world_options"), [("exploration", None), (None, {}), (None, {"x": "1"})]
+)
+def test_either_field_without_the_catalogue_is_refused(
+    play_style: str | None, world_options: dict[str, Any] | None
+) -> None:
+    with pytest.raises(WorldOptionsUnavailableError) as caught:
+        check_world_generation(UNAVAILABLE, play_style, world_options)
+
+    assert caught.value.reason == NOT_INSTALLED
+    assert NOT_INSTALLED in str(caught.value)
+
+
+class TestResolve:
+    """The catalogue is read from the installed game, and only when a field is given."""
+
+    @pytest.fixture(autouse=True)
+    def fresh_cache(self) -> Any:
+        clear_cache()
+        yield
+        clear_cache()
+
+    async def test_against_the_installed_game(self, tmp_path: Path) -> None:
+        settings = Settings(data_dir=tmp_path)
+        mods = settings.server_dir / "Mods"
+        mods.mkdir(parents=True)
+        (mods / "VSSurvivalMod.dll").write_bytes(fake_assembly(SURVIVAL))
+
+        generation = await resolve_world_generation(settings, "wilderness", None)
+
+        assert generation is not None
+        assert generation.play_style is not None
+        assert generation.play_style.code == "wilderness"
+
+    async def test_no_game_is_refused_only_when_a_field_is_given(self, tmp_path: Path) -> None:
+        settings = Settings(data_dir=tmp_path)
+
+        assert await resolve_world_generation(settings, None, None) is None
+        with pytest.raises(WorldOptionsUnavailableError):
+            await resolve_world_generation(settings, None, {"gameMode": "creative"})
