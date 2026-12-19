@@ -1,6 +1,6 @@
 # Story 32.4: The API Copies a Mod List Onto the Active World
 
-Status: ready-for-dev
+Status: review
 
 <!-- Implements Epic 32 ADR-4 (decision 1 confirmed by the maintainer, 2026-12-18). FR421, FR422. Branch story/32-4-the-api-copies-a-mod-list-onto-the-active-world; the PR targets main. API only; Story 32.6 builds the web on it. Stories 32.2 and 32.3 change world creation and reset in parallel: this story stays in the mod code and does not touch world_create.py or the worlds router. -->
 
@@ -47,8 +47,8 @@ so that **the primary world gets exactly the tested set**.
   - [x] Once the copy starts the answer is 200 with `copied` (each made change), `failed` (null, or the change that failed with its code and message), `mod_config_files` (files copied) and `pending_restart`: an error response always means nothing changed.
   - [x] Tests: Monitor 403; success with a stopped and a running game; `MODS_CHANGED`; busy; creation from the active world; unknown slug; failure part way through the route.
   - [x] README Worlds section: a short paragraph on comparing and copying a mod list.
-- [ ] Task 6: Validation (AC 7)
-  - [ ] `just check` green; move the story to review.
+- [x] Task 6: Validation (AC 7)
+  - [x] `just check` green; move the story to review.
 
 ## Dev Notes
 
@@ -86,7 +86,17 @@ Claude Opus 5.5 (claude-opus-5-5)
 
 ### Debug Log References
 
+- `just check` (2026-12-18): API 5311 passed, web 4833 passed, lint, typecheck and script tests green. `just semgrep`: 0 findings.
+
 ### Completion Notes List
+
+- `GET /mods/compare?from=<id>` (any role) and `POST /mods/copy-from` (Admin) in `routers/mods.py`; validation and orchestration in `services/mod_copy.py`; the file work in `ModService.copy_from` (`services/mods.py`), reusing `_copy_and_record` (now with `enabled`) and `_apply_version_change` (now with `name` and `enabled` overrides), `enable_mod`, `disable_mod` and `remove_mod`; mod settings in `services/mod_config_copy.py`.
+- The other world's list is read as a rescan would read it, without writing anything to that world: an entry whose file is gone is left out, and an unlisted archive is listed as `folder`. An entry whose file name is not one plain `.zip`/`.zip.disabled` name, or whose file is a symlink or not a regular file, is left out and logged. A corrupt `mods.json` is refused (`409 MODS_SOURCE_UNREADABLE`) rather than read as "no mods".
+- New error codes: `MODS_CHANGED` (409), `MODS_COPY_SAME_WORLD` (400), `MODS_SOURCE_UNREADABLE` (409). A slug that is not a difference is `400 VALIDATION_ERROR`; a creation from the active world is `409 WORLD_BUSY`; another mod operation is `409 MODS_BUSY`.
+- An error response always means nothing changed. Once the copy starts, the answer is 200 with `copied`, `failed` (slug, change, code, message; slug and change are null for a mod settings failure), `mod_config_files` and `pending_restart`. The state is rescanned at the end in every case.
+- The copy is synchronous after its busy check, as `rescan` is: nothing can interleave with it, which is how it holds the mod lock, and the other world cannot be switched or deleted mid-copy. The cost is that the event loop is blocked while the files are copied (as `install_archive` already does).
+- The mod settings are copied only when every mod change succeeded. A restart is required if anything changed (mods or settings) while the game runs.
+- Out of scope, noted: the active world's mod update records (`ModUpdateStore`) are not changed by a copy; the next update check refreshes them, as after a rescan.
 
 ### File List
 
