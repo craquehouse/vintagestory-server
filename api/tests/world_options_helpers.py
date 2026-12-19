@@ -81,7 +81,13 @@ SURVIVAL = {
         play_style("wilderness", 7),
     ],
     "worldConfigAttributes": [
-        option("gameMode", "spawnndeath", ["survival", "creative"], ["Survival", "Creative"]),
+        option(
+            "gameMode",
+            "spawnndeath",
+            ["survival", "creative"],
+            ["Survival", "Creative"],
+            default="survival",
+        ),
         option("allowFallingBlocks", "survivalchallenges", default="true"),
         option(
             "worldClimate",

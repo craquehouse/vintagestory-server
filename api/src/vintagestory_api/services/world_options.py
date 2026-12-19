@@ -14,15 +14,23 @@ Files are merged as the game merges them: play styles by first code, stably sort
 `listOrder` (`WorldConfig.LoadPlayStyles`); options by first code, each inserted after
 the last option of its category, so categories keep the order they first appear in
 (`GuiScreenWorldCustomize`).
+
+`read_catalogue` labels them from the game's `assets/game/lang/en.json` and caches the
+result per installed version and files (ADR-1 decisions 2 to 4).
 """
 
 from __future__ import annotations
 
 import json
+import threading
+from pathlib import Path
 from typing import cast
 
 import structlog
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, field_validator
+
+from vintagestory_api.config import Settings
+from vintagestory_api.services.install_recovery import read_installed_version
 
 logger = structlog.get_logger()
 
@@ -201,3 +209,237 @@ def merge(configs: list[GameWorldConfig]) -> GameWorldConfig:
             options.insert(last + 1 if last >= 0 else len(options), option)
     play_styles.sort(key=lambda style: style.list_order)
     return GameWorldConfig(play_styles=play_styles, options=options)
+
+
+# --- The catalogue: labelled, cached per installed game (Task 3) ---
+
+LANG_FILE = ("assets", "game", "lang", "en.json")
+"""The game's English labels, under its folder."""
+
+NOT_INSTALLED = "The game is not installed"
+NO_OPTIONS = "The installed game's mod assemblies hold no world options"
+
+
+class OptionValue(BaseModel):
+    """One value of a dropdown option, with its English label."""
+
+    model_config = ConfigDict(frozen=True)
+
+    value: str
+    label: str
+
+
+class WorldOption(BaseModel):
+    """A world option as the API answers it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    code: str
+    label: str
+    description: str | None
+    category: str
+    data_type: str
+    default: str | None
+    values: list[OptionValue] | None
+    only_during_world_create: bool
+
+
+class OptionCategory(BaseModel):
+    """A category of options, in the game's order."""
+
+    model_config = ConfigDict(frozen=True)
+
+    code: str
+    label: str
+    options: list[WorldOption]
+
+
+class PlayStyle(BaseModel):
+    """A play style as the API answers it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    code: str
+    label: str
+    description: str | None
+    lang_code: str | None
+    world_type: str | None
+    play_list_code: str | None
+    mods: list[str]
+    list_order: float
+    world_config: dict[str, JsonValue]
+
+
+class WorldOptionsCatalogue(BaseModel):
+    """The installed game's play styles and options, or why there are none (ADR-1)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    available: bool
+    reason: str | None
+    game_version: str | None
+    play_styles: list[PlayStyle]
+    categories: list[OptionCategory]
+
+    def options(self) -> list[WorldOption]:
+        """Every option, in the game's order."""
+        return [o for category in self.categories for o in category.options]
+
+
+def _read_labels(path: Path) -> dict[str, str]:
+    """The game's English labels; empty when the file is missing or unreadable."""
+    try:
+        parsed: object = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, ValueError) as e:
+        if path.exists():
+            logger.warning("world_options_labels_unreadable", error_type=type(e).__name__)
+        return {}
+    if not isinstance(parsed, dict):
+        return {}
+    labels = cast(dict[object, object], parsed)
+    return {k: v for k, v in labels.items() if isinstance(k, str) and isinstance(v, str)}
+
+
+def _values(option: GameOption, labels: dict[str, str]) -> list[OptionValue] | None:
+    """A dropdown's values, labelled by their display names (`worldconfig-<code>-<name>`)."""
+    if option.values is None:
+        return None
+    names = option.names or []
+    result: list[OptionValue] = []
+    for i, value in enumerate(option.values):
+        name = names[i] if i < len(names) else None
+        label = labels.get(f"worldconfig-{option.code}-{name}") if name is not None else None
+        result.append(OptionValue(value=value, label=label or name or value))
+    return result
+
+
+def build_catalogue(
+    config: GameWorldConfig, labels: dict[str, str], game_version: str | None
+) -> WorldOptionsCatalogue:
+    """The labelled catalogue of merged play styles and options; a label falls back to
+    the code (ADR-1 decision 2)."""
+    play_styles = [
+        PlayStyle(
+            code=s.code,
+            label=labels.get(f"playstyle-{s.lang_code or s.code}", s.code),
+            description=labels.get(f"playstyle-desc-{s.lang_code or s.code}"),
+            lang_code=s.lang_code,
+            world_type=s.world_type,
+            play_list_code=s.play_list_code,
+            mods=s.mods,
+            list_order=s.list_order,
+            world_config=s.world_config,
+        )
+        for s in config.play_styles
+    ]
+    grouped: dict[str, list[WorldOption]] = {}
+    for o in config.options:
+        grouped.setdefault(o.category, []).append(
+            WorldOption(
+                code=o.code,
+                label=labels.get(f"worldattribute-{o.code}", o.code),
+                description=labels.get(f"worldattribute-{o.code}-desc"),
+                category=o.category,
+                data_type=o.data_type,
+                default=o.default,
+                values=_values(o, labels),
+                only_during_world_create=o.only_during_world_create,
+            )
+        )
+    categories = [
+        OptionCategory(
+            code=code, label=labels.get(f"worldconfig-category-{code}", code), options=options
+        )
+        for code, options in grouped.items()
+    ]
+    available = bool(play_styles or categories)
+    return WorldOptionsCatalogue(
+        available=available,
+        reason=None if available else NO_OPTIONS,
+        game_version=game_version,
+        play_styles=play_styles,
+        categories=categories,
+    )
+
+
+def _unavailable(reason: str, game_version: str | None) -> WorldOptionsCatalogue:
+    return WorldOptionsCatalogue(
+        available=False, reason=reason, game_version=game_version, play_styles=[], categories=[]
+    )
+
+
+type _FileStamp = tuple[str, int, int]
+type _CacheKey = tuple[str, str | None, tuple[_FileStamp, ...], _FileStamp | None]
+
+
+def _stamp(path: Path) -> _FileStamp | None:
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return (path.name, stat.st_size, stat.st_mtime_ns)
+
+
+def _assemblies(server_dir: Path) -> list[Path]:
+    mods = server_dir / "Mods"
+    try:
+        return sorted(p for p in mods.iterdir() if p.suffix.lower() == ".dll" and p.is_file())
+    except OSError:
+        return []
+
+
+_cache: tuple[_CacheKey, WorldOptionsCatalogue] | None = None
+_cache_lock = threading.Lock()
+
+
+def clear_cache() -> None:
+    """Forget the cached catalogue (tests)."""
+    global _cache
+    with _cache_lock:
+        _cache = None
+
+
+def read_catalogue(settings: Settings) -> WorldOptionsCatalogue:
+    """The installed game's catalogue, read once per installed version and files.
+
+    The cache key is the version on record (`vsmanager/current_version`) and each
+    assembly's and `en.json`'s size and modification time, so an install, an update or a
+    reinstall of the same version is read again (ADR-1 decision 3). Nothing is stored
+    on disk. Never raises for a missing or odd game: the answer says why (decision 4).
+    """
+    global _cache
+    server_dir = settings.server_dir
+    game_version = read_installed_version(settings)
+    assemblies = _assemblies(server_dir)
+    lang = server_dir.joinpath(*LANG_FILE)
+    stamps = tuple(s for s in (_stamp(p) for p in assemblies) if s is not None)
+    key: _CacheKey = (str(server_dir), game_version, stamps, _stamp(lang))
+    with _cache_lock:
+        if _cache is not None and _cache[0] == key:
+            return _cache[1]
+        catalogue = _read(assemblies, lang, game_version)
+        _cache = (key, catalogue)
+        logger.info(
+            "world_options_read",
+            game_version=game_version,
+            available=catalogue.available,
+            play_styles=len(catalogue.play_styles),
+            options=len(catalogue.options()),
+        )
+        return catalogue
+
+
+def _read(assemblies: list[Path], lang: Path, game_version: str | None) -> WorldOptionsCatalogue:
+    if not assemblies:
+        return _unavailable(NOT_INSTALLED, game_version)
+    configs: list[GameWorldConfig] = []
+    for path in assemblies:
+        try:
+            data = path.read_bytes()
+        except OSError as e:
+            logger.warning("world_options_assembly_unreadable", file=path.name, errno=e.errno)
+            continue
+        configs.extend(read_assembly(data))
+    if not configs:
+        return _unavailable(NO_OPTIONS, game_version)
+    return build_catalogue(merge(configs), _read_labels(lang), game_version)
