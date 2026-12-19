@@ -1,6 +1,6 @@
 # Story 32.6: The Web Copies a Mod List Onto the Active World
 
-Status: in-progress
+Status: review
 
 <!-- Implements Epic 32 ADR-5 decisions 3, 4 and 6 (and decision 5 for the new dialog only). FR421, FR422, FR423; closes VSS-hnt1 (the orchestrator closes the bead). Branch story/32-6-the-web-copies-a-mod-list-onto-the-active-world, stacked on story/32-4 (PR #309), which adds the API; the PR targets main once #309 is merged. Web only, on the Mods page and the mod hooks. Story 32.5 changes the Worlds page and VSS-wshu's existing places in parallel: this story does not touch them. -->
 
@@ -40,8 +40,8 @@ so that **I move a tested mod set safely**.
   - [x] The dialog scrolls its list (`max-h` with `overflow-y-auto`), and long names, slugs and versions wrap (`min-w-0`, `break-words`) so nothing overflows at 390px or with a wide font.
   - [x] `web/e2e/copy-mod-list.spec.ts`, untagged (the CI set's first pass), only in the throwaway container: creates a blank world `E2E copy …` through the API, writes a small mod archive into its `Mods/` with `docker exec` (the world's data folder, `/data/worlds/<id>`), opens "Copy from world…", picks the world, leaves only that mod checked (other specs change the active world's mods in parallel, so their differences are never copied), copies, and sees the mod on the Installed tab. Retries the compare-and-copy once on `MODS_CHANGED`, which a parallel spec can cause. Checks at 390px with a widened font that the dialog does not scroll sideways. Afterwards (also after a failure) removes the mod from the active world and deletes the worlds it created. A Monitor test sees the comparison and no Copy button (skipped without a Monitor key).
   - [x] `web/e2e/README.md`: the new spec under "Tests that change the throwaway stack", and the counts.
-- [ ] Task 5: Validation (AC 5)
-  - [ ] `just check` green; `just test-e2e-ci` run and its result recorded; move the story to review.
+- [x] Task 5: Validation (AC 5)
+  - [x] `just check` green; `just test-e2e-ci` run and its result recorded; move the story to review.
 
 ## Dev Notes
 
@@ -81,6 +81,9 @@ Component tests mock `fetch` as `InstalledTab.test.tsx` and `UpdateAllDialog.tes
 Claude Opus 5.5 (claude-opus-5-5)
 
 ### Debug Log References
+
+- `just check` (2026-12-18): API 5393 passed, web 4869 passed (190 files), lint, typecheck and script tests green.
+- `just test-e2e-ci` (2026-12-18, image built from this branch as `vss-326-e2e`, `--platform linux/amd64`, passed with `E2E_IMAGE`; removed afterwards): untagged 270 passed, 3 failed; `@worlds` 3 passed; API E2E 4 passed; `@moddb` 27 passed. Both `copy-mod-list.spec.ts` tests passed in it (and alone, 2 passed). The 3 failures are all in `layout-widths.spec.ts`: the installed mods table at 1024px (sidebar expanded) and the Settings tabs at 320px (fit and 44px height), the places `VSS-wshu` names. They fail the same way with an image built from the base commit `a38e8d6c` (story/32-4), so they come from this machine's browser font, not from this story; Story 32.5 handles `VSS-wshu`.
 
 ### Completion Notes List
 
