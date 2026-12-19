@@ -42,11 +42,11 @@ so that **the primary world gets exactly the tested set**.
 - [x] Task 4: `copy_mod_config` + tests (AC 3)
   - [x] Copies every regular file under the source's `ModConfig/` into the active world's `ModConfig/`, same relative path, each through a temporary file in the target folder and a rename; deletes none; skips symlinks; runs after the mod changes, only when they all succeeded.
   - [x] Tests: files overwritten and added, nested folders, an active-only file kept, a symlink skipped, nothing copied when a mod change failed.
-- [ ] Task 5: `POST /mods/copy-from` + tests + README (AC 2 to 6)
-  - [ ] Admin only; body `from`, `fingerprint`, `slugs`, `copy_mod_config` (default false), extra fields refused. Validates `from` as the compare does; refuses with `WORLD_BUSY` (409) while a creation reads from the active world (`creation_sources()`), `MODS_BUSY` (409) while another mod operation runs; recomputes the comparison and answers 409 `MODS_CHANGED` (new) when the fingerprint differs, changing nothing; a slug that is not a difference is 400 `VALIDATION_ERROR`.
-  - [ ] Once the copy starts the answer is 200 with `copied` (each made change), `failed` (null, or the change that failed with its code and message), `mod_config_files` (files copied) and `pending_restart`: an error response always means nothing changed.
-  - [ ] Tests: Monitor 403; success with a stopped and a running game; `MODS_CHANGED`; busy; creation from the active world; unknown slug; failure part way through the route.
-  - [ ] README Worlds section: a short paragraph on comparing and copying a mod list.
+- [x] Task 5: `POST /mods/copy-from` + tests + README (AC 2 to 6)
+  - [x] Admin only; body `from`, `fingerprint`, `slugs`, `copy_mod_config` (default false), extra fields refused. Validates `from` as the compare does; refuses with `WORLD_BUSY` (409) while a creation reads from the active world (`creation_sources()`), `MODS_BUSY` (409) while another mod operation runs; recomputes the comparison and answers 409 `MODS_CHANGED` (new) when the fingerprint differs, changing nothing; a slug that is not a difference is 400 `VALIDATION_ERROR`.
+  - [x] Once the copy starts the answer is 200 with `copied` (each made change), `failed` (null, or the change that failed with its code and message), `mod_config_files` (files copied) and `pending_restart`: an error response always means nothing changed.
+  - [x] Tests: Monitor 403; success with a stopped and a running game; `MODS_CHANGED`; busy; creation from the active world; unknown slug; failure part way through the route.
+  - [x] README Worlds section: a short paragraph on comparing and copying a mod list.
 - [ ] Task 6: Validation (AC 7)
   - [ ] `just check` green; move the story to review.
 
@@ -100,3 +100,4 @@ Claude Opus 5.5 (claude-opus-5-5)
 - `api/tests/test_mod_copy_service.py` (new)
 - `api/src/vintagestory_api/services/mod_config_copy.py` (new)
 - `api/tests/test_mod_config_copy.py` (new)
+- `README.md`

@@ -10,7 +10,7 @@ from typing import Annotated, Any, Literal
 import httpx
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from vintagestory_api.config import Settings
 from vintagestory_api.middleware.auth import get_current_user, get_settings
@@ -35,9 +35,12 @@ from vintagestory_api.services.mod_api import (
 )
 from vintagestory_api.services.mod_copy import (
     ModComparison,
+    ModCopyUnknownSlugError,
+    ModsChangedError,
     ModsCopySameWorldError,
     SourceModsUnreadableError,
     compare_with,
+    copy_onto_active,
 )
 from vintagestory_api.services.mod_link import (
     LinkDownloadError,
@@ -373,6 +376,8 @@ _COPY_REFUSALS: dict[type[Exception], tuple[int, str]] = {
     WorldBusyError: (409, ErrorCode.WORLD_BUSY),
     SourceModsUnreadableError: (409, ErrorCode.MODS_SOURCE_UNREADABLE),
     ModsBusyError: (409, ErrorCode.MODS_BUSY),
+    ModsChangedError: (409, ErrorCode.MODS_CHANGED),
+    ModCopyUnknownSlugError: (400, ErrorCode.VALIDATION_ERROR),
 }
 """The refusals of comparing and copying a mod list (Story 32.4): nothing has changed."""
 _COPY_REFUSAL_TYPES = tuple(_COPY_REFUSALS)
@@ -422,6 +427,63 @@ async def compare_mods(
     except _COPY_REFUSAL_TYPES as e:
         raise _copy_refusal(e) from None
     return ApiResponse(status="ok", data=_comparison_data(comparison))
+
+
+class ModCopyRequest(BaseModel):
+    """`POST /mods/copy-from` (Story 32.4, Epic 32 ADR-4 decision 3)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    from_world: str = Field(alias="from", min_length=1, max_length=64)
+    """The world to copy from, as compared."""
+    fingerprint: str = Field(min_length=1, max_length=128)
+    """The comparison's fingerprint."""
+    slugs: list[str] = Field(default_factory=list, max_length=1000)
+    """The mods whose differences to copy; the others are left as they are."""
+    copy_mod_config: bool = False
+    """Also copy the other world's ModConfig files over the active world's."""
+
+
+@router.post("/copy-from", response_model=ApiResponse, summary="Copy mods from another world")
+async def copy_mods_from(
+    body: ModCopyRequest,
+    _: RequireAdmin,
+    settings: Settings = Depends(get_settings),
+    service: ModService = Depends(get_mod_service),
+    update_service: ModUpdateService = Depends(get_mod_update_service),
+) -> ApiResponse:
+    """Copy the chosen differences from another world onto the active world (Admin only).
+
+    Story 32.4 (Epic 32 ADR-4, FR422). Each chosen mod is changed to match the other
+    world from that world's own files, keeping their source, link and asset ID. Allowed
+    while the game runs, which then needs a restart. The handler is `async` with no
+    `await`, so nothing interleaves with it.
+
+    An error response means nothing changed. Once the copy starts the answer is 200:
+    `copied` lists the changes made; `failed` is the change it stopped at (with its code
+    and message), or null when all succeeded; `mod_config_files` counts the mod settings
+    files copied; the mods state matches the mods folder either way.
+
+    Raises:
+        HTTPException: 409 MODS_CHANGED (either list changed since the comparison), 409
+            MODS_BUSY (another mod operation), 409 WORLD_BUSY (a world is being created
+            from the active world, or the other world is not ready), 400
+            VALIDATION_ERROR (a chosen mod is not a difference), and the refusals of
+            `GET /mods/compare`.
+    """
+    try:
+        result = copy_onto_active(
+            settings,
+            service,
+            from_world=body.from_world,
+            expected_fingerprint=body.fingerprint,
+            slugs=body.slugs,
+            copy_mod_config=body.copy_mod_config,
+            other_operation_running=update_service.is_running,
+        )
+    except _COPY_REFUSAL_TYPES as e:
+        raise _copy_refusal(e) from None
+    return ApiResponse(status="ok", data=result.model_dump(mode="json"))
 
 
 @router.get("/browse", response_model=ApiResponse, summary="Browse available mods")

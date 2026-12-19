@@ -14,6 +14,7 @@ import pytest
 from conftest import TEST_ADMIN_KEY, TEST_MONITOR_KEY
 from fastapi.testclient import TestClient
 
+import vintagestory_api.services.world_create as create_module
 from vintagestory_api.config import Settings
 from vintagestory_api.main import app
 from vintagestory_api.middleware.auth import get_settings
@@ -25,6 +26,7 @@ from vintagestory_api.services.mod_updates import (
 )
 from vintagestory_api.services.mods import ModService, get_mod_service
 from vintagestory_api.services.pending_restart import PendingRestartState
+from vintagestory_api.services.world_create import _Creation
 from vintagestory_api.services.world_registry import WorldEntry, WorldSource, new_registry
 from vintagestory_api.services.worlds import World, set_registry, world_for
 
@@ -226,3 +228,180 @@ class TestCompare:
 
     def test_from_is_required(self, client: TestClient) -> None:
         assert client.get(f"{MODS}/compare", headers=ADMIN).status_code == 422
+
+
+def copy(
+    client: TestClient,
+    slugs: list[str],
+    *,
+    fingerprint: str | None = None,
+    headers: Any = ADMIN,
+    **extra: Any,
+) -> Any:
+    if fingerprint is None:
+        fingerprint = compare(client).json()["data"]["fingerprint"]
+    body = {"from": "test", "fingerprint": fingerprint, "slugs": slugs, **extra}
+    return client.post(f"{MODS}/copy-from", json=body, headers=headers)
+
+
+def mods_files(service: ModService) -> list[str]:
+    return sorted(p.name for p in service.state_manager.mods_dir.iterdir())
+
+
+class TestCopy:
+    """AC 2 to 6 (FR422; ADR-4 decisions 3 to 5)."""
+
+    def test_copies_the_chosen_changes_and_no_others(
+        self, client: TestClient, service: ModService, source: World
+    ) -> None:
+        put(source, "new.zip", "new", asset_id=9, source="moddb")
+        put(source, "ver_2.zip", "ver", "2.0.0", source="url", source_url="https://x.test/v.zip")
+        put(source, "skip.zip", "skip")
+        install(service, "ver_1.zip", "ver", "1.0.0")
+        install(service, "old.zip", "old")
+
+        response = copy(client, ["new", "VER", "old"])
+
+        assert response.status_code == 200, response.text
+        data = response.json()["data"]
+        assert data == {
+            "copied": [
+                {"slug": "new", "change": "added"},
+                {"slug": "old", "change": "removed"},
+                {"slug": "ver", "change": "version"},
+            ],
+            "failed": None,
+            "mod_config_files": 0,
+            "pending_restart": False,
+        }
+        assert mods_files(service) == ["new.zip", "ver_2.zip"]
+        state = json.loads(service.state_manager.state_file.read_text())
+        assert state["new.zip"]["asset_id"] == 9
+        assert state["ver_2.zip"]["source_url"] == "https://x.test/v.zip"
+        assert [d["slug"] for d in compare(client).json()["data"]["differences"]] == ["skip"]
+
+    def test_copies_mod_settings_when_asked(
+        self, client: TestClient, settings: Settings, source: World
+    ) -> None:
+        (source.data_dir / "ModConfig").mkdir()
+        (source.data_dir / "ModConfig" / "a.json").write_text("{}")
+
+        response = copy(client, [], copy_mod_config=True)
+
+        assert response.status_code == 200, response.text
+        assert response.json()["data"]["mod_config_files"] == 1
+        assert (world_for(settings, "main").data_dir / "ModConfig" / "a.json").exists()
+
+    def test_a_running_game_needs_a_restart(
+        self, client: TestClient, service: ModService, source: World
+    ) -> None:
+        put(source, "new.zip", "new")
+        service.set_server_running(True)
+
+        response = copy(client, ["new"])
+
+        assert response.json()["data"]["pending_restart"] is True
+        assert client.get(MODS, headers=ADMIN).json()["data"]["pending_restart"] is True
+
+    def test_a_changed_list_is_refused_and_nothing_changes(
+        self, client: TestClient, service: ModService, source: World
+    ) -> None:
+        put(source, "new.zip", "new")
+        fingerprint = compare(client).json()["data"]["fingerprint"]
+        install(service, "other.zip", "other")
+
+        response = copy(client, ["new"], fingerprint=fingerprint)
+
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] == "MODS_CHANGED"
+        assert mods_files(service) == ["other.zip"]
+
+    def test_a_changed_source_list_is_refused(
+        self, client: TestClient, service: ModService, source: World
+    ) -> None:
+        put(source, "new.zip", "new")
+        fingerprint = compare(client).json()["data"]["fingerprint"]
+        put(source, "more.zip", "more")
+
+        response = copy(client, ["new"], fingerprint=fingerprint)
+
+        assert response.json()["detail"]["code"] == "MODS_CHANGED"
+        assert mods_files(service) == []
+
+    def test_refused_while_another_mod_operation_runs(
+        self, client: TestClient, service: ModService, source: World
+    ) -> None:
+        put(source, "new.zip", "new")
+        fingerprint = compare(client).json()["data"]["fingerprint"]
+
+        with service._hold("something"):
+            response = copy(client, ["new"], fingerprint=fingerprint)
+
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] == "MODS_BUSY"
+        assert mods_files(service) == []
+
+    def test_refused_while_a_world_is_created_from_the_active_world(
+        self, client: TestClient, service: ModService, source: World, monkeypatch: Any
+    ) -> None:
+        put(source, "new.zip", "new")
+        monkeypatch.setattr(create_module, "_creation", _Creation("new", frozenset({"main"})))
+
+        response = copy(client, ["new"])
+
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] == "WORLD_BUSY"
+        assert mods_files(service) == []
+
+    def test_a_creation_from_another_world_does_not_refuse(
+        self, client: TestClient, source: World, monkeypatch: Any
+    ) -> None:
+        put(source, "new.zip", "new")
+        monkeypatch.setattr(create_module, "_creation", _Creation("new", frozenset({"test"})))
+
+        assert copy(client, ["new"]).status_code == 200
+
+    def test_a_slug_that_is_not_a_difference_is_refused(
+        self, client: TestClient, service: ModService, source: World
+    ) -> None:
+        put(source, "new.zip", "new")
+
+        response = copy(client, ["new", "nope"])
+
+        assert response.status_code == 400
+        assert response.json()["detail"]["code"] == "VALIDATION_ERROR"
+        assert "nope" in response.json()["detail"]["message"]
+        assert mods_files(service) == []
+
+    def test_a_failure_part_way_names_the_changes_made(
+        self, client: TestClient, service: ModService, source: World
+    ) -> None:
+        put(source, "a.zip", "a")
+        put(source, "b.zip", "b")
+        (service.state_manager.mods_dir / "b.zip").write_bytes(b"not a mod")
+
+        response = copy(client, ["a", "b"])
+
+        assert response.status_code == 200, response.text
+        data = response.json()["data"]
+        assert data["copied"] == [{"slug": "a", "change": "added"}]
+        assert data["failed"]["slug"] == "b"
+        assert data["failed"]["code"] == "MOD_FILE_CONFLICT"
+        state = json.loads(service.state_manager.state_file.read_text())
+        assert sorted(state) == ["a.zip"]
+
+    def test_refusals_of_the_world(self, client: TestClient) -> None:
+        for world_id, code in (("main", "MODS_COPY_SAME_WORLD"), ("nope", "WORLD_NOT_FOUND")):
+            body: dict[str, Any] = {"from": world_id, "fingerprint": "x", "slugs": []}
+            response = client.post(f"{MODS}/copy-from", json=body, headers=ADMIN)
+            assert response.json()["detail"]["code"] == code
+
+    def test_admin_only(self, client: TestClient, source: World) -> None:
+        response = copy(client, [], headers=MONITOR)
+
+        assert response.status_code == 403
+
+    def test_unknown_fields_are_refused(self, client: TestClient) -> None:
+        body = {"from_world": "test", "fingerprint": "x"}
+
+        assert client.post(f"{MODS}/copy-from", json=body, headers=ADMIN).status_code == 422

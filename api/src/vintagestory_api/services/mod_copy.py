@@ -27,12 +27,14 @@ from pydantic import ValidationError
 from vintagestory_api.config import Settings
 from vintagestory_api.models.mods import (
     ModCopyChangeKind,
+    ModCopyResult,
     ModCopySide,
     ModDifference,
     ModState,
 )
 from vintagestory_api.services.mod_state import ModStateManager
-from vintagestory_api.services.mods import ModService
+from vintagestory_api.services.mods import ModCopyStep, ModsBusyError, ModService
+from vintagestory_api.services.world_create import creation_sources
 from vintagestory_api.services.world_service import (
     WorldBusyError,
     WorldNotFoundError,
@@ -69,6 +71,24 @@ class SourceModsUnreadableError(Exception):
             "make it the active world once so the manager rebuilds it"
         )
         self.world_id = world_id
+
+
+class ModsChangedError(Exception):
+    """Either mod list changed since the comparison (ADR-4 decision 3, `MODS_CHANGED`)."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The active world's or the other world's mods changed since the comparison; "
+            "compare again"
+        )
+
+
+class ModCopyUnknownSlugError(Exception):
+    """A chosen mod is not one of the comparison's differences."""
+
+    def __init__(self, slugs: list[str]) -> None:
+        super().__init__(f"Not a difference between the two worlds: {', '.join(slugs)}")
+        self.slugs = slugs
 
 
 @dataclass(frozen=True)
@@ -376,4 +396,71 @@ def compare_with(settings: Settings, from_world: str, service: ModService) -> Mo
         fingerprint=fingerprint(registry.active, from_world, mine, source),
         source_mods={mod_key(m.entry.slug): m for m in source},
         source_mod_config=world.data_dir / MOD_CONFIG_DIRNAME,
+    )
+
+
+def copy_onto_active(
+    settings: Settings,
+    service: ModService,
+    *,
+    from_world: str,
+    expected_fingerprint: str,
+    slugs: Sequence[str],
+    copy_mod_config: bool,
+    other_operation_running: bool,
+) -> ModCopyResult:
+    """Copy the chosen differences from `from_world` onto the active world (ADR-4).
+
+    Every refusal is raised before anything changes. Then the steps run in the
+    comparison's order (by mod ID) through `ModService.copy_from`, which stops at the
+    first failure and answers what it did. Synchronous from the first check to the end,
+    so no other mod operation, world switch or world delete can come between them.
+
+    Raises:
+        As `compare_with`, and:
+        WorldBusyError: A world is being created from the active world.
+        ModsBusyError: Another mod operation runs.
+        ModsChangedError: The fingerprint is not the lists' now.
+        ModCopyUnknownSlugError: A chosen mod is not a difference.
+    """
+    comparison = compare_with(settings, from_world, service)
+    if comparison.active_world in creation_sources():
+        raise WorldBusyError(
+            "A world is being created from the active world; try again when it is done"
+        )
+    if other_operation_running or service.busy_mod_ids:
+        raise ModsBusyError()
+    if comparison.fingerprint != expected_fingerprint:
+        raise ModsChangedError()
+    by_key = {mod_key(d.slug): d for d in comparison.differences}
+    chosen = {mod_key(slug) for slug in slugs}
+    unknown = sorted({slug for slug in slugs if mod_key(slug) not in by_key})
+    if unknown:
+        raise ModCopyUnknownSlugError(unknown)
+
+    steps: list[ModCopyStep] = []
+    for key, difference in by_key.items():
+        if key not in chosen:
+            continue
+        mod = comparison.source_mods.get(key)
+        steps.append(
+            ModCopyStep(
+                slug=difference.slug,
+                change=difference.change,
+                source_entry=mod.entry if mod is not None else None,
+                source_path=mod.path if mod is not None else None,
+            )
+        )
+    target_config = world_for(settings, comparison.active_world).data_dir / MOD_CONFIG_DIRNAME
+    logger.info(
+        "mod_copy_started",
+        from_world=from_world,
+        changes=len(steps),
+        copy_mod_config=copy_mod_config,
+    )
+    return service.copy_from(
+        steps,
+        from_world=from_world,
+        mod_config=(comparison.source_mod_config, target_config) if copy_mod_config else None,
+        other_operation_running=other_operation_running,
     )
