@@ -18,7 +18,7 @@ import { zipOf } from './zip';
  * install into it in parallel. So the Admin test copies only its own mod: the mods other
  * specs add or remove meanwhile are never copied or removed. Another spec's change between
  * the comparison and the copy answers MODS_CHANGED, which the dialog shows and compares
- * again; the test then chooses again (up to three attempts).
+ * again; the test waits for that comparison, then chooses again (up to three attempts).
  *
  * One world can be created at a time, so the two run one after the other (serial). They
  * create worlds and plant files, so they run only in the throwaway container of
@@ -58,8 +58,15 @@ async function readWorlds(request: APIRequestContext): Promise<ApiWorld[]> {
 
 const hex = () => randomBytes(4).toString('hex');
 
-/** Create a blank world through the API, wait until it is ready, and give its id. */
-async function createReadyWorld(request: APIRequestContext): Promise<{ id: string; name: string }> {
+/**
+ * Create a blank world through the API, wait until it is ready, and give its id. The id goes
+ * into `created` as soon as the API accepts the creation, so a creation that never gets
+ * ready is still deleted afterwards.
+ */
+async function createReadyWorld(
+  request: APIRequestContext,
+  created: string[]
+): Promise<{ id: string; name: string }> {
   const name = `${E2E_PREFIX}${hex()}`;
   const response = await request.post(WORLDS_URL, {
     headers: HEADERS,
@@ -67,6 +74,7 @@ async function createReadyWorld(request: APIRequestContext): Promise<{ id: strin
   });
   expect(response.status()).toBe(202);
   const id = ((await response.json()) as { data: { world_id: string } }).data.world_id;
+  created.push(id);
   await expect
     .poll(async () => (await readWorlds(request)).find((w) => w.id === id)?.state, {
       timeout: 30_000,
@@ -98,6 +106,37 @@ function plantMod(worldId: string, modid: string): void {
   );
 }
 
+/** Remove a mod from the active world; 404 when it was never copied. Waits out MODS_BUSY. */
+async function removeMod(request: APIRequestContext, modid: string): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    const response = await request.delete(`${MODS_URL}/${modid}`, { headers: HEADERS });
+    if (response.status() === 409 && attempt < 10) {
+      const body = (await response.json()) as { detail?: { code?: string } };
+      if (body.detail?.code === 'MODS_BUSY') {
+        // Another spec's mod operation is running
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        continue;
+      }
+    }
+    expect([200, 404], `removing ${modid}`).toContain(response.status());
+    return;
+  }
+}
+
+/** Delete a world once it is no longer being created; 404 when it is already gone. */
+async function deleteWorld(request: APIRequestContext, id: string): Promise<void> {
+  await expect
+    .poll(async () => (await readWorlds(request)).find((w) => w.id === id)?.state, {
+      timeout: 60_000,
+    })
+    .not.toBe('creating');
+  const response = await request.delete(`${WORLDS_URL}/${id}`, {
+    headers: HEADERS,
+    params: { confirm: id },
+  });
+  expect([200, 404], `deleting world ${id}`).toContain(response.status());
+}
+
 async function openCompare(page: Page, worldId: string): Promise<Locator> {
   await page.goto('/game-server/mods/installed');
   await expect(page.getByTestId('installed-tab-content')).toBeVisible({ timeout: 30_000 });
@@ -117,23 +156,18 @@ test.describe('Copy a mod list from another world (Story 32.6)', () => {
 
   test.afterEach(async ({ request }) => {
     if (process.env.E2E_CONTAINER !== THROWAWAY_CONTAINER) return;
-    for (const modid of modids.splice(0)) {
-      // 404 when the copy never happened
-      const response = await request.delete(`${MODS_URL}/${modid}`, { headers: HEADERS });
-      expect([200, 404]).toContain(response.status());
-    }
-    for (const id of worldIds.splice(0)) {
-      await expect
-        .poll(async () => (await readWorlds(request)).find((w) => w.id === id)?.state, {
-          timeout: 60_000,
-        })
-        .not.toBe('creating');
-      const response = await request.delete(`${WORLDS_URL}/${id}`, {
-        headers: HEADERS,
-        params: { confirm: id },
-      });
-      expect([200, 404]).toContain(response.status());
-    }
+    // Every step runs even when an earlier one fails; the failures are reported together
+    const problems: string[] = [];
+    const collect = async (step: Promise<void>) => {
+      try {
+        await step;
+      } catch (error) {
+        problems.push(String(error));
+      }
+    };
+    for (const modid of modids.splice(0)) await collect(removeMod(request, modid));
+    for (const id of worldIds.splice(0)) await collect(deleteWorld(request, id));
+    expect(problems).toEqual([]);
   });
 
   test('copies a chosen mod onto the active world, and fits a phone with a wide font', async ({
@@ -142,8 +176,7 @@ test.describe('Copy a mod list from another world (Story 32.6)', () => {
   }) => {
     test.skip(process.env.E2E_CONTAINER !== THROWAWAY_CONTAINER, NOT_THROWAWAY);
     test.setTimeout(120_000);
-    const world = await createReadyWorld(request);
-    worldIds.push(world.id);
+    const world = await createReadyWorld(request, worldIds);
     const modid = `e2ecopy${hex()}`;
     modids.push(modid);
     plantMod(world.id, modid);
@@ -156,7 +189,10 @@ test.describe('Copy a mod list from another world (Story 32.6)', () => {
     await page.addStyleTag({ content: 'body { letter-spacing: 0.12em; }' });
 
     const ours = dialog.getByRole('checkbox', { name: `E2E ${modid} (${modid})` });
+    const submit = dialog.getByTestId('copy-mods-submit');
     for (let attempt = 1; ; attempt++) {
+      // A comparison that has arrived: none loading, so the checkboxes are the latest answer's
+      await expect(dialog.getByTestId('copy-mods-loading')).toHaveCount(0, { timeout: 30_000 });
       await expect(dialog.getByTestId(`mod-difference-${modid}`)).toBeVisible({
         timeout: 30_000,
       });
@@ -179,8 +215,17 @@ test.describe('Copy a mod list from another world (Story 32.6)', () => {
         if (await box.isEnabled()) await box.uncheck();
       }
       await ours.check();
-      await expect(dialog.getByTestId('copy-mods-submit')).toHaveText('Copy 1 change');
-      await dialog.getByTestId('copy-mods-submit').click();
+      // The dialog compares again once the copy settles, whatever its answer; wait for that
+      // answer before choosing again, or a late answer would check every difference again
+      const comparedAgain = page.waitForResponse(
+        (response) =>
+          response.url().includes(`${MODS_URL}/compare`) && response.request().method() === 'GET',
+        { timeout: 60_000 }
+      );
+      // Right before the click: only our mod is sent
+      await expect(submit).toHaveText('Copy 1 change');
+      await expect(submit).toBeEnabled();
+      await submit.click();
 
       const outcome = dialog
         .getByTestId('copy-mods-result')
@@ -188,9 +233,11 @@ test.describe('Copy a mod list from another world (Story 32.6)', () => {
         .or(dialog.getByTestId('copy-mods-failed'))
         .or(dialog.getByTestId('copy-mods-copy-error'));
       await expect(outcome).toBeVisible({ timeout: 30_000 });
+      await comparedAgain;
+      await expect(dialog.getByTestId('copy-mods-loading')).toHaveCount(0, { timeout: 30_000 });
       if (await dialog.getByTestId('copy-mods-changed').isVisible()) {
         // Another spec changed the active world's mods meanwhile; it compared again
-        expect(attempt).toBeLessThan(3);
+        expect(attempt, 'MODS_CHANGED on every attempt').toBeLessThan(3);
         continue;
       }
       break;
@@ -218,8 +265,7 @@ test.describe('Copy a mod list from another world (Story 32.6)', () => {
     test.skip(process.env.E2E_CONTAINER !== THROWAWAY_CONTAINER, NOT_THROWAWAY);
     test.skip(!MONITOR_KEY, 'VS_API_KEY_MONITOR is not set');
     test.setTimeout(90_000);
-    const world = await createReadyWorld(request);
-    worldIds.push(world.id);
+    const world = await createReadyWorld(request, worldIds);
     const modid = `e2ecopy${hex()}`;
     plantMod(world.id, modid);
 
