@@ -1,6 +1,6 @@
 # Story 32.1: The API Reads the Game's World Options
 
-Status: in-progress
+Status: review
 
 <!-- Implements Epic 32 ADR-1 and the research of ADR-2 decision 3. FR415. Bead: VSS-ic59 (closes with Stories 32.1, 32.2 and 32.5). Branch story/32-1-the-api-reads-the-games-world-options; the PR targets main. API only. -->
 
@@ -40,9 +40,9 @@ so that **I can pick from them instead of editing JSON**.
   - [x] The answer: `available`, `reason`, `game_version`, `play_styles`, `categories` (each with its `options`), and `primary` (`world_id`, `play_style`, `play_style_lang_code`, `world_type`, `world_configuration`) read leniently from the primary's `serverconfig.json`; nulls when it is missing or unreadable.
   - [x] Tests: Admin and Monitor 200, no key 401; available and not available answers; the primary's values, also with another world active and another primary; a primary with no config.
   - [x] README: the route, in the Worlds section.
-- [ ] Task 5: Validation (AC 6)
-  - [ ] A real-game check: the reader against the installed game 1.22.7 gives 5 play styles, 64 options in 5 categories, every label found (recorded in the Debug Log, not a test).
-  - [ ] `just check` green; record the counts; move the story to review.
+- [x] Task 5: Validation (AC 6)
+  - [x] A real-game check: the reader against the installed game 1.22.7 gives 5 play styles, 64 options in 5 categories, every label found (recorded in the Debug Log, not a test).
+  - [x] `just check` green; record the counts; move the story to review.
 
 ## Dev Notes
 
@@ -72,10 +72,10 @@ Recorded for Story 32.2 and its review; differences from ADR-2 are marked **Diff
 - **Write dropdown values as JSON strings** (the option's `values` are strings), and bools as JSON booleans or `"true"`/`"false"` (both are read). A number for a dropdown is silently dropped. ADR-2 decision 2 already limits a value to one of the option's values; the writer must keep them strings.
 - **`PlayStyleLangCode`: write the chosen play style's `langCode`**, and `WorldType` its `worldType` (ADR-2 decision 4 "as the game does"). Display only, so a wrong one does no harm beyond the label.
 - **An unknown `PlayStyle` stops the game at world creation**: `selectPlayStyle` looks it up and `loadWorldConfigValuesFromPlaystyle` dereferences the missing play style. ADR-2 decision 2's validation covers it; note that a primary whose `PlayStyle` names a play style from a mod that is not installed would carry the same risk into a new world.
-- **Differs (decision 4, redundant but harmless):** the game applies the play style's own `worldConfig` itself, from `PlayStyle`. Writing those values into `WorldConfiguration` as well gives the same save. But because the config's `WorldConfiguration` goes on top of the play style, **a key the primary's `WorldConfiguration` already has wins over the chosen play style's value** unless the writer replaces it. Decision 4 does replace the play style's keys, so it is correct; but a game-listed key the primary has and the chosen play style does not list (e.g. primary `daysPerMonth: "3"`, chosen `surviveandbuild`, which sets `daysPerMonth` itself, fine; chosen `exploration` with a primary `playerlives` value) stays and overrides the option's default for the new world. Whether keys the game lists should be cleared when a play style is chosen (giving exactly the play style's world, as the game's own screen does) is a decision for the maintainer before Story 32.2.
+- **Differs (decision 4, redundant but harmless):** the game applies the play style's own `worldConfig` itself, from `PlayStyle`, so writing those values into `WorldConfiguration` as well gives the same save. But the config's `WorldConfiguration` goes on top of the play style, so **every key left in it wins**. Decision 4 replaces the chosen play style's own keys, which is right; a game-listed key that the primary's `WorldConfiguration` has and the chosen play style does not set (for example a primary `playerlives: "3"` with `exploration` chosen, which does not set `playerlives`) stays and overrides that option's default in the new world. The game's own creation screen starts from the play style alone. Whether a chosen play style should clear the game-listed keys it does not set (keeping only keys the game does not list, FR417) is a question for the maintainer before Story 32.2.
 - **Differs (decision 5):** ADR-2 decision 5 asks whether the game reads both size keys. It reads `worldWidth`/`worldLength`, and they override top-level `MapSizeX`/`MapSizeZ` for every new world while the survival mod is loaded. Writing both from the one value (decision 5) stays harmless and keeps the file consistent; the keys that matter are `worldWidth`/`worldLength`.
 - **Keys the game does not list are ignored by the game, not an error** (they stay in `serverconfig.json`), which supports FR417 (keep them).
-- **Options only matter at creation.** The config's `WorldConfiguration` is read only when the save is new; for Story 32.3 (reset) that means the options take effect because the save is removed first. The `onlyDuringWorldCreate` flag (14 options, e.g. `worldClimate`, `worldWidth`, `graceTimer`) marks the options `/worldconfig` should not change on a live world; it is in this story's answer for the web.
+- **Options only matter at creation.** The config's `WorldConfiguration` is read only when the save is new; for Story 32.3 (reset) that means the options take effect because the save is removed first. The `onlyDuringWorldCreate` flag (15 options, e.g. `worldClimate`, `worldWidth`, `graceTimer`) marks the options `/worldconfig` should not change on a live world; it is in this story's answer for the web.
 - **The primary's current values are not the primary's world.** `GET /world-options` answers the primary's `serverconfig.json` values (ADR-1 decision 6), which are `null` in every config on hand; the values the primary world runs with are in its save and may have been changed by `/worldconfig`. A prefill from the config is a prefill of what the config says, not of the live world.
 
 ### What this story is and is not
@@ -86,7 +86,7 @@ Read only. It adds one route and a reader; nothing writes a world's config (that
 
 - Not in asset JSON: a JSON string in the `WorldConfig` property of the `ModInfo` assembly attribute of `Mods/VSSurvivalMod.dll` and `Mods/VSCreativeMod.dll`; `VSEssentials.dll` has none. In the file: `0x54` (PROPERTY), `0x0E` (ELEMENT_TYPE_STRING), the SerString name (`0x0B` + `WorldConfig`), then the SerString value: an ECMA-335 compressed unsigned length (1, 2 or 4 bytes; `0xFF` is null) and UTF-8 bytes [Source: ECMA-335 II.23.3, II.23.2].
 - `playstyles`: `code`, `playListCode`, `langCode`, `mods`, `listOrder`, `worldType`, `worldConfig` (option code to string value). `worldConfigAttributes`: `category`, `code`, `dataType` (`dropdown` or `bool` in 1.22.7), `values` and `names` (dropdowns), `default` (a string), `onlyDuringWorldCreate` (some). The game's type also has `onCustomizeScreen` (default true; none set it in 1.22.7). The reader keeps unknown data types as they come (the game knows `string`, `intinput`, `doubleinput`, `intrange`, `doublerange`, `stringrange` too).
-- Order (the game's world customize screen, `GuiScreenWorldCustomize`): each option is inserted after the last option of its category, so options are grouped and categories keep the order they first appear in: `spawnndeath`, `survivalchallenges`, `worldgen`, `temporalstability`, `multiplayer` in 1.22.7. Play styles (`WorldConfig.LoadPlayStyles`): first by code wins, stably sorted by `listOrder`: `surviveandbuild` (5), `exploration` (6), `wildernesssurvival` (7), `homosapiens` (7), `creativebuilding` (10).
+- Order (the game's world customize screen, `GuiScreenWorldCustomize`): each option is inserted after the last option of its category, so options are grouped and categories keep the order they first appear in: `spawnndeath` (7), `survivalchallenges` (30), `temporalstability` (6), `worldgen` (18), `multiplayer` (3) in 1.22.7. Play styles (`WorldConfig.LoadPlayStyles`): first by code wins, stably sorted by `listOrder`: `surviveandbuild` (5), `exploration` (6), `wildernesssurvival` (7), `homosapiens` (7), `creativebuilding` (10).
 
 ### Where things are
 
@@ -115,8 +115,34 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 ### Debug Log References
 
+- Research (Task 1, 2026-12-18, about 7:15 to 7:40 PM ET): throwaway containers `vss-321-decompile` (`mcr.microsoft.com/dotnet/sdk:10.0`, `ilspycmd`) and `vss-321-research` (`mcr.microsoft.com/dotnet/runtime:10.0`, amd64), both run with `--rm`, the installed game mounted read-only, output in a scratch folder. Both images were pulled for this and removed afterwards. The game's log lines quoted in the findings are from those runs.
+- Real-game check (Task 5, 7:52 PM ET): `read_catalogue` against the installed game 1.22.7 (read only): available, 5 play styles (`surviveandbuild` "Standard", `exploration`, `wildernesssurvival`, `homosapiens`, `creativebuilding` "Creative Building", superflat), 64 options in 5 categories (`spawnndeath` 7, `survivalchallenges` 30, `temporalstability` 6, `worldgen` 18, `multiplayer` 3), every option label and description found in `en.json`, every value labelled (7 `playerlives` values are labelled by themselves, "1" to "20", as in the game), 15 options only during world creation.
+- `just check` (7:54 PM ET, at Task 4's commit `be6be317`): exit 0. API 5235 passed (5177 before the story; 58 added: 23 reader, 19 catalogue, 16 route), web 4833 passed, script tests passed, ruff, Prettier and pyright clean. The worktree needed `just install` first (no web dependencies in a fresh worktree).
+
 ### Implementation decisions
+
+- **Option labels are `worldattribute-<code>`**, not `worldconfig-<code>-<name>` as the planning facts say (that is a value's label); see the research findings. A value falls back to the assembly's display name, then to itself.
+- **Items are validated one by one**: a play style or option the model refuses is dropped and the rest kept, so one odd entry in a future game version does not lose the list. Scalars in `default`, `values` and `names` become the game's text (`true`/`false`, digits).
+- **The cache key** is the version on record plus each assembly's and `en.json`'s name, size and modification time, so nothing in the install code had to change to "read again after an install or update", and a reinstall of the same version (or a hand-changed file) is read again too. A `threading.Lock` guards it, since the read runs in a worker thread.
+- **`available` is false only for no assemblies (`The game is not installed`) or no options (`The installed game's mod assemblies hold no world options`)**; a missing `en.json` keeps it available with code labels.
+- **The answer nests options in their categories** (`categories[].options[]`) so the order needs no separate list; `WorldOptionsCatalogue.options()` gives them flat for Story 32.2's validation. Values stay the game's strings (`default: "true"` for a bool), matching what the config must hold (research finding 1).
+- **`primary` is answered also when options are not available**, read with the lenient JSON5 parser (as Epic 31 reads configs). `world_options.py` reads `serverconfig.json` by name rather than importing `world_service`/`world_create`, so Story 32.2's `world_create` can import it without a cycle.
+- **README:** one paragraph for the route in the Worlds section (the proposal plans the rest of the Worlds docs for 32.3 and 32.4).
 
 ### Completion Notes List
 
+- AC 1: the research findings are above, with those for Story 32.2 under their own heading. None changes what this story delivers; two differ from ADR-2's assumptions (decisions 4 and 5) and are for the maintainer before Story 32.2.
+- AC 2 to 5: Tasks 2 to 4, with tests on assemblies built as bytes in the tests; checked once against the real game (Debug Log).
+- AC 6: `just check` green.
+
 ### File List
+
+- `api/src/vintagestory_api/services/world_options.py` (new)
+- `api/src/vintagestory_api/routers/world_options.py` (new)
+- `api/src/vintagestory_api/main.py`
+- `api/tests/world_options_helpers.py` (new)
+- `api/tests/test_world_options_reader.py` (new)
+- `api/tests/test_world_options_catalogue.py` (new)
+- `api/tests/test_world_options_router.py` (new)
+- `README.md`
+- `_bmad-output/implementation-artifacts/32-1-the-api-reads-the-games-world-options.md` (new)
