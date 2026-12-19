@@ -433,6 +433,92 @@ class TestRefusals:
         assert isinstance(error, WorldSaveOutsideError)
         assert "cannot be reset" in str(error)
 
+    @pytest.mark.parametrize("keep", [True, False])
+    @pytest.mark.parametrize("location", ["worlds/test/Saves", "worlds/test"])
+    async def test_a_save_that_is_a_folder(
+        self, settings: Settings, server: ServerService, location: str, keep: bool
+    ) -> None:
+        """Review: the save's folder, or the world's own, is not moved or deleted whole."""
+        world = world_for(settings, "test")
+        config = {"WorldConfig": {"SaveFileLocation": location}}
+        (world.data_dir / "serverconfig.json").write_text(json.dumps(config))
+
+        error = await self._refused(settings, _request("test", keep_old_save=keep))
+
+        assert isinstance(error, WorldResetBlockedError) and error.reason == "save_not_a_file"
+
+    async def test_a_companion_that_is_a_folder(
+        self, settings: Settings, server: ServerService
+    ) -> None:
+        wal = world_for(settings, "test").data_dir / "Saves" / "default.vcdbs-wal"
+        wal.unlink()
+        wal.mkdir()
+
+        error = await self._refused(settings, _request("test"))
+
+        assert isinstance(error, WorldResetBlockedError) and error.reason == "save_not_a_file"
+
+    @pytest.mark.parametrize("keep", [True, False])
+    async def test_a_save_that_is_a_link(
+        self, settings: Settings, server: ServerService, keep: bool
+    ) -> None:
+        """Review: a link to another save in the world; only the link would move."""
+        saves = world_for(settings, "test").data_dir / "Saves"
+        (saves / "default.vcdbs").unlink()
+        os.symlink("other.vcdbs", saves / "default.vcdbs")
+
+        error = await self._refused(settings, _request("test", keep_old_save=keep))
+
+        assert isinstance(error, WorldResetBlockedError) and error.reason == "save_not_a_file"
+        assert (saves / "other.vcdbs").read_text() == "another save"
+
+    async def test_backup_saves_that_links_outside_the_world(
+        self, settings: Settings, server: ServerService, tmp_path: Path
+    ) -> None:
+        world = world_for(settings, "test")
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        backups = world.data_dir / "BackupSaves"
+        (backups / "older.vcdbs").unlink()
+        backups.rmdir()
+        os.symlink(outside, backups)
+
+        error = await self._refused(settings, _request("test"))
+
+        assert isinstance(error, WorldResetBlockedError)
+        assert error.reason == "backup_saves_not_a_folder"
+        assert list(outside.iterdir()) == []
+
+    async def test_backup_saves_that_is_a_file(
+        self, settings: Settings, server: ServerService
+    ) -> None:
+        backups = world_for(settings, "test").data_dir / "BackupSaves"
+        (backups / "older.vcdbs").unlink()
+        backups.rmdir()
+        backups.write_text("not a folder")
+
+        error = await self._refused(settings, _request("test"))
+
+        assert isinstance(error, WorldResetBlockedError)
+        assert error.reason == "backup_saves_not_a_folder"
+
+    async def test_backup_saves_does_not_matter_when_the_save_is_deleted(
+        self, settings: Settings, server: ServerService, tmp_path: Path
+    ) -> None:
+        world = world_for(settings, "test")
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        backups = world.data_dir / "BackupSaves"
+        (backups / "older.vcdbs").unlink()
+        backups.rmdir()
+        os.symlink(outside, backups)
+
+        result = await reset_world(_request("test", keep_old_save=False))
+
+        assert result.old_save is None
+        assert _files(world.data_dir / "Saves") == ["other.vcdbs"]
+        assert list(outside.iterdir()) == []
+
     async def test_a_config_that_does_not_parse(
         self, settings: Settings, server: ServerService
     ) -> None:

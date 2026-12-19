@@ -23,6 +23,7 @@ import asyncio
 import json
 import os
 import shutil
+import stat
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -97,6 +98,8 @@ ResetReason = Literal[
     "mod_operation",
     "reset_running",
     "config_unreadable",
+    "save_not_a_file",
+    "backup_saves_not_a_folder",
 ]
 ResetStep = Literal["save", "cache", "config", "state", "record"]
 
@@ -131,6 +134,15 @@ class WorldResetBlockedError(Exception):
         "config_unreadable": (
             "This world's serverconfig.json does not parse, so its save cannot be found; "
             "fix the file first"
+        ),
+        "save_not_a_file": (
+            "This world's save (WorldConfig.SaveFileLocation) or a SQLite file beside it is a "
+            "folder or a link, not a file, so it cannot be reset safely; point it at the save "
+            "file or fix it by hand"
+        ),
+        "backup_saves_not_a_folder": (
+            "This world's BackupSaves is a link or not a folder, so the old save cannot be "
+            "kept there; fix it by hand, or reset without keeping the old save"
         ),
     }
 
@@ -274,7 +286,8 @@ def _plan(
     """Where the save is, decided before anything changes.
 
     Raises:
-        WorldResetBlockedError: `config_unreadable`.
+        WorldResetBlockedError: `config_unreadable`, `save_not_a_file`,
+            `backup_saves_not_a_folder`.
         WorldSaveOutsideError: The save is outside the world's folder.
     """
     entry = registry.get(world_id)
@@ -289,12 +302,33 @@ def _plan(
             "This world's save (WorldConfig.SaveFileLocation) is outside its folder, so it "
             "cannot be reset; point it inside the world's folder or remove it by hand"
         )
+    _check_save_files(world, save, request.keep_old_save)
     return _Plan(
         world=world,
         active=world_id == registry.active,
         save=save,
         config=_config_change(settings, registry, world, current, request),
     )
+
+
+def _check_save_files(world: World, save: Path, keep: bool) -> None:
+    """The save, its companions and `BackupSaves/` are what the file steps expect.
+
+    Each file is moved by one rename or deleted, so each must be a regular file, not a
+    folder (a `SaveFileLocation` naming `Saves/` or the world's folder) nor a link (only
+    the link would move). Kept saves go into `BackupSaves/`, which must be a real folder
+    in the world when it exists, so a rename cannot carry the save elsewhere.
+
+    Raises:
+        WorldResetBlockedError: `save_not_a_file`, `backup_saves_not_a_folder`.
+    """
+    files = _save_files(save)
+    for path in files:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise WorldResetBlockedError("save_not_a_file")
+    backups = world.data_dir / BACKUP_SAVES_DIRNAME
+    if keep and files and os.path.lexists(backups) and not stat.S_ISDIR(backups.lstat().st_mode):
+        raise WorldResetBlockedError("backup_saves_not_a_folder")
 
 
 async def reset_world(request: ResetRequest) -> ResetResult:
