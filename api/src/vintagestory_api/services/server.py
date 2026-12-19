@@ -161,6 +161,24 @@ class WorldSwitchBlockedError(Exception):
         super().__init__(self.MESSAGES[reason])
 
 
+class StartPathsSharedError(RuntimeError):
+    """The active world's serverconfig.json names another world's folder, so it is not
+    started (Story 32.2, Epic 32 ADR-2 decision 6).
+
+    A RuntimeError whose text is the error code, like every other refused start, so the
+    scheduled restart and auto-start log it as they log the others.
+    """
+
+    def __init__(self, setting: str, other_world: str) -> None:
+        super().__init__(ErrorCode.WORLD_PATHS_SHARED)
+        self.setting = setting
+        self.other_world = other_world
+        self.message = (
+            f"{setting} in this world's serverconfig.json points into the folder of world "
+            f"{other_world!r}; change it so each world uses its own folders"
+        )
+
+
 @dataclass(frozen=True)
 class ReapplyOutcome:
     """What a write-back of pending config edits did (Story 22.7).
@@ -1583,10 +1601,20 @@ class ServerService:
             logger.warning("start_server_failed", reason="api_shutting_down")
             raise RuntimeError(ErrorCode.SERVER_START_FAILED)
 
-        # Initialize config if needed (first run)
-        if self._config_init_service.needs_initialization():
-            self._config_init_service.initialize_config()
-            logger.info("config_initialized", source="template+env")
+        # A missing config is written first: main's from the template, another world's
+        # from the primary's (Story 32.2, Epic 32 ADR-2 decision 6). Then no world starts
+        # with a config that names another world's folder
+        from vintagestory_api.services.world_create import prepare_start_config
+
+        shared = prepare_start_config(self._settings, self._config_init_service)
+        if shared is not None:
+            logger.warning(
+                "start_server_failed",
+                reason="world_paths_shared",
+                setting=shared[0],
+                other_world=shared[1],
+            )
+            raise StartPathsSharedError(*shared)
 
         # Build command to run server
         # --dataPath tells VintageStory where to store persistent data (Mods, Saves, configs)
@@ -1860,6 +1888,19 @@ class ServerService:
         if not self.is_installed():
             logger.warning("restart_server_failed", reason="not_installed")
             raise RuntimeError(ErrorCode.SERVER_NOT_INSTALLED)
+
+        # Checked before the stop, so a restart that cannot start leaves the game running
+        from vintagestory_api.services.world_create import start_paths_shared
+
+        shared = start_paths_shared(self._settings)
+        if shared is not None:
+            logger.warning(
+                "restart_server_failed",
+                reason="world_paths_shared",
+                setting=shared[0],
+                other_world=shared[1],
+            )
+            raise StartPathsSharedError(*shared)
 
         # If running, stop first
         if self._process is not None and self._process.returncode is None:

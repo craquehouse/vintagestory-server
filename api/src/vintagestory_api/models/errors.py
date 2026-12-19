@@ -87,6 +87,9 @@ class ErrorCode:
     WORLD_DISK_SPACE = "WORLD_DISK_SPACE"
     WORLD_PROTECTED = "WORLD_PROTECTED"
     WORLD_CONFIRM_MISMATCH = "WORLD_CONFIRM_MISMATCH"
+    # Story 32.2 (Epic 32 ADR-2 decision 2): a play style and world options
+    WORLD_OPTION_INVALID = "WORLD_OPTION_INVALID"
+    WORLD_OPTIONS_UNAVAILABLE = "WORLD_OPTIONS_UNAVAILABLE"
 
     # API Settings (Story 6.3) - api-settings.json for management API configuration
     # These apply to API operational settings (auto_start, refresh intervals, etc.)

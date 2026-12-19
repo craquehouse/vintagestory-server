@@ -15,6 +15,7 @@ from vintagestory_api.services.install_errors import DownloadServerError
 from vintagestory_api.services.server import (
     MIN_SUPPORTED_VERSION_TEXT,
     ServerService,
+    StartPathsSharedError,
     get_server_service,
 )
 
@@ -252,6 +253,8 @@ async def start_server(
     Raises:
         HTTPException: 400 if server not installed
         HTTPException: 409 if server already running or installation in progress
+        HTTPException: 409 WORLD_PATHS_SHARED if the active world's config names another
+            world's folder
     """
     logger.debug("router_start_server_start")
     try:
@@ -266,6 +269,17 @@ async def start_server(
                 "message": response.message,
             },
         )
+    except StartPathsSharedError as e:
+        # Story 32.2 (Epic 32 ADR-2 decision 6): the game is not started
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": ErrorCode.WORLD_PATHS_SHARED,
+                "message": e.message,
+                "setting": e.setting,
+                "world_id": e.other_world,
+            },
+        ) from None
     except RuntimeError as e:
         error_code = str(e)
         if error_code == ErrorCode.INSTALLATION_IN_PROGRESS:
@@ -396,6 +410,8 @@ async def restart_server(
     Raises:
         HTTPException: 400 if server not installed
         HTTPException: 409 if installation is in progress
+        HTTPException: 409 WORLD_PATHS_SHARED if the active world's config names another
+            world's folder (checked before stopping, so the game keeps running)
         HTTPException: 500 if stop or start phase fails
     """
     logger.debug("router_restart_server_start")
@@ -411,6 +427,17 @@ async def restart_server(
                 "message": response.message,
             },
         )
+    except StartPathsSharedError as e:
+        # Story 32.2 (Epic 32 ADR-2 decision 6): the game is not started
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": ErrorCode.WORLD_PATHS_SHARED,
+                "message": e.message,
+                "setting": e.setting,
+                "world_id": e.other_world,
+            },
+        ) from None
     except RuntimeError as e:
         error_code = str(e)
         if error_code == ErrorCode.INSTALLATION_IN_PROGRESS:

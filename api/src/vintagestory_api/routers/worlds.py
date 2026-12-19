@@ -13,9 +13,18 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal, Self
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    StrictBool,
+    StrictStr,
+    model_validator,
+)
 
-from vintagestory_api.middleware.auth import get_current_user
+from vintagestory_api.config import Settings
+from vintagestory_api.middleware.auth import get_current_user, get_settings
 from vintagestory_api.middleware.permissions import RequireAdmin
 from vintagestory_api.models.errors import ErrorCode
 from vintagestory_api.models.responses import ApiResponse
@@ -29,6 +38,11 @@ from vintagestory_api.services.world_create import (
     WorldSourceRunningError,
     create_world,
     delete_world,
+)
+from vintagestory_api.services.world_generation import (
+    WorldOptionInvalidError,
+    WorldOptionsUnavailableError,
+    resolve_world_generation,
 )
 from vintagestory_api.services.world_registry import NAME_MAX, WorldNameInvalidError
 from vintagestory_api.services.world_service import (
@@ -82,6 +96,17 @@ class WorldCreateRequest(BaseModel):
     copy_players_from: StrictStr | None = Field(
         default=None, description="Copy this world's whitelist, bans and roles (blank, mods)"
     )
+    play_style: StrictStr | None = Field(
+        default=None,
+        description="A play style code from GET /world-options (blank, mods; Epic 32 ADR-2)",
+    )
+    world_options: dict[str, JsonValue] | None = Field(
+        default=None,
+        description=(
+            "World option code to value, from GET /world-options: a dropdown's value as a "
+            "string, a bool as true or false (blank, mods)"
+        ),
+    )
 
     @model_validator(mode="after")
     def _options_fit_the_kind(self) -> Self:
@@ -93,6 +118,10 @@ class WorldCreateRequest(BaseModel):
             self.seed is not None or self.copy_players_from is not None
         ):
             raise ValueError("A full copy keeps the source's seed and players")
+        if self.start_from == "copy" and (
+            self.play_style is not None or self.world_options is not None
+        ):
+            raise ValueError("A full copy keeps the source's play style and world options")
         if self.start_from != "mods" and self.copy_mod_config is not None:
             raise ValueError("copy_mod_config is for a world made with another world's mods")
         return self
@@ -163,6 +192,10 @@ def _translate(error: Exception) -> HTTPException:
         return _refused(422, ErrorCode.WORLD_CONFIRM_MISMATCH, error)
     if isinstance(error, WorldsWriteError):
         return _refused(500, ErrorCode.WORLDS_WRITE_FAILED, error)
+    if isinstance(error, WorldOptionInvalidError):
+        return _refused(422, ErrorCode.WORLD_OPTION_INVALID, error, field=error.field)
+    if isinstance(error, WorldOptionsUnavailableError):
+        return _refused(422, ErrorCode.WORLD_OPTIONS_UNAVAILABLE, error)
     raise error
 
 
@@ -181,6 +214,8 @@ _REFUSALS = (
     WorldDiskSpaceError,
     WorldProtectedError,
     WorldConfirmMismatchError,
+    WorldOptionInvalidError,
+    WorldOptionsUnavailableError,
 )
 
 
@@ -197,11 +232,21 @@ async def get_worlds(_: RequireAuth) -> ApiResponse:
 @router.post(
     "", response_model=ApiResponse, status_code=202, summary="Create a world in the background"
 )
-async def post_world(body: WorldCreateRequest, _: RequireAdmin) -> ApiResponse:
+async def post_world(
+    body: WorldCreateRequest, _: RequireAdmin, settings: Annotated[Settings, Depends(get_settings)]
+) -> ApiResponse:
     """Add the world in state `creating`; it becomes `ready` or `failed` (ADR-4).
+
+    A `play_style` and `world_options` are checked against the installed game's first
+    (Epic 32 ADR-2 decision 2): 422 `WORLD_OPTION_INVALID` naming the `field`, or 422
+    `WORLD_OPTIONS_UNAVAILABLE` when the game's are not known.
 
     The answer is the list as `GET /worlds` gives it, with `world_id`, the new world's id.
     """
+    try:
+        generation = await resolve_world_generation(settings, body.play_style, body.world_options)
+    except (WorldOptionInvalidError, WorldOptionsUnavailableError) as e:
+        raise _translate(e) from None
     request = CreateRequest(
         name=body.name,
         start_from=body.start_from,
@@ -209,6 +254,7 @@ async def post_world(body: WorldCreateRequest, _: RequireAdmin) -> ApiResponse:
         seed=body.seed,
         copy_mod_config=True if body.copy_mod_config is None else body.copy_mod_config,
         copy_players_from=body.copy_players_from,
+        generation=generation,
     )
     try:
         world_id = await create_world(request)
