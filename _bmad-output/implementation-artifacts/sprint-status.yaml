@@ -311,7 +311,7 @@ development_status:
   32-2-a-new-world-takes-a-play-style-and-world-options: done
   32-3-the-api-resets-a-world: done
   32-4-the-api-copies-a-mod-list-onto-the-active-world: done
-  32-5-the-web-sets-world-options-and-resets-worlds: backlog
+  32-5-the-web-sets-world-options-and-resets-worlds: in-progress
   32-6-the-web-copies-a-mod-list-onto-the-active-world: done
 # RETRO ACTION ITEMS
 # Action items from retrospectives are now tracked in beads with the RETRO label.
