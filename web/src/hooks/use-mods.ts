@@ -595,7 +595,9 @@ export function useModComparison(from: string | null) {
     queryFn: () => compareMods(from ?? ''),
     enabled: from !== null,
     staleTime: 0,
+    // Never refetched behind the user's back: a new answer checks every difference again
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     // A refusal (another world busy, unreadable) answers the same until something changes
     retry: (failureCount: number, error: Error) => failureCount < 1 && !isClientError(error),
   });
@@ -606,10 +608,14 @@ export function useModComparison(from: string | null) {
  * Epic 32 ADR-4 decision 3). Refetches the installed mods, the details and the comparison
  * when it settles: a copy that stopped part way changed some mods.
  */
+/** The copy's mutation key, so the dialog knows whether a copy is running. */
+export const COPY_MODS_MUTATION_KEY = ['mods', 'copy-from'] as const;
+
 export function useCopyModsFrom() {
   const queryClient = useQueryClient();
 
   return useMutation({
+    mutationKey: COPY_MODS_MUTATION_KEY,
     mutationFn: (request: ModCopyRequest) => copyModsFrom(request),
     // The dialog, the only caller, shows every error itself (MODS_CHANGED compares again);
     // skip the global toast so nothing is reported twice

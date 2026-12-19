@@ -110,6 +110,13 @@ Reviewer: Gemini Helium (thought level high), read-only; verdict "approve with f
 
 Considered, not changed: `useRemoveMod`'s rollback restores the whole list snapshot taken in `onMutate`, not only the row; this predates the story (Task 1 changed only what it writes about `pendingRestart`), as the orchestrator directed.
 
+**Re-check (2026-12-19, Gemini Helium, thought level high): approve.** All ten findings resolved. Fixed after it, with tests:
+
+- A copy that is running when another world becomes active is let finish before the dialog starts again, and the dialog then says why it started again (the test holds the copy's answer back and fails without the fix).
+- The comparison is not refetched when the browser reconnects (`refetchOnReconnect: false`), as it is not on window focus, so a choice in progress is never overwritten.
+
+Left as they are: three Story 32.6 blocks in `use-mods.test.tsx` that assign `globalThis.fetch` like their neighbours; the group checkbox's `aria-label` beside its label; an unawaited response wait in the E2E spec when the outcome itself times out.
+
 ### File List
 
 - `web/src/hooks/use-mods.ts`

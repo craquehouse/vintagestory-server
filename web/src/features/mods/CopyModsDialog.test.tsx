@@ -187,6 +187,40 @@ describe('CopyModsDialog', () => {
       await waitFor(() => expect(screen.queryByTestId('copy-mods-result')).not.toBeInTheDocument());
       expect(screen.queryByTestId('copy-mods-differences')).not.toBeInTheDocument();
       expect(screen.getByRole('combobox', { name: 'World' })).toHaveTextContent('Pick a world');
+      expect(screen.getByTestId('copy-mods-restarted')).toHaveTextContent(
+        'Another world became active'
+      );
+    });
+
+    it('lets a running copy finish before it starts again for another active world', async () => {
+      let active: 'main' | 'test' = 'main';
+      const answer = gate<unknown>();
+      stubApi({ active: () => active, copy: () => answer.promise });
+      const user = userEvent.setup();
+      const { queryClient } = renderDialog();
+      await pickWorld(user, 'test');
+      await screen.findByTestId('copy-mods-differences');
+      await user.click(screen.getByTestId('copy-mods-submit'));
+      await waitFor(() => expect(screen.getByTestId('copy-mods-submit')).toBeDisabled());
+
+      active = 'test';
+      await act(() => queryClient.invalidateQueries({ queryKey: queryKeys.worlds.all }));
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryData<{ data: { active: string } }>(queryKeys.worlds.all)?.data.active
+        ).toBe('test')
+      );
+
+      // Still the same dialog while the copy runs
+      expect(screen.getByTestId('copy-mods-differences')).toBeInTheDocument();
+      expect(screen.queryByTestId('copy-mods-restarted')).not.toBeInTheDocument();
+
+      answer.open(ok(DONE));
+
+      expect(await screen.findByTestId('copy-mods-restarted')).toHaveTextContent(
+        'Any copy that was running has finished'
+      );
+      expect(screen.getByRole('combobox', { name: 'World' })).toHaveTextContent('Pick a world');
     });
 
     it('compares nothing before a world is picked', async () => {

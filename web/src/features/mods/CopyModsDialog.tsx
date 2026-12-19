@@ -11,6 +11,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
+import { useIsMutating } from '@tanstack/react-query';
 import {
   Dialog,
   DialogContent,
@@ -29,7 +30,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { ApiError } from '@/api/errors';
 import { useIsAdmin } from '@/api/hooks/use-auth-me';
-import { useCopyModsFrom, useModComparison } from '@/hooks/use-mods';
+import { COPY_MODS_MUTATION_KEY, useCopyModsFrom, useModComparison } from '@/hooks/use-mods';
 import { useWorlds } from '@/hooks/use-worlds';
 import type {
   ModCopyChangeKind,
@@ -206,7 +207,7 @@ function modsChangedText(comparison: { isFetching: boolean; isError: boolean }, 
   return `${changed} They were compared again: check the changes and copy again.`;
 }
 
-function CopyModsContent() {
+function CopyModsContent({ isRestarted = false }: { isRestarted?: boolean }) {
   const ids = { world: useId(), modConfig: useId(), group: useId() };
   const { isAdmin } = useIsAdmin();
   const { data: worldsResponse } = useWorlds();
@@ -294,6 +295,12 @@ function CopyModsContent() {
           Mods are matched by mod ID.
         </DialogDescription>
       </DialogHeader>
+      {isRestarted && (
+        <p role="status" className="min-w-0 break-words text-sm" data-testid="copy-mods-restarted">
+          Another world became active, so this started again. Any copy that was running has
+          finished; the Installed tab shows the active world&apos;s mods.
+        </p>
+      )}
 
       <div className="min-w-0 space-y-1">
         <label htmlFor={ids.world} className="text-sm font-medium">
@@ -479,12 +486,17 @@ function CopyModsContent() {
 export function CopyModsDialog({ open, onOpenChange }: CopyModsDialogProps) {
   // A comparison and a copy's result are about the active world: when another world becomes
   // active while the dialog is open, it starts again with no world picked and no result.
-  // The first answer of the worlds list (unknown to known) is not a change.
+  // The first answer of the worlds list (unknown to known) is not a change. A copy that is
+  // running is let finish first, so its answer is not dropped unseen; the dialog then says
+  // why it started again.
   const { data: worldsResponse } = useWorlds();
   const activeId = worldsResponse?.data?.active ?? '';
+  const isCopying = useIsMutating({ mutationKey: COPY_MODS_MUTATION_KEY }) > 0;
   const [shownFor, setShownFor] = useState(activeId);
   const [generation, setGeneration] = useState(0);
-  if (activeId !== shownFor) {
+  // Each opening starts without the notice
+  if (!open && generation !== 0) setGeneration(0);
+  if (activeId !== shownFor && !isCopying) {
     setShownFor(activeId);
     if (shownFor !== '') setGeneration((g) => g + 1);
   }
@@ -492,7 +504,7 @@ export function CopyModsDialog({ open, onOpenChange }: CopyModsDialogProps) {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="min-w-0" data-testid="copy-mods-dialog">
         {/* Mounted only while open, so each opening starts with no world picked */}
-        {open && <CopyModsContent key={generation} />}
+        {open && <CopyModsContent key={generation} isRestarted={generation > 0} />}
       </DialogContent>
     </Dialog>
   );
