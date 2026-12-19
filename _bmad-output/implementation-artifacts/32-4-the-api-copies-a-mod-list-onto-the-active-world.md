@@ -22,12 +22,12 @@ so that **the primary world gets exactly the tested set**.
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: Read another world's mod list and compare it with the active world's + tests (AC 1)
-  - [ ] New module `services/mod_copy.py`. `read_world_mods(world)` reads the source world's `mods.json` and `Mods/` **without writing anything**, giving the list a rescan of that world would give: an entry whose file is not in `Mods/` is left out; an archive in `Mods/` without an entry is read (`modinfo.json`) and listed as source `folder`, unless unreadable or its mod ID is already listed. A missing `mods.json` is an empty list; an unreadable or invalid one raises `SourceModsUnreadableError` (never read as "no mods", which would make every mod a removal).
-  - [ ] Path safety: an entry's file name must be a plain archive name (no `/`, `\`, `..`, NUL, not `.`; `Path(name).name == name`; `.zip` or `.zip.disabled`), and the file a regular file, not a symlink. Anything else is left out and logged (`mod_copy_source_entry_skipped`).
-  - [ ] `compare(active_entries, source_entries)`: matched by mod ID ignoring case (as the mod lock does); `added` (only in the source), `removed` (only in the active world), `version` (both, other version), `enabled` (same version, other enabled state). Each difference carries the slug, a display name, and both sides (`file`, `version`, `enabled`, `source`, `source_url`, `asset_id`; null for the missing side). Sorted by slug.
-  - [ ] `fingerprint(...)`: SHA-256 over a canonical JSON of the active world id, the source world id, both lists (file, slug, version, enabled, source, source_url, asset_id; not `installed_at`) and each source file's size and modification time.
-  - [ ] Tests: each kind; case-insensitive match; missing entry file; unlisted archive; duplicate mod ID; unsafe names (`../x.zip`, `a/b.zip`, symlink, folder); missing and corrupt `mods.json`; fingerprint stable, and changed by any list change or a source file change.
+- [x] Task 1: Read another world's mod list and compare it with the active world's + tests (AC 1)
+  - [x] New module `services/mod_copy.py`. `read_world_mods(world)` reads the source world's `mods.json` and `Mods/` **without writing anything**, giving the list a rescan of that world would give: an entry whose file is not in `Mods/` is left out; an archive in `Mods/` without an entry is read (`modinfo.json`) and listed as source `folder`, unless unreadable or its mod ID is already listed. A missing `mods.json` is an empty list; an unreadable or invalid one raises `SourceModsUnreadableError` (never read as "no mods", which would make every mod a removal).
+  - [x] Path safety: an entry's file name must be a plain archive name (no `/`, `\`, `..`, NUL, not `.`; `Path(name).name == name`; `.zip` or `.zip.disabled`), and the file a regular file, not a symlink. Anything else is left out and logged (`mod_copy_source_entry_skipped`).
+  - [x] `compare(active_entries, source_entries)`: matched by mod ID ignoring case (as the mod lock does); `added` (only in the source), `removed` (only in the active world), `version` (both, other version), `enabled` (same version, other enabled state). Each difference carries the slug, a display name, and both sides (`file`, `version`, `enabled`, `source`, `source_url`, `asset_id`; null for the missing side). Sorted by slug.
+  - [x] `fingerprint(...)`: SHA-256 over a canonical JSON of the active world id, the source world id, both lists (file, slug, version, enabled, source, source_url, asset_id; not `installed_at`) and each source file's size and modification time.
+  - [x] Tests: each kind; case-insensitive match; missing entry file; unlisted archive; duplicate mod ID; unsafe names (`../x.zip`, `a/b.zip`, symlink, folder); missing and corrupt `mods.json`; fingerprint stable, and changed by any list change or a source file change.
 - [ ] Task 2: `GET /mods/compare?from=<world id>` + tests (AC 1)
   - [ ] In `routers/mods.py`, any role. Validates `from`: `WORLDS_INVALID` (502) when `worlds.json` cannot be used; `WORLD_NOT_FOUND` (404) for an unknown world; `MODS_COPY_SAME_WORLD` (400, new) for the active world itself; `WORLD_BUSY` (409) for a world not `ready`; `MODS_SOURCE_UNREADABLE` (409, new) for an unreadable source `mods.json`.
   - [ ] Answer: `from`, `active`, `differences`, `fingerprint`, `has_mod_config` (the source has a `ModConfig/` folder).
@@ -82,8 +82,14 @@ Service tests build `ModService` on `tmp_path`, as `test_mod_unused_files.py` do
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5)
+
 ### Debug Log References
 
 ### Completion Notes List
 
 ### File List
+
+- `api/src/vintagestory_api/services/mod_copy.py` (new)
+- `api/src/vintagestory_api/models/mods.py`
+- `api/tests/test_mod_copy.py` (new)

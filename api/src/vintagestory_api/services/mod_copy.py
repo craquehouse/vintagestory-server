@@ -1,0 +1,300 @@
+"""Comparing another world's mods with the active world's, and copying them (Story 32.4).
+
+Epic 32 ADR-4: a mod list is copied from any other ready world onto the **active** world
+only (decision 1), after a comparison whose fingerprint the copy must still match
+(decisions 2 and 3).
+
+The other world's list is read without writing anything to that world, and gives what a
+rescan of it would (Epic 19 ADR-10): an entry whose file is gone is left out, and an
+archive in its `Mods/` without an entry is listed as found in the folder. So a world
+made by hand, or one whose `mods.json` lags its folder, compares as the game would load
+it.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import cast
+
+import structlog
+from pydantic import ValidationError
+
+from vintagestory_api.models.mods import (
+    ModCopyChangeKind,
+    ModCopySide,
+    ModDifference,
+    ModState,
+)
+from vintagestory_api.services.mod_state import ModStateManager
+
+logger = structlog.get_logger()
+
+MODS_STATE_FILENAME = "mods.json"
+MODS_DIRNAME = "Mods"
+
+
+class SourceModsUnreadableError(Exception):
+    """The other world's `mods.json` cannot be read, so its list is unknown.
+
+    Never read as "no mods": every active mod would then show as a removal.
+    """
+
+    def __init__(self, world_id: str, reason: str) -> None:
+        super().__init__(
+            f"The mod list of world {world_id!r} cannot be read ({reason}); "
+            "make it the active world once so the manager rebuilds it"
+        )
+        self.world_id = world_id
+
+
+@dataclass(frozen=True)
+class SourceMod:
+    """One mod of the other world, with its file."""
+
+    entry: ModState
+    path: Path
+    size: int
+    mtime_ns: int
+    name: str
+    """The display name: the cached or read modinfo.json's, else the mod ID."""
+
+
+def is_plain_archive_name(name: str) -> bool:
+    """Whether `name` is one plain `.zip` or `.zip.disabled` file name, safe to join."""
+    return (
+        bool(name)
+        and name not in (".", "..")
+        and "/" not in name
+        and "\\" not in name
+        and "\0" not in name
+        and Path(name).name == name
+        and ModStateManager.is_archive_name(name)
+    )
+
+
+def mod_key(slug: str) -> str:
+    """Mod IDs match ignoring case, as the mod lock compares them (`ModService._lock_key`)."""
+    return slug.lower()
+
+
+def _read_entries(state_file: Path, world_id: str) -> dict[str, ModState]:
+    """A world's `mods.json`; empty when there is none.
+
+    Raises:
+        SourceModsUnreadableError: It exists but cannot be read or is not a mod list.
+    """
+    try:
+        text = state_file.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {}
+    except (OSError, UnicodeDecodeError) as e:
+        raise SourceModsUnreadableError(world_id, type(e).__name__) from e
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise SourceModsUnreadableError(world_id, "not JSON") from e
+    if not isinstance(data, dict):
+        raise SourceModsUnreadableError(world_id, "not an object")
+    entries: dict[str, ModState] = {}
+    for filename, value in cast(dict[str, object], data).items():
+        try:
+            entries[filename] = ModState.model_validate(value)
+        except ValidationError as e:
+            raise SourceModsUnreadableError(world_id, f"invalid entry {filename!r}") from e
+    return entries
+
+
+def read_world_mods(world_id: str, data_dir: Path, state_dir: Path) -> list[SourceMod]:
+    """The mods of a world that is not active, as a rescan would list them; writes nothing.
+
+    - An entry is kept only when its file name is a plain archive name and the file is a
+      regular file (not a symlink) in the world's `Mods/`. Others are logged and left out.
+    - An archive in `Mods/` with no entry is listed with source `folder`, enabled unless
+      its name ends in `.disabled`, when its modinfo.json is readable.
+    - A mod ID listed twice (ignoring case) keeps the first file by name, as the sync does.
+
+    Raises:
+        SourceModsUnreadableError: `mods.json` exists but cannot be used.
+    """
+    mods_dir = data_dir / MODS_DIRNAME
+    reader = ModStateManager(state_dir=state_dir, mods_dir=mods_dir)
+    entries = _read_entries(state_dir / MODS_STATE_FILENAME, world_id)
+    try:
+        listing = sorted(p.name for p in mods_dir.iterdir()) if mods_dir.is_dir() else []
+    except OSError as e:
+        logger.warning("mod_copy_source_unlisted", world=world_id, error=str(e))
+        listing = []
+    present = set(listing)
+
+    mods: dict[str, SourceMod] = {}
+
+    def add(entry: ModState, path: Path, name: str) -> None:
+        key = mod_key(entry.slug)
+        if key in mods:
+            logger.warning(
+                "mod_copy_source_entry_skipped",
+                world=world_id,
+                filename=path.name,
+                reason="mod ID listed twice",
+            )
+            return
+        info = path.stat()
+        mods[key] = SourceMod(entry, path, info.st_size, info.st_mtime_ns, name)
+
+    for filename in sorted(entries):
+        entry = entries[filename]
+        path = mods_dir / filename
+        if not is_plain_archive_name(filename) or filename not in present:
+            logger.warning(
+                "mod_copy_source_entry_skipped",
+                world=world_id,
+                filename=filename,
+                reason="not a mod file in the Mods folder",
+            )
+            continue
+        if path.is_symlink() or not path.is_file():
+            logger.warning(
+                "mod_copy_source_entry_skipped",
+                world=world_id,
+                filename=filename,
+                reason="not a regular file",
+            )
+            continue
+        cached = reader.get_cached_metadata(entry.slug, entry.version)
+        # The entry's own name is authoritative: the game reads it, not the entry
+        entry = entry.model_copy(update={"filename": filename})
+        add(entry, path, cached.name if cached is not None else entry.slug)
+
+    listed = {name.casefold() for name in entries}
+    now = datetime.now(UTC)
+    for filename in listing:
+        path = mods_dir / filename
+        if (
+            filename.casefold() in listed
+            or not ModStateManager.is_archive_name(filename)
+            or path.is_symlink()
+            or not path.is_file()
+        ):
+            continue
+        metadata = reader.read_modinfo(path)
+        if metadata is None:
+            logger.warning(
+                "mod_copy_source_entry_skipped",
+                world=world_id,
+                filename=filename,
+                reason="no usable modinfo.json",
+            )
+            continue
+        entry = ModState(
+            filename=filename,
+            slug=metadata.modid,
+            version=metadata.version,
+            enabled=not filename.endswith(".disabled"),
+            installed_at=now,
+            source="folder",
+        )
+        add(entry, path, metadata.name)
+    return list(mods.values())
+
+
+def _side(entry: ModState) -> ModCopySide:
+    return ModCopySide(
+        filename=entry.filename,
+        version=entry.version,
+        enabled=entry.enabled,
+        source=entry.source,
+        source_url=entry.source_url,
+        asset_id=entry.asset_id,
+    )
+
+
+@dataclass(frozen=True)
+class ActiveMod:
+    """One mod of the active world, with its display name."""
+
+    entry: ModState
+    name: str
+
+
+def index_active(mods: Sequence[ActiveMod]) -> dict[str, ActiveMod]:
+    """The active mods by mod key; a mod ID listed twice keeps the first file by name."""
+    index: dict[str, ActiveMod] = {}
+    for mod in sorted(mods, key=lambda m: m.entry.filename):
+        index.setdefault(mod_key(mod.entry.slug), mod)
+    return index
+
+
+def compare(active: Sequence[ActiveMod], source: Sequence[SourceMod]) -> list[ModDifference]:
+    """Each mod that differs, matched by mod ID ignoring case, sorted by mod key (ADR-4 d. 2)."""
+    ours = index_active(active)
+    theirs = {mod_key(m.entry.slug): m for m in source}
+    differences: list[ModDifference] = []
+    for key in sorted(ours.keys() | theirs.keys()):
+        mine, other = ours.get(key), theirs.get(key)
+        change: ModCopyChangeKind
+        if other is None:
+            if mine is None:
+                continue
+            change, slug, name = "removed", mine.entry.slug, mine.name
+        else:
+            slug, name = other.entry.slug, other.name
+            if mine is None:
+                change = "added"
+            elif mine.entry.version != other.entry.version:
+                change = "version"
+            elif mine.entry.enabled != other.entry.enabled:
+                change = "enabled"
+            else:
+                continue
+        differences.append(
+            ModDifference(
+                slug=slug,
+                name=name,
+                change=change,
+                from_mod=_side(other.entry) if other is not None else None,
+                active_mod=_side(mine.entry) if mine is not None else None,
+            )
+        )
+    return differences
+
+
+def _entry_fields(entry: ModState) -> str:
+    return json.dumps(
+        [
+            entry.filename,
+            entry.slug,
+            entry.version,
+            entry.enabled,
+            entry.source,
+            entry.source_url,
+            entry.asset_id,
+        ]
+    )
+
+
+def fingerprint(
+    active_world_id: str,
+    from_world_id: str,
+    active: Sequence[ActiveMod],
+    source: Sequence[SourceMod],
+) -> str:
+    """A digest of both lists, which a copy must still match (ADR-4 decision 3).
+
+    Covers both world ids (a world switch changes it), every entry's file, mod ID,
+    version, enabled state and provenance (not `installed_at`, which a listed-from-folder
+    entry gets anew on each read), and each source file's size and modification time (a
+    file replaced by hand changes it).
+    """
+    payload = {
+        "active": active_world_id,
+        "from": from_world_id,
+        "active_mods": sorted(_entry_fields(m.entry) for m in active),
+        "from_mods": sorted(f"{_entry_fields(m.entry)}|{m.size}|{m.mtime_ns}" for m in source),
+    }
+    text = json.dumps(payload, sort_keys=True)
+    return hashlib.sha256(text.encode()).hexdigest()
