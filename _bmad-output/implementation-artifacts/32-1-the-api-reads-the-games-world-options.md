@@ -1,6 +1,6 @@
 # Story 32.1: The API Reads the Game's World Options
 
-Status: ready-for-dev
+Status: in-progress
 
 <!-- Implements Epic 32 ADR-1 and the research of ADR-2 decision 3. FR415. Bead: VSS-ic59 (closes with Stories 32.1, 32.2 and 32.5). Branch story/32-1-the-api-reads-the-games-world-options; the PR targets main. API only. -->
 
@@ -21,11 +21,11 @@ so that **I can pick from them instead of editing JSON**.
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: Find out from the game what it writes, and record it (AC 1)
-  - [ ] Read the `WorldConfig` JSON out of `VSSurvivalMod.dll` and `VSCreativeMod.dll` by the byte search ADR-1 decision 1 describes, and check it is reliable (one hit per file, the JSON parses, 5 play styles and 64 options).
-  - [ ] Read the game's own code for writing and reading `WorldConfiguration`, `PlayStyleLangCode`, `MapSizeX/Z` and `worldWidth/worldLength` (decompiled in a throwaway container; nothing added to the repo).
-  - [ ] Start a world in a throwaway container (`vss-321-*`) with a play style and options set in `serverconfig.json`, read what the game leaves and what `/worldconfig` reports.
-  - [ ] Record the findings below; findings for Story 32.2 under their own heading, with anything that differs from ADR-2 flagged. Stop and ask the maintainer if a finding changes what this story delivers.
+- [x] Task 1: Find out from the game what it writes, and record it (AC 1)
+  - [x] Read the `WorldConfig` JSON out of `VSSurvivalMod.dll` and `VSCreativeMod.dll` by the byte search ADR-1 decision 1 describes, and check it is reliable (one hit per file, the JSON parses, 5 play styles and 64 options).
+  - [x] Read the game's own code for writing and reading `WorldConfiguration`, `PlayStyleLangCode`, `MapSizeX/Z` and `worldWidth/worldLength` (decompiled in a throwaway container; nothing added to the repo).
+  - [x] Start a world in a throwaway container (`vss-321-*`) with a play style and options set in `serverconfig.json`, read what the game leaves and what `/worldconfig` reports.
+  - [x] Record the findings below; findings for Story 32.2 under their own heading, with anything that differs from ADR-2 flagged. Stop and ask the maintainer if a finding changes what this story delivers.
 - [ ] Task 2: Read the `WorldConfig` JSON from an assembly's bytes + tests (AC 2, 5)
   - [ ] `services/world_options.py`: find `0x54 0x0E 0x0B "WorldConfig"` (an ECMA-335 named property argument of type string), read the compressed length and the UTF-8 string after it (0xFF is a null string), parse it as JSON. A file with none, or with JSON that is not an object with `playstyles`/`worldConfigAttributes` lists, yields nothing.
   - [ ] Merge the files as the game does: play styles kept by first code, then stably sorted by `listOrder`; each option inserted after the last option of its category (or appended), first code kept; categories in order of first appearance.
@@ -44,6 +44,38 @@ so that **I can pick from them instead of editing JSON**.
   - [ ] `just check` green; record the counts; move the story to review.
 
 ## Dev Notes
+
+### Research findings (Task 1, 2026-12-18, game 1.22.7)
+
+How it was found: the play-style and option JSON read from the game's assemblies with the byte search; the game's own code (`VintagestoryLib.dll`, `VintagestoryAPI.dll`) decompiled with `ilspycmd` in a throwaway `mcr.microsoft.com/dotnet/sdk:10.0` container (`vss-321-decompile`), nothing added to the repo; and two runs of the game (`dotnet VintagestoryServer.dll --dataPath ...` in a throwaway `mcr.microsoft.com/dotnet/runtime:10.0` amd64 container, `vss-321-research`, the installed game mounted read-only, its data folder in a scratch folder), the first making a world from a `serverconfig.json` with options set, the second loading that save again, each asking `/worldconfig` for values. The maintainer's `data/` and dev stack were not touched. Code references below are to the decompiled sources.
+
+**The byte search is reliable (ADR-1 holds).** `0x54 0x0E 0x0B "WorldConfig"` occurs exactly once in `VSSurvivalMod.dll` and once in `VSCreativeMod.dll`, never in `VSEssentials.dll` (whose other `WorldConfig` bytes are a type or member name, without the prefix); the string after it parses as JSON with `playstyles` and `worldConfigAttributes`: 4 + 1 play styles, 64 + 0 options, 51 `dropdown` and 13 `bool`. No metadata library is needed. Every option, category, play style and dropdown value has an English label in `assets/game/lang/en.json`.
+
+**Labels: one correction to the planning facts.** The facts say a label is `worldconfig-<code>-<display name>`; that is the label of a dropdown **value**. An option's own label is `worldattribute-<code>` (with `worldattribute-<code>-desc`), a category's `worldconfig-category-<code>`, a play style's `playstyle-<langCode>` (with `playstyle-desc-<langCode>`). The assembly also carries each value's English display name (`names`), the fallback. This changes nothing the story delivers.
+
+**1. How the game writes `WorldConfiguration` values.**
+
+- The game **never writes `WorldConfiguration` into `serverconfig.json`.** It reads it once, when it creates a new save (`SaveGame.SetNewWorldConfig`, called from `ServerSystemModHandler` only when `SaveGameData.IsNewWorld`), and keeps the result in the save. After both runs the config file still held exactly what was put there, unknown key and mixed types included. `/worldconfig <key> <value>` changes the save, not the config.
+- At creation the save's world configuration is built as: every known option's default, then the chosen play style's `worldConfig`, then the config's `WorldConfiguration` on top (`WorldConfig.selectPlayStyle`, `loadWorldConfigValues`, `updateJWorldConfigFrom`). Only keys that a loaded mod declares are taken; others are ignored (`/worldconfig notAKnownOption` answered "No such config found").
+- In the save the values are typed by the option's data type: a `bool` option as a boolean, a `dropdown` option as a string (`updateJWorldConfigFrom`).
+- Read from the config, a `bool` option accepts a JSON boolean or the strings `"true"`/`"false"` (`JsonObject.AsBool`): `"allowFallingBlocks": "false"` gave False, `"lightningFires": true` gave True. A `dropdown` option takes a JSON **string**: `"worldWidth": "1024"` and `"daysPerMonth": "3"` were applied, but `"worldLength": 512` (a JSON number) was **silently replaced by the default** `1024000`.
+
+**2. `PlayStyleLangCode`.** The server copies it verbatim from the config into the save and uses it only for display (the heartbeat to the server list, the client's world list, the start log "Playstyle Lang code: something-arbitrary"); nothing checks it. What the game itself writes for a play style is that play style's `langCode` (the singleplayer "create world" screen, `GuiScreenSingleplayerNewWorld.CreateWorld`), so: `surviveandbuild` → `preset-surviveandbuild`, `exploration` → `preset-exploration`, `wildernesssurvival` → `preset-wildernesssurvival`, `homosapiens` → `preset-homosapiens`, `creativebuilding` → `creativebuilding`. The `surviveandbuild-bands` in the live config is the dedicated server's built-in default config (`ServerConfig` constructor: `surviveandbuild`, `surviveandbuild-bands`, `standard`), an older label that still exists in `en.json` ("Survive and Build with realistic climate"). Repair mode writes `preset-surviveandbuild`.
+
+**3. Which keys set the world's size.** `worldWidth` and `worldLength` in the world configuration. The save is first sized from the top-level `MapSizeX`/`MapSizeZ` (the log's first "World size = 2048000 256 2048000"), then `SetNewWorldConfig` overwrites `MapSizeX`/`MapSizeZ` from `worldWidth`/`worldLength` whenever those keys are present, and they always are while `VSSurvivalMod` is loaded, since every option's default (`1024000`) is filled in first. The reloaded save reported "World size = 1024 256 1024000": `worldWidth "1024"` won over `MapSizeX 2048000`, and the numeric `worldLength` fell back to the default, again over `MapSizeZ 2048000`. So top-level `MapSizeX`/`MapSizeZ` do not decide a new world's size with the survival mod loaded. `/worldconfig worldWidth` answers "Changing world size is not supported": the size is fixed at creation. (`MapSizeY`, the height, is separate: top-level or `WorldConfig.MapSizeY`.)
+
+### Research findings for Story 32.2
+
+Recorded for Story 32.2 and its review; differences from ADR-2 are marked **Differs**.
+
+- **Write dropdown values as JSON strings** (the option's `values` are strings), and bools as JSON booleans or `"true"`/`"false"` (both are read). A number for a dropdown is silently dropped. ADR-2 decision 2 already limits a value to one of the option's values; the writer must keep them strings.
+- **`PlayStyleLangCode`: write the chosen play style's `langCode`**, and `WorldType` its `worldType` (ADR-2 decision 4 "as the game does"). Display only, so a wrong one does no harm beyond the label.
+- **An unknown `PlayStyle` stops the game at world creation**: `selectPlayStyle` looks it up and `loadWorldConfigValuesFromPlaystyle` dereferences the missing play style. ADR-2 decision 2's validation covers it; note that a primary whose `PlayStyle` names a play style from a mod that is not installed would carry the same risk into a new world.
+- **Differs (decision 4, redundant but harmless):** the game applies the play style's own `worldConfig` itself, from `PlayStyle`. Writing those values into `WorldConfiguration` as well gives the same save. But because the config's `WorldConfiguration` goes on top of the play style, **a key the primary's `WorldConfiguration` already has wins over the chosen play style's value** unless the writer replaces it. Decision 4 does replace the play style's keys, so it is correct; but a game-listed key the primary has and the chosen play style does not list (e.g. primary `daysPerMonth: "3"`, chosen `surviveandbuild`, which sets `daysPerMonth` itself, fine; chosen `exploration` with a primary `playerlives` value) stays and overrides the option's default for the new world. Whether keys the game lists should be cleared when a play style is chosen (giving exactly the play style's world, as the game's own screen does) is a decision for the maintainer before Story 32.2.
+- **Differs (decision 5):** ADR-2 decision 5 asks whether the game reads both size keys. It reads `worldWidth`/`worldLength`, and they override top-level `MapSizeX`/`MapSizeZ` for every new world while the survival mod is loaded. Writing both from the one value (decision 5) stays harmless and keeps the file consistent; the keys that matter are `worldWidth`/`worldLength`.
+- **Keys the game does not list are ignored by the game, not an error** (they stay in `serverconfig.json`), which supports FR417 (keep them).
+- **Options only matter at creation.** The config's `WorldConfiguration` is read only when the save is new; for Story 32.3 (reset) that means the options take effect because the save is removed first. The `onlyDuringWorldCreate` flag (14 options, e.g. `worldClimate`, `worldWidth`, `graceTimer`) marks the options `/worldconfig` should not change on a live world; it is in this story's answer for the web.
+- **The primary's current values are not the primary's world.** `GET /world-options` answers the primary's `serverconfig.json` values (ADR-1 decision 6), which are `null` in every config on hand; the values the primary world runs with are in its save and may have been changed by `/worldconfig`. A prefill from the config is a prefill of what the config says, not of the live world.
 
 ### What this story is and is not
 
