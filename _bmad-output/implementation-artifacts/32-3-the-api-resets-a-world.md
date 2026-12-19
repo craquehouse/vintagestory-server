@@ -89,14 +89,14 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 ### Debug Log References
 
-**Docker check (Task 5, AC 7; 2026-12-18, about 9:00 to 9:10 PM ET).** Image `vss-323-check` built from this branch at Task 4's commit `e4202d84` (`docker build -t vss-323-check .`, the amd64 base under emulation), container `vss-323-check` (`-p 127.0.0.1:9323:8080`, `VS_DEBUG=true`, its own Admin and Monitor keys) on a scratch data folder in the session scratchpad holding a copy of the installed game 1.22.7 (`data/server` and `vsmanager/current_version` copied read only from the root checkout). The maintainer's `data/` and dev stack were not touched. File checks ran inside the container (`docker exec`). Container, image and scratch folder were removed afterwards. Game log times below are the game's, in UTC (02:05 UTC is 9:05 PM ET).
+**Docker check (Task 5, AC 7; 2026-12-18, about 9:00 to 9:10 PM ET).** Image `vss-323-check` built from this branch at Task 4's commit `e4202d84` before the rebase onto main; `88f54953` after it (`docker build -t vss-323-check .`, the amd64 base under emulation), container `vss-323-check` (`-p 127.0.0.1:9323:8080`, `VS_DEBUG=true`, its own Admin and Monitor keys) on a scratch data folder in the session scratchpad holding a copy of the installed game 1.22.7 (`data/server` and `vsmanager/current_version` copied read only from the root checkout). The maintainer's `data/` and dev stack were not touched. File checks ran inside the container (`docker exec`). Container, image and scratch folder were removed afterwards. Game log times below are the game's, in UTC (02:05 UTC is 9:05 PM ET).
 
 - `POST /worlds` `{"name": "Reset check", "start_from": "blank", "seed": "3231"}`, activated and started: "Using world seed: 3231", "Create new save game data. Playstyle: surviveandbuild", "Dedicated Server now running"; `Saves/` held `default.vcdbs` with `-wal` and `-shm`, and `vsmanager/worlds/reset-check/entity_spawning.json` existed.
 - While the game ran, `POST /worlds/reset-check/reset` `{"confirm": "reset-check", "seed": "3232"}`: 409 `WORLD_RESET_BLOCKED`, `reason` `game_running`, message "Stop the game server before resetting the world it runs". With the Monitor key: 403.
 - Stopped (the game checkpointed the WAL: only `default.vcdbs`, 10 MB, remained). A marker file put into `Cache/`; MD5 sums of every file in `Mods/`, `Playerdata/` and `Logs/` taken. `POST /worlds/reset-check/reset` `{"confirm": "reset-check", "seed": "3232", "world_options": {"daysPerMonth": "6", "temporalStorms": "rare"}}`: 200, `old_save` `BackupSaves/default-before-reset-20261219T020546Z.vcdbs`, `reset_at` `2026-12-19T02:05:46.482513Z`. Inside the container: `Saves/` empty, the 10 MB save in `BackupSaves/` under that name, `Cache/` empty, every MD5 sum unchanged, `serverconfig.json` `Seed` `3232` and `WorldConfiguration` `{"daysPerMonth": "6", "temporalStorms": "rare"}`, a revision in `vsmanager/worlds/reset-check/config-history/serverconfig.json/`, and `entity_spawning.json` gone. The console showed `World "Reset check" was reset`.
 - Started again: **"Using world seed: 3232"**, **"Create new save game data. Playstyle: surviveandbuild"**, "Dedicated Server now running"; a new `Saves/default.vcdbs` (4 KB with a 1.7 MB WAL). `/worldconfig daysPerMonth` answered "daysPerMonth currently has value: 6", `/worldconfig temporalStorms` "temporalStorms currently has value: rare".
 
-**`just check` (Task 6, 2026-12-18, about 9:15 PM ET, at `f9b15f86`):** exit 0. API 5372 passed (5301 at Story 32.2's last commit; 71 added: 9 for Task 1, 40 for Tasks 2 and 3, 17 route, plus the parametrized cases), web 4833 passed, script tests passed, ruff, Prettier and pyright clean.
+**`just check` (Task 6, 2026-12-18, about 9:15 PM ET, at `f9b15f86` before the rebase onto main; `2b5b9c9f` after it):** exit 0. API 5372 passed (5301 at Story 32.2's last commit; 71 added: 9 for Task 1, 40 for Tasks 2 and 3, 17 route, plus the parametrized cases), web 4833 passed, script tests passed, ruff, Prettier and pyright clean.
 
 ### Implementation decisions
 
@@ -122,6 +122,26 @@ Claude Opus 5.5 (claude-opus-5-5).
 - AC 8: `just check` green.
 - Open, not in this story: a reset that stops after the save moved but before its companions moved, then repeated, puts the companions under a later time stamp than the save, so SQLite would not pair them if the backup were restored by hand (the game checkpoints the WAL at a clean stop, so the companions are normally gone already, as the Docker check saw). Restoring a backup is not a feature of this story.
 
+### Code Review (2026-12-18)
+
+Reviewer: Gemini Helium (thought level high), read only; verdict "approve with fixes". Each finding was checked against the code first; all held. The rule applied (ADR-3 decision 6): every check that can refuse a reset runs in `_plan`, before the save moves, so a refusal changes nothing. Each fix has a test that failed before it.
+
+1. **(Medium) A `SaveFileLocation` naming a folder in the world** (`worlds/test/Saves`, or the world's folder): `WorldFolders.owner` accepted it, so a kept save moved all of `Saves/` into `BackupSaves/`, and a deleted one hit `IsADirectoryError` (500). **Fixed:** `_check_save_files` refuses when the save or a companion that exists is not a regular file (by `lstat`), with 409 `WORLD_RESET_BLOCKED` reason `save_not_a_file`. Not `WORLD_SAVE_OUTSIDE`: the save is inside the world, and that message ("is outside its folder") would mislead; `WORLD_RESET_BLOCKED` carries a reason and its own message. Tests: `test_a_save_that_is_a_folder` (both places, kept and deleted), `test_a_companion_that_is_a_folder`.
+2. **(Medium) A `serverconfig.json` the config write path refuses** (a link outside the world, or a new text over `CONFIG_FILE_MAX_BYTES`) passed the plan, then the save moved and `Cache/` was emptied before `save_file` refused it: 500 at step `config`, and every repeat failed there. **Fixed:** when the reset replaces the file, `_check_config_savable` runs the save's own path rules (`target_for_history`), checks it is a regular file and checks the new text (`check_text`, which applies the size limit) in `_plan`; a refusal is 409 `WORLD_RESET_BLOCKED` reason `config_not_savable`. The text checked is the text written (`_ConfigChange.text`). Tests: `test_a_config_that_links_outside_the_world`, `test_a_config_too_large_to_save`, and `test_a_config_that_links_outside_is_fine_when_it_is_not_written` (no seed or options: the file is not written, so it is not checked).
+3. **(Low) `world_options: {}` with no play style or seed rewrote `serverconfig.json`** and added a revision. **Fixed:** `resolve_world_generation` is unchanged (unavailable options still answer 422), and `_config_change` returns None when the changed config's text is the same as before, so nothing is written and history gains nothing; this also covers a seed equal to the current one. Tests: `test_changes_that_change_nothing_leave_the_config_alone` (empty generation; the same seed), route `test_empty_options_change_nothing` (options available).
+4. **(Low) A new `serverconfig.json` for a world with no data folder** failed with `FileNotFoundError` (500 at `config`). **Fixed:** `_write_config` makes the parent first, as world creation and the first start do. Test: `test_a_world_with_no_data_folder_gets_its_config`.
+5. **(Low) `BackupSaves` as a link outside the world** let the rename carry the save out of the world; a save that is a link moved or deleted only the link. **Fixed:** a save or companion that is a link is `save_not_a_file` (finding 1's check); when the save is kept and there are files to move, a `BackupSaves` that exists and is not a real folder (a link, or a file, which would also have failed `mkdir` part way) is refused with reason `backup_saves_not_a_folder`. A reset without `keep_old_save` does not use `BackupSaves`, so it is not refused for it. Tests: `test_a_save_that_is_a_link` (kept and deleted), `test_backup_saves_that_links_outside_the_world`, `test_backup_saves_that_is_a_file`, `test_backup_saves_does_not_matter_when_the_save_is_deleted`.
+6. **(Low, tests)** Added `test_the_primary_with_no_config_gets_the_template` (`main` with no config, a seed and a play style: the template, no revision), `test_a_failed_state_step_names_the_step` (`WORLD_RESET_FAILED` step `state`, after the save moved, no `reset_at`), and finding 3's tests. The first two cover code that was already right, so they passed before.
+7. **(Nit)** The Debug Log's `e4202d84` and `f9b15f86` were from before the rebase onto main; it now names `88f54953` and `2b5b9c9f` beside them.
+
+Considered and not changed:
+
+- **Async mod operations do not check a running reset.** A reset never touches `Mods/`, `ModConfig/` or `mods.json`, and the busy check at the reset's start already refuses while a mod operation runs on the active world; `services/mods.py` is Story 32.4's.
+- **The web's `WorldSwitchReason` type** lacks `world_resetting`; Story 32.5 adds the web for resets.
+- **Companions after a repeated reset** get a later time stamp than their save: disclosed in the Completion Notes, unchanged.
+
+`just check` after the review (2026-12-18, about 9:18 PM ET): exit 0. API 5391 passed (19 added), web 4833 passed, script tests passed, ruff, Prettier and pyright clean.
+
 ### File List
 
 - `README.md` (modified: Worlds section, resetting a world)
@@ -132,10 +152,10 @@ Claude Opus 5.5 (claude-opus-5-5).
 - `api/src/vintagestory_api/services/server.py` (modified: switch reason `world_resetting`)
 - `api/src/vintagestory_api/services/world_create.py` (modified: messages for reset, refusals while a world resets)
 - `api/src/vintagestory_api/services/world_registry.py` (modified: `reset_at`)
-- `api/src/vintagestory_api/services/world_reset.py` (new)
+- `api/src/vintagestory_api/services/world_reset.py` (new; review: save, `BackupSaves` and config checks in the plan, no-op config changes, data folder made)
 - `api/src/vintagestory_api/services/world_service.py` (modified: `reset_at` in the view, the resetting mark, `activate` refusal)
 - `api/tests/test_world_reset_pieces.py` (new)
-- `api/tests/test_world_resetting.py` (new)
-- `api/tests/test_worlds_reset_router.py` (new)
+- `api/tests/test_world_resetting.py` (new; review tests added)
+- `api/tests/test_worlds_reset_router.py` (new; review test added)
 - `api/tests/test_worlds_router.py` (modified: `reset_at` in the expected answer)
 - `_bmad-output/implementation-artifacts/32-3-the-api-resets-a-world.md` (new)
