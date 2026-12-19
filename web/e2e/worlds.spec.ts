@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import { serveConfigKey } from './config-js';
@@ -10,6 +11,10 @@ import { serveConfigKey } from './config-js';
  *   active again and the world is deleted by typing its name.
  * - Phone: 390px wide, no sideways scrolling and 44px buttons.
  * - Monitor: the list, no change control, and no change request.
+ * - Reset (Story 32.5, FR419, FR420): a blank world gets a save file in the throwaway
+ *   container (`docker exec`), is reset from the Worlds page with a typed seed, keeping the
+ *   old save; the save is then in its BackupSaves folder and its config has the seed. No
+ *   game server runs, so the World generation section is not offered (no options known).
  *
  * A switch changes the active world, which every other spec reads. So these tests run alone
  * and one after another: tagged `@worlds`, in a Playwright run of their own with one worker,
@@ -22,6 +27,7 @@ import { serveConfigKey } from './config-js';
  * - `just test-e2e-ci`: a container with no game server, so a switch needs no stop, and
  *   1 GiB free for the new world's margin (a blank world copies only the config)
  * - VS_API_KEY_ADMIN, and VS_API_KEY_MONITOR for the Monitor test
+ * - docker on the PATH, for the reset test's save file
  */
 
 const ADMIN_KEY = process.env.VS_API_KEY_ADMIN || 'changeme';
@@ -75,6 +81,14 @@ async function createReadyWorld(request: APIRequestContext, name: string): Promi
     })
     .toBe('ready');
 }
+
+/** Run a command in the throwaway container, as its user (vsmanager); answers its output. */
+function inContainer(...command: string[]): string {
+  return execFileSync('docker', ['exec', THROWAWAY_CONTAINER, ...command], { encoding: 'utf8' });
+}
+
+/** A world's data folder in the container (`<data>/worlds/<id>`, Epic 31). */
+const worldDataDir = (id: string) => `/data/worlds/${id}`;
 
 const badge = (page: Page) => page.getByTestId('world-badge');
 const rowOf = (page: Page, name: string) =>
@@ -178,6 +192,65 @@ test.describe('Worlds in the web UI', { tag: '@worlds' }, () => {
     expect((await readWorlds(request)).worlds.some((w) => w.name === name)).toBe(false);
   });
 
+  // Story 32.5 (Epic 32 ADR-5 decision 2)
+  test('resets a world with a new seed, keeping its old save in BackupSaves', async ({
+    page,
+    request,
+  }) => {
+    test.skip(process.env.E2E_CONTAINER !== THROWAWAY_CONTAINER, NOT_THROWAWAY);
+    test.setTimeout(90_000);
+    const name = e2eName();
+    await createReadyWorld(request, name);
+    const id = (await readWorlds(request)).worlds.find((w) => w.name === name)!.id;
+    const data = worldDataDir(id);
+    // A save as a game server leaves it (SaveFileLocation is null: Saves/default.vcdbs);
+    // the folder goes to sh as an argument, not into the script
+    inContainer(
+      'sh',
+      '-c',
+      'mkdir -p "$1/Saves" && echo e2e-save > "$1/Saves/default.vcdbs"',
+      'sh',
+      data
+    );
+    const seed = String(100000 + (randomBytes(2).readUInt16BE() % 900000));
+
+    await serveConfigKey(page, ADMIN_KEY);
+    await page.goto('/game-server/worlds');
+    const row = rowOf(page, name);
+    await expect(row).toBeVisible({ timeout: 30_000 });
+    await row.getByRole('button', { name: `Reset ${name}` }).click();
+
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toHaveAccessibleName(`Reset ${name}?`);
+    await expect(dialog.getByTestId('reset-world-lost')).toContainText('the save');
+    await expect(dialog.getByTestId('reset-world-kept')).toContainText('mods and mod settings');
+    // No game server here, so the game's world options are not known
+    await expect(dialog.getByRole('button', { name: 'World generation' })).toHaveCount(0);
+    await expect(
+      dialog.getByRole('switch', { name: 'Keep the old save in BackupSaves' })
+    ).toBeChecked();
+    await dialog.getByRole('radio', { name: 'This seed:' }).check();
+    await dialog.getByRole('textbox', { name: 'Seed' }).fill(seed);
+    const submit = page.getByTestId('reset-world-submit');
+    await expect(submit).toBeDisabled();
+    await dialog.getByLabel(`Type ${name} to confirm`).fill(name);
+    await submit.click();
+    await expect(dialog).toBeHidden();
+    await expect(
+      page.getByText(`World "${name}" was reset. Its old save is in BackupSaves/`)
+    ).toBeVisible();
+
+    // The save moved into BackupSaves under the reset name, and the config has the seed
+    expect(inContainer('ls', `${data}/Saves`).trim()).toBe('');
+    const backup = inContainer('ls', `${data}/BackupSaves`).trim();
+    expect(backup).toMatch(/^default-before-reset-\d{8}T\d{6}Z\.vcdbs$/);
+    expect(inContainer('cat', `${data}/BackupSaves/${backup}`).trim()).toBe('e2e-save');
+    const config = JSON.parse(inContainer('cat', `${data}/serverconfig.json`)) as {
+      WorldConfig: { Seed: string | null };
+    };
+    expect(config.WorldConfig.Seed).toBe(seed);
+  });
+
   test('fits a phone: no sideways scrolling, 44px buttons', async ({ page, request }) => {
     test.skip(process.env.E2E_CONTAINER !== THROWAWAY_CONTAINER, NOT_THROWAWAY);
     test.setTimeout(90_000);
@@ -242,12 +315,12 @@ test.describe('Worlds in the web UI', { tag: '@worlds' }, () => {
     await page.goto('/game-server/worlds');
     await expect(rowOf(page, name)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('worlds-read-only')).toHaveText(
-      'Only an Admin key can create, switch, rename or delete worlds.'
+      'Only an Admin key can create, switch, rename, reset or delete worlds.'
     );
     // Not exact: no button on the page may even contain one of these words (the header's
     // theme button, "Switch to dark theme", is outside it)
     const worldsPage = page.getByTestId('worlds-page');
-    for (const label of ['New world', 'Switch', 'Rename', 'Make primary', 'Delete']) {
+    for (const label of ['New world', 'Switch', 'Rename', 'Make primary', 'Reset', 'Delete']) {
       await expect(worldsPage.getByRole('button', { name: label }), label).toHaveCount(0);
     }
     await expect(worldsPage.getByRole('button')).toHaveCount(0);

@@ -1098,6 +1098,8 @@ export interface World {
   /** Measured in the background; null until then */
   sizeBytes: number | null;
   sizeAt: string | null;
+  /** Story 32.3: when the world was last reset; null if never */
+  resetAt: string | null;
 }
 
 /** Story 31.2: the worlds; every change answers with this too. */
@@ -1129,6 +1131,10 @@ export interface CreateWorldRequest {
   copyModConfig?: boolean;
   /** blank and mods: copy this world's whitelist, bans and roles */
   copyPlayersFrom?: string;
+  /** blank and mods (Story 32.2): a play style code from the world options */
+  playStyle?: string;
+  /** blank and mods (Story 32.2): option code to value, keys as the game writes them */
+  worldOptions?: WorldOptionValues;
 }
 
 /** Story 31.2: why a switch was refused (`WORLD_SWITCH_BLOCKED`, `details.reason`). */
@@ -1138,4 +1144,112 @@ export type WorldSwitchReason =
   | 'install_running'
   | 'mod_operation'
   | 'world_creating'
-  | 'world_not_ready';
+  | 'world_not_ready'
+  // Story 32.3: the world is being reset
+  | 'world_resetting';
+
+/** Story 32.3: the answer to a reset: the list, the world's id and where the old save went. */
+export interface WorldResetData extends WorldsData {
+  worldId: string;
+  /** The old save's path in the world's data folder; null when deleted or there was none */
+  oldSave: string | null;
+}
+
+/**
+ * Story 32.3: a reset (`POST /worlds/{id}/reset`). `seed` left out keeps the world's seed,
+ * null lets the game choose one, a string sets it.
+ */
+export interface ResetWorldRequest {
+  seed?: string | null;
+  playStyle?: string;
+  worldOptions?: WorldOptionValues;
+  /** Default true: the old save moves into BackupSaves */
+  keepOldSave?: boolean;
+}
+
+/** Story 32.3: why a reset was refused (`WORLD_RESET_BLOCKED`, `details.reason`). */
+export type WorldResetReason =
+  | 'game_running'
+  | 'lifecycle_busy'
+  | 'install_running'
+  | 'world_creating'
+  | 'world_not_ready'
+  | 'creation_source'
+  | 'mod_operation'
+  | 'reset_running'
+  | 'config_unreadable'
+  | 'save_not_a_file'
+  | 'backup_saves_not_a_folder'
+  | 'config_not_savable';
+
+// ===== World options (Epic 32, Story 32.1) =====
+
+/** A value of a world option: a dropdown's as a string, a bool's as a boolean. */
+export type WorldOptionValue = string | boolean;
+
+/** Option code to value, keyed as the game writes them (not camelCased). */
+export type WorldOptionValues = Record<string, WorldOptionValue>;
+
+/** One play style of the installed game. */
+export interface WorldPlayStyle {
+  code: string;
+  label: string;
+  description: string | null;
+  langCode: string | null;
+  worldType: string | null;
+  playListCode: string | null;
+  mods: string[];
+  listOrder: number;
+  /** The play style's own option values, keyed as the game writes them */
+  worldConfig: Record<string, unknown>;
+}
+
+/** One choice of a dropdown option. */
+export interface WorldOptionChoice {
+  value: string;
+  label: string;
+}
+
+/** One world option. Only `dropdown` and `bool` exist in game 1.22.7. */
+export interface WorldOption {
+  code: string;
+  label: string;
+  description: string | null;
+  category: string;
+  dataType: string;
+  /** As the game lists it: a string, `"true"`/`"false"` for a bool */
+  default: string | null;
+  values: WorldOptionChoice[] | null;
+  onlyDuringWorldCreate: boolean;
+}
+
+/** One of the game's categories, with its options in the game's order. */
+export interface WorldOptionCategory {
+  code: string;
+  label: string;
+  options: WorldOption[];
+}
+
+/** What a world's serverconfig.json says now, for the forms to start from. */
+export interface WorldValues {
+  worldId: string;
+  playStyle: string | null;
+  playStyleLangCode: string | null;
+  worldType: string | null;
+  /** Keyed as the game writes them */
+  worldConfiguration: Record<string, unknown> | null;
+}
+
+/**
+ * `GET /world-options` (Story 32.1). `available` false comes with a `reason`. `world` is the
+ * values of the world asked for with `?world=<id>`, null without it (Story 32.5).
+ */
+export interface WorldOptionsData {
+  available: boolean;
+  reason: string | null;
+  gameVersion: string | null;
+  playStyles: WorldPlayStyle[];
+  categories: WorldOptionCategory[];
+  primary: WorldValues;
+  world: WorldValues | null;
+}

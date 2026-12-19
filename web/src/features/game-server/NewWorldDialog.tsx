@@ -5,6 +5,11 @@
  * Mods); Copy mod settings (Mods); Copy whitelist, bans and roles from… (Blank and Mods).
  * A full copy needs a stopped source, so the running world cannot be picked for Copy.
  * Only the chosen kind's fields are sent. A refusal stays in the dialog with the form.
+ *
+ * Story 32.5 (Epic 32 ADR-5 decision 1): Blank and Mods from… also have a closed "World
+ * generation" section, the play style and the game's options prefilled from the primary,
+ * when the installed game's options are known; only what is chosen there is sent. Copy of…
+ * keeps the source's, so it has none.
  */
 
 import { useId, useState, type FormEvent } from 'react';
@@ -30,9 +35,23 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { useServerStatus } from '@/hooks/use-server-status';
-import { useCreateWorld } from '@/hooks/use-worlds';
+import { useCreateWorld, useWorldOptions } from '@/hooks/use-worlds';
 import { isServerActive } from '@/lib/server-utils';
 import { createRequestFrom, worldNameProblem, type NewWorldForm } from './world-display';
+import { WorldGenerationSection } from './WorldGenerationSection';
+import {
+  NO_CHOICE,
+  generationFields,
+  hasWorldOptions,
+  type GenerationChoice,
+} from './world-generation';
+
+/**
+ * What the section starts from and writes, in the New world dialog. A chosen play style also
+ * resets the game's other options to its own (Epic 32 ADR-2 decision 4), so the note says so.
+ */
+export const NEW_WORLD_GENERATION_NOTE =
+  "Starts from the primary world's settings. Only what you change here is written to the new world's config, except that choosing a play style, or its defaults, also sets the game's other options to that play style's. The game uses them when it makes the world at its first start.";
 
 /** The "None" item: a value no world id can have (ids are `[a-z0-9-]`). */
 const NO_WORLD = '@none';
@@ -52,6 +71,7 @@ interface NewWorldDialogProps {
 export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogProps) {
   const serverState = useServerStatus().data?.data?.state;
   const create = useCreateWorld();
+  const worldOptions = useWorldOptions({ enabled: open }).data?.data;
   const ids = {
     name: useId(),
     nameProblem: useId(),
@@ -72,6 +92,7 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
   const [seed, setSeed] = useState('');
   const [copyModConfig, setCopyModConfig] = useState(true);
   const [copyPlayersFrom, setCopyPlayersFrom] = useState('');
+  const [generation, setGeneration] = useState<GenerationChoice>(NO_CHOICE);
   const [error, setError] = useState<string | null>(null);
 
   const ready = worlds.filter((w) => w.state === 'ready');
@@ -94,6 +115,8 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
   const trimmedName = name.trim();
   const busy = create.isPending;
   const canCreate = nameProblem === null && (startFrom === 'blank' || source !== '');
+  // Story 32.5: only when the game's options are known; a copy keeps the source's
+  const showGeneration = startFrom !== 'copy' && hasWorldOptions(worldOptions);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -106,6 +129,7 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
       seed,
       copyModConfig,
       copyPlayersFrom,
+      generation: showGeneration ? generationFields(generation) : undefined,
     });
     create.mutate(body, {
       onSuccess: () => {
@@ -297,6 +321,16 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
                 Without this, the new world&apos;s whitelist is on and empty.
               </p>
             </div>
+          )}
+
+          {showGeneration && (
+            <WorldGenerationSection
+              data={worldOptions}
+              choice={generation}
+              onChange={setGeneration}
+              note={NEW_WORLD_GENERATION_NOTE}
+              disabled={busy}
+            />
           )}
 
           {error && (

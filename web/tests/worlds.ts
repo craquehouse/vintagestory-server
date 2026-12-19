@@ -17,6 +17,7 @@ export function world(overrides: Partial<World> & { id: string }): World {
     source: { startFrom: 'blank', worldId: null },
     sizeBytes: 2048,
     sizeAt: '2026-12-01T10:05:00Z',
+    resetAt: null,
     ...overrides,
   };
 }
@@ -47,6 +48,7 @@ export function rawWorldsData(worlds: World[]) {
       source: { start_from: w.source.startFrom, world_id: w.source.worldId },
       size_bytes: w.sizeBytes,
       size_at: w.sizeAt,
+      reset_at: w.resetAt,
     })),
   };
 }

@@ -464,11 +464,11 @@ def _read(assemblies: list[Path], lang: Path, game_version: str | None) -> World
     return build_catalogue(merge(configs), _read_labels(lang), game_version)
 
 
-# --- The primary world's current values (Task 4, ADR-1 decision 6) ---
+# --- A world's current values (Task 4, ADR-1 decision 6; `?world`, Story 32.5) ---
 
 
-class PrimaryWorldValues(BaseModel):
-    """What the primary world's `serverconfig.json` says now, for the web to prefill.
+class WorldValues(BaseModel):
+    """What a world's `serverconfig.json` says now, for the web to prefill.
 
     These are the config's values. The game reads `WorldConfiguration` only when it makes
     a new save and keeps the result in the save, so a world that runs may differ.
@@ -487,11 +487,10 @@ def _text(value: object) -> str | None:
     return value if isinstance(value, str) else None
 
 
-def primary_world_values(settings: Settings) -> PrimaryWorldValues:
-    """The primary world's `PlayStyle`, `PlayStyleLangCode`, `WorldType` and
-    `WorldConfiguration`, read leniently; nulls when the file is missing or odd."""
-    registry = current_registry()
-    world_id = registry.primary if registry is not None else MAIN_WORLD_ID
+def world_values(settings: Settings, world_id: str) -> WorldValues:
+    """The world's `PlayStyle`, `PlayStyleLangCode`, `WorldType` and `WorldConfiguration`,
+    read leniently; nulls when the file is missing or odd. `world_id` must be a known world
+    (see `known_world`): it names a folder."""
     path = world_for(settings, world_id).data_dir / "serverconfig.json"
     try:
         parsed = parse_config_text(path.read_text(encoding="utf-8-sig"))
@@ -501,7 +500,7 @@ def primary_world_values(settings: Settings) -> PrimaryWorldValues:
     world = config.get("WorldConfig")
     world_config = cast(dict[str, object], world) if isinstance(world, dict) else {}
     configuration = world_config.get("WorldConfiguration")
-    return PrimaryWorldValues(
+    return WorldValues(
         world_id=world_id,
         play_style=_text(world_config.get("PlayStyle")),
         play_style_lang_code=_text(world_config.get("PlayStyleLangCode")),
@@ -510,3 +509,18 @@ def primary_world_values(settings: Settings) -> PrimaryWorldValues:
             cast(dict[str, JsonValue], configuration) if isinstance(configuration, dict) else None
         ),
     )
+
+
+def primary_world_values(settings: Settings) -> WorldValues:
+    """The primary world's values (`main` without a usable registry)."""
+    registry = current_registry()
+    return world_values(settings, registry.primary if registry is not None else MAIN_WORLD_ID)
+
+
+def known_world(world_id: str) -> bool:
+    """Whether the registry lists `world_id`; without a usable registry only `main` runs,
+    so only it is known (as `primary_world_values` falls back to it)."""
+    registry = current_registry()
+    if registry is None:
+        return world_id == MAIN_WORLD_ID
+    return registry.get(world_id) is not None

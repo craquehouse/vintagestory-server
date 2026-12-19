@@ -110,6 +110,12 @@ export const queryKeys = {
   worlds: {
     all: ['worlds'] as const,
   },
+  // Story 32.5: the installed game's play styles and world options, and the primary's values;
+  // `forWorld` adds one world's own values (`?world=`). Invalidating `all` refetches both
+  worldOptions: {
+    all: ['world-options'] as const,
+    forWorld: (worldId: string) => ['world-options', { world: worldId }] as const,
+  },
   // VSS-c9o: Debug logging toggle
   debug: {
     status: ['debug', 'status'] as const,

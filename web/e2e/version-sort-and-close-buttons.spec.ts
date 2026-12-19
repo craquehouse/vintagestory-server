@@ -1,4 +1,4 @@
-import { test, expect, type Locator, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from './wide-font';
 import { FIXTURE_GAME_VERSION, fetchOnNewConnection, serveConfigKey } from './config-js';
 
 /**

@@ -382,7 +382,10 @@ export function ModTable({
         }),
         columnHelper.accessor('side', {
           header: 'Side',
-          cell: ({ getValue }) => <SideBadge side={getValue()} />,
+          // Story 32.5 (VSS-wshu): Client and Server stack when the table is short of room,
+          // as at 1024px with the sidebar expanded and a wide font
+          cell: ({ getValue }) => <SideBadge side={getValue()} className="flex-wrap" />,
+          meta: { className: 'whitespace-normal' },
           enableSorting: false,
         }),
         columnHelper.accessor('compatibilityStatus', {

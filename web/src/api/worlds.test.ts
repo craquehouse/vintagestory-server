@@ -1,5 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { activateWorld, createWorld, deleteWorld, fetchWorlds, updateWorld } from './worlds';
+import {
+  activateWorld,
+  createWorld,
+  deleteWorld,
+  fetchWorldOptions,
+  fetchWorlds,
+  resetWorld,
+  updateWorld,
+} from './worlds';
 
 /** Story 31.4: the worlds API client. */
 
@@ -28,6 +36,7 @@ function stubFetch() {
                 source: { start_from: 'existing', world_id: null },
                 size_bytes: 2048,
                 size_at: '2026-12-01T10:05:00Z',
+                reset_at: null,
               },
             ],
           },
@@ -89,6 +98,144 @@ describe('worlds API', () => {
         copy_mod_config: false,
         copy_players_from: 'main',
       },
+    });
+  });
+
+  // Story 32.5: option codes go as the game writes them
+  it('creates a world with a play style and options keyed as the game writes them', async () => {
+    const fetchMock = stubFetch();
+    await createWorld({
+      name: 'Test',
+      startFrom: 'blank',
+      playStyle: 'exploration',
+      worldOptions: { worldClimate: 'realistic', allowFallingBlocks: false },
+    });
+    expect(call(fetchMock).body).toEqual({
+      name: 'Test',
+      start_from: 'blank',
+      play_style: 'exploration',
+      world_options: { worldClimate: 'realistic', allowFallingBlocks: false },
+    });
+  });
+
+  it('reads the world options with the game keys as they are', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          status: 'ok',
+          data: {
+            available: true,
+            reason: null,
+            game_version: '1.22.7',
+            play_styles: [
+              {
+                code: 'exploration',
+                label: 'Exploration',
+                description: null,
+                lang_code: 'preset-exploration',
+                world_type: 'standard',
+                play_list_code: null,
+                mods: [],
+                list_order: 2,
+                world_config: { worldClimate: 'realistic', some_mod_key: '1' },
+              },
+            ],
+            categories: [],
+            primary: {
+              world_id: 'main',
+              play_style: 'exploration',
+              play_style_lang_code: null,
+              world_type: 'standard',
+              world_configuration: { daysPerMonth: '6', other_mod: true },
+            },
+          },
+        }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const response = await fetchWorldOptions();
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:8080/api/v1alpha1/world-options');
+    expect(response.data.gameVersion).toBe('1.22.7');
+    expect(response.data.playStyles[0]).toMatchObject({
+      langCode: 'preset-exploration',
+      listOrder: 2,
+      worldConfig: { worldClimate: 'realistic', some_mod_key: '1' },
+    });
+    expect(response.data.primary).toEqual({
+      worldId: 'main',
+      playStyle: 'exploration',
+      playStyleLangCode: null,
+      worldType: 'standard',
+      worldConfiguration: { daysPerMonth: '6', other_mod: true },
+    });
+  });
+
+  it("asks for one world's own values with ?world=, its game keys as they are", async () => {
+    const values = {
+      world_id: 'test 1',
+      play_style: 'wilderness',
+      play_style_lang_code: 'wildernesssurvival',
+      world_type: 'standard',
+      world_configuration: { daysPerMonth: '3', other_mod: 1 },
+    };
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          status: 'ok',
+          data: {
+            available: false,
+            reason: 'The game is not installed',
+            game_version: null,
+            play_styles: [],
+            categories: [],
+            primary: { ...values, world_id: 'main' },
+            world: values,
+          },
+        }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const response = await fetchWorldOptions('test 1');
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'http://localhost:8080/api/v1alpha1/world-options?world=test%201'
+    );
+    expect(response.data.world).toEqual({
+      worldId: 'test 1',
+      playStyle: 'wilderness',
+      playStyleLangCode: 'wildernesssurvival',
+      worldType: 'standard',
+      worldConfiguration: { daysPerMonth: '3', other_mod: 1 },
+    });
+  });
+
+  it('resets a world with its id as confirm', async () => {
+    const fetchMock = stubFetch();
+    await resetWorld('test-1', {
+      seed: null,
+      playStyle: 'exploration',
+      worldOptions: { daysPerMonth: '6' },
+      keepOldSave: false,
+    });
+    expect(call(fetchMock)).toEqual({
+      url: `${BASE}/test-1/reset`,
+      method: 'POST',
+      body: {
+        confirm: 'test-1',
+        seed: null,
+        play_style: 'exploration',
+        world_options: { daysPerMonth: '6' },
+        keep_old_save: false,
+      },
+    });
+  });
+
+  it('leaves seed out of a reset that keeps it', async () => {
+    const fetchMock = stubFetch();
+    await resetWorld('a/b', {});
+    expect(call(fetchMock)).toEqual({
+      url: `${BASE}/a%2Fb/reset`,
+      method: 'POST',
+      body: { confirm: 'a/b' },
     });
   });
 

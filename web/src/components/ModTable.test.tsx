@@ -473,6 +473,23 @@ describe('ModTable', () => {
     });
   });
 
+  // Story 32.5 (VSS-wshu): room for a wide font at 1024px
+  it('lets the Side badges stack when the table is short of room', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve(mockModsResponse),
+    });
+    render(<ModTable />, { wrapper: createWrapper(createTestQueryClient()) });
+
+    await screen.findByTestId('mod-table');
+    const sideHeader = screen.getByRole('columnheader', { name: 'Side' });
+    const sideCell = screen.getByTestId('mod-row-smithingplus').querySelectorAll('td')[3];
+    for (const element of [sideHeader, sideCell]) {
+      expect(element).toHaveClass('whitespace-normal');
+    }
+    expect(sideCell.firstElementChild).toHaveClass('flex-wrap');
+  });
+
   describe('enable/disable toggle (AC: 7)', () => {
     it('toggles enabled state when switch is clicked', async () => {
       const disableFetch = vi.fn().mockResolvedValue({

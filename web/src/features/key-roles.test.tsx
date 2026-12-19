@@ -329,6 +329,8 @@ describe('pages by key role', () => {
       expect(screen.getByRole('button', { name: 'Switch to Main world' })).toBeEnabled();
       expect(screen.getByRole('button', { name: 'Rename Main world' })).toBeEnabled();
       expect(screen.getByRole('button', { name: 'Make Test world primary' })).toBeEnabled();
+      // Story 32.5: every ready world, the primary included
+      expect(screen.getByRole('button', { name: 'Reset Main world' })).toBeEnabled();
       expect(screen.queryByTestId('worlds-read-only')).not.toBeInTheDocument();
     });
 
@@ -339,7 +341,7 @@ describe('pages by key role', () => {
       expect(screen.getByTestId('world-row-test')).toBeInTheDocument();
       expect(screen.queryByRole('button')).not.toBeInTheDocument();
       expect(screen.getByTestId('worlds-read-only')).toHaveTextContent(
-        'Only an Admin key can create, switch, rename or delete worlds.'
+        'Only an Admin key can create, switch, rename, reset or delete worlds.'
       );
       expect(requests.filter((request) => request.method !== 'GET')).toEqual([]);
       expect(requests.some((request) => request.url.endsWith('/worlds'))).toBe(true);
@@ -350,6 +352,7 @@ describe('pages by key role', () => {
 
       expect(screen.getByRole('button', { name: 'New world' })).toBeDisabled();
       expect(screen.getByRole('button', { name: 'Switch to Main world' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Reset Main world' })).toBeDisabled();
       expect(screen.queryByTestId('worlds-read-only')).not.toBeInTheDocument();
     });
   });

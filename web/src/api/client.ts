@@ -39,26 +39,30 @@ function getConfig(): ApiConfig {
   };
 }
 
+const NO_KEYS: ReadonlySet<string> = new Set();
+
 /**
  * Recursively transforms object keys from snake_case to camelCase.
  * Handles nested objects and arrays.
  *
  * @param obj - The object to transform
+ * @param opaqueKeys - snake_case names whose own key is transformed and whose value is
+ *   passed on as it is (see `ApiClientOptions.opaqueKeys`)
  * @returns A new object with camelCase keys
  *
  * @example
  * snakeToCamel({ user_name: "test", is_active: true })
  * // => { userName: "test", isActive: true }
  */
-export function snakeToCamel(obj: unknown): unknown {
+export function snakeToCamel(obj: unknown, opaqueKeys: ReadonlySet<string> = NO_KEYS): unknown {
   if (Array.isArray(obj)) {
-    return obj.map(snakeToCamel);
+    return obj.map((item) => snakeToCamel(item, opaqueKeys));
   }
   if (obj !== null && typeof obj === 'object') {
     return Object.fromEntries(
       Object.entries(obj as Record<string, unknown>).map(([key, value]) => [
         key.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase()),
-        snakeToCamel(value),
+        opaqueKeys.has(key) ? value : snakeToCamel(value, opaqueKeys),
       ])
     );
   }
@@ -70,22 +74,24 @@ export function snakeToCamel(obj: unknown): unknown {
  * Used for request bodies sent to the API.
  *
  * @param obj - The object to transform
+ * @param opaqueKeys - snake_case names whose own key is transformed and whose value is
+ *   passed on as it is
  * @returns A new object with snake_case keys
  *
  * @example
  * camelToSnake({ userName: "test", isActive: true })
  * // => { user_name: "test", is_active: true }
  */
-export function camelToSnake(obj: unknown): unknown {
+export function camelToSnake(obj: unknown, opaqueKeys: ReadonlySet<string> = NO_KEYS): unknown {
   if (Array.isArray(obj)) {
-    return obj.map(camelToSnake);
+    return obj.map((item) => camelToSnake(item, opaqueKeys));
   }
   if (obj !== null && typeof obj === 'object') {
     return Object.fromEntries(
-      Object.entries(obj as Record<string, unknown>).map(([key, value]) => [
-        key.replace(/([A-Z])/g, '_$1').toLowerCase(),
-        camelToSnake(value),
-      ])
+      Object.entries(obj as Record<string, unknown>).map(([key, value]) => {
+        const snake = key.replace(/([A-Z])/g, '_$1').toLowerCase();
+        return [snake, opaqueKeys.has(snake) ? value : camelToSnake(value, opaqueKeys)];
+      })
     );
   }
   return obj;
@@ -158,6 +164,13 @@ export interface ApiClientOptions extends Omit<RequestInit, 'body'> {
    * such as a config file's content (Story 23.1).
    */
   transformResponse?: boolean;
+  /**
+   * Fields, by their snake_case name, whose own key is transformed but whose value is
+   * passed on as it is, in the request body and the response. For maps keyed by the game's
+   * names, such as world option codes (`worldClimate`, a mod's `some_option`; Story 32.5),
+   * which neither transform may change.
+   */
+  opaqueKeys?: readonly string[];
 }
 
 /**
@@ -183,6 +196,8 @@ export async function apiClient<T>(path: string, options: ApiClientOptions = {})
   const headers = new Headers(options.headers);
   headers.set('X-API-Key', config.apiKey);
 
+  const opaque: ReadonlySet<string> = new Set(options.opaqueKeys);
+
   // Transform request body to snake_case if present; a raw body goes as it is
   let body: string | Blob | undefined;
   if (options.rawBody !== undefined) {
@@ -191,11 +206,11 @@ export async function apiClient<T>(path: string, options: ApiClientOptions = {})
   } else {
     headers.set('Content-Type', 'application/json');
     if (options.body !== undefined) {
-      body = JSON.stringify(camelToSnake(options.body));
+      body = JSON.stringify(camelToSnake(options.body, opaque));
     }
   }
 
-  const { transformResponse = true, rawBody: _rawBody, ...init } = options;
+  const { transformResponse = true, rawBody: _rawBody, opaqueKeys: _opaqueKeys, ...init } = options;
   const response = await fetch(url, {
     ...init,
     headers,
@@ -209,5 +224,5 @@ export async function apiClient<T>(path: string, options: ApiClientOptions = {})
   const data = await response.json();
 
   // Transform snake_case to camelCase, unless the caller maps the keys itself
-  return (transformResponse ? snakeToCamel(data) : data) as T;
+  return (transformResponse ? snakeToCamel(data, opaque) : data) as T;
 }

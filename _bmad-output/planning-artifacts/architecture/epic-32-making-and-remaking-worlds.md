@@ -55,14 +55,14 @@ The maintainer named the scope in conversation on 2026-12-18. It starts from `VS
 
 ## ADR-1: World Options Come From the Installed Game
 
-**Status:** Accepted (planner)
+**Status:** Accepted (planner); decision 6's `?world` by the maintainer, 2026-12-19
 
 1. **Source.** The play styles and options are read from the installed game's own mod assemblies (`/data/server/Mods/*.dll`), from the `WorldConfig` named property described in the facts. The reader looks for that encoding, reads the length-prefixed string, and parses it as JSON. A file that has none is skipped. No new dependency; if the story finds the byte search unreliable, a metadata library (e.g. `dnfile`) needs the maintainer's yes first.
 2. **What it yields.** Play styles (code, label, world type, mods, order, option values) and options (code, category, type, values with labels, default). The game's order is kept. Labels come from `assets/game/lang/en.json`; a missing label falls back to the code.
 3. **Cached per game version.** Read once per installed version (`vsmanager/current_version`) and again after a game install or update. Nothing is stored on disk.
 4. **Not available.** With no game installed, or nothing readable, the answer says so (`available: false` and a reason) instead of failing. Creating a world still works with a seed only.
 5. **Mods' own world options are not read in this epic.** Mods can declare options in their modinfo; values for them already in the primary's `WorldConfiguration` are kept (ADR-2 decision 4).
-6. **Route.** `GET /world-options`, any role (not under `/worlds/`, where `options` is a valid world id). It also answers the **primary** world's current `PlayStyle`, `WorldType` and `WorldConfiguration` values, so the web can prefill.
+6. **Route.** `GET /world-options`, any role (not under `/worlds/`, where `options` is a valid world id). It also answers the **primary** world's current `PlayStyle`, `WorldType` and `WorldConfiguration` values, so the web can prefill. With `?world=<id>` it also answers that world's own values as `world` (`primary` stays the primary's; an unknown id answers 404 `WORLD_NOT_FOUND`), so the Reset dialog starts from the world it resets (decided by the maintainer, 2026-12-19).
 
 ## ADR-2: A New World Takes a Play Style and World Options
 

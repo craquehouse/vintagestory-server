@@ -7,11 +7,25 @@
  */
 
 import { useEffect, useRef } from 'react';
-import { hashKey, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  hashKey,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type InvalidateQueryFilters,
+} from '@tanstack/react-query';
 import { ApiError, ForbiddenError, UnauthorizedError } from '@/api/errors';
 import { queryKeys } from '@/api/query-keys';
-import { activateWorld, createWorld, deleteWorld, fetchWorlds, updateWorld } from '@/api/worlds';
-import type { ApiResponse, World, WorldsData } from '@/api/types';
+import {
+  activateWorld,
+  createWorld,
+  deleteWorld,
+  fetchWorldOptions,
+  fetchWorlds,
+  resetWorld,
+  updateWorld,
+} from '@/api/worlds';
+import type { ApiResponse, ResetWorldRequest, World, WorldsData } from '@/api/types';
 import { findWorld } from '@/features/game-server/world-display';
 
 /** How often the list is read again. */
@@ -45,18 +59,25 @@ export function useWorlds() {
 
 /**
  * A world change: the answer is the full list, so it goes into the cache at once; the
- * list is read again after it, and after a refusal, not awaited.
+ * list is read again after it, and after a refusal, not awaited. `invalidate` names the
+ * other queries the change made stale, refetched after a success (not awaited).
  */
-function useWorldChange<A>(change: (arg: A) => Promise<ApiResponse<WorldsData>>) {
+function useWorldChange<A, D extends WorldsData = WorldsData>(
+  change: (arg: A) => Promise<ApiResponse<D>>,
+  invalidate?: (arg: A) => InvalidateQueryFilters[]
+) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: change,
-    onSuccess: (response) => {
+    onSuccess: (response, arg) => {
       const { active, primary, worlds } = response.data;
       queryClient.setQueryData<ApiResponse<WorldsData>>(queryKeys.worlds.all, {
         ...response,
         data: { active, primary, worlds },
       });
+      for (const filters of invalidate?.(arg) ?? []) {
+        void queryClient.invalidateQueries(filters);
+      }
     },
     // After a refusal too: a world deleted or switched elsewhere shows at once
     onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.worlds.all }),
@@ -90,12 +111,66 @@ export function useActivateWorld() {
 export function useUpdateWorld() {
   return useWorldChange(
     ({ id, change }: { id: string; change: { name?: string; primary?: true } }) =>
-      updateWorld(id, change)
+      updateWorld(id, change),
+    // Story 32.5: the world options answer the primary's values, which a new primary changes
+    ({ change }) => (change.primary ? [{ queryKey: queryKeys.worldOptions.all }] : [])
   );
 }
 
 export function useDeleteWorld() {
   return useWorldChange(deleteWorld);
+}
+
+/**
+ * Story 32.5: reset a world; the answer also says where the old save went.
+ *
+ * A seed, play style or options are written to the world's serverconfig.json, so every
+ * world-options answer (the world's own values, and the primary's) is refetched; for the
+ * active world, the config pages' reads of serverconfig.json too (its text, its history
+ * and the game settings). `active` is whether the world reset is the active one.
+ */
+export function useResetWorld() {
+  return useWorldChange(
+    ({ id, request }: { id: string; request: ResetWorldRequest; active: boolean }) =>
+      resetWorld(id, request),
+    ({ request, active }) => {
+      const configWritten =
+        'seed' in request || request.playStyle !== undefined || request.worldOptions !== undefined;
+      if (!configWritten) return [];
+      const stale: InvalidateQueryFilters[] = [{ queryKey: queryKeys.worldOptions.all }];
+      if (active) {
+        stale.push(
+          { queryKey: queryKeys.config.file(SERVER_CONFIG) },
+          // Its revisions never change and sit under its key: the history alone
+          { queryKey: queryKeys.config.history(SERVER_CONFIG), exact: true },
+          { queryKey: queryKeys.config.game }
+        );
+      }
+      return stale;
+    }
+  );
+}
+
+/** The config file a reset writes, as the config pages' query keys name it. */
+const SERVER_CONFIG = 'serverconfig.json';
+
+/**
+ * Story 32.5: the installed game's play styles and world options, and the primary's values
+ * (any role); with `worldId`, that world's own values too (`world`). They change only with
+ * a game install or an edit of a world's config, so they are not polled; an answer counts
+ * as fresh for a minute. A reset that writes a config, and a new primary, refetch them.
+ */
+export function useWorldOptions({
+  enabled = true,
+  worldId,
+}: { enabled?: boolean; worldId?: string } = {}) {
+  return useQuery({
+    queryKey:
+      worldId === undefined ? queryKeys.worldOptions.all : queryKeys.worldOptions.forWorld(worldId),
+    queryFn: () => fetchWorldOptions(worldId),
+    enabled,
+    staleTime: 60_000,
+  });
 }
 
 /** The queries a switch keeps: the key's role and the worlds list itself. */
