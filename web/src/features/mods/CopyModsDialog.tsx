@@ -2,16 +2,20 @@
  * CopyModsDialog - compare the active world's mods with another world's (Story 32.6).
  *
  * Epic 32 ADR-5 decision 3: pick another world; the differences show grouped (added,
- * removed, other version, enabled or disabled). Any role sees the comparison (ADR-5
- * decision 6).
+ * removed, other version, enabled or disabled), each with a checkbox, all checked; "Also
+ * copy mod settings" unchecked. The checked ones are copied onto the active world.
+ * MODS_CHANGED (either list changed since the comparison) says so and compares again. A
+ * copy that stops part way shows what it made and where it stopped (ADR-4 decision 5).
+ * Any role sees the comparison; only an Admin chooses and copies (ADR-5 decision 6).
  */
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -22,10 +26,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Button } from '@/components/ui/button';
+import { ApiError } from '@/api/errors';
 import { useIsAdmin } from '@/api/hooks/use-auth-me';
-import { useModComparison } from '@/hooks/use-mods';
+import { useCopyModsFrom, useModComparison } from '@/hooks/use-mods';
 import { useWorlds } from '@/hooks/use-worlds';
-import type { ModCopyChangeKind, ModCopySide, ModDifference, World } from '@/api/types';
+import type {
+  ModCopyChangeKind,
+  ModCopyResultData,
+  ModCopySide,
+  ModDifference,
+  World,
+} from '@/api/types';
 
 interface CopyModsDialogProps {
   open: boolean;
@@ -85,18 +97,173 @@ function DifferenceRow({ difference }: { difference: ModDifference }) {
   );
 }
 
+/** A copied change, as the result lists it. */
+const COPIED_TEXT: Record<ModCopyChangeKind, string> = {
+  added: 'added',
+  removed: 'removed',
+  version: 'version changed',
+  enabled: 'enabled or disabled',
+};
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** A group's checkbox: checks or clears the group, mixed when partly checked. */
+function GroupCheckbox({
+  label,
+  checkedCount,
+  total,
+  onChange,
+}: {
+  label: string;
+  checkedCount: number;
+  total: number;
+  onChange: (checked: boolean) => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  const isMixed = checkedCount > 0 && checkedCount < total;
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = isMixed;
+  }, [isMixed]);
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      className="mt-0.5 h-4 w-4 shrink-0"
+      aria-label={label}
+      checked={checkedCount === total}
+      onChange={(e) => onChange(e.target.checked)}
+    />
+  );
+}
+
+/** What a copy did: all of it, or the change it stopped at (Epic 32 ADR-4 decision 5). */
+function CopyResult({ result }: { result: ModCopyResultData }) {
+  const { copied, failed, modConfigFiles, pendingRestart } = result;
+  const madeList = copied.length > 0 && (
+    <ul className="mt-1 space-y-1" data-testid="copy-mods-copied">
+      {copied.map((change) => (
+        <li key={`${change.slug}-${change.change}`} className="break-words">
+          <span className="break-all font-mono text-xs">{change.slug}</span>{' '}
+          {COPIED_TEXT[change.change]}
+        </li>
+      ))}
+    </ul>
+  );
+  const restart = pendingRestart && (
+    <p data-testid="copy-mods-restart">A server restart is required for changes to take effect.</p>
+  );
+
+  if (failed === null) {
+    return (
+      <div className="min-w-0 space-y-1 text-sm" role="status" data-testid="copy-mods-result">
+        <p className="font-medium">
+          {copied.length === 0
+            ? 'Nothing was changed.'
+            : `Copied ${plural(copied.length, 'change')}.`}
+          {modConfigFiles > 0 && ` Copied ${plural(modConfigFiles, 'mod settings file')}.`}
+        </p>
+        {madeList}
+        {restart}
+      </div>
+    );
+  }
+  return (
+    <div
+      className="min-w-0 space-y-1 rounded-md border border-destructive/50 p-3 text-sm"
+      role="alert"
+      data-testid="copy-mods-failed"
+    >
+      <p className="break-words font-medium text-destructive">
+        {failed.slug === null
+          ? `The mods were copied, but copying the mod settings failed: ${failed.message}`
+          : `The copy stopped at ${failed.slug}: ${failed.message}`}
+      </p>
+      {failed.slug !== null && (
+        <p>
+          {copied.length === 0
+            ? 'Nothing was changed before it, and nothing after it was done.'
+            : `Made before it (${copied.length}); nothing after it was done:`}
+        </p>
+      )}
+      {madeList}
+      {restart}
+    </div>
+  );
+}
+
 function CopyModsContent() {
-  const ids = { world: useId() };
+  const ids = { world: useId(), modConfig: useId() };
   const { isAdmin } = useIsAdmin();
   const { data: worldsResponse } = useWorlds();
   const worlds = worldsResponse?.data;
-  const active = worlds?.worlds.find((w) => w.id === worlds.active);
-  const others = worlds?.worlds.filter((w) => w.id !== worlds.active) ?? [];
+  const active = worlds?.worlds?.find((w) => w.id === worlds.active);
+  const others = worlds?.worlds?.filter((w) => w.id !== worlds.active) ?? [];
 
   const [from, setFrom] = useState<string | null>(null);
   const fromWorld = others.find((w) => w.id === from);
   const comparison = useModComparison(from);
-  const differences = comparison.data?.data.differences ?? [];
+  const differences = useMemo(() => comparison.data?.data.differences ?? [], [comparison.data]);
+  const copy = useCopyModsFrom();
+
+  // Every new answer checks every difference (ADR-5 decision 3), also after comparing again
+  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
+  const [checkedFor, setCheckedFor] = useState<unknown>(undefined);
+  if (comparison.data !== checkedFor) {
+    setCheckedFor(comparison.data);
+    setChecked(new Set(differences.map((d) => d.slug)));
+  }
+  const [copyModConfig, setCopyModConfig] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
+
+  const pickWorld = (id: string) => {
+    setFrom(id);
+    setCopyModConfig(false);
+    setNotice(null);
+    setCopyError(null);
+    copy.reset();
+  };
+
+  const setSlugs = (slugs: string[], isChecked: boolean) => {
+    setChecked((current) => {
+      const next = new Set(current);
+      for (const slug of slugs) {
+        if (isChecked) next.add(slug);
+        else next.delete(slug);
+      }
+      return next;
+    });
+  };
+
+  const chosen = differences.filter((d) => checked.has(d.slug)).map((d) => d.slug);
+  const hasModConfig = comparison.data?.data.hasModConfig ?? false;
+
+  const submit = () => {
+    const data = comparison.data?.data;
+    if (!data || chosen.length === 0) return;
+    setNotice(null);
+    setCopyError(null);
+    copy.mutate(
+      {
+        from: data.from,
+        fingerprint: data.fingerprint,
+        slugs: chosen,
+        copyModConfig: copyModConfig && hasModConfig,
+      },
+      {
+        onError: (error) => {
+          if (error instanceof ApiError && error.code === 'MODS_CHANGED') {
+            // The hook compares again as it settles; the new answer checks everything again
+            setNotice(
+              'The mod lists changed since the comparison, so nothing was copied. They were compared again: check the changes and copy again.'
+            );
+          } else {
+            setCopyError(error.message);
+          }
+        },
+      }
+    );
+  };
 
   return (
     <>
@@ -116,7 +283,7 @@ function CopyModsContent() {
         <label htmlFor={ids.world} className="text-sm font-medium">
           World
         </label>
-        <Select value={from ?? ''} onValueChange={setFrom}>
+        <Select value={from ?? ''} onValueChange={pickWorld}>
           <SelectTrigger id={ids.world} className="min-h-11 w-full" data-testid="copy-mods-world">
             <SelectValue placeholder="Pick a world" />
           </SelectTrigger>
@@ -138,6 +305,22 @@ function CopyModsContent() {
           </SelectContent>
         </Select>
       </div>
+
+      {notice && (
+        <p role="alert" className="break-words text-sm" data-testid="copy-mods-changed">
+          {notice}
+        </p>
+      )}
+      {copyError && (
+        <p
+          role="alert"
+          className="break-words text-sm text-destructive"
+          data-testid="copy-mods-copy-error"
+        >
+          {copyError}
+        </p>
+      )}
+      {copy.data && <CopyResult result={copy.data.data} />}
 
       {from !== null && comparison.isLoading && (
         <p
@@ -173,22 +356,46 @@ function CopyModsContent() {
           {GROUPS.map(({ kind, title }) => {
             const items = differences.filter((d) => d.change === kind);
             if (items.length === 0) return null;
+            const slugs = items.map((d) => d.slug);
             return (
               <section key={kind} className="min-w-0" data-testid={`copy-mods-group-${kind}`}>
-                <h3 className="font-medium">
-                  {title} ({items.length})
-                </h3>
-                <p className="break-words text-muted-foreground">
-                  {groupHint(kind, fromWorld?.name ?? 'the other world')}
-                </p>
-                <ul className="mt-1 space-y-2">
+                <div className="flex min-w-0 items-start gap-2">
+                  {isAdmin && (
+                    <GroupCheckbox
+                      label={`All ${title.toLowerCase()}`}
+                      checkedCount={slugs.filter((slug) => checked.has(slug)).length}
+                      total={slugs.length}
+                      onChange={(isChecked) => setSlugs(slugs, isChecked)}
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <h3 className="font-medium">
+                      {title} ({items.length})
+                    </h3>
+                    <p className="break-words text-muted-foreground">
+                      {groupHint(kind, fromWorld?.name ?? 'the other world')}
+                    </p>
+                  </div>
+                </div>
+                <ul className={isAdmin ? 'mt-1 space-y-2 pl-6' : 'mt-1 space-y-2'}>
                   {items.map((difference) => (
-                    <li
-                      key={difference.slug}
-                      className="flex min-w-0 items-start gap-2"
-                      data-testid={`mod-difference-${difference.slug}`}
-                    >
-                      <DifferenceRow difference={difference} />
+                    <li key={difference.slug} data-testid={`mod-difference-${difference.slug}`}>
+                      {isAdmin ? (
+                        <label className="flex min-w-0 cursor-pointer items-start gap-2">
+                          <input
+                            type="checkbox"
+                            className="mt-0.5 h-4 w-4 shrink-0"
+                            aria-label={`${difference.name} (${difference.slug})`}
+                            checked={checked.has(difference.slug)}
+                            onChange={(e) => setSlugs([difference.slug], e.target.checked)}
+                          />
+                          <DifferenceRow difference={difference} />
+                        </label>
+                      ) : (
+                        <div className="flex min-w-0 items-start gap-2">
+                          <DifferenceRow difference={difference} />
+                        </div>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -196,6 +403,48 @@ function CopyModsContent() {
             );
           })}
         </div>
+      )}
+
+      {comparison.isSuccess && differences.length > 0 && !isAdmin && (
+        <p className="text-sm text-muted-foreground" data-testid="copy-mods-monitor-note">
+          Only an Admin can copy mods.
+        </p>
+      )}
+
+      {comparison.isSuccess && differences.length > 0 && isAdmin && (
+        <>
+          <div className="min-w-0 space-y-1 text-sm">
+            <label htmlFor={ids.modConfig} className="flex min-w-0 items-start gap-2">
+              <input
+                id={ids.modConfig}
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 shrink-0"
+                checked={copyModConfig && hasModConfig}
+                disabled={!hasModConfig}
+                onChange={(e) => setCopyModConfig(e.target.checked)}
+                data-testid="copy-mods-config"
+              />
+              <span className="min-w-0 break-words">Also copy mod settings (ModConfig)</span>
+            </label>
+            <p className="break-words pl-6 text-muted-foreground">
+              {hasModConfig
+                ? "Overwrites the active world's settings files of the same name; deletes none."
+                : `${fromWorld?.name ?? 'The other world'} has no mod settings.`}
+            </p>
+          </div>
+          <DialogFooter>
+            <Button
+              onClick={submit}
+              disabled={chosen.length === 0 || copy.isPending || comparison.isFetching}
+              data-testid="copy-mods-submit"
+            >
+              {copy.isPending && (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+              )}
+              Copy {plural(chosen.length, 'change')}
+            </Button>
+          </DialogFooter>
+        </>
       )}
     </>
   );

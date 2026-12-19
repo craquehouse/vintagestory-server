@@ -11,6 +11,7 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
 }));
 
+import { toast } from 'sonner';
 import { CopyModsDialog } from './CopyModsDialog';
 import { seedRole } from '../../../tests/role';
 import { refusal, twoWorlds, world, worldsResponse } from '../../../tests/worlds';
@@ -52,6 +53,17 @@ const COMPARISON = {
   has_mod_config: true,
 };
 
+/** A copy that made every change it was asked for, with the game stopped. */
+const DONE = {
+  copied: [
+    { slug: 'alpha', change: 'added' },
+    { slug: 'gamma', change: 'version' },
+  ],
+  failed: null,
+  mod_config_files: 0,
+  pending_restart: false,
+};
+
 const ok = (data: unknown) => ({
   ok: true,
   status: 200,
@@ -60,12 +72,18 @@ const ok = (data: unknown) => ({
 
 interface Stub {
   compare?: () => unknown;
+  copy?: () => unknown;
 }
 
 /** Answers the worlds list (main active, test ready, new being created) and the compare. */
-function stubApi({ compare = () => ok(COMPARISON) }: Stub = {}) {
+function stubApi({ compare = () => ok(COMPARISON), copy = () => ok(DONE) }: Stub = {}) {
   const compares: string[] = [];
-  globalThis.fetch = vi.fn().mockImplementation(async (url: string) => {
+  const copies: unknown[] = [];
+  globalThis.fetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url.includes('/mods/copy-from') && init?.method === 'POST') {
+      copies.push(JSON.parse(String(init.body)));
+      return copy();
+    }
     if (url.includes('/worlds')) {
       return worldsResponse([
         ...twoWorlds(),
@@ -78,7 +96,7 @@ function stubApi({ compare = () => ok(COMPARISON) }: Stub = {}) {
     }
     return ok({});
   });
-  return { compares };
+  return { compares, copies };
 }
 
 function renderDialog(role: 'admin' | 'monitor' = 'admin') {
@@ -240,6 +258,239 @@ describe('CopyModsDialog', () => {
       ).toBeInTheDocument();
       await pickWorld(user, 'test');
       expect(await screen.findByTestId('copy-mods-differences')).toBeInTheDocument();
+    });
+  });
+
+  describe('choosing and copying (an Admin)', () => {
+    const checkbox = (name: RegExp | string) => screen.getByRole('checkbox', { name });
+    const submit = () => screen.getByTestId('copy-mods-submit');
+
+    async function openComparison(user: User, stub: Stub = {}) {
+      const api = stubApi(stub);
+      const rendered = renderDialog('admin');
+      await pickWorld(user, 'test');
+      await screen.findByTestId('copy-mods-differences');
+      return { ...api, ...rendered };
+    }
+
+    it('checks every difference and leaves the mod settings unchecked', async () => {
+      const user = userEvent.setup();
+      await openComparison(user);
+      for (const name of ['Alpha (alpha)', 'Beta (beta)', 'Gamma (gamma)', 'Delta (delta)']) {
+        expect(checkbox(name)).toBeChecked();
+      }
+      expect(screen.getByTestId('copy-mods-config')).not.toBeChecked();
+      expect(screen.getByTestId('copy-mods-config')).toBeEnabled();
+      expect(submit()).toHaveTextContent('Copy 4 changes');
+    });
+
+    it('sends the fingerprint and the checked mods only', async () => {
+      const user = userEvent.setup();
+      const { copies } = await openComparison(user);
+      await user.click(checkbox('Beta (beta)'));
+      expect(submit()).toHaveTextContent('Copy 3 changes');
+      await user.click(submit());
+
+      await waitFor(() => expect(copies).toHaveLength(1));
+      expect(copies[0]).toEqual({
+        from: 'test',
+        fingerprint: 'fp-1',
+        slugs: ['alpha', 'gamma', 'delta'],
+        copy_mod_config: false,
+      });
+    });
+
+    it('sends the mod settings when asked', async () => {
+      const user = userEvent.setup();
+      const { copies } = await openComparison(user);
+      await user.click(screen.getByLabelText('Also copy mod settings (ModConfig)'));
+      await user.click(submit());
+      await waitFor(() => expect(copies).toHaveLength(1));
+      expect(copies[0]).toMatchObject({ copy_mod_config: true });
+    });
+
+    it('offers no mod settings when the other world has none', async () => {
+      const user = userEvent.setup();
+      await openComparison(user, { compare: () => ok({ ...COMPARISON, has_mod_config: false }) });
+      expect(screen.getByTestId('copy-mods-config')).toBeDisabled();
+      expect(screen.getByText('Test world has no mod settings.')).toBeInTheDocument();
+    });
+
+    it('checks or clears a group with its checkbox, mixed when partly checked', async () => {
+      const user = userEvent.setup();
+      await openComparison(user, {
+        compare: () =>
+          ok({
+            ...COMPARISON,
+            differences: [
+              COMPARISON.differences[0],
+              { ...COMPARISON.differences[0], slug: 'omega', name: 'Omega' },
+              COMPARISON.differences[1],
+            ],
+          }),
+      });
+      const group = checkbox('All added') as HTMLInputElement;
+      expect(group).toBeChecked();
+      await user.click(checkbox('Omega (omega)'));
+      expect(group.indeterminate).toBe(true);
+      expect(group).not.toBeChecked();
+      await user.click(group);
+      expect(checkbox('Alpha (alpha)')).toBeChecked();
+      expect(checkbox('Omega (omega)')).toBeChecked();
+      await user.click(group);
+      expect(checkbox('Alpha (alpha)')).not.toBeChecked();
+      expect(checkbox('Omega (omega)')).not.toBeChecked();
+      // Another group is left as it was
+      expect(checkbox('Beta (beta)')).toBeChecked();
+    });
+
+    it('cannot copy with nothing checked', async () => {
+      const user = userEvent.setup();
+      await openComparison(user);
+      for (const name of [
+        'All added',
+        'All removed',
+        'All other version',
+        'All enabled or disabled',
+      ]) {
+        await user.click(checkbox(name));
+      }
+      expect(submit()).toHaveTextContent('Copy 0 changes');
+      expect(submit()).toBeDisabled();
+    });
+
+    it('reports what was copied, and the restart when the game runs', async () => {
+      const user = userEvent.setup();
+      await openComparison(user, {
+        copy: () => ok({ ...DONE, mod_config_files: 2, pending_restart: true }),
+      });
+      await user.click(submit());
+      const result = await screen.findByTestId('copy-mods-result');
+      expect(result).toHaveTextContent('Copied 2 changes. Copied 2 mod settings files.');
+      expect(within(result).getByTestId('copy-mods-copied')).toHaveTextContent('alpha added');
+      expect(within(result).getByTestId('copy-mods-copied')).toHaveTextContent(
+        'gamma version changed'
+      );
+      expect(within(result).getByTestId('copy-mods-restart')).toBeInTheDocument();
+    });
+
+    it('says nothing about a restart with the game stopped', async () => {
+      const user = userEvent.setup();
+      await openComparison(user);
+      await user.click(submit());
+      await screen.findByTestId('copy-mods-result');
+      expect(screen.queryByTestId('copy-mods-restart')).not.toBeInTheDocument();
+    });
+
+    it('shows a copy that stopped part way: what it made and where it stopped', async () => {
+      const user = userEvent.setup();
+      await openComparison(user, {
+        copy: () =>
+          ok({
+            copied: [{ slug: 'alpha', change: 'added' }],
+            failed: {
+              slug: 'beta',
+              change: 'removed',
+              code: 'MOD_FILE_WRITE_FAILED',
+              message: 'Could not remove beta-2.0.0.zip',
+            },
+            mod_config_files: 0,
+            pending_restart: false,
+          }),
+      });
+      await user.click(submit());
+      const failed = await screen.findByTestId('copy-mods-failed');
+      expect(failed).toHaveAttribute('role', 'alert');
+      expect(failed).toHaveTextContent('The copy stopped at beta: Could not remove beta-2.0.0.zip');
+      expect(failed).toHaveTextContent('Made before it (1); nothing after it was done');
+      expect(within(failed).getByTestId('copy-mods-copied')).toHaveTextContent('alpha added');
+      expect(screen.queryByTestId('copy-mods-result')).not.toBeInTheDocument();
+    });
+
+    it('shows a failed mod settings copy', async () => {
+      const user = userEvent.setup();
+      await openComparison(user, {
+        copy: () =>
+          ok({
+            ...DONE,
+            failed: {
+              slug: null,
+              change: null,
+              code: 'MOD_FILE_WRITE_FAILED',
+              message: 'Could not write ModConfig/a.json',
+            },
+          }),
+      });
+      await user.click(submit());
+      expect(await screen.findByTestId('copy-mods-failed')).toHaveTextContent(
+        'The mods were copied, but copying the mod settings failed: Could not write ModConfig/a.json'
+      );
+    });
+
+    it('says the lists changed, compares again and checks everything again (MODS_CHANGED)', async () => {
+      const user = userEvent.setup();
+      let answer = 0;
+      const { compares, copies } = await openComparison(user, {
+        compare: () =>
+          ok(
+            answer++ === 0
+              ? COMPARISON
+              : {
+                  ...COMPARISON,
+                  fingerprint: 'fp-2',
+                  differences: COMPARISON.differences.slice(0, 2),
+                }
+          ),
+        copy: () => refusal(409, 'MODS_CHANGED', 'The mod lists changed since the comparison'),
+      });
+      await user.click(checkbox('Alpha (alpha)'));
+      await user.click(submit());
+
+      expect(await screen.findByTestId('copy-mods-changed')).toHaveTextContent(
+        'The mod lists changed since the comparison, so nothing was copied.'
+      );
+      await waitFor(() => expect(compares).toEqual(['test', 'test']));
+      await waitFor(() =>
+        expect(screen.queryByTestId('mod-difference-gamma')).not.toBeInTheDocument()
+      );
+      expect(checkbox('Alpha (alpha)')).toBeChecked();
+      expect(submit()).toHaveTextContent('Copy 2 changes');
+
+      // The next copy sends the new fingerprint
+      await user.click(submit());
+      await waitFor(() => expect(copies).toHaveLength(2));
+      expect(copies[1]).toMatchObject({ fingerprint: 'fp-2' });
+    });
+
+    it('shows another refusal in the dialog, and no toast', async () => {
+      const user = userEvent.setup();
+      await openComparison(user, {
+        copy: () => refusal(409, 'MODS_BUSY', 'Another mod operation is running'),
+      });
+      await user.click(submit());
+      expect(await screen.findByTestId('copy-mods-copy-error')).toHaveTextContent(
+        'Another mod operation is running'
+      );
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a Monitor', () => {
+    it('sees the comparison with no checkbox, no mod settings and no Copy', async () => {
+      const { copies } = stubApi();
+      const user = userEvent.setup();
+      renderDialog('monitor');
+      await pickWorld(user, 'test');
+      await screen.findByTestId('copy-mods-differences');
+
+      expect(screen.getByTestId('mod-difference-alpha')).toHaveTextContent('Alpha');
+      expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+      expect(screen.queryByTestId('copy-mods-config')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('copy-mods-submit')).not.toBeInTheDocument();
+      expect(screen.getByTestId('copy-mods-monitor-note')).toHaveTextContent(
+        'Only an Admin can copy mods.'
+      );
+      expect(copies).toEqual([]);
     });
   });
 });

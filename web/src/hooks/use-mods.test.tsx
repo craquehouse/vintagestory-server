@@ -23,6 +23,7 @@ import {
   useRescanMods,
   useAddModFromFileOrLink,
   useModComparison,
+  useCopyModsFrom,
 } from './use-mods';
 import { queryKeys } from '@/api/query-keys';
 import { handleApiError } from '@/api/error-handler';
@@ -2097,5 +2098,78 @@ describe('useModComparison (Story 32.6)', () => {
     );
     expect(result.current.data?.data.hasModConfig).toBe(true);
     expect(queryClient.getQueryData(queryKeys.mods.compare('test'))).toBeDefined();
+  });
+});
+
+describe('useCopyModsFrom (Story 32.6)', () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    import.meta.env.VITE_API_KEY = 'test-api-key';
+    import.meta.env.VITE_API_BASE_URL = 'http://localhost:8080';
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  const request = { from: 'test', fingerprint: 'fp', slugs: ['alpha'], copyModConfig: true };
+
+  it('posts the request in snake_case and refetches the mods and the comparison', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          status: 'ok',
+          data: { copied: [], failed: null, mod_config_files: 0, pending_restart: false },
+        }),
+    });
+    const queryClient = createTestQueryClient();
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    const { result } = renderHook(() => useCopyModsFrom(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    act(() => result.current.mutate(request));
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    const [url, init] = vi.mocked(globalThis.fetch).mock.calls[0];
+    expect(url).toBe('http://localhost:8080/api/v1alpha1/mods/copy-from');
+    expect(JSON.parse(String((init as RequestInit).body))).toEqual({
+      from: 'test',
+      fingerprint: 'fp',
+      slugs: ['alpha'],
+      copy_mod_config: true,
+    });
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
+    expect(keys).toContainEqual(queryKeys.mods.all);
+    expect(keys).toContainEqual(queryKeys.mods.compare('test'));
+  });
+
+  it('refetches after a refusal too, and leaves the error to its caller', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 409,
+      json: () => Promise.resolve({ detail: { code: 'MODS_CHANGED', message: 'Changed' } }),
+    });
+    // Built like the app's query client: its default mutation onError shows a toast
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false, onError: (error) => handleApiError(error) },
+      },
+    });
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    const { result } = renderHook(() => useCopyModsFrom(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    act(() => result.current.mutate(request));
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(invalidate.mock.calls.map(([f]) => f?.queryKey)).toContainEqual(
+      queryKeys.mods.compare('test')
+    );
+    expect(toast.error).not.toHaveBeenCalled();
   });
 });

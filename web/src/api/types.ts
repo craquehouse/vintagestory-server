@@ -206,6 +206,42 @@ export interface ModComparisonData {
   hasModConfig: boolean;
 }
 
+/** POST /mods/copy-from (Story 32.4): the comparison's world and fingerprint, and the choice. */
+export interface ModCopyRequest {
+  from: string;
+  fingerprint: string;
+  /** The mods whose differences to copy; the others are left as they are */
+  slugs: string[];
+  /** Also copy the other world's mod settings (ModConfig) */
+  copyModConfig: boolean;
+}
+
+/** A change a mod list copy made (Story 32.4). */
+export interface ModCopyChange {
+  slug: string;
+  change: ModCopyChangeKind;
+}
+
+/** The change a mod list copy stopped at (Epic 32 ADR-4 decision 5). */
+export interface ModCopyFailure {
+  /** Null when copying the mod settings failed */
+  slug: string | null;
+  change: ModCopyChangeKind | null;
+  code: string;
+  message: string;
+}
+
+/** The answer of POST /mods/copy-from once the copy started (Story 32.4). */
+export interface ModCopyResultData {
+  /** The changes made, in order */
+  copied: ModCopyChange[];
+  /** The change that failed, after which nothing more was done; null when all succeeded */
+  failed: ModCopyFailure | null;
+  /** How many mod settings files were copied */
+  modConfigFiles: number;
+  pendingRestart: boolean;
+}
+
 /**
  * Response from GET /api/v1alpha1/mods (list installed mods).
  */

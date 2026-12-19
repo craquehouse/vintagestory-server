@@ -35,6 +35,7 @@ import {
   uploadMod,
   installModFromUrl,
   compareMods,
+  copyModsFrom,
 } from '@/api/mods';
 import type {
   ApiResponse,
@@ -43,6 +44,7 @@ import type {
   ModCompatibility,
   ModLookupData,
   ModSide,
+  ModCopyRequest,
 } from '@/api/types';
 
 /**
@@ -596,5 +598,26 @@ export function useModComparison(from: string | null) {
     refetchOnWindowFocus: false,
     // A refusal (another world busy, unreadable) answers the same until something changes
     retry: (failureCount: number, error: Error) => failureCount < 1 && !isClientError(error),
+  });
+}
+
+/**
+ * Story 32.6: copy the chosen differences from another world onto the active world (Admin,
+ * Epic 32 ADR-4 decision 3). Refetches the installed mods, the details and the comparison
+ * when it settles: a copy that stopped part way changed some mods.
+ */
+export function useCopyModsFrom() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (request: ModCopyRequest) => copyModsFrom(request),
+    // The dialog, the only caller, shows every error itself (MODS_CHANGED compares again);
+    // skip the global toast so nothing is reported twice
+    onError: () => {},
+    onSettled: (_data, _error, request) => {
+      invalidateInstalledMods(queryClient);
+      invalidateModDetails(queryClient);
+      queryClient.invalidateQueries({ queryKey: queryKeys.mods.compare(request.from) });
+    },
   });
 }
