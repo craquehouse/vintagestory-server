@@ -115,7 +115,11 @@ new_dir_spec="$ROOT/web/e2e/file-browser-new-directory.spec.ts"
 spec_container=$(sed -nE "s/^const THROWAWAY_CONTAINER = '([^']*)';.*/\\1/p" "$new_dir_spec" 2>/dev/null)
 assert_eq "the new-directory spec names the script's container" "$script_container" "$spec_container"
 assert_eq "the worlds spec names the script's container" "$script_container" "$worlds_container"
-# The spec's /data/serverdata depends on it
+# Story 32.6: the copy spec plants a mod in /data/worlds/<id> of the same container
+copy_spec="$ROOT/web/e2e/copy-mod-list.spec.ts"
+copy_container=$(sed -nE "s/^const THROWAWAY_CONTAINER = '([^']*)';.*/\\1/p" "$copy_spec" 2>/dev/null)
+assert_eq "the copy spec names the script's container" "$script_container" "$copy_container"
+# The specs' /data/serverdata and /data/worlds depend on it
 assert_eq "the script still sets VS_DATA_DIR=/data" "1" \
     "$(grep -cE '^ +-e VS_DATA_DIR=/data \\$' "$e2e_script" 2>/dev/null)"
 
