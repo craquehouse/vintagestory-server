@@ -60,6 +60,8 @@ export function WorldGenerationSection({
   const playStyleNoteId = `${baseId}-play-style-note`;
 
   const styleCode = shownPlayStyle(data, choice);
+  // An empty PlayStyle is none too: Radix refuses an item whose value is ""
+  const styleValue = styleCode || NO_PLAY_STYLE;
   const style = findPlayStyle(data, styleCode);
   const values = shownValues(data, choice);
   const defaults = styleDefaults(data, choice);
@@ -95,7 +97,7 @@ export function WorldGenerationSection({
               Play style
             </label>
             <Select
-              value={styleCode ?? NO_PLAY_STYLE}
+              value={styleValue}
               onValueChange={(code) => onChange(choosePlayStyle(code))}
               disabled={disabled}
             >
@@ -109,7 +111,7 @@ export function WorldGenerationSection({
               </SelectTrigger>
               <SelectContent>
                 {style === undefined && (
-                  <SelectItem value={styleCode ?? NO_PLAY_STYLE} disabled>
+                  <SelectItem value={styleValue} disabled>
                     {styleCode ? `${styleCode} (not offered by the game)` : 'None set'}
                   </SelectItem>
                 )}

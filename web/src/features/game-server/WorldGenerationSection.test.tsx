@@ -149,6 +149,25 @@ describe('WorldGenerationSection', () => {
     expect(screen.getByRole('button', { name: "Use the play style's defaults" })).toBeDisabled();
   });
 
+  // Radix refuses a SelectItem whose value is "": an empty PlayStyle must not become one
+  it.each([
+    ['an empty', ''],
+    ['no', null],
+  ])('shows "None set" for %s play style in the config and lets one be chosen', async (_, code) => {
+    const user = userEvent.setup();
+    const base = worldOptionsData();
+    const { fields } = renderSection(
+      worldOptionsData({ primary: { ...base.primary, playStyle: code } })
+    );
+    await user.click(toggle());
+    expect(screen.getByRole('combobox', { name: 'Play style' })).toHaveTextContent('None set');
+    expect(screen.getByRole('button', { name: "Use the play style's defaults" })).toBeDisabled();
+
+    await pick(user, 'Play style', 'world-generation-play-style-exploration');
+    expect(screen.getByRole('combobox', { name: 'Play style' })).toHaveTextContent('Exploration');
+    expect(fields()).toEqual({ playStyle: 'exploration' });
+  });
+
   it('disables every field while the dialog is busy', async () => {
     const user = userEvent.setup();
     renderSection(worldOptionsData(), true);
