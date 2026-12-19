@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from world_options_helpers import (
     CREATIVE,
     PROPERTY,
@@ -61,6 +62,7 @@ class TestFindWorldConfigStrings:
         assert find_world_config_strings(b"junk" + PROPERTY) == []
         assert find_world_config_strings(b"junk" + PROPERTY + b"\x81") == []
         assert find_world_config_strings(b"junk" + PROPERTY + b"\xc0\x00") == []
+        assert find_world_config_strings(b"junk" + PROPERTY + b"\xc0\x00\x00") == []
 
     def test_a_first_byte_of_no_encoding_is_skipped(self) -> None:
         assert find_world_config_strings(b"junk" + PROPERTY + b"\xe0abc") == []
@@ -110,6 +112,24 @@ class TestParseWorldConfig:
 
     def test_an_object_without_either_list_gives_none(self) -> None:
         assert parse_world_config('{"something": []}') is None
+
+    @pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
+    def test_a_constant_that_is_not_json_gives_none(self, constant: str) -> None:
+        # Python's json would read them, but a response could not carry them
+        assert (
+            parse_world_config(f'{{"playstyles": [{{"code": "a", "listOrder": {constant}}}]}}')
+            is None
+        )
+
+    def test_a_missing_display_name_keeps_the_option(self) -> None:
+        text = json.dumps(
+            {"worldConfigAttributes": [option("size", "worldgen", ["1", "2"], names=["One", None])]}
+        )
+
+        config = parse_world_config(text)
+
+        assert config is not None
+        assert config.options[0].names == ["One", None]
 
     def test_lists_that_are_not_lists_give_empty_lists(self) -> None:
         config = parse_world_config('{"playstyles": {}, "worldConfigAttributes": 3}')

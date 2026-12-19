@@ -133,7 +133,18 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 - AC 1: the research findings are above, with those for Story 32.2 under their own heading. None changes what this story delivers; two differ from ADR-2's assumptions (decisions 4 and 5) and are for the maintainer before Story 32.2.
 - AC 2 to 5: Tasks 2 to 4, with tests on assemblies built as bytes in the tests; checked once against the real game (Debug Log).
-- AC 6: `just check` green.
+- AC 6: `just check` green (again after the review fixes: API 5242 passed, web 4833 passed).
+
+### Code Review (2026-12-18)
+
+Reviewed read-only by Gemini Helium (thought level high): approve with fixes. Fixed in the `/review` commit:
+
+- Medium: an unreadable `vsmanager/current_version` (a directory, no permission, removed mid-read) made `GET /world-options` answer 500; it now answers without a game version and logs a warning.
+- Medium: the cache key was read outside the lock, so a request that waited during an update could store the new files under the old version; the key is now read under the lock.
+- Low: `NaN`/`Infinity` in a `WorldConfig` string are refused as not JSON (a response could not carry them); a `null` display name no longer drops its option; an `en.json` that cannot be read for a reason other than being missing is logged.
+- Nit: an empty label in `en.json` falls back to the code, as a value's label already did; a test for a four-byte length cut after three bytes.
+
+Not changed: `onCustomizeScreen` is not read (no 1.22.7 option sets it); the route's `RequireAuth` alias matches the other routers; reading the small primary config on the event loop matches the other routes; Tasks 2 and 3 keep `refactor` (not user-visible).
 
 ### File List
 

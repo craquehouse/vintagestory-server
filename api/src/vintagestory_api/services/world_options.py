@@ -109,7 +109,7 @@ class GamePlayStyle(BaseModel):
     play_list_code: str | None = Field(default=None, alias="playListCode")
     world_type: str | None = Field(default=None, alias="worldType")
     mods: list[str] = Field(default_factory=list[str])
-    list_order: float = Field(default=0, alias="listOrder")
+    list_order: float = Field(default=0, alias="listOrder", allow_inf_nan=False)
     world_config: dict[str, JsonValue] = Field(
         default_factory=dict[str, JsonValue], alias="worldConfig"
     )
@@ -125,7 +125,7 @@ class GameOption(BaseModel):
     data_type: str = Field(alias="dataType")
     default: str | None = None
     values: list[str] | None = None
-    names: list[str] | None = None
+    names: list[str | None] | None = None
     only_during_world_create: bool = Field(default=False, alias="onlyDuringWorldCreate")
 
     @field_validator("default", mode="before")
@@ -163,10 +163,15 @@ def _valid_items[T: BaseModel](items: object, model: type[T]) -> list[T]:
     return valid
 
 
+def _refuse_constant(name: str) -> object:
+    """`NaN` and `Infinity` are not JSON, and a response could not carry them."""
+    raise ValueError(f"not a JSON value: {name}")
+
+
 def parse_world_config(text: str) -> GameWorldConfig | None:
     """One `WorldConfig` string; None when it is not a JSON object with either list."""
     try:
-        parsed: object = json.loads(text)
+        parsed: object = json.loads(text, parse_constant=_refuse_constant)
     except ValueError:
         return None
     if not isinstance(parsed, dict):
@@ -293,7 +298,7 @@ def _read_labels(path: Path) -> dict[str, str]:
     try:
         parsed: object = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError, ValueError) as e:
-        if path.exists():
+        if not isinstance(e, FileNotFoundError):
             logger.warning("world_options_labels_unreadable", error_type=type(e).__name__)
         return {}
     if not isinstance(parsed, dict):
@@ -323,7 +328,7 @@ def build_catalogue(
     play_styles = [
         PlayStyle(
             code=s.code,
-            label=labels.get(f"playstyle-{s.lang_code or s.code}", s.code),
+            label=labels.get(f"playstyle-{s.lang_code or s.code}") or s.code,
             description=labels.get(f"playstyle-desc-{s.lang_code or s.code}"),
             lang_code=s.lang_code,
             world_type=s.world_type,
@@ -339,7 +344,7 @@ def build_catalogue(
         grouped.setdefault(o.category, []).append(
             WorldOption(
                 code=o.code,
-                label=labels.get(f"worldattribute-{o.code}", o.code),
+                label=labels.get(f"worldattribute-{o.code}") or o.code,
                 description=labels.get(f"worldattribute-{o.code}-desc"),
                 category=o.category,
                 data_type=o.data_type,
@@ -350,7 +355,7 @@ def build_catalogue(
         )
     categories = [
         OptionCategory(
-            code=code, label=labels.get(f"worldconfig-category-{code}", code), options=options
+            code=code, label=labels.get(f"worldconfig-category-{code}") or code, options=options
         )
         for code, options in grouped.items()
     ]
@@ -401,6 +406,16 @@ def clear_cache() -> None:
         _cache = None
 
 
+def _installed_version(settings: Settings) -> str | None:
+    """The version on record, None when its file cannot be read (it is only part of the
+    cache key and the answer, so it must not make the route fail)."""
+    try:
+        return read_installed_version(settings)
+    except OSError as e:
+        logger.warning("world_options_version_unreadable", error_type=type(e).__name__)
+        return None
+
+
 def read_catalogue(settings: Settings) -> WorldOptionsCatalogue:
     """The installed game's catalogue, read once per installed version and files.
 
@@ -411,12 +426,14 @@ def read_catalogue(settings: Settings) -> WorldOptionsCatalogue:
     """
     global _cache
     server_dir = settings.server_dir
-    game_version = read_installed_version(settings)
-    assemblies = _assemblies(server_dir)
     lang = server_dir.joinpath(*LANG_FILE)
-    stamps = tuple(s for s in (_stamp(p) for p in assemblies) if s is not None)
-    key: _CacheKey = (str(server_dir), game_version, stamps, _stamp(lang))
     with _cache_lock:
+        # The key is read under the lock, so a request that waited on another cannot
+        # store files read after an update under the version it saw before it.
+        game_version = _installed_version(settings)
+        assemblies = _assemblies(server_dir)
+        stamps = tuple(s for s in (_stamp(p) for p in assemblies) if s is not None)
+        key: _CacheKey = (str(server_dir), game_version, stamps, _stamp(lang))
         if _cache is not None and _cache[0] == key:
             return _cache[1]
         catalogue = _read(assemblies, lang, game_version)

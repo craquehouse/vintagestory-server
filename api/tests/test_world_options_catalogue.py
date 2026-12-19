@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from structlog.testing import capture_logs
 from world_options_helpers import CREATIVE, SURVIVAL, fake_assembly, option, play_style
 
 from vintagestory_api.config import Settings
@@ -174,6 +175,41 @@ class TestTheCatalogue:
         assert values is not None
         assert [(v.value, v.label) for v in values] == [("32", "Tiny"), ("64", "64")]
 
+    def test_an_empty_label_falls_back_to_the_code(self, settings: Settings) -> None:
+        _game(
+            settings,
+            {
+                "playstyle-preset-surviveandbuild": "",
+                "worldattribute-gameMode": "",
+                "worldconfig-category-spawnndeath": "",
+            },
+        )
+
+        catalogue = read_catalogue(settings)
+
+        assert catalogue.play_styles[0].label == "surviveandbuild"
+        assert catalogue.options()[0].label == "gameMode"
+        assert catalogue.categories[0].label == "spawnndeath"
+
+    def test_an_unreadable_en_json_is_logged_and_gives_code_labels(
+        self, settings: Settings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _game(settings)
+        real_read_text = Path.read_text
+
+        def read_text(path: Path, *args: Any, **kwargs: Any) -> str:
+            if path.name == "en.json":
+                raise PermissionError(13, "denied")
+            return real_read_text(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_text", read_text)
+
+        with capture_logs() as logs:
+            catalogue = read_catalogue(settings)
+
+        assert catalogue.play_styles[0].label == "surviveandbuild"
+        assert any(log["event"] == "world_options_labels_unreadable" for log in logs)
+
     def test_a_play_style_without_a_lang_code_is_labelled_by_its_code(
         self, settings: Settings
     ) -> None:
@@ -247,6 +283,17 @@ class TestNotAvailable:
 
         assert catalogue.available is False
         assert catalogue.reason == NO_OPTIONS
+
+    def test_an_unreadable_version_file_answers_without_a_version(self, settings: Settings) -> None:
+        _game(settings)
+        version_file = settings.vsmanager_dir / "current_version"
+        version_file.unlink()
+        version_file.mkdir()
+
+        catalogue = read_catalogue(settings)
+
+        assert catalogue.available is True
+        assert catalogue.game_version is None
 
     def test_an_unreadable_assembly_is_skipped(
         self, settings: Settings, monkeypatch: pytest.MonkeyPatch

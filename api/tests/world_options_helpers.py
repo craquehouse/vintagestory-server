@@ -41,7 +41,7 @@ def option(
     code: str,
     category: str,
     values: list[str] | None = None,
-    names: list[str] | None = None,
+    names: list[str | None] | None = None,
     default: str = "a",
     **extra: Any,
 ) -> dict[str, Any]:
