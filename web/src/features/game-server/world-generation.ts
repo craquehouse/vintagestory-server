@@ -1,14 +1,17 @@
 /**
  * The rules of the "World generation" section (Story 32.5, Epic 32 ADR-5 decisions 1 and 2).
  *
- * The section starts from the primary world's config (ADR-1 decision 6): its play style, and
- * each option as the game would make it, its `WorldConfiguration` value over its play
- * style's value over the option's default. The form remembers only what the person chose:
- * a play style, and the options they changed. The request carries only those, and the API
- * writes them as Story 32.2 says: a chosen play style replaces the options the game lists
- * with its own values, then the changed options go on top; without a play style the changed
- * options go on top of the config's own. So a form with no choice sends nothing, and the
- * world's config stays as it is.
+ * The section starts from a world's config (ADR-1 decision 6): the world the answer was
+ * asked for with `?world=` (the world being reset), else the primary (a new world starts
+ * from the primary's config). Its play style, and each option as the game would make it,
+ * its `WorldConfiguration` value over its play style's value over the option's default.
+ * The form remembers only what the person chose: a play style, and the options they
+ * changed. The request carries only those, and the API writes them as Story 32.2 says: a
+ * chosen play style replaces the options the game lists with its own values (so the
+ * world's other listed options go back to that play style's), then the changed options go
+ * on top; without a play style the changed options go on top of the config's own. So a
+ * form with no choice sends nothing, and the world's config stays as it is; an option set
+ * back to the world's own value is no change and is not sent, since the config keeps it.
  */
 
 import type {
@@ -18,6 +21,7 @@ import type {
   WorldOptionValue,
   WorldOptionValues,
   WorldPlayStyle,
+  WorldValues,
 } from '@/api/types';
 
 /** What the person chose in the section. */
@@ -82,23 +86,29 @@ export function findPlayStyle(
   return data.playStyles.find((style) => style.code === code);
 }
 
-/** The play style the section shows: the chosen one, else the primary's (maybe unknown). */
+/** The config the section starts from: the world asked for, else the primary. */
+export function startingWorld(data: WorldOptionsData): WorldValues {
+  return data.world ?? data.primary;
+}
+
+/** The play style the section shows: the chosen one, else the world's (maybe unknown). */
 export function shownPlayStyle(data: WorldOptionsData, choice: GenerationChoice): string | null {
-  return choice.playStyle ?? data.primary.playStyle;
+  return choice.playStyle ?? startingWorld(data).playStyle;
 }
 
 /**
  * Each option's value before any change: the chosen play style's value or the default; with
- * no play style chosen, the primary's `WorldConfiguration`, then its play style's, then the
- * default. An option with none of these is left out.
+ * no play style chosen, the starting world's `WorldConfiguration`, then its play style's,
+ * then the default. An option with none of these is left out.
  */
 export function startingValues(
   data: WorldOptionsData,
   playStyle: string | null
 ): WorldOptionValues {
   const chosen = findPlayStyle(data, playStyle);
-  const primaryStyle = findPlayStyle(data, data.primary.playStyle);
-  const configured = data.primary.worldConfiguration ?? {};
+  const world = startingWorld(data);
+  const worldStyle = findPlayStyle(data, world.playStyle);
+  const configured = world.worldConfiguration ?? {};
   const values: WorldOptionValues = {};
   for (const category of data.categories) {
     for (const option of category.options) {
@@ -107,7 +117,7 @@ export function startingValues(
           ? [chosen?.worldConfig[option.code]]
           : [
               Object.hasOwn(configured, option.code) ? configured[option.code] : undefined,
-              primaryStyle?.worldConfig[option.code],
+              worldStyle?.worldConfig[option.code],
             ];
       layers.push(option.default);
       for (const layer of layers) {

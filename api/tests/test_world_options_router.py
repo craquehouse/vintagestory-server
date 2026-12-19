@@ -270,6 +270,117 @@ class TestTheAnswer:
         assert _get(api, admin_headers)["primary"]["play_style"] == "exploration"
 
 
+class TestAWorldsOwnValues:
+    """`?world=<id>` (Story 32.5, maintainer 2026-12-19): the Reset dialog starts from the
+    world it resets."""
+
+    def _get_world(self, api: TestClient, headers: dict[str, str], world: str) -> dict[str, Any]:
+        response = api.get(URL, params={"world": world}, headers=headers)
+        assert response.status_code == 200, response.text
+        return response.json()["data"]
+
+    def test_without_the_parameter_world_is_null(
+        self, api: TestClient, settings: Settings, admin_headers: dict[str, str]
+    ) -> None:
+        _write_config(settings, "main", {"PlayStyle": "surviveandbuild"})
+
+        data = _get(api, admin_headers)
+
+        assert data["world"] is None
+        assert data["primary"]["play_style"] == "surviveandbuild"
+
+    def test_a_non_primary_worlds_own_values(
+        self,
+        api: TestClient,
+        settings: Settings,
+        admin_headers: dict[str, str],
+        monitor_headers: dict[str, str],
+    ) -> None:
+        _install_game(settings, fake_assembly(SURVIVAL))
+        _write_config(settings, "main", {"PlayStyle": "surviveandbuild"})
+        _write_config(
+            settings,
+            "test",
+            {
+                "PlayStyle": "wilderness",
+                "PlayStyleLangCode": "wildernesssurvival",
+                "WorldType": "standard",
+                "WorldConfiguration": {"worldClimate": "patchy"},
+            },
+        )
+
+        admin = self._get_world(api, admin_headers, "test")
+        monitor = self._get_world(api, monitor_headers, "test")
+
+        assert admin == monitor
+        assert admin["world"] == {
+            "world_id": "test",
+            "play_style": "wilderness",
+            "play_style_lang_code": "wildernesssurvival",
+            "world_type": "standard",
+            "world_configuration": {"worldClimate": "patchy"},
+        }
+        # The primary's stay as they are, and so does the catalogue
+        assert admin["primary"]["world_id"] == "main"
+        assert admin["primary"]["play_style"] == "surviveandbuild"
+        assert admin["play_styles"] == _get(api, admin_headers)["play_styles"]
+
+    def test_the_primary_asked_for_by_id(
+        self, api: TestClient, settings: Settings, admin_headers: dict[str, str]
+    ) -> None:
+        _write_config(settings, "main", {"PlayStyle": "exploration"})
+
+        data = self._get_world(api, admin_headers, "main")
+
+        assert data["world"] == data["primary"]
+
+    def test_a_world_without_a_config_gives_nulls(
+        self, api: TestClient, settings: Settings, admin_headers: dict[str, str]
+    ) -> None:
+        assert self._get_world(api, admin_headers, "test")["world"] == {
+            "world_id": "test",
+            "play_style": None,
+            "play_style_lang_code": None,
+            "world_type": None,
+            "world_configuration": None,
+        }
+
+    def test_an_unreadable_config_gives_nulls(
+        self, api: TestClient, settings: Settings, admin_headers: dict[str, str]
+    ) -> None:
+        data_dir = world_for(settings, "test").data_dir
+        data_dir.mkdir(parents=True)
+        (data_dir / "serverconfig.json").write_text("{not json")
+
+        assert self._get_world(api, admin_headers, "test")["world"]["play_style"] is None
+
+    @pytest.mark.parametrize("world", ["nope", "../serverdata", ""])
+    def test_an_unknown_world_is_404(
+        self,
+        api: TestClient,
+        admin_headers: dict[str, str],
+        monitor_headers: dict[str, str],
+        world: str,
+    ) -> None:
+        for headers in (admin_headers, monitor_headers):
+            response = api.get(URL, params={"world": world}, headers=headers)
+            assert response.status_code == 404
+            assert response.json()["detail"]["code"] == "WORLD_NOT_FOUND"
+
+    def test_without_a_registry_only_main_is_known(
+        self, api: TestClient, settings: Settings, admin_headers: dict[str, str]
+    ) -> None:
+        set_registry(None)
+        _write_config(settings, "main", {"PlayStyle": "homosapiens"})
+
+        assert self._get_world(api, admin_headers, "main")["world"]["play_style"] == "homosapiens"
+        response = api.get(URL, params={"world": "test"}, headers=admin_headers)
+        assert response.status_code == 404
+
+    def test_no_key_is_401(self, api: TestClient) -> None:
+        assert api.get(URL, params={"world": "test"}).status_code == 401
+
+
 class TestNotAvailable:
     """AC 3: 200 with `available: false` and a reason, never an error."""
 

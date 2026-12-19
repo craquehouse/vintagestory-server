@@ -67,10 +67,15 @@ export async function deleteWorld(id: string): Promise<ApiResponse<WorldsData>> 
 
 /**
  * Story 32.5 (API: Story 32.1): the installed game's play styles and world options, and the
- * primary world's current values. Any role; `available: false` when they are not known.
+ * primary world's current values; with `worldId`, that world's own values too (`world`).
+ * Any role; `available: false` when they are not known.
  */
-export async function fetchWorldOptions(): Promise<ApiResponse<WorldOptionsData>> {
-  return apiClient<ApiResponse<WorldOptionsData>>(WORLD_OPTIONS_PATH, { opaqueKeys: GAME_KEYED });
+export async function fetchWorldOptions(worldId?: string): Promise<ApiResponse<WorldOptionsData>> {
+  const path =
+    worldId === undefined
+      ? WORLD_OPTIONS_PATH
+      : `${WORLD_OPTIONS_PATH}?world=${encodeURIComponent(worldId)}`;
+  return apiClient<ApiResponse<WorldOptionsData>>(path, { opaqueKeys: GAME_KEYED });
 }
 
 /**

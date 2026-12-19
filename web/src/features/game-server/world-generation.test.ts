@@ -13,6 +13,7 @@ import {
   shownPlayStyle,
   shownValues,
   startingValues,
+  startingWorld,
   styleDefaults,
 } from './world-generation';
 
@@ -61,6 +62,39 @@ describe('starting values', () => {
       daysPerMonth: '3',
       allowFallingBlocks: false,
       temporalStorms: 'sometimes',
+    });
+  });
+
+  it('start from the world asked for (?world=) over the primary, when there is one', () => {
+    const reset = worldOptionsData({
+      world: {
+        worldId: 'test',
+        playStyle: 'exploration',
+        playStyleLangCode: null,
+        worldType: 'standard',
+        worldConfiguration: { daysPerMonth: '3' },
+      },
+    });
+    expect(startingWorld(reset).worldId).toBe('test');
+    expect(startingWorld(data).worldId).toBe('main');
+    expect(shownPlayStyle(reset, NO_CHOICE)).toBe('exploration');
+    expect(startingValues(reset, null)).toEqual({
+      daysPerMonth: '3', // the world's own WorldConfiguration, not the primary's 12
+      allowFallingBlocks: false, // exploration's
+      temporalStorms: 'off', // exploration's
+    });
+    expect(styleDefaults(reset, NO_CHOICE)).toEqual({ playStyle: 'exploration', changed: {} });
+    // Back at the world's own value is no change: its config keeps it
+    const back = changeOption(
+      reset,
+      changeOption(reset, NO_CHOICE, 'daysPerMonth', '12'),
+      'daysPerMonth',
+      '3'
+    );
+    expect(generationFields(back)).toEqual({});
+    // The primary's value is a change for this world
+    expect(generationFields(changeOption(reset, NO_CHOICE, 'daysPerMonth', '12'))).toEqual({
+      worldOptions: { daysPerMonth: '12' },
     });
   });
 

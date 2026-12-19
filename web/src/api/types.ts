@@ -1230,8 +1230,8 @@ export interface WorldOptionCategory {
   options: WorldOption[];
 }
 
-/** What the primary world's serverconfig.json says now, for the forms to start from. */
-export interface PrimaryWorldValues {
+/** What a world's serverconfig.json says now, for the forms to start from. */
+export interface WorldValues {
   worldId: string;
   playStyle: string | null;
   playStyleLangCode: string | null;
@@ -1240,12 +1240,16 @@ export interface PrimaryWorldValues {
   worldConfiguration: Record<string, unknown> | null;
 }
 
-/** `GET /world-options` (Story 32.1). `available` false comes with a `reason`. */
+/**
+ * `GET /world-options` (Story 32.1). `available` false comes with a `reason`. `world` is the
+ * values of the world asked for with `?world=<id>`, null without it (Story 32.5).
+ */
 export interface WorldOptionsData {
   available: boolean;
   reason: string | null;
   gameVersion: string | null;
   playStyles: WorldPlayStyle[];
   categories: WorldOptionCategory[];
-  primary: PrimaryWorldValues;
+  primary: WorldValues;
+  world: WorldValues | null;
 }

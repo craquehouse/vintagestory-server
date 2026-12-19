@@ -312,6 +312,30 @@ describe('useWorldOptions', () => {
     expect(queryClient.getQueryData(queryKeys.worldOptions.all)).toEqual({ status: 'ok', data });
   });
 
+  it("reads one world's own values under its own key with ?world=", async () => {
+    const data = worldOptionsData({
+      world: { ...worldOptionsData().primary, worldId: 'test', playStyle: 'exploration' },
+    });
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ status: 'ok', data: rawWorldOptions(data) }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const queryClient = appClient();
+    const { result } = renderHook(() => useWorldOptions({ worldId: 'test' }), {
+      wrapper: wrapperFor(queryClient),
+    });
+
+    await waitFor(() => expect(result.current.data?.data).toEqual(data));
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1alpha1/world-options?world=test');
+    expect(queryClient.getQueryData(queryKeys.worldOptions.forWorld('test'))).toEqual({
+      status: 'ok',
+      data,
+    });
+    expect(queryClient.getQueryData(queryKeys.worldOptions.all)).toBeUndefined();
+  });
+
   it('reads nothing while not enabled', () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);

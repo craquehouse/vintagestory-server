@@ -4,7 +4,7 @@
  * for fetch stubs). Option codes stay as the game writes them in both.
  */
 
-import type { WorldOptionsData } from '@/api/types';
+import type { WorldOptionsData, WorldValues } from '@/api/types';
 
 /**
  * Two play styles and three options in two categories. The primary runs `surviveandbuild`
@@ -98,6 +98,7 @@ export function worldOptionsData(overrides: Partial<WorldOptionsData> = {}): Wor
       worldType: 'standard',
       worldConfiguration: { daysPerMonth: '12' },
     },
+    world: null,
     ...overrides,
   };
 }
@@ -144,12 +145,17 @@ export function rawWorldOptions(data: WorldOptionsData) {
         only_during_world_create: option.onlyDuringWorldCreate,
       })),
     })),
-    primary: {
-      world_id: data.primary.worldId,
-      play_style: data.primary.playStyle,
-      play_style_lang_code: data.primary.playStyleLangCode,
-      world_type: data.primary.worldType,
-      world_configuration: data.primary.worldConfiguration,
-    },
+    primary: rawWorldValues(data.primary),
+    world: data.world ? rawWorldValues(data.world) : null,
+  };
+}
+
+function rawWorldValues(values: WorldValues) {
+  return {
+    world_id: values.worldId,
+    play_style: values.playStyle,
+    play_style_lang_code: values.playStyleLangCode,
+    world_type: values.worldType,
+    world_configuration: values.worldConfiguration,
   };
 }

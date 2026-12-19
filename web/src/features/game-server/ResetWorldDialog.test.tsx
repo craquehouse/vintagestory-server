@@ -15,13 +15,14 @@ import {
   unavailableWorldOptions,
   worldOptionsData,
 } from '../../../tests/world-options';
-import { ResetWorldDialog } from './ResetWorldDialog';
+import { RESET_GENERATION_NOTE, ResetWorldDialog } from './ResetWorldDialog';
 
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }));
 
 let posts: { url: string; body: unknown }[];
+let optionsUrls: string[];
 let resetAnswer: () => unknown;
 let optionsAnswer: () => unknown;
 let state: ServerState;
@@ -41,7 +42,10 @@ function renderDialog(target: World) {
         return Promise.resolve(resetAnswer());
       }
       if (url.endsWith('/worlds')) return Promise.resolve(worldsResponse(twoWorlds()));
-      if (url.endsWith('/world-options')) return Promise.resolve(optionsAnswer());
+      if (url.includes('/world-options')) {
+        optionsUrls.push(url);
+        return Promise.resolve(optionsAnswer());
+      }
       if (url.endsWith('/server/status')) {
         return Promise.resolve({
           ok: true,
@@ -79,6 +83,7 @@ describe('ResetWorldDialog', () => {
     import.meta.env.VITE_API_KEY = 'test-api-key';
     import.meta.env.VITE_API_BASE_URL = '';
     posts = [];
+    optionsUrls = [];
     state = 'installed';
     optionsAnswer = () => optionsOk(unavailableWorldOptions());
     resetAnswer = () =>
@@ -181,14 +186,98 @@ describe('ResetWorldDialog', () => {
     });
   });
 
-  it("says that another world's section shows the primary's settings", async () => {
-    optionsAnswer = () => optionsOk();
-    const user = userEvent.setup();
-    renderDialog(TEST);
-    await user.click(await screen.findByRole('button', { name: 'World generation' }));
-    expect(screen.getByTestId('world-generation-note')).toHaveTextContent(
-      "Shows the primary world's settings, not this world's. Only what you change here is written to this world's config; everything else stays as this world has it."
-    );
+  describe("another world's own settings (GET /world-options?world=)", () => {
+    // The primary runs Standard with 12-day months; the test world runs Exploration with
+    // 3-day months, so Gravity is off and storms are off there
+    const testWorldOptions = () =>
+      worldOptionsData({
+        world: {
+          worldId: 'test',
+          playStyle: 'exploration',
+          playStyleLangCode: 'preset-exploration',
+          worldType: 'standard',
+          worldConfiguration: { daysPerMonth: '3' },
+        },
+      });
+
+    beforeEach(() => {
+      optionsAnswer = () => optionsOk(testWorldOptions());
+    });
+
+    it('asks for the world being reset and starts from its values, not the primary', async () => {
+      const user = userEvent.setup();
+      renderDialog(TEST);
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+
+      expect(optionsUrls).toEqual(['/api/v1alpha1/world-options?world=test']);
+      expect(screen.getByTestId('world-generation-play-style')).toHaveTextContent('Exploration');
+      expect(screen.getByTestId('world-option-daysPerMonth')).toHaveTextContent('3 days');
+      expect(screen.getByRole('switch', { name: 'Gravity' })).not.toBeChecked();
+      expect(screen.getByTestId('world-option-temporalStorms')).toHaveTextContent('Off');
+      expect(screen.getByTestId('world-generation-note')).toHaveTextContent(RESET_GENERATION_NOTE);
+    });
+
+    it("says a play style resets the game's other options, not that only changes are written", async () => {
+      const user = userEvent.setup();
+      renderDialog(TEST);
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      const note = screen.getByTestId('world-generation-note');
+      expect(note).toHaveTextContent(
+        "except that choosing a play style, or its defaults, also sets the game's other options to that play style's"
+      );
+      expect(note).not.toHaveTextContent('primary');
+    });
+
+    it("uses this world's play style for its defaults", async () => {
+      const user = userEvent.setup();
+      renderDialog(TEST);
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      await user.click(screen.getByRole('button', { name: "Use the play style's defaults" }));
+      // Exploration sets no month length: the game's default
+      expect(screen.getByTestId('world-option-daysPerMonth')).toHaveTextContent('9 days');
+      await confirmAndReset(user, 'Test world');
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0].body).toEqual({
+        confirm: 'test',
+        keep_old_save: true,
+        play_style: 'exploration',
+      });
+    });
+
+    it("sends a change from the world's value, and nothing once it is back at it", async () => {
+      const user = userEvent.setup();
+      renderDialog(TEST);
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      const gravity = screen.getByRole('switch', { name: 'Gravity' });
+      await user.click(gravity);
+      expect(gravity).toBeChecked();
+      await user.click(gravity);
+      expect(gravity).not.toBeChecked();
+      await confirmAndReset(user, 'Test world');
+
+      // Back at the world's own value: its config keeps it, so nothing is sent
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0].body).toEqual({ confirm: 'test', keep_old_save: true });
+    });
+
+    it('sends a value the primary has but this world does not (12-day months)', async () => {
+      const user = userEvent.setup();
+      renderDialog(TEST);
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      // From the keyboard: under jsdom a click does not open a select inside a dialog
+      screen.getByTestId('world-option-daysPerMonth').focus();
+      await user.keyboard('{Enter}');
+      await user.click(await screen.findByTestId('world-option-daysPerMonth-12'));
+      await confirmAndReset(user, 'Test world');
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0].body).toEqual({
+        confirm: 'test',
+        keep_old_save: true,
+        world_options: { daysPerMonth: '12' },
+      });
+    });
   });
 
   it('says the game must be stopped when it runs the world', () => {

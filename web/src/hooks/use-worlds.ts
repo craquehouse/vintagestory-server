@@ -117,13 +117,18 @@ export function useResetWorld() {
 
 /**
  * Story 32.5: the installed game's play styles and world options, and the primary's values
- * (any role). They change only with a game install or an edit of the primary's config, so
- * they are not polled; an answer counts as fresh for a minute.
+ * (any role); with `worldId`, that world's own values too (`world`). They change only with
+ * a game install or an edit of a world's config, so they are not polled; an answer counts
+ * as fresh for a minute.
  */
-export function useWorldOptions({ enabled = true }: { enabled?: boolean } = {}) {
+export function useWorldOptions({
+  enabled = true,
+  worldId,
+}: { enabled?: boolean; worldId?: string } = {}) {
   return useQuery({
-    queryKey: queryKeys.worldOptions.all,
-    queryFn: fetchWorldOptions,
+    queryKey:
+      worldId === undefined ? queryKeys.worldOptions.all : queryKeys.worldOptions.forWorld(worldId),
+    queryFn: () => fetchWorldOptions(worldId),
     enabled,
     staleTime: 60_000,
   });

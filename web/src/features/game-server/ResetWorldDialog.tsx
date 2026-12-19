@@ -2,7 +2,8 @@
  * The dialog that resets a world (Story 32.5, Epic 32 ADR-5 decision 2; API: Story 32.3).
  *
  * It says what is kept and what is lost, offers the seed (keep it, a new random one, or one
- * typed in), the "World generation" section when the game's options are known, and "Keep
+ * typed in), the "World generation" section when the game's options are known, starting
+ * from this world's own config (`GET /world-options?world=<id>`), and "Keep
  * the old save in BackupSaves" (checked), and enables Reset only once the world's name is
  * typed exactly. The request sends the world's id as `confirm`, and only the seed, play
  * style and options chosen. A refusal stays in the dialog with the API's reason.
@@ -36,11 +37,12 @@ const SEED_CHOICES: { value: SeedChoice; label: string }[] = [
   { value: 'typed', label: 'This seed:' },
 ];
 
-/** What the section starts from and writes, for the primary and for another world. */
-const PRIMARY_NOTE =
-  "Starts from this world's settings. Only what you change here is written to its config; the game uses it when it makes the new save.";
-const OTHER_NOTE =
-  "Shows the primary world's settings, not this world's. Only what you change here is written to this world's config; everything else stays as this world has it. The game uses it when it makes the new save.";
+/**
+ * What the section starts from and writes. A chosen play style also resets the game's other
+ * options to its own (Epic 32 ADR-2 decision 4), so the note says so.
+ */
+export const RESET_GENERATION_NOTE =
+  "Starts from this world's settings. Only what you change here is written to its config, except that choosing a play style, or its defaults, also sets the game's other options to that play style's. The game uses them when it makes the new save.";
 
 interface ResetWorldDialogProps {
   world: World;
@@ -49,7 +51,8 @@ interface ResetWorldDialogProps {
 
 export function ResetWorldDialog({ world, onClose }: ResetWorldDialogProps) {
   const reset = useResetWorld();
-  const worldOptions = useWorldOptions().data?.data;
+  // The world's own values, so the section starts from the world being reset
+  const worldOptions = useWorldOptions({ worldId: world.id }).data?.data;
   const serverState = useServerStatus().data?.data?.state;
   const [seedChoice, setSeedChoice] = useState<SeedChoice>('keep');
   const [seed, setSeed] = useState('');
@@ -180,7 +183,7 @@ export function ResetWorldDialog({ world, onClose }: ResetWorldDialogProps) {
               data={worldOptions}
               choice={generation}
               onChange={setGeneration}
-              note={world.primary ? PRIMARY_NOTE : OTHER_NOTE}
+              note={RESET_GENERATION_NOTE}
               disabled={busy}
             />
           )}

@@ -1708,10 +1708,13 @@ test.describe('World dialogs on phones (Story 32.5, AC 5)', () => {
     test(`the New world and Reset dialogs fit with World generation open at ${width}px`, async ({
       page,
     }) => {
-      // Before openPage: its read-only route passes a GET on to this one
-      await page.route('**/api/v1alpha1/world-options', (route) =>
-        route.fulfill({ json: { status: 'ok', data: WORLD_OPTIONS } })
-      );
+      // Before openPage: its read-only route passes a GET on to this one. With or without
+      // `?world=` (the Reset dialog asks for the world it resets)
+      await page.route(/\/api\/v1alpha1\/world-options(\?|$)/, (route) => {
+        const world = new URL(route.request().url()).searchParams.get('world');
+        const values = world === null ? null : { ...WORLD_OPTIONS.primary, world_id: world };
+        return route.fulfill({ json: { status: 'ok', data: { ...WORLD_OPTIONS, world: values } } });
+      });
       await openPage(page, width, false, '/game-server/worlds');
       const worldsPage = page.getByTestId('worlds-page');
       await expect(worldsPage.getByRole('button', { name: 'New world', exact: true })).toBeEnabled({

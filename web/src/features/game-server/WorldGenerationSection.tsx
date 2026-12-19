@@ -4,7 +4,8 @@
  *
  * Closed by default. Open, it shows the play style, then the options grouped by the game's
  * categories in the game's order: a select for a dropdown, a switch for a bool. It starts
- * from the primary world's config and keeps only what the person changes (the rules are in
+ * from the world's config (the world being reset, or the primary for a new world) and
+ * keeps only what the person changes (the rules are in
  * `world-generation.ts`); "Use the play style's defaults" drops every change and chooses
  * the shown play style. The dialogs render it only when the game's options are known.
  */
