@@ -1,0 +1,89 @@
+# Story 32.4: The API Copies a Mod List Onto the Active World
+
+Status: ready-for-dev
+
+<!-- Implements Epic 32 ADR-4 (decision 1 confirmed by the maintainer, 2026-12-18). FR421, FR422. Branch story/32-4-the-api-copies-a-mod-list-onto-the-active-world; the PR targets main. API only; Story 32.6 builds the web on it. Stories 32.2 and 32.3 change world creation and reset in parallel: this story stays in the mod code and does not touch world_create.py or the worlds router. -->
+
+## Story
+
+As an **administrator**,
+I want **to copy the mods I tested in another world onto the active world**,
+so that **the primary world gets exactly the tested set**.
+
+## Acceptance Criteria
+
+1. **Given** `GET /mods/compare?from=<id>`, **then** it lists each difference as ADR-4 decision 2 says, with a fingerprint, for Admin and Monitor (FR421).
+2. **Given** `POST /mods/copy-from` with the fingerprint and chosen slugs, **then** each chosen change is made from the source's files, keeping `source`, `source_url` and `asset_id`, and unchosen ones are not (FR422; ADR-4 decision 3).
+3. **Given** `copy_mod_config`, **then** the source's `ModConfig/` files overwrite the active world's and none is deleted.
+4. **Given** a changed list since the compare, **then** 409 `MODS_CHANGED` and nothing changes.
+5. **Given** another mod operation, **then** refused as other mod changes are; **given** the game running, **then** the copy works and a restart is required; stopped, no restart is required (ADR-4 decision 4).
+6. **Given** a failure part way, **then** the answer names the changes made and `mods.json` matches the folder (ADR-4 decision 5).
+7. `just check` green.
+
+## Tasks / Subtasks
+
+- [ ] Task 1: Read another world's mod list and compare it with the active world's + tests (AC 1)
+  - [ ] New module `services/mod_copy.py`. `read_world_mods(world)` reads the source world's `mods.json` and `Mods/` **without writing anything**, giving the list a rescan of that world would give: an entry whose file is not in `Mods/` is left out; an archive in `Mods/` without an entry is read (`modinfo.json`) and listed as source `folder`, unless unreadable or its mod ID is already listed. A missing `mods.json` is an empty list; an unreadable or invalid one raises `SourceModsUnreadableError` (never read as "no mods", which would make every mod a removal).
+  - [ ] Path safety: an entry's file name must be a plain archive name (no `/`, `\`, `..`, NUL, not `.`; `Path(name).name == name`; `.zip` or `.zip.disabled`), and the file a regular file, not a symlink. Anything else is left out and logged (`mod_copy_source_entry_skipped`).
+  - [ ] `compare(active_entries, source_entries)`: matched by mod ID ignoring case (as the mod lock does); `added` (only in the source), `removed` (only in the active world), `version` (both, other version), `enabled` (same version, other enabled state). Each difference carries the slug, a display name, and both sides (`file`, `version`, `enabled`, `source`, `source_url`, `asset_id`; null for the missing side). Sorted by slug.
+  - [ ] `fingerprint(...)`: SHA-256 over a canonical JSON of the active world id, the source world id, both lists (file, slug, version, enabled, source, source_url, asset_id; not `installed_at`) and each source file's size and modification time.
+  - [ ] Tests: each kind; case-insensitive match; missing entry file; unlisted archive; duplicate mod ID; unsafe names (`../x.zip`, `a/b.zip`, symlink, folder); missing and corrupt `mods.json`; fingerprint stable, and changed by any list change or a source file change.
+- [ ] Task 2: `GET /mods/compare?from=<world id>` + tests (AC 1)
+  - [ ] In `routers/mods.py`, any role. Validates `from`: `WORLDS_INVALID` (502) when `worlds.json` cannot be used; `WORLD_NOT_FOUND` (404) for an unknown world; `MODS_COPY_SAME_WORLD` (400, new) for the active world itself; `WORLD_BUSY` (409) for a world not `ready`; `MODS_SOURCE_UNREADABLE` (409, new) for an unreadable source `mods.json`.
+  - [ ] Answer: `from`, `active`, `differences`, `fingerprint`, `has_mod_config` (the source has a `ModConfig/` folder).
+  - [ ] Tests: Admin and Monitor 200, no key 401; each refusal; differences as the service gives them.
+- [ ] Task 3: Apply chosen changes onto the active world in `ModService.copy_from` + tests (AC 2, 5, 6)
+  - [ ] `ModService.copy_from(source_mods_dir, changes, *, other_operation_running, ...)`: refuses with `ModsBusyError` while any mod's lock is held or an update check or update all runs. Synchronous after the busy check, like `rescan`: no other mod operation can start or interleave, which is how it holds the mod lock (ADR-4 decision 4).
+  - [ ] `added`: the source file is copied in through a working file and a rename (`_copy_and_record`, now taking `enabled`), under the source's file name (with `.disabled` when the source entry is disabled), keeping the source entry's `source`, `source_url` and `asset_id`; refused if the name is taken (ADR-8) or the archive is not that mod.
+  - [ ] `version`: the active mod's file is swapped for the source's through `_apply_version_change` (atomic, rolled back on failure), with the source's provenance, the source's file name and the source's enabled state.
+  - [ ] `enabled`: `enable_mod` / `disable_mod` (rename). `removed`: `remove_mod`.
+  - [ ] Stops at the first failure; answers the changes made and the failed change (slug, change, code, message). Always rescans the active world's folder afterwards (`sync_state_with_disk`), so `mods.json` matches the folder. A restart is required only while the game runs and something changed.
+  - [ ] Tests: each kind keeps provenance; unchosen changes untouched; a stopped game needs no restart, a running one does; a failure part way (a taken file name, a source file gone) stops there, names the changes made, and the state matches the folder; busy refusal.
+- [ ] Task 4: `copy_mod_config` + tests (AC 3)
+  - [ ] Copies every regular file under the source's `ModConfig/` into the active world's `ModConfig/`, same relative path, each through a temporary file in the target folder and a rename; deletes none; skips symlinks; runs after the mod changes, only when they all succeeded.
+  - [ ] Tests: files overwritten and added, nested folders, an active-only file kept, a symlink skipped, nothing copied when a mod change failed.
+- [ ] Task 5: `POST /mods/copy-from` + tests + README (AC 2 to 6)
+  - [ ] Admin only; body `from`, `fingerprint`, `slugs`, `copy_mod_config` (default false), extra fields refused. Validates `from` as the compare does; refuses with `WORLD_BUSY` (409) while a creation reads from the active world (`creation_sources()`), `MODS_BUSY` (409) while another mod operation runs; recomputes the comparison and answers 409 `MODS_CHANGED` (new) when the fingerprint differs, changing nothing; a slug that is not a difference is 400 `VALIDATION_ERROR`.
+  - [ ] Once the copy starts the answer is 200 with `copied` (each made change), `failed` (null, or the change that failed with its code and message), `mod_config_files` (files copied) and `pending_restart`: an error response always means nothing changed.
+  - [ ] Tests: Monitor 403; success with a stopped and a running game; `MODS_CHANGED`; busy; creation from the active world; unknown slug; failure part way through the route.
+  - [ ] README Worlds section: a short paragraph on comparing and copying a mod list.
+- [ ] Task 6: Validation (AC 7)
+  - [ ] `just check` green; move the story to review.
+
+## Dev Notes
+
+### What the code gives (checked at `1629619e`)
+
+- `ModService` (`services/mods.py`) is the active world's singleton; `get_mod_service()` builds it from `active_world(settings)`. Its state is `mods.json` keyed by file name (`ModStateManager`, `services/mod_state.py`).
+- The mod lock is the `_busy` set of lower-cased mod IDs; `mod_operation_running()` reports it, and a world switch refuses meanwhile. `rescan` and `delete_unused_file` are "synchronous after the busy check" (`_refuse_while_mods_busy`), which this story follows: no `await` from the check to the end, so nothing interleaves.
+- `enable_mod`, `disable_mod`, `remove_mod` each require a restart only while `_server_running`. `_copy_and_record` and `_apply_version_change` do not; `copy_from` requires one at the end when something changed and the game runs.
+- `_apply_version_change` takes a `_Replacement` (source, link, asset ID) from Story 28.4; its new file name is the archive's name, so it gains optional `name` and `enabled` overrides for a disabled source file.
+- `world_create.py`: a `mods` world copies `Mods/*.zip(.disabled)`, `mods.json`, `mods/` and `ModConfig/`. `creation_sources()` names the worlds a running creation reads; a creation from the active world fails with `source_changed` if its mods change, so the copy refuses while one runs (ADR-4 decision 4).
+- `worlds.world_for(settings, id)` gives a world's `data_dir` and `state_dir`; `world_service.require_registry()` raises `WorldsInvalidError`.
+
+### Decisions in this story
+
+- **The source list is what a rescan of the source would give**, read without writing to the source. A hand-made test world or one whose `mods.json` lags its folder still compares as the game would load it.
+- **An error response means nothing changed.** Once changes start, the answer is 200 and says what was copied and what failed (ADR-4 decision 5).
+- **Synchronous copy.** As `install_archive` already copies on the event loop, the copy runs synchronously so the busy check covers it whole and the source world cannot be switched or deleted mid-copy. Mod archives are small; the cost is a blocked loop for the copy's duration.
+- **The fingerprint covers the world ids**, so a world switch between compare and apply answers `MODS_CHANGED`.
+
+### Testing
+
+Service tests build `ModService` on `tmp_path`, as `test_mod_unused_files.py` does; router tests set a registry with `set_registry` and override `get_settings`, `get_mod_service` and `get_mod_update_service`, as `test_world_delete.py` and `test_mod_unused_files.py` do.
+
+### References
+
+- `_bmad-output/planning-artifacts/epics.md` "Story 32.4"
+- `_bmad-output/planning-artifacts/architecture/epic-32-making-and-remaking-worlds.md` "Facts Checked in the Code" (Mods) and ADR-4
+- `project-context.md`
+
+## Dev Agent Record
+
+### Agent Model Used
+
+### Debug Log References
+
+### Completion Notes List
+
+### File List
