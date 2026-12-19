@@ -30,7 +30,9 @@ import structlog
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, field_validator
 
 from vintagestory_api.config import Settings
+from vintagestory_api.services.config_parse import ConfigParseError, parse_config_text
 from vintagestory_api.services.install_recovery import read_installed_version
+from vintagestory_api.services.worlds import MAIN_WORLD_ID, current_registry, world_for
 
 logger = structlog.get_logger()
 
@@ -443,3 +445,51 @@ def _read(assemblies: list[Path], lang: Path, game_version: str | None) -> World
     if not configs:
         return _unavailable(NO_OPTIONS, game_version)
     return build_catalogue(merge(configs), _read_labels(lang), game_version)
+
+
+# --- The primary world's current values (Task 4, ADR-1 decision 6) ---
+
+
+class PrimaryWorldValues(BaseModel):
+    """What the primary world's `serverconfig.json` says now, for the web to prefill.
+
+    These are the config's values. The game reads `WorldConfiguration` only when it makes
+    a new save and keeps the result in the save, so a world that runs may differ.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    world_id: str
+    play_style: str | None
+    play_style_lang_code: str | None
+    world_type: str | None
+    world_configuration: dict[str, JsonValue] | None
+
+
+def _text(value: object) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def primary_world_values(settings: Settings) -> PrimaryWorldValues:
+    """The primary world's `PlayStyle`, `PlayStyleLangCode`, `WorldType` and
+    `WorldConfiguration`, read leniently; nulls when the file is missing or odd."""
+    registry = current_registry()
+    world_id = registry.primary if registry is not None else MAIN_WORLD_ID
+    path = world_for(settings, world_id).data_dir / "serverconfig.json"
+    try:
+        parsed = parse_config_text(path.read_text(encoding="utf-8-sig"))
+    except OSError, UnicodeDecodeError, ConfigParseError:
+        parsed = None
+    config = cast(dict[str, object], parsed) if isinstance(parsed, dict) else {}
+    world = config.get("WorldConfig")
+    world_config = cast(dict[str, object], world) if isinstance(world, dict) else {}
+    configuration = world_config.get("WorldConfiguration")
+    return PrimaryWorldValues(
+        world_id=world_id,
+        play_style=_text(world_config.get("PlayStyle")),
+        play_style_lang_code=_text(world_config.get("PlayStyleLangCode")),
+        world_type=_text(world_config.get("WorldType")),
+        world_configuration=(
+            cast(dict[str, JsonValue], configuration) if isinstance(configuration, dict) else None
+        ),
+    )

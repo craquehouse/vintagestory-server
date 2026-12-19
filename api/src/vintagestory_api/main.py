@@ -42,6 +42,7 @@ from vintagestory_api.routers import (
     server,
     test_rbac,
     versions,
+    world_options,
     worlds,
     ws_token,
 )
@@ -526,6 +527,7 @@ def create_app(settings: Settings, static_dir: Path = STATIC_DIR) -> FastAPI:
     api_v1.include_router(player_notes.router)
     api_v1.include_router(server.router)
     api_v1.include_router(versions.router)
+    api_v1.include_router(world_options.router)
     api_v1.include_router(worlds.router)
     api_v1.include_router(ws_token.router)
 

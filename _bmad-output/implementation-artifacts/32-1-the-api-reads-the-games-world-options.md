@@ -35,10 +35,11 @@ so that **I can pick from them instead of editing JSON**.
   - [x] `available: false` with a reason when the game is not installed (no `Mods` folder or no assembly), or no assembly holds world options. Never an error.
   - [x] Cache the catalogue keyed by the installed version (`vsmanager/current_version`) and each file's size and modification time, so an install, update or reinstall reads again; nothing is stored on disk.
   - [x] Tests: a fake game folder with fake assemblies and a small `en.json`; labels and fallbacks; not installed; no options; cached (no second read) and read again after the version or a file changes.
-- [ ] Task 4: `GET /world-options` with the primary world's current values + tests (AC 2, 3)
-  - [ ] `routers/world_options.py`, registered in `main.py`, any role (`get_current_user`). Not under `/worlds/` (ADR-1 decision 6).
-  - [ ] The answer: `available`, `reason`, `game_version`, `play_styles`, `categories` (each with its `options`), and `primary` (`world_id`, `play_style`, `play_style_lang_code`, `world_type`, `world_configuration`) read leniently from the primary's `serverconfig.json`; nulls when it is missing or unreadable.
-  - [ ] Tests: Admin and Monitor 200, no key 401; available and not available answers; the primary's values, also with another world active and another primary; a primary with no config.
+- [x] Task 4: `GET /world-options` with the primary world's current values + tests (AC 2, 3)
+  - [x] `routers/world_options.py`, registered in `main.py`, any role (`get_current_user`). Not under `/worlds/` (ADR-1 decision 6).
+  - [x] The answer: `available`, `reason`, `game_version`, `play_styles`, `categories` (each with its `options`), and `primary` (`world_id`, `play_style`, `play_style_lang_code`, `world_type`, `world_configuration`) read leniently from the primary's `serverconfig.json`; nulls when it is missing or unreadable.
+  - [x] Tests: Admin and Monitor 200, no key 401; available and not available answers; the primary's values, also with another world active and another primary; a primary with no config.
+  - [x] README: the route, in the Worlds section.
 - [ ] Task 5: Validation (AC 6)
   - [ ] A real-game check: the reader against the installed game 1.22.7 gives 5 play styles, 64 options in 5 categories, every label found (recorded in the Debug Log, not a test).
   - [ ] `just check` green; record the counts; move the story to review.
