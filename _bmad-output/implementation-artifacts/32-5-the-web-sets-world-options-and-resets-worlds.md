@@ -39,9 +39,9 @@ so that **I can make and remake worlds without touching files**.
   - [x] The Settings tabs, the Players card, the installed mods table at 1024px and the install dialog title take a wide font without overflow.
   - [x] A Playwright project `chromium-wide-font` runs `layout-widths.spec.ts` and `version-sort-and-close-buttons.spec.ts` once more with a wide font forced on every element, and checks the forced font is wider than the default (else the run would prove nothing).
   - [x] The New world and Reset dialogs at 320 and 390px, with the World generation section open (world options stubbed), have no sideways overflow; in `layout-widths.spec.ts`, so in both projects.
-- [ ] Task 5: E2E for resetting a world (AC 6)
-  - [ ] In `worlds.spec.ts` (`@worlds`, run by `just test-e2e-ci`): a blank world created through the API, a save file put into it in the throwaway container, reset from the Worlds page with a typed seed; the save is in its `BackupSaves/` and the config has the seed; the world is deleted afterwards (the existing `afterEach`).
-  - [ ] The Monitor test also checks there is no Reset.
+- [x] Task 5: E2E for resetting a world (AC 6)
+  - [x] In `worlds.spec.ts` (`@worlds`, run by `just test-e2e-ci`): a blank world created through the API, a save file put into it in the throwaway container, reset from the Worlds page with a typed seed; the save is in its `BackupSaves/` and the config has the seed; the world is deleted afterwards (the existing `afterEach`).
+  - [x] The Monitor test also checks there is no Reset.
 - [ ] Task 6: Validation (AC 6)
   - [ ] `just check` green; `just test-e2e-ci` result recorded; move the story to review.
 
