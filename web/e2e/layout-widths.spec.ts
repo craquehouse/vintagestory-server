@@ -1,4 +1,4 @@
-import { test, expect, type Locator, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from './wide-font';
 import {
   FIXTURE_GAME_VERSION,
   fetchOnNewConnection,
@@ -56,6 +56,12 @@ import {
  *   shown as running and two players online (stubbed status and current metrics), the Players
  *   card shows 2, sits inside the viewport directly after the Uptime card, and nothing
  *   scrolls sideways.
+ *
+ * Story 32.5 (FR424; VSS-wshu, Epic 32 ADR-5 decision 5):
+ * - The New world and Reset dialogs at 320 and 390px, with the World generation section open
+ *   (the world options stubbed with long labels), have no sideways overflow, in the dialog
+ *   or the document. The `chromium-wide-font` project runs this spec and
+ *   version-sort-and-close-buttons.spec.ts once more with a wide font forced (wide-font.ts).
  *
  * Reads only. The installed mods, their update status and the compatibility lookups are
  * stubbed with `page.route` (the three mods of installed-mods-phone.spec.ts), as are the
@@ -1596,4 +1602,136 @@ test.describe('Phone header, restart bar and file manager', () => {
     await expect(page.locator('#main-content')).toBeFocused();
     await expect(link).toHaveCSS('position', 'absolute');
   });
+});
+
+// Story 32.5: long labels, as a game or a mod may give them
+const WORLD_OPTIONS = {
+  available: true,
+  reason: null,
+  game_version: FIXTURE_GAME_VERSION,
+  play_styles: [
+    {
+      code: 'surviveandbuild',
+      label: 'Survive and Build with realistic climate and seasons',
+      description:
+        'The default experience: gather resources, survive the nights and build a home in a world with realistic climate.',
+      lang_code: 'preset-surviveandbuild',
+      world_type: 'standard',
+      play_list_code: null,
+      mods: [],
+      list_order: 1,
+      world_config: { temporalStorms: 'sometimes' },
+    },
+    {
+      code: 'wildernesssurvival',
+      label: 'Wilderness Survival',
+      description: null,
+      lang_code: 'preset-wildernesssurvival',
+      world_type: 'standard',
+      play_list_code: null,
+      mods: [],
+      list_order: 2,
+      world_config: {},
+    },
+  ],
+  categories: [
+    {
+      code: 'worldgen',
+      label: 'World generation and terrain',
+      options: [
+        {
+          code: 'worldClimate',
+          label: 'Climate distribution across the whole world map',
+          description:
+            'Realistic places the hot regions near the equator and the cold ones near the poles.',
+          category: 'worldgen',
+          data_type: 'dropdown',
+          default: 'realistic',
+          values: [
+            { value: 'realistic', label: 'Realistic (by latitude, with an equator and two poles)' },
+            { value: 'patchy', label: 'Patchy' },
+          ],
+          only_during_world_create: true,
+        },
+        {
+          code: 'allowFallingBlocks',
+          label: 'Gravity for sand, gravel and other loose blocks that can fall',
+          description: null,
+          category: 'worldgen',
+          data_type: 'bool',
+          default: 'true',
+          values: null,
+          only_during_world_create: false,
+        },
+      ],
+    },
+    {
+      code: 'temporalstability',
+      label: 'Temporal stability',
+      options: [
+        {
+          code: 'temporalStorms',
+          label: 'Temporal storms',
+          description: null,
+          category: 'temporalstability',
+          data_type: 'dropdown',
+          default: 'sometimes',
+          values: [
+            { value: 'off', label: 'Off' },
+            { value: 'sometimes', label: 'Every few days, growing stronger over time' },
+          ],
+          only_during_world_create: false,
+        },
+      ],
+    },
+  ],
+  primary: {
+    world_id: 'main',
+    play_style: 'surviveandbuild',
+    play_style_lang_code: 'preset-surviveandbuild',
+    world_type: 'standard',
+    world_configuration: null,
+  },
+};
+
+test.describe('World dialogs on phones (Story 32.5, AC 5)', () => {
+  /** The dialog and the document do not scroll sideways, and the dialog is inside the viewport. */
+  async function expectNoOverflow(page: Page, width: number, what: string) {
+    const dialog = page.getByRole('dialog');
+    const sideways = await dialog.evaluate((element) => element.scrollWidth - element.clientWidth);
+    expect(sideways, `${what}: the dialog scrolls sideways`).toBeLessThanOrEqual(0);
+    expect(await documentOverflow(page), `${what}: the document scrolls sideways`).toBe(0);
+    await expectInsideViewport(page, dialog, width);
+  }
+
+  for (const width of [320, 390]) {
+    test(`the New world and Reset dialogs fit with World generation open at ${width}px`, async ({
+      page,
+    }) => {
+      // Before openPage: its read-only route passes a GET on to this one
+      await page.route('**/api/v1alpha1/world-options', (route) =>
+        route.fulfill({ json: { status: 'ok', data: WORLD_OPTIONS } })
+      );
+      await openPage(page, width, false, '/game-server/worlds');
+      const worldsPage = page.getByTestId('worlds-page');
+      await expect(worldsPage.getByRole('button', { name: 'New world', exact: true })).toBeEnabled({
+        timeout: 30_000,
+      });
+
+      await worldsPage.getByRole('button', { name: 'New world', exact: true }).click();
+      await page.getByRole('dialog').getByLabel('Name').fill('A Rather Long New World Name');
+      await page.getByRole('button', { name: 'World generation' }).click();
+      await expect(page.getByRole('combobox', { name: 'Play style' })).toBeVisible();
+      await expectNoOverflow(page, width, 'New world');
+      await page.getByRole('button', { name: 'Cancel' }).click();
+      await expect(page.getByRole('dialog')).toBeHidden();
+
+      const reset = worldsPage.getByRole('button', { name: /^Reset / }).first();
+      await reset.click();
+      await page.getByRole('radio', { name: 'This seed:' }).check();
+      await page.getByRole('button', { name: 'World generation' }).click();
+      await expect(page.getByRole('combobox', { name: 'Play style' })).toBeVisible();
+      await expectNoOverflow(page, width, 'Reset');
+    });
+  }
 });

@@ -251,6 +251,8 @@ describe('InstallVersionDialog', () => {
       );
 
       expect(screen.getByTestId('dialog-title')).toHaveTextContent('Install Server Version');
+      // Story 32.5 (VSS-wshu): clear of the close button, as the other dialogs' titles
+      expect(screen.getByTestId('dialog-title')).toHaveClass('px-6', 'sm:pl-0');
       expect(screen.getByTestId('confirm-button')).toHaveTextContent('Install');
     });
 

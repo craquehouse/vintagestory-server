@@ -100,6 +100,17 @@ describe('UIPreferencesPanel', () => {
       expect(systemBtn).not.toHaveClass('border');
     });
 
+    // Story 32.5 (VSS-wshu): with a wide font the three wrap instead of overflowing 320px
+    it('lets the theme buttons wrap, each growing from its own width', () => {
+      renderPanel();
+      const dark = screen.getByTestId('theme-dark');
+      expect(dark.parentElement).toHaveClass('flex', 'flex-wrap');
+      for (const id of ['theme-light', 'theme-dark', 'theme-system']) {
+        expect(screen.getByTestId(id)).toHaveClass('grow');
+        expect(screen.getByTestId(id)).not.toHaveClass('flex-1');
+      }
+    });
+
     it('updates theme when clicking light button', async () => {
       const user = userEvent.setup();
       renderPanel();

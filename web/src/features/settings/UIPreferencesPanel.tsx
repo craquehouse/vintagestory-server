@@ -59,14 +59,16 @@ export function UIPreferencesPanel({ className }: UIPreferencesPanelProps) {
           {/* Theme Selector */}
           <div className="space-y-2">
             <label className="text-sm font-medium text-foreground">Theme</label>
-            <div className="flex gap-2">
+            {/* Story 32.5 (VSS-wshu): with a wide font the three no longer fit a 320px row,
+                so they wrap, each growing from its own width */}
+            <div className="flex flex-wrap gap-2">
               {themeOptions.map(({ value, label, icon: Icon }) => (
                 <Button
                   key={value}
                   variant={preferences.theme === value ? 'default' : 'outline'}
                   size="sm"
                   onClick={() => setThemePreference(value)}
-                  className="flex-1"
+                  className="grow"
                   data-testid={`theme-${value}`}
                 >
                   <Icon className="h-4 w-4 mr-2" />

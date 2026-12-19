@@ -207,7 +207,10 @@ export function InstallVersionDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent data-testid="install-version-dialog">
         <DialogHeader>
-          <DialogTitle data-testid="dialog-title">{title}</DialogTitle>
+          {/* Story 32.5 (VSS-wshu): clear of the close button, as the other dialogs' titles */}
+          <DialogTitle data-testid="dialog-title" className="px-6 leading-tight sm:pl-0">
+            {title}
+          </DialogTitle>
           <DialogDescription>
             {isInstalling ? 'Installation in progress...' : 'Confirm the server version change.'}
           </DialogDescription>

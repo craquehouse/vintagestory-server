@@ -35,10 +35,10 @@ so that **I can make and remake worlds without touching files**.
   - [x] A Reset button on every ready world's row, the primary and the active world included, for an Admin; none for a Monitor (the read-only note names resetting).
   - [x] `ResetWorldDialog`: what is kept and what is lost; seed: keep, new random, or typed; the "World generation" section (starting from the world being reset's own config is not offered by the API, so it starts from the primary as in the New world dialog, labelled as such); "Keep the old save in BackupSaves" checked; the name typed to confirm; a refusal shows the API's reason in the dialog; a toast on success naming where the old save went.
   - [x] Tests: the button on the primary and active world, not on a world being created or failed; Monitor sees none; the request for each seed choice, options, and `keep_old_save`; confirm needed; refusals (`WORLD_RESET_BLOCKED` reasons, `WORLD_CONFIRM_MISMATCH`, `WORLD_SAVE_OUTSIDE`, `WORLD_RESET_FAILED`) shown in words.
-- [ ] Task 4: Wide fonts (VSS-wshu) + E2E width specs (AC 5)
-  - [ ] The Settings tabs, the Players card, the installed mods table at 1024px and the install dialog title take a wide font without overflow.
-  - [ ] A Playwright project `chromium-wide-font` runs `layout-widths.spec.ts` and `version-sort-and-close-buttons.spec.ts` once more with a wide font forced on every element, and checks the forced font is wider than the default (else the run would prove nothing).
-  - [ ] The New world and Reset dialogs at 320 and 390px, with the World generation section open (world options stubbed), have no sideways overflow; in `layout-widths.spec.ts`, so in both projects.
+- [x] Task 4: Wide fonts (VSS-wshu) + E2E width specs (AC 5)
+  - [x] The Settings tabs, the Players card, the installed mods table at 1024px and the install dialog title take a wide font without overflow.
+  - [x] A Playwright project `chromium-wide-font` runs `layout-widths.spec.ts` and `version-sort-and-close-buttons.spec.ts` once more with a wide font forced on every element, and checks the forced font is wider than the default (else the run would prove nothing).
+  - [x] The New world and Reset dialogs at 320 and 390px, with the World generation section open (world options stubbed), have no sideways overflow; in `layout-widths.spec.ts`, so in both projects.
 - [ ] Task 5: E2E for resetting a world (AC 6)
   - [ ] In `worlds.spec.ts` (`@worlds`, run by `just test-e2e-ci`): a blank world created through the API, a save file put into it in the throwaway container, reset from the Worlds page with a typed seed; the save is in its `BackupSaves/` and the config has the seed; the world is deleted afterwards (the existing `afterEach`).
   - [ ] The Monitor test also checks there is no Reset.

@@ -137,6 +137,17 @@ new-directory spec, it runs only when `E2E_CONTAINER` is `vintagestory-manager-e
 made-up player with a UID of the test's own, and removes them afterwards. It touches no other
 note, so it also runs on a developer's stack.
 
+## The width specs with a wide font (`wide-font.ts`)
+
+A browser whose default sans-serif font is wider than the stack's first choices made narrow
+layouts overflow (VSS-wshu). So `layout-widths.spec.ts` and
+`version-sort-and-close-buttons.spec.ts` import `test` from `wide-font.ts` instead of
+`@playwright/test`, and run twice: in the `chromium` project as before, and in the
+`chromium-wide-font` project (`playwright.config.ts`), which forces Verdana or DejaVu Sans
+on every element (Story 32.5, Epic 32 ADR-5 decision 5). Both projects run in every
+Playwright run, so CI runs them too. `wide-font.spec.ts`, in that project only, fails when
+the machine has neither font, so the second run cannot pass by testing the normal font.
+
 ## Helpers (`config-js.ts`)
 
 `serveConfigKey(page, apiKey)` answers `/config.js` with the key the page should use, so a

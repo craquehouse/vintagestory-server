@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import type { WideFontOptions } from './e2e/wide-font';
 
 /**
  * Playwright configuration for E2E tests.
@@ -14,7 +15,7 @@ import { defineConfig, devices } from '@playwright/test';
  * Environment variables:
  * - E2E_BASE_URL: Override base URL (default: http://localhost:9080)
  */
-export default defineConfig({
+export default defineConfig<WideFontOptions>({
   testDir: './e2e',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
@@ -33,6 +34,14 @@ export default defineConfig({
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
+      testIgnore: /wide-font\.spec\.ts$/,
+    },
+    {
+      // Story 32.5 (VSS-wshu, Epic 32 ADR-5 decision 5): the width specs once more with a
+      // wide font forced on every element (e2e/wide-font.ts)
+      name: 'chromium-wide-font',
+      use: { ...devices['Desktop Chrome'], wideFont: true },
+      testMatch: /(layout-widths|version-sort-and-close-buttons|wide-font)\.spec\.ts$/,
     },
   ],
 
