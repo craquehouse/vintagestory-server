@@ -142,6 +142,14 @@ Considered and not changed:
 
 `just check` after the review (2026-12-18, about 9:18 PM ET): exit 0. API 5391 passed (19 added), web 4833 passed, script tests passed, ruff, Prettier and pyright clean.
 
+**Re-check (2026-12-18, Gemini Helium, thought level high): approve with fixes.** All seven findings resolved. Fixed after it, each with a test that failed first:
+
+- The config pre-check also refuses a `serverconfig.json` whose resolved name does not end in `.json` (a link to `serverconfig.bak`), as a save does, so the save never moves for a config that cannot then be written.
+- A `serverconfig.json` that is a link to nothing is refused as `config_unreadable`, not read as "no config" and replaced.
+- "No change" is decided with sorted keys, so the play style's own values in another key order rewrite nothing.
+
+Not changed: re-checking the save files just before they move. Between the plan and the move, the world is marked as being reset (and the active world holds the lifecycle lock with the game stopped), so only something changing the folder outside the manager could race it.
+
 ### File List
 
 - `README.md` (modified: Worlds section, resetting a world)

@@ -250,6 +250,9 @@ def _read_config(world: World) -> tuple[dict[str, object], bytes] | None:
     try:
         data = path.read_bytes()
     except FileNotFoundError:
+        if path.is_symlink():
+            # A link to nothing is not "no config": writing would replace the link
+            raise WorldResetBlockedError("config_unreadable") from None
         return None
     except OSError:
         raise WorldResetBlockedError("config_unreadable") from None
@@ -291,7 +294,8 @@ def _config_change(
     if request.generation is not None:
         apply_world_generation(config, request.generation)
     text = json.dumps(config, indent=2, ensure_ascii=False) + "\n"
-    if text == json.dumps(unchanged, indent=2, ensure_ascii=False) + "\n":
+    # Compared with sorted keys: the same values in another order are no change
+    if json.dumps(config, sort_keys=True) == json.dumps(unchanged, sort_keys=True):
         return None
     return _ConfigChange(config=config, text=text, replaces=replaces)
 
@@ -335,7 +339,9 @@ def _check_config_savable(settings: Settings, world: World, text: str) -> None:
     """
     service = ConfigFilesService(settings, world=world)
     try:
-        if not service.target_for_history(SERVERCONFIG_FILENAME).is_file():
+        target = service.target_for_history(SERVERCONFIG_FILENAME)
+        # As a save checks it: a regular file whose resolved name ends in .json
+        if not (target.is_file() and target.name.casefold().endswith(".json")):
             raise WorldResetBlockedError("config_not_savable")
         problem = service.check_text(SERVERCONFIG_FILENAME, text)
     except (

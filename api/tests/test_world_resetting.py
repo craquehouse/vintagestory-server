@@ -13,7 +13,7 @@ from collections.abc import Generator
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -42,7 +42,7 @@ from vintagestory_api.services.world_create import (
     delete_world,
     wait_for_deletions,
 )
-from vintagestory_api.services.world_generation import WorldGeneration
+from vintagestory_api.services.world_generation import WorldGeneration, apply_world_generation
 from vintagestory_api.services.world_options import PlayStyle
 from vintagestory_api.services.world_registry import (
     WorldEntry,
@@ -540,6 +540,33 @@ class TestRefusals:
         assert isinstance(error, WorldResetBlockedError) and error.reason == "config_not_savable"
         assert json.loads(outside.read_text()) == {"WorldConfig": {"Seed": "1"}}
 
+    async def test_a_config_that_links_to_a_file_not_named_json(
+        self, settings: Settings, server: ServerService
+    ) -> None:
+        """Re-check: a save refuses a resolved name without .json, so the reset does first."""
+        data_dir = world_for(settings, "test").data_dir
+        config = data_dir / "serverconfig.json"
+        backup = data_dir / "serverconfig.bak"
+        config.rename(backup)
+        os.symlink(backup, config)
+
+        error = await self._refused(settings, _request("test", seed_given=True, seed="42"))
+
+        assert isinstance(error, WorldResetBlockedError) and error.reason == "config_not_savable"
+
+    async def test_a_config_that_links_to_nothing(
+        self, settings: Settings, server: ServerService, tmp_path: Path
+    ) -> None:
+        """Re-check: a dangling link is not "no config", and is not replaced."""
+        config = world_for(settings, "test").data_dir / "serverconfig.json"
+        config.unlink()
+        os.symlink(tmp_path / "missing.json", config)
+
+        error = await self._refused(settings, _request("test", seed_given=True, seed="42"))
+
+        assert isinstance(error, WorldResetBlockedError) and error.reason == "config_unreadable"
+        assert config.is_symlink()
+
     async def test_a_config_too_large_to_save(
         self, settings: Settings, server: ServerService
     ) -> None:
@@ -793,6 +820,27 @@ class TestTheConfig:
         before = path.read_bytes()
 
         await reset_world(_request("test", **changes))
+
+        assert path.read_bytes() == before
+        assert _history(settings).history.list("serverconfig.json") == []
+
+    async def test_the_same_play_style_in_another_key_order_changes_nothing(
+        self, settings: Settings, server: ServerService
+    ) -> None:
+        """Re-check: the values the play style would write, in another order, are no change."""
+        path = world_for(settings, "test").data_dir / "serverconfig.json"
+        config: dict[str, object] = {
+            "WorldConfig": {"Seed": "123", "WorldConfiguration": {"mymod-option": "kept"}}
+        }
+        apply_world_generation(config, GENERATION)
+        world_config = cast(dict[str, Any], config["WorldConfig"])
+        options = world_config["WorldConfiguration"]
+        mod_value = options.pop("mymod-option")
+        world_config["WorldConfiguration"] = {**options, "mymod-option": mod_value}
+        path.write_text(json.dumps(config))
+        before = path.read_bytes()
+
+        await reset_world(_request("test", generation=GENERATION))
 
         assert path.read_bytes() == before
         assert _history(settings).history.list("serverconfig.json") == []
