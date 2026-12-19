@@ -6,6 +6,7 @@ ModStateManager for state persistence, ModApiClient for external API access,
 and PendingRestartState for restart tracking.
 """
 
+import os
 import shutil
 import zipfile
 from collections.abc import Callable, Generator, Sequence
@@ -716,13 +717,15 @@ class ModService:
         failure (decision 5). When every step succeeded and `mod_config` is given, the
         other world's mod settings files are copied over this world's, none deleted
         (decision 3); a failure there has no slug. Afterwards the mod state is always
-        brought in line with the mods directory, as a rescan does, so `mods.json` matches
-        the folder.
+        brought in line with the mods directory, as a rescan does, and saved when any
+        step ran, so `mods.json` matches the folder even when a step failed to save it
+        after its file change.
 
         Synchronous after the busy check, like `rescan`: no other mod operation can start
         or interleave, which is how it holds the mod lock (decision 4). If it ever becomes
         `async` or moves to a thread, it must hold every mod's lock. A restart is required
-        only while the game runs and something changed.
+        only while the game runs and something changed: a step or the settings copy, or
+        the mods directory, which a failed step may have changed before it failed.
 
         Args:
             steps: The changes to make, already checked against the comparison.
@@ -737,6 +740,7 @@ class ModService:
         copied: list[ModCopyChange] = []
         failed: ModCopyFailure | None = None
         config_files = 0
+        files_before = self._mods_dir_snapshot()
         try:
             for step in steps:
                 try:
@@ -768,10 +772,16 @@ class ModService:
                     logger.warning("mod_copy_config_failed", copied=e.copied, error=str(e))
         finally:
             # A failure part way leaves the folder as each atomic step left it; this makes
-            # the state say so (decision 5)
+            # the state say so (decision 5). The sync saves only what it changes itself: a
+            # step whose own save failed left the change in memory alone, so save it too
             self._state_manager.sync_state_with_disk()
+            if steps:
+                self._save_after_copy()
+        files_changed = bool(steps) and (
+            files_before is None or files_before != self._mods_dir_snapshot()
+        )
         pending_restart = False
-        if (copied or config_files) and self._server_running:
+        if (copied or config_files or files_changed) and self._server_running:
             self._restart_state.require_restart(
                 f"Mods or mod settings were copied from world '{from_world}'"
             )
@@ -791,8 +801,37 @@ class ModService:
             pending_restart=pending_restart,
         )
 
+    def _save_after_copy(self) -> None:
+        """Save the mod state at the end of a copy; a failure is logged, never raised."""
+        try:
+            self._state_manager.save()
+        except OSError as e:
+            logger.error("mod_copy_state_save_failed", error=str(e))
+
+    def _mods_dir_snapshot(self) -> frozenset[tuple[str, int, int, int]] | None:
+        """Each entry of the mods directory as (name, inode, size, mtime); None if unreadable.
+
+        Two snapshots differ when a file was added, removed, renamed or replaced. A
+        missing directory is empty.
+        """
+        try:
+            with os.scandir(self._state_manager.mods_dir) as found:
+                return frozenset(
+                    (entry.name, info.st_ino, info.st_size, info.st_mtime_ns)
+                    for entry in found
+                    for info in (entry.stat(follow_symlinks=False),)
+                )
+        except FileNotFoundError:
+            return frozenset()
+        except OSError as e:
+            logger.warning("mod_copy_mods_directory_unreadable", error=str(e))
+            return None
+
     def _active_entry(self, slug: str) -> ModState:
         """The installed entry of `slug`, ignoring case (as the lock key compares).
+
+        A mod ID listed twice gives the first file by name, as the comparison resolves it
+        (`mod_copy.index_active`), so the copy changes the file the comparison showed.
 
         Raises:
             ModNotFoundError: It is not installed.
@@ -818,7 +857,7 @@ class ModService:
             raise ModCopySourceMissingError(step.slug, "(none)")
         if path.is_symlink() or not path.is_file():
             raise ModCopySourceMissingError(step.slug, path.name)
-        metadata = self._state_manager.read_modinfo(path)
+        metadata = self._state_manager.read_modinfo_or_none(path)
         if metadata is None or self._lock_key(metadata.modid) != self._lock_key(step.slug):
             raise ModFileInvalidError(
                 f"Cannot copy '{step.slug}': the other world's file {path.name} is not that mod."
@@ -828,16 +867,17 @@ class ModService:
     def _copy_step(self, step: ModCopyStep) -> None:
         """Make one difference; see `copy_from`. Raises one of `_COPY_FAILURES`."""
         if step.change == "removed":
-            self.remove_mod(self._active_entry(step.slug).slug)
+            installed = self._active_entry(step.slug)
+            self._remove_entry(installed.slug, installed)
             return
         if step.change == "enabled":
             if step.source_entry is None:
                 raise ModCopySourceMissingError(step.slug, "(none)")
             installed = self._active_entry(step.slug)
             if step.source_entry.enabled:
-                self.enable_mod(installed.slug)
+                self._enable_entry(installed.slug, installed)
             else:
-                self.disable_mod(installed.slug)
+                self._disable_entry(installed.slug, installed)
             return
 
         entry, path, metadata = self._copy_source(step)
@@ -1382,7 +1422,14 @@ class ModService:
         if state is None:
             logger.debug("enable_mod_not_found", slug=slug)
             raise ModNotFoundError(slug)
+        return self._enable_entry(slug, state)
 
+    def _enable_entry(self, slug: str, state: ModState) -> EnableResult:
+        """Enable this entry's file; `enable_mod` after its checks and look-up.
+
+        Raises:
+            ModFileMissingError, ModFileConflictError: As `enable_mod`.
+        """
         # Already enabled - idempotent success
         if state.enabled:
             logger.debug("mod_already_enabled", slug=slug)
@@ -1450,7 +1497,14 @@ class ModService:
         if state is None:
             logger.debug("disable_mod_not_found", slug=slug)
             raise ModNotFoundError(slug)
+        return self._disable_entry(slug, state)
 
+    def _disable_entry(self, slug: str, state: ModState) -> DisableResult:
+        """Disable this entry's file; `disable_mod` after its checks and look-up.
+
+        Raises:
+            ModFileMissingError, ModFileConflictError: As `disable_mod`.
+        """
         # Already disabled - idempotent success
         if not state.enabled:
             logger.debug("mod_already_disabled", slug=slug)
@@ -1514,7 +1568,10 @@ class ModService:
         if state is None:
             logger.debug("remove_mod_not_found", slug=slug)
             raise ModNotFoundError(slug)
+        return self._remove_entry(slug, state)
 
+    def _remove_entry(self, slug: str, state: ModState) -> RemoveResult:
+        """Remove this entry and its file; `remove_mod` after its checks and look-up."""
         # Delete mod file from disk (handle both enabled and disabled)
         file_path = self._state_manager.mods_dir / state.filename
         if file_path.exists():

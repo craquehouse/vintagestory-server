@@ -29,6 +29,19 @@ def zip_bytes(modid: str, version: str) -> bytes:
     return buffer.getvalue()
 
 
+def corrupt_zip_bytes(modid: str) -> bytes:
+    """An archive whose modinfo.json is a broken deflate stream (`zlib.error` on read)."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("modinfo.json", json.dumps({"modid": modid, "version": "1.0.0"}))
+    data = bytearray(buffer.getvalue())
+    info = zipfile.ZipFile(io.BytesIO(bytes(data))).infolist()[0]
+    start = info.header_offset + 30 + len(info.filename.encode()) + len(info.extra)
+    # 0xff starts a deflate block of the reserved type 3: "invalid block type"
+    data[start : start + info.compress_size] = b"\xff" * info.compress_size
+    return bytes(data)
+
+
 class Source:
     """The other world: its Mods folder and mods.json."""
 
@@ -221,6 +234,15 @@ class TestRestart:
         assert result.pending_restart is True
         assert service.restart_state.pending_restart is True
 
+    def test_a_failed_step_that_changed_no_file_needs_no_restart(self, service: ModService) -> None:
+        service.set_server_running(True)
+
+        result = service.copy_from([ModCopyStep("ghost", "removed")], from_world="test")
+
+        assert result.failed is not None
+        assert result.pending_restart is False
+        assert service.restart_state.pending_restart is False
+
     def test_nothing_copied_needs_no_restart(self, service: ModService) -> None:
         service.set_server_running(True)
 
@@ -291,6 +313,23 @@ class TestFailurePartWay:
         assert result.failed.code == "MOD_FILE_INVALID"
         assert files(service) == []
 
+    def test_an_unreadable_source_archive_fails_the_step_and_stops(
+        self, service: ModService, source: Source
+    ) -> None:
+        """Review (2026-12-18) M3: a corrupt deflate stream is a failed step, not a 500."""
+        source.add("a.zip", "a")
+        source.add("b.zip", "b")
+        source.add("c.zip", "c")
+        steps = [source.step(s, "added") for s in ("a", "b", "c")]
+        (source.mods_dir / "b.zip").write_bytes(corrupt_zip_bytes("b"))
+
+        result = service.copy_from(steps, from_world="test")
+
+        assert [c.slug for c in result.copied] == ["a"]
+        assert result.failed is not None
+        assert (result.failed.slug, result.failed.code) == ("b", "MOD_FILE_INVALID")
+        assert files(service) == ["a.zip"]
+
     def test_a_removed_mod_already_gone_fails(self, service: ModService) -> None:
         result = service.copy_from([ModCopyStep("ghost", "removed")], from_world="test")
 
@@ -308,6 +347,79 @@ class TestFailurePartWay:
 
         assert result.failed is not None
         assert result.failed.code == "MOD_FILE_MISSING"
+
+
+class TestAfterAFailedSave:
+    """Review (2026-12-18) M2: a step whose save failed after its file change."""
+
+    @staticmethod
+    def fail_next_save(service: ModService, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The state's next save fails, as on a full disk; later ones work."""
+        real = service.state_manager.save
+        calls: list[int] = []
+
+        def save() -> None:
+            calls.append(1)
+            if len(calls) == 1:
+                raise OSError(28, "No space left on device")
+            real()
+
+        monkeypatch.setattr(service.state_manager, "save", save)
+
+    def test_mods_json_matches_the_folder_and_a_restart_is_required(
+        self, service: ModService, source: Source, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        install(service, "a.zip", "a")
+        source.add("a.zip.disabled", "a")
+        step = source.step("a", "enabled")
+        service.set_server_running(True)
+        self.fail_next_save(service, monkeypatch)
+
+        result = service.copy_from([step], from_world="test")
+
+        assert result.failed is not None
+        assert result.failed.code == "MOD_FILE_WRITE_FAILED"
+        assert result.copied == []
+        assert files(service) == ["a.zip.disabled"]
+        assert sorted(saved(service)) == ["a.zip.disabled"]
+        assert saved(service)["a.zip.disabled"]["asset_id"] == 3
+        assert result.pending_restart is True
+        assert service.restart_state.pending_restart is True
+
+    def test_a_removal_is_saved(self, service: ModService, monkeypatch: pytest.MonkeyPatch) -> None:
+        install(service, "a.zip", "a")
+        self.fail_next_save(service, monkeypatch)
+
+        result = service.copy_from([ModCopyStep("a", "removed")], from_world="test")
+
+        assert result.failed is not None
+        assert files(service) == []
+        assert saved(service) == {}
+
+
+class TestDuplicateModIds:
+    """Review (2026-12-18) L8: the copy changes the file the comparison resolved."""
+
+    @pytest.fixture(autouse=True)
+    def duplicates(self, service: ModService) -> None:
+        # Inserted out of name order: the look-up by mod ID would find b_dup.zip first,
+        # the comparison resolves the first by name, a_dup.zip
+        install(service, "b_dup.zip", "a")
+        install(service, "a_dup.zip", "a")
+
+    def test_removed(self, service: ModService) -> None:
+        result = service.copy_from([ModCopyStep("a", "removed")], from_world="test")
+
+        assert result.failed is None
+        assert files(service) == ["b_dup.zip"]
+
+    def test_enabled(self, service: ModService, source: Source) -> None:
+        source.add("a.zip.disabled", "a")
+
+        result = service.copy_from([source.step("a", "enabled")], from_world="test")
+
+        assert result.failed is None
+        assert files(service) == ["a_dup.zip.disabled", "b_dup.zip"]
 
 
 class TestBusy:
