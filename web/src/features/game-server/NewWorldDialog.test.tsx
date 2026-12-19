@@ -15,7 +15,7 @@ import {
   unavailableWorldOptions,
   worldOptionsData,
 } from '../../../tests/world-options';
-import { NewWorldDialog } from './NewWorldDialog';
+import { NEW_WORLD_GENERATION_NOTE, NewWorldDialog } from './NewWorldDialog';
 
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
@@ -386,13 +386,15 @@ describe('NewWorldDialog', () => {
       expect(section()).not.toBeInTheDocument();
     });
 
-    it('says what it starts from', async () => {
+    it("says what it starts from, and that a play style resets the game's other options", async () => {
       optionsAnswer = () => optionsOk();
       const user = userEvent.setup();
       renderDialog();
       await user.click(await screen.findByRole('button', { name: 'World generation' }));
-      expect(screen.getByTestId('world-generation-note')).toHaveTextContent(
-        "Starts from the primary world's settings. Only what you change here is written"
+      const note = screen.getByTestId('world-generation-note');
+      expect(note).toHaveTextContent(NEW_WORLD_GENERATION_NOTE);
+      expect(note).toHaveTextContent(
+        "Starts from the primary world's settings. Only what you change here is written to the new world's config, except that choosing a play style, or its defaults, also sets the game's other options to that play style's."
       );
     });
 

@@ -46,9 +46,12 @@ import {
   type GenerationChoice,
 } from './world-generation';
 
-/** What the section starts from and writes, in the New world dialog. */
-const NEW_WORLD_GENERATION_NOTE =
-  "Starts from the primary world's settings. Only what you change here is written to the new world's config; the game uses it when it makes the world at its first start.";
+/**
+ * What the section starts from and writes, in the New world dialog. A chosen play style also
+ * resets the game's other options to its own (Epic 32 ADR-2 decision 4), so the note says so.
+ */
+export const NEW_WORLD_GENERATION_NOTE =
+  "Starts from the primary world's settings. Only what you change here is written to the new world's config, except that choosing a play style, or its defaults, also sets the game's other options to that play style's. The game uses them when it makes the world at its first start.";
 
 /** The "None" item: a value no world id can have (ids are `[a-z0-9-]`). */
 const NO_WORLD = '@none';
