@@ -473,8 +473,9 @@ class ModCopyChange(BaseModel):
 class ModCopyFailure(BaseModel):
     """The change a mod list copy stopped at (Epic 32 ADR-4 decision 5)."""
 
-    slug: str
-    change: ModCopyChangeKind
+    slug: str | None
+    """The mod the failed change was for; None when copying the mod settings failed."""
+    change: ModCopyChangeKind | None
     code: str
     """An `ErrorCode`, as the same failure of a single mod operation answers."""
     message: str

@@ -39,9 +39,9 @@ so that **the primary world gets exactly the tested set**.
   - [x] `enabled`: `enable_mod` / `disable_mod` (rename). `removed`: `remove_mod`.
   - [x] Stops at the first failure; answers the changes made and the failed change (slug, change, code, message). Always rescans the active world's folder afterwards (`sync_state_with_disk`), so `mods.json` matches the folder. A restart is required only while the game runs and something changed.
   - [x] Tests: each kind keeps provenance; unchosen changes untouched; a stopped game needs no restart, a running one does; a failure part way (a taken file name, a source file gone) stops there, names the changes made, and the state matches the folder; busy refusal.
-- [ ] Task 4: `copy_mod_config` + tests (AC 3)
-  - [ ] Copies every regular file under the source's `ModConfig/` into the active world's `ModConfig/`, same relative path, each through a temporary file in the target folder and a rename; deletes none; skips symlinks; runs after the mod changes, only when they all succeeded.
-  - [ ] Tests: files overwritten and added, nested folders, an active-only file kept, a symlink skipped, nothing copied when a mod change failed.
+- [x] Task 4: `copy_mod_config` + tests (AC 3)
+  - [x] Copies every regular file under the source's `ModConfig/` into the active world's `ModConfig/`, same relative path, each through a temporary file in the target folder and a rename; deletes none; skips symlinks; runs after the mod changes, only when they all succeeded.
+  - [x] Tests: files overwritten and added, nested folders, an active-only file kept, a symlink skipped, nothing copied when a mod change failed.
 - [ ] Task 5: `POST /mods/copy-from` + tests + README (AC 2 to 6)
   - [ ] Admin only; body `from`, `fingerprint`, `slugs`, `copy_mod_config` (default false), extra fields refused. Validates `from` as the compare does; refuses with `WORLD_BUSY` (409) while a creation reads from the active world (`creation_sources()`), `MODS_BUSY` (409) while another mod operation runs; recomputes the comparison and answers 409 `MODS_CHANGED` (new) when the fingerprint differs, changing nothing; a slug that is not a difference is 400 `VALIDATION_ERROR`.
   - [ ] Once the copy starts the answer is 200 with `copied` (each made change), `failed` (null, or the change that failed with its code and message), `mod_config_files` (files copied) and `pending_restart`: an error response always means nothing changed.
@@ -98,3 +98,5 @@ Claude Opus 5.5 (claude-opus-5-5)
 - `api/tests/test_mod_copy_router.py` (new)
 - `api/src/vintagestory_api/services/mods.py`
 - `api/tests/test_mod_copy_service.py` (new)
+- `api/src/vintagestory_api/services/mod_config_copy.py` (new)
+- `api/tests/test_mod_config_copy.py` (new)

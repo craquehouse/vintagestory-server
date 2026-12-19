@@ -62,6 +62,7 @@ from vintagestory_api.services.mod_compatibility import (
     compare_game_versions,
     supported_game_versions,
 )
+from vintagestory_api.services.mod_config_copy import ModConfigCopyError, copy_mod_config
 from vintagestory_api.services.mod_file_recovery import (
     KEPT_ASIDE_SUFFIX,
     WORKING_COPY_SUFFIX,
@@ -703,6 +704,7 @@ class ModService:
         steps: Sequence[ModCopyStep],
         *,
         from_world: str,
+        mod_config: tuple[Path, Path] | None = None,
         other_operation_running: bool = False,
     ) -> ModCopyResult:
         """Make the chosen differences from another world on this world (Epic 32 ADR-4).
@@ -711,8 +713,11 @@ class ModService:
         `added` copies the file in with its entry's source, link and asset ID; `version`
         swaps the installed file for it (atomic, rolled back on failure) with the same;
         `enabled` renames; `removed` removes. Steps run in order and stop at the first
-        failure (decision 5). Afterwards the mod state is always brought in line with the
-        mods directory, as a rescan does, so `mods.json` matches the folder.
+        failure (decision 5). When every step succeeded and `mod_config` is given, the
+        other world's mod settings files are copied over this world's, none deleted
+        (decision 3); a failure there has no slug. Afterwards the mod state is always
+        brought in line with the mods directory, as a rescan does, so `mods.json` matches
+        the folder.
 
         Synchronous after the busy check, like `rescan`: no other mod operation can start
         or interleave, which is how it holds the mod lock (decision 4). If it ever becomes
@@ -722,6 +727,7 @@ class ModService:
         Args:
             steps: The changes to make, already checked against the comparison.
             from_world: The other world's id, for the restart reason and the log.
+            mod_config: The other world's `ModConfig/` folder and this world's.
             other_operation_running: An update check or update all is running.
 
         Raises:
@@ -730,6 +736,7 @@ class ModService:
         self._refuse_while_mods_busy(other_operation_running)
         copied: list[ModCopyChange] = []
         failed: ModCopyFailure | None = None
+        config_files = 0
         try:
             for step in steps:
                 try:
@@ -750,25 +757,38 @@ class ModService:
                     )
                     break
                 copied.append(ModCopyChange(slug=step.slug, change=step.change))
+            if failed is None and mod_config is not None:
+                try:
+                    config_files = copy_mod_config(*mod_config)
+                except ModConfigCopyError as e:
+                    config_files = e.copied
+                    failed = ModCopyFailure(
+                        slug=None, change=None, code=ErrorCode.MOD_FILE_WRITE_FAILED, message=str(e)
+                    )
+                    logger.warning("mod_copy_config_failed", copied=e.copied, error=str(e))
         finally:
             # A failure part way leaves the folder as each atomic step left it; this makes
             # the state say so (decision 5)
             self._state_manager.sync_state_with_disk()
         pending_restart = False
-        if copied and self._server_running:
+        if (copied or config_files) and self._server_running:
             self._restart_state.require_restart(
-                f"{len(copied)} mod changes were copied from world '{from_world}'"
+                f"Mods or mod settings were copied from world '{from_world}'"
             )
             pending_restart = True
         logger.info(
             "mod_copy_complete",
             from_world=from_world,
             copied=len(copied),
+            mod_config_files=config_files,
             failed=failed is not None,
             pending_restart=pending_restart,
         )
         return ModCopyResult(
-            copied=copied, failed=failed, mod_config_files=0, pending_restart=pending_restart
+            copied=copied,
+            failed=failed,
+            mod_config_files=config_files,
+            pending_restart=pending_restart,
         )
 
     def _active_entry(self, slug: str) -> ModState:
