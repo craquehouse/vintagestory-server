@@ -7,14 +7,25 @@ import { test as base } from '@playwright/test';
  * it on Linux when `system-ui` came first) made narrow layouts overflow. The width specs
  * import `test` from here; the `chromium-wide-font` project (playwright.config.ts) sets
  * `wideFont` and runs them once more with this font on every element. Verdana is the wide
- * font on macOS and Windows, DejaVu Sans on Linux. `wide-font.spec.ts` checks that one of
- * them is found and is wider than the app's own stack, so the run proves something.
+ * font on macOS and Windows, DejaVu Sans on Linux. Monospace text is left alone (see `MONO`).
+ * `wide-font.spec.ts` checks that the style is in the page, that the page's text uses it,
+ * and that one of the fonts is found and is wider than the app's own stack, so the run
+ * proves something.
  */
 
 /** The forced stack. */
 export const WIDE_FONT_STACK = 'Verdana, "DejaVu Sans", sans-serif';
 
-const WIDE_FONT_CSS = `*, *::before, *::after { font-family: ${WIDE_FONT_STACK} !important; }`;
+/**
+ * Monospace text, and everything inside it, keeps its own font: `code`, `kbd`, `samp`, `pre`
+ * (the browser's monospace), Tailwind's `font-mono`, and the console's terminal (`.xterm`).
+ * The bead is about a wide default sans-serif; forcing Verdana on IDs, file names and the
+ * console would test a layout no browser gives them.
+ */
+const MONO = 'code, kbd, samp, pre, .font-mono, .xterm';
+const NOT_MONO = `:not(${MONO}, :is(${MONO}) *)`;
+
+const WIDE_FONT_CSS = `${NOT_MONO}, ${NOT_MONO}::before, ${NOT_MONO}::after { font-family: ${WIDE_FONT_STACK} !important; }`;
 
 export interface WideFontOptions {
   /** Force WIDE_FONT_STACK on every element of every page */

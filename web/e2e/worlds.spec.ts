@@ -203,11 +203,14 @@ test.describe('Worlds in the web UI', { tag: '@worlds' }, () => {
     await createReadyWorld(request, name);
     const id = (await readWorlds(request)).worlds.find((w) => w.name === name)!.id;
     const data = worldDataDir(id);
-    // A save as a game server leaves it (SaveFileLocation is null: Saves/default.vcdbs)
+    // A save as a game server leaves it (SaveFileLocation is null: Saves/default.vcdbs);
+    // the folder goes to sh as an argument, not into the script
     inContainer(
       'sh',
       '-c',
-      `mkdir -p '${data}/Saves' && echo e2e-save > '${data}/Saves/default.vcdbs'`
+      'mkdir -p "$1/Saves" && echo e2e-save > "$1/Saves/default.vcdbs"',
+      'sh',
+      data
     );
     const seed = String(100000 + (randomBytes(2).readUInt16BE() % 900000));
 
@@ -239,9 +242,9 @@ test.describe('Worlds in the web UI', { tag: '@worlds' }, () => {
 
     // The save moved into BackupSaves under the reset name, and the config has the seed
     expect(inContainer('ls', `${data}/Saves`).trim()).toBe('');
-    expect(inContainer('ls', `${data}/BackupSaves`).trim()).toMatch(
-      /^default-before-reset-\d{8}T\d{6}Z\.vcdbs$/
-    );
+    const backup = inContainer('ls', `${data}/BackupSaves`).trim();
+    expect(backup).toMatch(/^default-before-reset-\d{8}T\d{6}Z\.vcdbs$/);
+    expect(inContainer('cat', `${data}/BackupSaves/${backup}`).trim()).toBe('e2e-save');
     const config = JSON.parse(inContainer('cat', `${data}/serverconfig.json`)) as {
       WorldConfig: { Seed: string | null };
     };
