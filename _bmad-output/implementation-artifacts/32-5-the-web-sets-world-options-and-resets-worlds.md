@@ -1,6 +1,6 @@
 # Story 32.5: The Web Sets World Options and Resets Worlds
 
-Status: review
+Status: done
 
 <!-- Implements Epic 32 ADR-5 decisions 1, 2, 5 and 6. FR416, FR419, FR420, FR424. Beads: VSS-ic59 (closes with Stories 32.1, 32.2 and this one) and VSS-wshu (closed by this story); the orchestrator closes them. Branch story/32-5-the-web-sets-world-options-and-resets-worlds, stacked on Story 32.3's branch (reviewed, not merged when this story started; 9505d988); rebase onto main once 32.3 merges. Web only. Story 32.6 (Mods page "Copy from world…" and the restart banner) is developed in parallel and owns the Mods page and the mod hooks: this story touches `components/ModTable.tsx` and `components/InstallVersionDialog.tsx` only for VSS-wshu's overflow. -->
 
