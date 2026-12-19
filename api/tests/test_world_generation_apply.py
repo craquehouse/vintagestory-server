@@ -140,6 +140,21 @@ class TestPlayStyle:
         assert world["PlayStyleLangCode"] == "wide"
         assert world["WorldType"] == "standard"
 
+    def test_a_true_or_false_dropdown_of_the_play_style_stays_text(self) -> None:
+        game = catalogue(
+            {
+                "playstyles": [play_style("snowy", 1, worldConfig={"snowAccum": "false"})],
+                "worldConfigAttributes": [
+                    option("snowAccum", "worldgen", ["true", "false"], default="true")
+                ],
+            }
+        )
+        config = primary_config()
+
+        apply_world_generation(config, choose("snowy", game=game))
+
+        assert world_of(config)["WorldConfiguration"] == {"snowAccum": "false"}
+
     def test_a_play_style_that_sets_nothing_clears_every_listed_key(self) -> None:
         config = primary_config({"worldWidth": "1024", "playerlives": "3", "mymod": True})
 

@@ -2,7 +2,7 @@
 
 Status: review
 
-<!-- Implements Epic 32 ADR-2 (decisions 4 and 5 as the maintainer changed them on 2026-12-18, after Story 32.1's research). FR416, FR417, FR418. Bead: VSS-ic59 (closes with Stories 32.1, 32.2 and 32.5). Branch story/32-2-a-new-world-takes-a-play-style-and-world-options, stacked on story/32-1-the-api-reads-the-games-world-options (PR #307, not merged yet); the PR targets main after #307. API only. -->
+<!-- Implements Epic 32 ADR-2 (decisions 4 and 5 as the maintainer changed them on 2026-12-18, after Story 32.1's research). FR416, FR417, FR418. Bead: VSS-ic59 (closes with Stories 32.1, 32.2 and 32.5). Branch story/32-2-a-new-world-takes-a-play-style-and-world-options, first stacked on Story 32.1's branch, then rebased onto main after PR #307 merged (1629619e); the PR targets main. API only. -->
 
 ## Story
 
@@ -93,7 +93,7 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 ### Debug Log References
 
-**Docker check (Task 5, AC 5; 2026-12-18, about 8:15 to 8:25 PM ET).** Image `vss-322-check` built from this branch at Task 4's commit `5d8af281` (`docker build -t vss-322-check .`, the amd64 base under emulation), container `vss-322-check` (`-p 127.0.0.1:9322:8080`, `VS_DEBUG=true`, its own Admin key) on a scratch data folder holding a copy of the installed game 1.22.7 (`data/server` and `vsmanager/current_version` copied read only from the root checkout) and a main `serverconfig.json` made from the template with `"WorldConfiguration": {"playerlives": "3", "daysPerMonth": "3", "mymod-option": "kept"}`. The maintainer's `data/` and dev stack were not touched. Container, image and scratch folder were removed afterwards. Game log times below are the game's, in UTC (01:19 UTC is 8:19 PM ET).
+**Docker check (Task 5, AC 5; 2026-12-18, about 8:15 to 8:25 PM ET).** Image `vss-322-check` built from this branch at Task 4's commit `5d8af281` (before the rebase; `116e1211` after it) (`docker build -t vss-322-check .`, the amd64 base under emulation), container `vss-322-check` (`-p 127.0.0.1:9322:8080`, `VS_DEBUG=true`, its own Admin key) on a scratch data folder holding a copy of the installed game 1.22.7 (`data/server` and `vsmanager/current_version` copied read only from the root checkout) and a main `serverconfig.json` made from the template with `"WorldConfiguration": {"playerlives": "3", "daysPerMonth": "3", "mymod-option": "kept"}`. The maintainer's `data/` and dev stack were not touched. Container, image and scratch folder were removed afterwards. Game log times below are the game's, in UTC (01:19 UTC is 8:19 PM ET).
 
 - `GET /world-options`: available, game 1.22.7, 5 play styles; `primary` showed main's three keys.
 - `POST /worlds` with `"world_options": {"worldWidth": 1024}` (a number): 422 `WORLD_OPTION_INVALID`, `field` `world_options.worldWidth`, the message listing the 20 allowed strings.
@@ -102,7 +102,7 @@ Claude Opus 5.5 (claude-opus-5-5).
 - Restarted: "Loaded existing save game data. Playstyle: exploration, Playstyle Lang code: preset-exploration, WorldType: standard" and **"World size = 1024 256 512"**: the size came from `worldWidth`/`worldLength`, not `MapSizeX`/`MapSizeZ` (the first start's log line "World size = 1024000 256 1024000" is printed before the game applies them, as Story 32.1 recorded).
 - AC 4 in Docker as well: with main's `/data/serverdata/Mods` added to the world's `ModPaths` while the game ran, `POST /server/restart` answered 409 `WORLD_PATHS_SHARED` (`setting` `ModPaths`, `world_id` `main`) and the game stayed `running`; stopped, `POST /server/start` answered the same and the state stayed `installed`. With the world's `serverconfig.json` deleted (inside the container), `POST /server/start` wrote `ServerName` "VSS 322 check - Options check", `WhitelistMode` 2, `ModPaths` `["Mods", "/data/worlds/options-check/Mods"]`, `WorldName` "Options check", `Seed` null (log `world_config_made_at_start primary=main`), and the game loaded the save. A first try that deleted the file from the host side was not seen by the container yet (the API logged `config_init_check exists=True`, and the game then wrote its own default file); deleted inside the container it worked as above. That first try is a Docker Desktop bind mount effect, not the code's.
 
-**`just check` (Task 6, 2026-12-18, about 8:30 PM ET, at `ca1fa353`):** exit 0. API 5301 passed (5242 at Story 32.1's last commit; 59 added: 21 check, 13 apply, 15 route, 10 start), web 4833 passed, script tests passed, ruff, Prettier and pyright clean. During Task 4 one full API run had `test_mod_link.py::TestNoProxyFromTheEnvironment::test_https_proxy_is_ignored` fail once; it passed alone right after and in `just check`. It is in code this story does not touch; not investigated further.
+**`just check` (Task 6, 2026-12-18, about 8:30 PM ET, at `ca1fa353`, before the rebase; `0fe248f3` after it):** exit 0. API 5301 passed (5242 at Story 32.1's last commit; 59 added: 21 check, 13 apply, 15 route, 10 start), web 4833 passed, script tests passed, ruff, Prettier and pyright clean. During Task 4 one full API run had `test_mod_link.py::TestNoProxyFromTheEnvironment::test_https_proxy_is_ignored` fail once; it passed alone right after and in `just check`. It is in code this story does not touch; not investigated further.
 
 ### Implementation decisions
 
@@ -125,6 +125,19 @@ Claude Opus 5.5 (claude-opus-5-5).
 - AC 5: Task 5, the Docker check above: the game created the world with the play style and options and reported them.
 - AC 6: `just check` green.
 - Open, not in this story: a primary whose own `PlayStyle` names a play style the game does not offer (a mod's, since removed) still passes into a new world made without `play_style`, and would stop the game at creation (Story 32.1's note); checking it would refuse creations that work today, so it is left for the maintainer.
+
+### Code Review (2026-12-18)
+
+Reviewed read-only by Gemini Helium (thought level high): approve with fixes. Fixed in the `/review` commit:
+
+- Medium: the test of a primary made by hand passed without checking the rewrite (the template's `/data/serverdata/Mods` is outside `tmp_path`); it now gives a template naming main's folder and checks `ModPaths` names the world's own.
+- Medium: no test had a dropdown whose values are `"true"`/`"false"` (`snowAccum` in 1.22.7); tests now check it keeps its text, refuses a boolean, and stays text when a play style writes it.
+- Low: `WORLD_OPTIONS_UNAVAILABLE`'s message no longer says "create the world", since Story 32.3's reset reuses it; a dropdown with an empty value list gets the "cannot check" message; `(False, False)` added to the bool test.
+- Nit: the start and restart routes' docstrings name `409 WORLD_PATHS_SHARED`; this file's branch note and commit hashes say what changed with the rebase.
+
+Not changed: `WorldGeneration` keeps its dict field (nothing mutates it); `StartPathsSharedError` repeats `WorldPathsSharedError`'s wording to avoid a circular import; the README keeps `true`/`false` as the form to use.
+
+Decided by the maintainer (2026-12-18): a primary whose own `PlayStyle` the game does not offer still carries it into a world created without `play_style`; creation does not check it.
 
 ### File List
 

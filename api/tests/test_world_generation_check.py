@@ -79,7 +79,9 @@ def test_an_empty_options_object_is_a_choice() -> None:
     assert generation.world_options == {}
 
 
-@pytest.mark.parametrize(("given", "written"), [(True, True), ("true", True), ("false", False)])
+@pytest.mark.parametrize(
+    ("given", "written"), [(True, True), (False, False), ("true", True), ("false", False)]
+)
 def test_a_bool_is_written_as_a_boolean(given: Any, written: bool) -> None:
     generation = check_world_generation(GAME, None, {"allowFallingBlocks": given})
 
@@ -181,3 +183,26 @@ class TestResolve:
         assert await resolve_world_generation(settings, None, None) is None
         with pytest.raises(WorldOptionsUnavailableError):
             await resolve_world_generation(settings, None, {"gameMode": "creative"})
+
+
+# A dropdown whose values are "true" and "false" (snowAccum in 1.22.7) is not a bool
+TEXT_TRUE = catalogue(
+    {"worldConfigAttributes": [option("snowAccum", "worldgen", ["true", "false"], default="true")]}
+)
+
+
+@pytest.mark.parametrize("given", ["true", "false"])
+def test_a_true_or_false_dropdown_keeps_its_text(given: str) -> None:
+    generation = check_world_generation(TEXT_TRUE, None, {"snowAccum": given})
+
+    assert generation is not None
+    assert generation.world_options == {"snowAccum": given}
+    assert generation.bool_options == frozenset()
+
+
+@pytest.mark.parametrize("given", [True, False])
+def test_a_true_or_false_dropdown_refuses_a_boolean(given: bool) -> None:
+    with pytest.raises(WorldOptionInvalidError) as caught:
+        check_world_generation(TEXT_TRUE, None, {"snowAccum": given})
+
+    assert caught.value.field == "world_options.snowAccum"

@@ -50,7 +50,7 @@ class WorldOptionsUnavailableError(Exception):
         super().__init__(
             "The installed game's play styles and world options are not available"
             + (f" ({reason})" if reason else "")
-            + "; create the world without play_style and world_options"
+            + "; leave out play_style and world_options"
         )
         self.reason = reason
 
@@ -79,7 +79,7 @@ def _option_value(option: WorldOption, value: JsonValue) -> str | bool:
         raise WorldOptionInvalidError(
             field_name, f"World option {option.code!r} is true or false, not {value!r}"
         )
-    if option.data_type == DROPDOWN and option.values is not None:
+    if option.data_type == DROPDOWN and option.values:
         allowed = [v.value for v in option.values]
         if isinstance(value, str) and value in allowed:
             return value

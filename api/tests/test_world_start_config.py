@@ -25,6 +25,7 @@ from vintagestory_api.config import Settings
 from vintagestory_api.main import app
 from vintagestory_api.middleware.auth import get_settings
 from vintagestory_api.models.errors import ErrorCode
+from vintagestory_api.services.config_init_service import ConfigInitService
 from vintagestory_api.services.server import (
     ServerService,
     StartPathsSharedError,
@@ -164,12 +165,17 @@ class TestAMissingConfig:
         """The primary has no config of its own, so the template, which names main's
         folder, is the start; its paths are rewritten all the same."""
         _use(settings, _registry(active="hand", primary="hand"))
+        main_mods = str(world_for(settings, "main").data_dir / "Mods")
+        # The real template names /data/serverdata/Mods; here main's folder is under
+        # tmp_path, so the template is given one that names it, as it does in the image
+        template = {"ModPaths": ["Mods", main_mods], "WorldConfig": {"WorldName": "x"}}
 
-        spawn = await _start(server)
+        with patch.object(ConfigInitService, "build_config", return_value=template):
+            spawn = await _start(server)
 
         spawn.assert_called_once()
         config = _read(settings, "hand")
-        main_mods = str(world_for(settings, "main").data_dir / "Mods")
+        assert config["ModPaths"] == ["Mods", str(world_for(settings, "hand").data_dir / "Mods")]
         assert main_mods not in json.dumps(config)
         assert config["WorldConfig"]["WorldName"] == "Hand Made"
 

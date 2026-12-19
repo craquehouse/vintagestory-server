@@ -253,6 +253,8 @@ async def start_server(
     Raises:
         HTTPException: 400 if server not installed
         HTTPException: 409 if server already running or installation in progress
+        HTTPException: 409 WORLD_PATHS_SHARED if the active world's config names another
+            world's folder
     """
     logger.debug("router_start_server_start")
     try:
@@ -408,6 +410,8 @@ async def restart_server(
     Raises:
         HTTPException: 400 if server not installed
         HTTPException: 409 if installation is in progress
+        HTTPException: 409 WORLD_PATHS_SHARED if the active world's config names another
+            world's folder (checked before stopping, so the game keeps running)
         HTTPException: 500 if stop or start phase fails
     """
     logger.debug("router_restart_server_start")
