@@ -31,11 +31,11 @@ so that **it is generated the way I want at its first start**.
   - [x] `apply_world_generation(config, generation)` (the `WorldGeneration` carries the listed and `bool` option codes, so no catalogue is passed) (in `world_generation.py`): with a play style, set `PlayStyle`, `PlayStyleLangCode` (its `langCode`, else its code), `WorldType` (its `worldType`, when it has one), remove from `WorldConfiguration` every key the catalogue lists that the play style does not set, write the play style's own values (a `bool` option's `"true"`/`"false"` as a JSON boolean), then `world_options` on top. Without a play style, only `world_options` on top of what the primary has. Keys the catalogue does not list are kept. `MapSizeX`/`MapSizeZ` are never touched (decision 5).
   - [x] `build_new_config` takes an optional `WorldGeneration` and applies it; `CreateRequest` carries them; `_plan` passes them.
   - [x] Tests: play style only (listed keys it does not set removed, a mod's key kept, its values written, lang code and world type); options only (on top, nothing removed); both; neither (config unchanged from today); a `WorldConfiguration` that is `null` or not an object; `worldWidth` written and `MapSizeX` left alone.
-- [ ] Task 3: `POST /worlds` takes `play_style` and `world_options` + tests and README (AC 1, 2, 3)
-  - [ ] `WorldCreateRequest`: `play_style: StrictStr | None`, `world_options: dict[str, JsonValue] | None`; `copy` refuses both (pydantic 422, like `seed`).
-  - [ ] `post_world` resolves them before `create_world` and maps the two errors to 422 with `field`.
-  - [ ] Route tests: blank and mods worlds with both fields (config as decision 4 says, every other key as Epic 31 makes it); a primary with a mod's key keeps it; each 422; copy with either field; not available.
-  - [ ] README: the two fields in the `POST /worlds` paragraph.
+- [x] Task 3: `POST /worlds` takes `play_style` and `world_options` + tests and README (AC 1, 2, 3)
+  - [x] `WorldCreateRequest`: `play_style: StrictStr | None`, `world_options: dict[str, JsonValue] | None`; `copy` refuses both (pydantic 422, like `seed`).
+  - [x] `post_world` resolves them before `create_world` and maps the two errors to 422 with `field`.
+  - [x] Route tests: blank and mods worlds with both fields (config as decision 4 says, every other key as Epic 31 makes it); a primary with a mod's key keeps it; each 422; copy with either field; not available.
+  - [x] README: the two fields in the `POST /worlds` paragraph.
 - [ ] Task 4: A start writes a hand-made world's config and refuses another world's folders + tests (AC 4)
   - [ ] `world_create.prepare_start_config(settings, config_init)`: when the active world's `serverconfig.json` is missing, `main` (or no registry) gets the template as today; another world gets `build_new_config` (the primary's, its own name, no seed, paths rewritten). Then, with a registry, the config is checked for another world's folder (`find_shared_path`).
   - [ ] `ServerService._start_server_locked` calls it in place of the bare `ConfigInitService` call; `restart_server` checks the paths before it stops the game, so a refused restart leaves the game running. The refusal is `StartPathsSharedError`, a `RuntimeError` whose text is `WORLD_PATHS_SHARED`, so the scheduled restart and auto-start, which catch `RuntimeError`, log it as any other refused start.

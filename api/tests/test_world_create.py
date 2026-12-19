@@ -19,6 +19,7 @@ from typing import Any
 import httpx
 import pytest
 from conftest import TEST_ADMIN_KEY, TEST_MONITOR_KEY
+from world_options_helpers import CREATIVE, SURVIVAL, fake_assembly
 
 import vintagestory_api.services.mod_updates as mod_updates_module
 import vintagestory_api.services.mods as mods_module
@@ -31,6 +32,7 @@ from vintagestory_api.services.mod_state import ModStateManager
 from vintagestory_api.services.mods import ModService
 from vintagestory_api.services.server import ServerService, get_server_service
 from vintagestory_api.services.world_create import wait_for_creation
+from vintagestory_api.services.world_options import clear_cache
 from vintagestory_api.services.world_registry import (
     WorldEntry,
     WorldSource,
@@ -608,3 +610,168 @@ async def test_two_creations_racing_through_the_size_check_make_one_world(
     registry = current_registry()
     assert registry is not None
     assert len(registry.worlds) == 2
+
+
+class TestPlayStyleAndWorldOptions:
+    """Story 32.2 AC 1 to 3 (Epic 32 ADR-2)."""
+
+    @pytest.fixture(autouse=True)
+    def game(self, settings: Settings) -> Generator[None]:
+        """The installed game's catalogue, from fake assemblies; main's options set."""
+        clear_cache()
+        mods = settings.server_dir / "Mods"
+        mods.mkdir(parents=True)
+        (mods / "VSSurvivalMod.dll").write_bytes(fake_assembly(SURVIVAL))
+        (mods / "VSCreativeMod.dll").write_bytes(fake_assembly(CREATIVE))
+        yield
+        clear_cache()
+
+    def _set_main_options(self, settings: Settings, world_configuration: object) -> None:
+        path = world_for(settings, "main").data_dir / "serverconfig.json"
+        config = json.loads(path.read_text())
+        config["WorldConfig"]["PlayStyle"] = "surviveandbuild"
+        config["WorldConfig"]["PlayStyleLangCode"] = "surviveandbuild-bands"
+        config["WorldConfig"]["WorldConfiguration"] = world_configuration
+        path.write_text(json.dumps(config))
+
+    @pytest.mark.parametrize("start_from", ["blank", "mods"])
+    async def test_a_world_takes_them(
+        self, api: httpx.AsyncClient, server: ServerService, settings: Settings, start_from: str
+    ) -> None:
+        self._set_main_options(settings, {"playerlives": "1", "mymod-option": 3})
+        body: dict[str, Any] = {
+            "name": "Shaped",
+            "start_from": start_from,
+            "seed": "7",
+            "play_style": "exploration",
+            "world_options": {"worldClimate": "patchy", "allowFallingBlocks": "false"},
+        }
+        if start_from == "mods":
+            body["source"] = "main"
+
+        await _create(api, body)
+        await wait_for_creation()
+
+        assert _entry("shaped").state == "ready"
+        config = _config(settings, "shaped")
+        # Epic 31's keys as before
+        assert config["ServerName"] == "Craque - Shaped"
+        assert config["Port"] == 42420
+        assert config["WhitelistMode"] == 2
+        assert config["ModPaths"] == ["Mods", str(settings.data_dir / "worlds/shaped/Mods")]
+        # ADR-2 decision 4: the play style's keys, the options on top, the primary's
+        # listed key it does not set removed, the mod's key kept (AC 3)
+        assert config["WorldConfig"] == {
+            "WorldName": "Shaped",
+            "Seed": "7",
+            "SaveFileLocation": None,
+            "PlayStyle": "exploration",
+            "PlayStyleLangCode": "preset-exploration",
+            "WorldType": "standard",
+            "WorldConfiguration": {
+                "gameMode": "survival",
+                "worldClimate": "patchy",
+                "allowFallingBlocks": False,
+                "mymod-option": 3,
+            },
+        }
+
+    async def test_options_alone_keep_the_primarys(
+        self, api: httpx.AsyncClient, settings: Settings
+    ) -> None:
+        self._set_main_options(settings, {"playerlives": "1", "mymod-option": 3})
+
+        await _create(
+            api,
+            {"name": "Tuned", "start_from": "blank", "world_options": {"worldClimate": "patchy"}},
+        )
+        await wait_for_creation()
+
+        world = _config(settings, "tuned")["WorldConfig"]
+        assert world["PlayStyle"] == "surviveandbuild"
+        assert world["PlayStyleLangCode"] == "surviveandbuild-bands"
+        assert world["WorldConfiguration"] == {
+            "playerlives": "1",
+            "mymod-option": 3,
+            "worldClimate": "patchy",
+        }
+
+    async def test_neither_field_needs_no_game(
+        self, api: httpx.AsyncClient, settings: Settings
+    ) -> None:
+        shutil.rmtree(settings.server_dir / "Mods")
+        self._set_main_options(settings, {"playerlives": "1"})
+
+        await _create(api, {"name": "Plain", "start_from": "blank"})
+        await wait_for_creation()
+
+        world = _config(settings, "plain")["WorldConfig"]
+        assert world["WorldConfiguration"] == {"playerlives": "1"}
+
+    @pytest.mark.parametrize(
+        ("extra", "field", "named"),
+        [
+            ({"play_style": "hardcore"}, "play_style", "'hardcore'"),
+            ({"world_options": {"tides": "high"}}, "world_options.tides", "'tides'"),
+            (
+                {"world_options": {"worldClimate": "tropical"}},
+                "world_options.worldClimate",
+                "'tropical'",
+            ),
+            ({"world_options": {"playerlives": 1}}, "world_options.playerlives", "'playerlives'"),
+            (
+                {"world_options": {"allowFallingBlocks": "no"}},
+                "world_options.allowFallingBlocks",
+                "'allowFallingBlocks'",
+            ),
+        ],
+    )
+    async def test_what_the_game_does_not_offer_is_422_naming_it(
+        self,
+        api: httpx.AsyncClient,
+        settings: Settings,
+        extra: dict[str, Any],
+        field: str,
+        named: str,
+    ) -> None:
+        answer = await _create(api, {"name": "Bad", "start_from": "blank", **extra}, 422)
+
+        assert answer["detail"]["code"] == "WORLD_OPTION_INVALID"
+        assert answer["detail"]["field"] == field
+        assert named in answer["detail"]["message"]
+        registry = current_registry()
+        assert registry is not None
+        assert [w.id for w in registry.worlds] == ["main"]
+
+    @pytest.mark.parametrize(
+        "extra", [{"play_style": "exploration"}, {"world_options": {"gameMode": "creative"}}]
+    )
+    async def test_without_the_games_options_either_field_is_422(
+        self, api: httpx.AsyncClient, settings: Settings, extra: dict[str, Any]
+    ) -> None:
+        shutil.rmtree(settings.server_dir / "Mods")
+
+        answer = await _create(api, {"name": "Bad", "start_from": "blank", **extra}, 422)
+
+        assert answer["detail"]["code"] == "WORLD_OPTIONS_UNAVAILABLE"
+        assert "The game is not installed" in answer["detail"]["message"]
+
+    @pytest.mark.parametrize(
+        "extra",
+        [
+            {"play_style": "exploration"},
+            {"world_options": {}},
+            {"world_options": {"gameMode": "creative"}},
+        ],
+    )
+    async def test_a_full_copy_with_either_field_is_422(
+        self, api: httpx.AsyncClient, extra: dict[str, Any]
+    ) -> None:
+        answer = await _create(
+            api, {"name": "Copy", "start_from": "copy", "source": "main", **extra}, 422
+        )
+
+        assert "play style and world options" in json.dumps(answer)
+
+    async def test_a_play_style_that_is_not_a_string_is_422(self, api: httpx.AsyncClient) -> None:
+        await _create(api, {"name": "Bad", "start_from": "blank", "play_style": 3}, 422)
