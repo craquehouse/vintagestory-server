@@ -15,6 +15,7 @@ import { handleApiError } from '@/api/error-handler';
 import { queryKeys } from '@/api/query-keys';
 import { queryClient as appQueryClient } from '@/api/query-client';
 import { seedRole } from '../../tests/role';
+import { useDisableMod, useEnableMod, useRemoveMod } from '@/hooks/use-mods';
 
 /** Answer the player count from the cache: nobody is online, so a restart is one click. */
 function seedNobodyOnline(queryClient: QueryClient) {
@@ -909,4 +910,155 @@ describe('PendingRestartBanner', () => {
       });
     });
   });
+});
+
+/**
+ * Story 32.6 (VSS-hnt1, FR423, Epic 32 ADR-5 decision 4): enabling, disabling or removing a
+ * mod while the game is stopped never shows the banner, not even for one render; while it
+ * runs, the banner shows as soon as the API answers that a restart is needed.
+ */
+describe('PendingRestartBanner after enabling, disabling or removing a mod (Story 32.6)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const mod = (slug: string, enabled: boolean) => ({
+    filename: `${slug}-1.0.0.zip`,
+    slug,
+    version: '1.0.0',
+    enabled,
+    installed_at: '2025-01-01T00:00:00Z',
+    name: slug,
+    authors: null,
+    description: null,
+  });
+
+  /**
+   * A stack whose game is `state`: each change answers `pending_restart` as the API does
+   * (true only while the game runs), after a short delay so a guess would have time to show,
+   * or once `hold` lets it go.
+   */
+  function stubApi(state: 'running' | 'stopped', hold?: Promise<void>) {
+    const running = state === 'running';
+    let pending = false;
+    const answer = (data: unknown) =>
+      Promise.resolve({ ok: true, json: () => Promise.resolve({ status: 'ok', data }) });
+    const fetchMock = vi.fn().mockImplementation(async (url: string, options?: RequestInit) => {
+      const method = options?.method ?? 'GET';
+      if (url.endsWith('/server/status')) return answer({ state });
+      if (url.endsWith('/metrics/current')) return answer({ players_online: 0 });
+      const change = url.match(/\/mods\/([^/]+)(\/enable|\/disable)?$/);
+      if (change && method !== 'GET') {
+        await (hold ?? new Promise((resolve) => setTimeout(resolve, 50)));
+        pending = pending || running;
+        const slug = change[1];
+        return answer(
+          change[2]
+            ? { slug, enabled: change[2] === '/enable', pending_restart: running }
+            : { slug, pending_restart: running }
+        );
+      }
+      if (url.endsWith('/mods')) {
+        return answer({ mods: [mod('alpha', true), mod('beta', false)], pending_restart: pending });
+      }
+      return answer({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  function Harness() {
+    const enable = useEnableMod();
+    const disable = useDisableMod();
+    const remove = useRemoveMod();
+    return (
+      <>
+        <PendingRestartBanner />
+        <button onClick={() => disable.mutate('alpha')}>disable</button>
+        <button onClick={() => enable.mutate('beta')}>enable</button>
+        <button onClick={() => remove.mutate('alpha')}>remove</button>
+        <span data-testid="idle">{String(queryIdle(enable, disable, remove))}</span>
+      </>
+    );
+  }
+
+  function queryIdle(...mutations: { isPending: boolean }[]) {
+    return mutations.every((m) => !m.isPending);
+  }
+
+  /** Records whether the banner was ever in the page, on every DOM change. */
+  function watchBanner(): { wasShown: () => boolean; stop: () => void } {
+    let shown = false;
+    const check = () => {
+      if (document.querySelector('[data-testid="pending-restart-banner"]')) shown = true;
+    };
+    const observer = new MutationObserver(check);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return { wasShown: () => shown, stop: () => observer.disconnect() };
+  }
+
+  async function renderLoaded(queryClient: QueryClient) {
+    render(<Harness />, { wrapper: createWrapper(queryClient) });
+    await waitFor(() => expect(queryClient.getQueryData(queryKeys.mods.all)).toBeDefined());
+  }
+
+  it('never shows the banner while the game is stopped', async () => {
+    stubApi('stopped');
+    const queryClient = createTestQueryClient();
+    await renderLoaded(queryClient);
+    const watch = watchBanner();
+
+    for (const action of ['disable', 'enable', 'remove']) {
+      fireEvent.click(screen.getByRole('button', { name: action }));
+      // In flight: the row changed, the notice did not
+      await waitFor(() => expect(screen.getByTestId('idle')).toHaveTextContent('false'));
+      await waitFor(() => expect(screen.getByTestId('idle')).toHaveTextContent('true'));
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    }
+
+    watch.stop();
+    expect(watch.wasShown()).toBe(false);
+    expect(screen.queryByTestId('pending-restart-banner')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['disable', (mods: { slug: string; enabled: boolean }[]) => !mods[0].enabled],
+    ['enable', (mods: { slug: string; enabled: boolean }[]) => mods[1].enabled],
+    ['remove', (mods: { slug: string; enabled: boolean }[]) => mods.length === 1],
+  ])(
+    '%s while the game runs: shows the banner as the API answers, not before',
+    async (action, applied) => {
+      let release: () => void = () => {};
+      const fetchMock = stubApi(
+        'running',
+        new Promise<void>((resolve) => {
+          release = resolve;
+        })
+      );
+      const queryClient = createTestQueryClient();
+      // No refetch after the change, so the banner can only come from the answer itself
+      const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue();
+      await renderLoaded(queryClient);
+
+      fireEvent.click(screen.getByRole('button', { name: action }));
+      // In flight, past onMutate: the row changed and the request was sent, but no answer yet
+      await waitFor(() => {
+        const list = queryClient.getQueryData<{
+          data: { mods: { slug: string; enabled: boolean }[] };
+        }>(queryKeys.mods.all);
+        expect(list && applied(list.data.mods)).toBe(true);
+      });
+      await waitFor(() =>
+        expect(fetchMock.mock.calls.some(([, init]) => init?.method && init.method !== 'GET')).toBe(
+          true
+        )
+      );
+      expect(screen.getByTestId('idle')).toHaveTextContent('false');
+      expect(screen.queryByTestId('pending-restart-banner')).not.toBeInTheDocument();
+
+      release();
+      expect(await screen.findByTestId('pending-restart-banner')).toBeInTheDocument();
+      invalidate.mockRestore();
+    }
+  );
 });

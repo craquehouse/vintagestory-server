@@ -166,6 +166,83 @@ export interface ModFileInstallData {
 }
 
 /**
+ * Story 32.6: how a mod differs between another world and the active world (Epic 32 ADR-4
+ * decision 2): only in the other world, only in the active world, another version, or the
+ * same version enabled in one and disabled in the other.
+ */
+export type ModCopyChangeKind = 'added' | 'removed' | 'version' | 'enabled';
+
+/** One world's copy of a mod in a comparison (Story 32.4). */
+export interface ModCopySide {
+  filename: string;
+  version: string;
+  enabled: boolean;
+  source: string;
+  sourceUrl: string | null;
+  assetId: number;
+}
+
+/** One mod that differs between another world and the active world (Story 32.4). */
+export interface ModDifference {
+  /** The mod ID, as the other world spells it (the active world's for `removed`) */
+  slug: string;
+  /** The mod's name; the mod ID when none is known */
+  name: string;
+  change: ModCopyChangeKind;
+  /** The other world's copy; null for `removed` */
+  fromMod: ModCopySide | null;
+  /** The active world's copy; null for `added` */
+  activeMod: ModCopySide | null;
+}
+
+/** GET /mods/compare?from=<id> (Story 32.4): the differences, sorted by mod ID. */
+export interface ModComparisonData {
+  from: string;
+  active: string;
+  differences: ModDifference[];
+  /** What a copy must send, so nothing changes if either list changed meanwhile */
+  fingerprint: string;
+  /** Whether the other world has mod settings (ModConfig) to copy */
+  hasModConfig: boolean;
+}
+
+/** POST /mods/copy-from (Story 32.4): the comparison's world and fingerprint, and the choice. */
+export interface ModCopyRequest {
+  from: string;
+  fingerprint: string;
+  /** The mods whose differences to copy; the others are left as they are */
+  slugs: string[];
+  /** Also copy the other world's mod settings (ModConfig) */
+  copyModConfig: boolean;
+}
+
+/** A change a mod list copy made (Story 32.4). */
+export interface ModCopyChange {
+  slug: string;
+  change: ModCopyChangeKind;
+}
+
+/** The change a mod list copy stopped at (Epic 32 ADR-4 decision 5). */
+export interface ModCopyFailure {
+  /** Null when copying the mod settings failed */
+  slug: string | null;
+  change: ModCopyChangeKind | null;
+  code: string;
+  message: string;
+}
+
+/** The answer of POST /mods/copy-from once the copy started (Story 32.4). */
+export interface ModCopyResultData {
+  /** The changes made, in order */
+  copied: ModCopyChange[];
+  /** The change that failed, after which nothing more was done; null when all succeeded */
+  failed: ModCopyFailure | null;
+  /** How many mod settings files were copied */
+  modConfigFiles: number;
+  pendingRestart: boolean;
+}
+
+/**
  * Response from GET /api/v1alpha1/mods (list installed mods).
  */
 export interface ModsListData {

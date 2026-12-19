@@ -7,7 +7,7 @@ Playwright tests against a running Docker stack (the API serving the built web U
 - `just test-e2e-ci` runs the set CI runs on every pull request, in two passes, and removes
   everything it started afterwards, also after a failure. It never touches the dev stack,
   `./data` or `dev/`, and starts no game server.
-  - First pass: the tests with no tag (271), then the `@worlds` tests (3) in a Playwright
+  - First pass: the tests with no tag (273), then the `@worlds` tests (3) in a Playwright
     run of their own with one worker (its report goes to `playwright-report-worlds/` and
     `test-results-worlds/`), then the API's E2E tests, against a throwaway
     container (`vintagestory-manager-e2e` on `127.0.0.1:18080`) from the image, seeded with
@@ -50,7 +50,7 @@ carries `@moddb-live`, `@install` or `@game-server`:
 | `@worlds` | to change the active world, so it runs alone, after the untagged tests, in the first container (runs in CI) | `worlds.spec.ts` |
 
 `@moddb-live` replaces `@moddb` on a test; the first pass's pattern `@moddb` leaves it out as
-well. Of the 308 tests, CI runs 301: 271 untagged, 3 `@worlds` and 27 `@moddb`. The seven that stay
+well. Of the 310 tests, CI runs 303: 273 untagged, 3 `@worlds` and 27 `@moddb`. The seven that stay
 local-only are the live test of `browse-game-version.spec.ts` (`@moddb-live`: on recorded
 answers and a stack with no game server its game version is null, so it would check
 nothing), the three `@install` tests in `installed-status.spec.ts` and
@@ -125,6 +125,14 @@ in their own Playwright run with one worker, after the untagged tests. Like the
 new-directory spec, they run only when `E2E_CONTAINER` is `vintagestory-manager-e2e`, and
 `scripts/tests/test-e2e-ci.sh` checks that the spec names that container.
 
+`copy-mod-list.spec.ts` (Story 32.6) creates blank worlds named `E2E copy …` through the API,
+writes a small mod archive into one's `Mods/` folder with `docker exec`, and copies that mod
+onto the active world from the Installed tab. It never switches the active world, so it is
+untagged and runs with the others; since they install into the active world in parallel, it
+copies only its own mod and chooses again if another spec's change answers `MODS_CHANGED`.
+Afterwards, also after a failure, it removes its mod and deletes its worlds. Like the
+new-directory spec, it runs only when `E2E_CONTAINER` is `vintagestory-manager-e2e`.
+
 `player-records.spec.ts` (Story 30.3) writes private notes through the real API, each on a
 made-up player with a UID of the test's own, and removes them afterwards. It touches no other
 note, so it also runs on a developer's stack.
@@ -146,6 +154,9 @@ aborted, and so is any other request that does not go to the manager (the host o
 API pass untouched. The routes are on the page's browser context, so a second page is
 covered too. Every spec with a `@moddb` test calls it in its set-up. A trailer is an
 embed that loads only on a click, so no test loads one.
+
+`zipOf(files)` (`zip.ts`) builds a small uncompressed zip, for the specs that install or plant
+a mod archive.
 
 ## The fixture
 

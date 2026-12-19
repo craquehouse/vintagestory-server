@@ -34,6 +34,8 @@ import {
   rescanMods,
   uploadMod,
   installModFromUrl,
+  compareMods,
+  copyModsFrom,
 } from '@/api/mods';
 import type {
   ApiResponse,
@@ -42,6 +44,7 @@ import type {
   ModCompatibility,
   ModLookupData,
   ModSide,
+  ModCopyRequest,
 } from '@/api/types';
 
 /**
@@ -165,17 +168,29 @@ const TOGGLE_MUTATION_KEY = ['mods', 'toggle'] as const;
 function withEnabled(
   list: ApiResponse<ModsListData>,
   slug: string,
-  enabled: boolean,
-  pendingRestart: boolean
+  enabled: boolean
 ): ApiResponse<ModsListData> {
   return {
     ...list,
     data: {
       ...list.data,
-      pendingRestart,
       mods: list.data.mods.map((mod) => (mod.slug === slug ? { ...mod, enabled } : mod)),
     },
   };
+}
+
+/**
+ * Story 32.6 (VSS-hnt1, Epic 32 ADR-5 decision 4): the restart notice comes from the API's
+ * answer, never from a guess. A change's `pendingRestart` says whether that change needs a
+ * restart (only while the game runs), so a true answer shows the notice at once and a false
+ * one leaves the cached value: an earlier change may still need the restart. The refetch
+ * after it has the last word.
+ */
+function notePendingRestart(queryClient: QueryClient, pendingRestart: boolean): void {
+  if (!pendingRestart) return;
+  queryClient.setQueryData<ApiResponse<ModsListData>>(queryKeys.mods.all, (list) =>
+    list ? { ...list, data: { ...list.data, pendingRestart: true } } : list
+  );
 }
 
 /**
@@ -183,7 +198,8 @@ function withEnabled(
  *
  * Several mods can be toggled at once: a failure puts back only its own row, and the list
  * is refetched when the last running toggle settles, so an answer from before the others
- * finished does not undo their rows.
+ * finished does not undo their rows. The restart notice is not guessed: it follows the
+ * answer (Story 32.6).
  */
 function useSetModEnabled(enabled: boolean) {
   const queryClient = useQueryClient();
@@ -200,28 +216,24 @@ function useSetModEnabled(enabled: boolean) {
       const list = queryClient.getQueryData<ApiResponse<ModsListData>>(queryKeys.mods.all);
       if (!list) return undefined;
 
-      // Optimistically update to the new value
+      // Optimistically update the row; the restart notice waits for the answer
       queryClient.setQueryData<ApiResponse<ModsListData>>(
         queryKeys.mods.all,
-        withEnabled(list, slug, enabled, true)
+        withEnabled(list, slug, enabled)
       );
       return {
         enabled: list.data.mods.find((mod) => mod.slug === slug)?.enabled ?? !enabled,
-        pendingRestart: list.data.pendingRestart,
       };
+    },
+    onSuccess: (response) => {
+      notePendingRestart(queryClient, response.data.pendingRestart);
     },
     onError: (error, slug, previous) => {
       const list = queryClient.getQueryData<ApiResponse<ModsListData>>(queryKeys.mods.all);
       if (previous && list) {
         queryClient.setQueryData<ApiResponse<ModsListData>>(
           queryKeys.mods.all,
-          withEnabled(
-            list,
-            slug,
-            previous.enabled,
-            // Another running toggle may need the restart this one no longer does
-            isLastToggle() ? previous.pendingRestart : list.data.pendingRestart
-          )
+          withEnabled(list, slug, previous.enabled)
         );
       }
       // This onError replaces the query client's default one, so report the error here
@@ -268,7 +280,8 @@ export function useDisableMod() {
 /**
  * Hook to remove a mod.
  *
- * Includes optimistic updates and proper rollback on error.
+ * Removes the row at once and puts it back on error. The restart notice follows the
+ * answer (Story 32.6).
  */
 export function useRemoveMod() {
   const queryClient = useQueryClient();
@@ -285,13 +298,15 @@ export function useRemoveMod() {
           ...previous,
           data: {
             ...previous.data,
-            pendingRestart: true,
             mods: previous.data.mods.filter((mod) => mod.slug !== slug),
           },
         });
       }
 
       return { previous };
+    },
+    onSuccess: (response) => {
+      notePendingRestart(queryClient, response.data.pendingRestart);
     },
     onError: (error, _slug, context) => {
       if (context?.previous) {
@@ -565,6 +580,50 @@ export function useAddModFromFileOrLink() {
     onSettled: () => {
       invalidateInstalledMods(queryClient);
       invalidateModDetails(queryClient);
+    },
+  });
+}
+
+/**
+ * Story 32.6: the active world's mods compared with another world's (Epic 32 ADR-4
+ * decision 2; any role). Read when a world is chosen and on demand, never polled: a copy
+ * sends this answer's fingerprint, so the answer shown is the one a copy is checked against.
+ */
+export function useModComparison(from: string | null) {
+  return useQuery({
+    queryKey: queryKeys.mods.compare(from ?? ''),
+    queryFn: () => compareMods(from ?? ''),
+    enabled: from !== null,
+    staleTime: 0,
+    // Never refetched behind the user's back: a new answer checks every difference again
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    // A refusal (another world busy, unreadable) answers the same until something changes
+    retry: (failureCount: number, error: Error) => failureCount < 1 && !isClientError(error),
+  });
+}
+
+/**
+ * Story 32.6: copy the chosen differences from another world onto the active world (Admin,
+ * Epic 32 ADR-4 decision 3). Refetches the installed mods, the details and the comparison
+ * when it settles: a copy that stopped part way changed some mods.
+ */
+/** The copy's mutation key, so the dialog knows whether a copy is running. */
+export const COPY_MODS_MUTATION_KEY = ['mods', 'copy-from'] as const;
+
+export function useCopyModsFrom() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationKey: COPY_MODS_MUTATION_KEY,
+    mutationFn: (request: ModCopyRequest) => copyModsFrom(request),
+    // The dialog, the only caller, shows every error itself (MODS_CHANGED compares again);
+    // skip the global toast so nothing is reported twice
+    onError: () => {},
+    onSettled: (_data, _error, request) => {
+      invalidateInstalledMods(queryClient);
+      invalidateModDetails(queryClient);
+      queryClient.invalidateQueries({ queryKey: queryKeys.mods.compare(request.from) });
     },
   });
 }

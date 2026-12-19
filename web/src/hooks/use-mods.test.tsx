@@ -22,6 +22,8 @@ import {
   useDeleteUnusedFile,
   useRescanMods,
   useAddModFromFileOrLink,
+  useModComparison,
+  useCopyModsFrom,
 } from './use-mods';
 import { queryKeys } from '@/api/query-keys';
 import { handleApiError } from '@/api/error-handler';
@@ -1885,6 +1887,17 @@ describe('what a change to the installed mods refetches', () => {
       true,
       () => bind(useAddModFromFileOrLink(), { url: 'https://example.com/a.zip' }),
     ],
+    [
+      'useCopyModsFrom',
+      true,
+      () =>
+        bind(useCopyModsFrom(), {
+          from: 'test',
+          fingerprint: 'fp',
+          slugs: ['carryon'],
+          copyModConfig: false,
+        }),
+    ],
   ])('%s leaves the mod database queries alone', async (_name, details, useChange) => {
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
@@ -1944,3 +1957,230 @@ function bind<T>(
 ): { mutateAsync: () => Promise<unknown> } {
   return { mutateAsync: () => mutation.mutateAsync(variables) };
 }
+
+describe('the restart notice follows the answer (Story 32.6, VSS-hnt1)', () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    import.meta.env.VITE_API_KEY = 'test-api-key';
+    import.meta.env.VITE_API_BASE_URL = 'http://localhost:8080';
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  const cachedList = (pendingRestart: boolean) => ({
+    status: 'ok',
+    data: {
+      mods: [
+        { filename: 'a.zip', slug: 'alpha', version: '1.0.0', enabled: true, name: 'Alpha' },
+        { filename: 'b.zip', slug: 'beta', version: '1.0.0', enabled: false, name: 'Beta' },
+      ],
+      pendingRestart,
+    },
+  });
+
+  /** Answers a change after `release()` with `pending_restart`; nothing else is fetched. */
+  function stubChange(pendingRestart: boolean) {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    globalThis.fetch = vi.fn().mockImplementation(async (url: string) => {
+      await gate;
+      const slug = url.includes('alpha') ? 'alpha' : 'beta';
+      return {
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            status: 'ok',
+            data: { slug, enabled: url.endsWith('/enable'), pending_restart: pendingRestart },
+          }),
+      };
+    });
+    return () => release();
+  }
+
+  const pendingOf = (queryClient: QueryClient) =>
+    (queryClient.getQueryData(queryKeys.mods.all) as ReturnType<typeof cachedList>).data
+      .pendingRestart;
+
+  /** What these tests use of the three mutations. */
+  type ChangeHook = () => {
+    mutate: (slug: string) => void;
+    isPending: boolean;
+    isSuccess: boolean;
+  };
+  const cases: [string, ChangeHook, string][] = [
+    ['disable', useDisableMod, 'alpha'],
+    ['enable', useEnableMod, 'beta'],
+    ['remove', useRemoveMod, 'alpha'],
+  ];
+
+  for (const [name, useHook, slug] of cases) {
+    it(`${name} does not set the notice while in flight, and sets it on a true answer`, async () => {
+      const release = stubChange(true);
+      const queryClient = createTestQueryClient();
+      // Keep the refetch out: what shows is the answer's own doing
+      vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue();
+      queryClient.setQueryData(queryKeys.mods.all, cachedList(false));
+      const { result } = renderHook(useHook, { wrapper: createWrapper(queryClient) });
+
+      act(() => result.current.mutate(slug));
+      await waitFor(() => expect(result.current.isPending).toBe(true));
+      // The optimistic row change happened; the notice did not
+      await waitFor(() => {
+        const mods = (queryClient.getQueryData(queryKeys.mods.all) as ReturnType<typeof cachedList>)
+          .data.mods;
+        expect(
+          name === 'remove'
+            ? mods.some((m) => m.slug === slug)
+            : mods.find((m) => m.slug === slug)?.enabled
+        ).toBe(name === 'enable');
+      });
+      expect(pendingOf(queryClient)).toBe(false);
+
+      release();
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      expect(pendingOf(queryClient)).toBe(true);
+    });
+
+    it(`${name} answered false leaves the notice as it was`, async () => {
+      for (const before of [false, true]) {
+        const release = stubChange(false);
+        const queryClient = createTestQueryClient();
+        vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue();
+        queryClient.setQueryData(queryKeys.mods.all, cachedList(before));
+        const { result } = renderHook(useHook, { wrapper: createWrapper(queryClient) });
+
+        act(() => result.current.mutate(slug));
+        release();
+        await waitFor(() => expect(result.current.isSuccess).toBe(true));
+        // An earlier change may still need the restart: a false answer does not clear it
+        expect(pendingOf(queryClient)).toBe(before);
+      }
+    });
+  }
+});
+
+describe('useModComparison (Story 32.6)', () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    import.meta.env.VITE_API_KEY = 'test-api-key';
+    import.meta.env.VITE_API_BASE_URL = 'http://localhost:8080';
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it('asks nothing without a world', () => {
+    globalThis.fetch = vi.fn();
+    const queryClient = createTestQueryClient();
+    renderHook(() => useModComparison(null), { wrapper: createWrapper(queryClient) });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it('reads the comparison with the world, under its own key, in camelCase', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          status: 'ok',
+          data: {
+            from: 'test',
+            active: 'main',
+            differences: [],
+            fingerprint: 'fp',
+            has_mod_config: true,
+          },
+        }),
+    });
+    const queryClient = createTestQueryClient();
+    const { result } = renderHook(() => useModComparison('test'), {
+      wrapper: createWrapper(queryClient),
+    });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'http://localhost:8080/api/v1alpha1/mods/compare?from=test',
+      expect.anything()
+    );
+    expect(result.current.data?.data.hasModConfig).toBe(true);
+    expect(queryClient.getQueryData(queryKeys.mods.compare('test'))).toBeDefined();
+  });
+});
+
+describe('useCopyModsFrom (Story 32.6)', () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    import.meta.env.VITE_API_KEY = 'test-api-key';
+    import.meta.env.VITE_API_BASE_URL = 'http://localhost:8080';
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  const request = { from: 'test', fingerprint: 'fp', slugs: ['alpha'], copyModConfig: true };
+
+  it('posts the request in snake_case and refetches the mods and the comparison', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          status: 'ok',
+          data: { copied: [], failed: null, mod_config_files: 0, pending_restart: false },
+        }),
+    });
+    const queryClient = createTestQueryClient();
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    const { result } = renderHook(() => useCopyModsFrom(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    act(() => result.current.mutate(request));
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    const [url, init] = vi.mocked(globalThis.fetch).mock.calls[0];
+    expect(url).toBe('http://localhost:8080/api/v1alpha1/mods/copy-from');
+    expect(JSON.parse(String((init as RequestInit).body))).toEqual({
+      from: 'test',
+      fingerprint: 'fp',
+      slugs: ['alpha'],
+      copy_mod_config: true,
+    });
+    const keys = invalidate.mock.calls.map(([filters]) => filters?.queryKey);
+    expect(keys).toContainEqual(queryKeys.mods.all);
+    expect(keys).toContainEqual(queryKeys.mods.compare('test'));
+  });
+
+  it('refetches after a refusal too, and leaves the error to its caller', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 409,
+      json: () => Promise.resolve({ detail: { code: 'MODS_CHANGED', message: 'Changed' } }),
+    });
+    // Built like the app's query client: its default mutation onError shows a toast
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false, onError: (error) => handleApiError(error) },
+      },
+    });
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    const { result } = renderHook(() => useCopyModsFrom(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    act(() => result.current.mutate(request));
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(invalidate.mock.calls.map(([f]) => f?.queryKey)).toContainEqual(
+      queryKeys.mods.compare('test')
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+});
