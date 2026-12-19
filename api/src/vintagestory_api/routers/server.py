@@ -15,6 +15,7 @@ from vintagestory_api.services.install_errors import DownloadServerError
 from vintagestory_api.services.server import (
     MIN_SUPPORTED_VERSION_TEXT,
     ServerService,
+    StartPathsSharedError,
     get_server_service,
 )
 
@@ -266,6 +267,17 @@ async def start_server(
                 "message": response.message,
             },
         )
+    except StartPathsSharedError as e:
+        # Story 32.2 (Epic 32 ADR-2 decision 6): the game is not started
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": ErrorCode.WORLD_PATHS_SHARED,
+                "message": e.message,
+                "setting": e.setting,
+                "world_id": e.other_world,
+            },
+        ) from None
     except RuntimeError as e:
         error_code = str(e)
         if error_code == ErrorCode.INSTALLATION_IN_PROGRESS:
@@ -411,6 +423,17 @@ async def restart_server(
                 "message": response.message,
             },
         )
+    except StartPathsSharedError as e:
+        # Story 32.2 (Epic 32 ADR-2 decision 6): the game is not started
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": ErrorCode.WORLD_PATHS_SHARED,
+                "message": e.message,
+                "setting": e.setting,
+                "world_id": e.other_world,
+            },
+        ) from None
     except RuntimeError as e:
         error_code = str(e)
         if error_code == ErrorCode.INSTALLATION_IN_PROGRESS:

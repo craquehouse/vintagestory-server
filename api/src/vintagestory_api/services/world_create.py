@@ -49,6 +49,7 @@ from vintagestory_api.services.world_service import (
     WorldsInvalidError,
     WorldsWriteError,
     config_paths,
+    find_shared_path,
     folder_size,
     measure_in_background,
     mods_busy,
@@ -57,7 +58,12 @@ from vintagestory_api.services.world_service import (
     save_registry,
     shared_path_in,
 )
-from vintagestory_api.services.worlds import WORLDS_DIRNAME, world_for
+from vintagestory_api.services.worlds import (
+    WORLDS_DIRNAME,
+    active_world,
+    current_registry,
+    world_for,
+)
 
 if TYPE_CHECKING:
     from vintagestory_api.services.server import ServerService
@@ -262,6 +268,49 @@ def write_config(path: Path, config: dict[str, object]) -> None:
     """
     data = (json.dumps(config, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     write_atomically(path, data, event="world_config_directory_not_synced")
+
+
+# --- Starting a world (Story 32.2, Epic 32 ADR-2 decision 6) ---
+
+
+def prepare_start_config(
+    settings: Settings, config_init: ConfigInitService
+) -> tuple[str, str] | None:
+    """Write the active world's missing `serverconfig.json`, then check its paths.
+
+    `main`, or any world while no registry is loaded, gets the template with its
+    `VS_CFG_*` overrides, as before. Another world (one made by hand) gets what
+    `build_new_config` makes for a new world: the primary's config with its own name, no
+    seed and its paths rewritten, so it never names main's folder.
+
+    Returns:
+        (setting, other world's id) when the config names another world's folder, else
+        None; the caller refuses the start.
+    """
+    if config_init.needs_initialization():
+        registry = current_registry()
+        world = active_world(settings)
+        if registry is None or world.id == MAIN_WORLD_ID:
+            config_init.initialize_config()
+        else:
+            config = build_new_config(settings, registry, world.id, world.name, None)
+            path = world.data_dir / SERVERCONFIG_FILENAME
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_config(path, config)
+            logger.info("world_config_made_at_start", world=world.id, primary=registry.primary)
+    return start_paths_shared(settings)
+
+
+def start_paths_shared(settings: Settings) -> tuple[str, str] | None:
+    """The setting of the active world's config that names another world's folder.
+
+    The check activation makes (Epic 31 ADR-3 decision 6), made at every start too, since
+    the file may have been changed by hand since. None without a registry (only main).
+    """
+    registry = current_registry()
+    if registry is None:
+        return None
+    return find_shared_path(settings, registry, active_world(settings).id)
 
 
 # --- Creating a world (ADR-4 decisions 1 to 4 and 7) ---

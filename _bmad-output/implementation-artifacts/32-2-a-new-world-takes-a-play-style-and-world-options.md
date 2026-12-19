@@ -36,12 +36,12 @@ so that **it is generated the way I want at its first start**.
   - [x] `post_world` resolves them before `create_world` and maps the two errors to 422 with `field`.
   - [x] Route tests: blank and mods worlds with both fields (config as decision 4 says, every other key as Epic 31 makes it); a primary with a mod's key keeps it; each 422; copy with either field; not available.
   - [x] README: the two fields in the `POST /worlds` paragraph.
-- [ ] Task 4: A start writes a hand-made world's config and refuses another world's folders + tests (AC 4)
-  - [ ] `world_create.prepare_start_config(settings, config_init)`: when the active world's `serverconfig.json` is missing, `main` (or no registry) gets the template as today; another world gets `build_new_config` (the primary's, its own name, no seed, paths rewritten). Then, with a registry, the config is checked for another world's folder (`find_shared_path`).
-  - [ ] `ServerService._start_server_locked` calls it in place of the bare `ConfigInitService` call; `restart_server` checks the paths before it stops the game, so a refused restart leaves the game running. The refusal is `StartPathsSharedError`, a `RuntimeError` whose text is `WORLD_PATHS_SHARED`, so the scheduled restart and auto-start, which catch `RuntimeError`, log it as any other refused start.
-  - [ ] `POST /server/start` and `/server/restart` answer 409 `WORLD_PATHS_SHARED` with `setting` and `world_id`.
-  - [ ] Tests: a hand-made world's first start writes the primary-based config without main's `Mods` folder; main still gets the template; a config naming another world's folder refuses start (no process spawned) and restart (not stopped); route answers.
-  - [ ] README: the start check, beside the activation check.
+- [x] Task 4: A start writes a hand-made world's config and refuses another world's folders + tests (AC 4)
+  - [x] `world_create.prepare_start_config(settings, config_init)`: when the active world's `serverconfig.json` is missing, `main` (or no registry) gets the template as today; another world gets `build_new_config` (the primary's, its own name, no seed, paths rewritten). Then, with a registry, the config is checked for another world's folder (`find_shared_path`).
+  - [x] `ServerService._start_server_locked` calls it in place of the bare `ConfigInitService` call; `restart_server` checks the paths before it stops the game, so a refused restart leaves the game running. The refusal is `StartPathsSharedError`, a `RuntimeError` whose text is `WORLD_PATHS_SHARED`, so the scheduled restart and auto-start, which catch `RuntimeError`, log it as any other refused start.
+  - [x] `POST /server/start` and `/server/restart` answer 409 `WORLD_PATHS_SHARED` with `setting` and `world_id`.
+  - [x] Tests: a hand-made world's first start writes the primary-based config without main's `Mods` folder; main still gets the template; a config naming another world's folder refuses start (no process spawned) and restart (not stopped); route answers.
+  - [x] README: the start check, beside the activation check.
 - [ ] Task 5: Docker check: a world created with options starts and reports them (AC 5)
   - [ ] Build this branch's image as `vss-322-*`, run it on a scratch data folder with a copy of the installed game 1.22.7, create a world with a play style and options, activate and start it, and ask `/worldconfig` for the chosen options; record what was run and seen below. Remove only the containers and images made for it.
 - [ ] Task 6: Validation (AC 6)
