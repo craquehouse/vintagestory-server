@@ -72,6 +72,74 @@ def test_a_failure_says_how_many_were_copied(folders: tuple[Path, Path]) -> None
     assert (target / "a.json").read_text() == "a"
 
 
+def test_a_file_in_place_of_a_target_folder_is_the_error_reported(
+    folders: tuple[Path, Path],
+) -> None:
+    """Review (2026-12-18) M1: removing the working file must not hide the copy's error."""
+    source, target = folders
+    (source / "sub").mkdir()
+    (source / "sub" / "a.json").write_text("a")
+    target.mkdir(parents=True)
+    (target / "sub").write_text("a file where the folder goes")
+
+    with pytest.raises(ModConfigCopyError) as raised:
+        copy_mod_config(source, target)
+
+    assert raised.value.copied == 0
+    assert "a.json" in str(raised.value)
+
+
+def test_never_writes_through_a_symlinked_target_folder(
+    folders: tuple[Path, Path], tmp_path: Path
+) -> None:
+    """Review (2026-12-18) L6: a symlinked folder in the active world's ModConfig."""
+    source, target = folders
+    (source / "sub").mkdir()
+    (source / "sub" / "a.json").write_text("a")
+    (source / "b.json").write_text("b")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    target.mkdir(parents=True)
+    os.symlink(outside, target / "sub")
+
+    assert copy_mod_config(source, target) == 1
+    assert list(outside.iterdir()) == []
+    assert (target / "b.json").read_text() == "b"
+
+
+def test_never_writes_through_a_symlinked_target(
+    folders: tuple[Path, Path], tmp_path: Path
+) -> None:
+    """Review (2026-12-18) L6: the active world's ModConfig itself is a symlink."""
+    source, target = folders
+    (source / "a.json").write_text("a")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    target.parent.mkdir(parents=True)
+    os.symlink(outside, target)
+
+    assert copy_mod_config(source, target) == 0
+    assert list(outside.iterdir()) == []
+
+
+def test_never_writes_through_a_left_over_working_file(
+    folders: tuple[Path, Path], tmp_path: Path
+) -> None:
+    """Review (2026-12-18) L6: a symlink left under the working file's name."""
+    source, target = folders
+    (source / "a.json").write_text("new")
+    outside = tmp_path / "outside.json"
+    outside.write_text("outside")
+    target.mkdir(parents=True)
+    os.symlink(outside, target / "a.json.vsm-tmp")
+
+    assert copy_mod_config(source, target) == 1
+    assert outside.read_text() == "outside"
+    assert not (target / "a.json").is_symlink()
+    assert (target / "a.json").read_text() == "new"
+    assert not (target / "a.json.vsm-tmp").exists()
+
+
 class TestThroughTheCopy:
     @pytest.fixture
     def service(self, tmp_path: Path) -> ModService:
@@ -126,3 +194,19 @@ class TestThroughTheCopy:
         assert result.failed is not None
         assert (result.failed.slug, result.failed.change) == (None, None)
         assert result.failed.code == "MOD_FILE_WRITE_FAILED"
+
+    def test_a_file_in_place_of_a_target_folder_is_a_failure_not_an_error(
+        self, service: ModService, folders: tuple[Path, Path]
+    ) -> None:
+        """Review (2026-12-18) M1: answered in the result, not raised."""
+        source, target = folders
+        (source / "sub").mkdir()
+        (source / "sub" / "a.json").write_text("a")
+        target.mkdir(parents=True)
+        (target / "sub").write_text("a file")
+
+        result = service.copy_from([], from_world="test", mod_config=(source, target))
+
+        assert result.failed is not None
+        assert result.failed.code == "MOD_FILE_WRITE_FAILED"
+        assert result.mod_config_files == 0

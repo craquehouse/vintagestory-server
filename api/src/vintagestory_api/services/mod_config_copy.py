@@ -27,13 +27,37 @@ class ModConfigCopyError(Exception):
         self.copied = copied
 
 
+def _symlinked_folder(target: Path, into: Path) -> Path | None:
+    """The first folder from `target` down to `into` that is a symlink, if any."""
+    folder = target
+    for part in (None, *into.relative_to(target).parts):
+        if part is not None:
+            folder = folder / part
+        if folder.is_symlink():
+            return folder
+    return None
+
+
+def _copy_file(path: Path, working: Path) -> None:
+    """Copy `path` to `working`, which is created anew: never written through a symlink.
+
+    A working file left by an earlier copy is removed first; `x` mode (O_EXCL) then
+    refuses to open whatever takes its name meanwhile, a symlink included.
+    """
+    working.unlink(missing_ok=True)
+    with path.open("rb") as reader, working.open("xb") as writer:
+        shutil.copyfileobj(reader, writer)
+    shutil.copystat(path, working)
+
+
 def copy_mod_config(source: Path, target: Path) -> int:
     """Copy every regular file under `source` to the same path under `target`.
 
     Each file is written to a working file in its target folder and renamed over the
     target, so a crash never leaves half a file. Files only in `target` are kept.
-    Symlinks (files or folders) are skipped and logged, so nothing outside `source` is
-    read. A missing `source` copies nothing.
+    Symlinks (files or folders) are skipped and logged, on both sides: nothing outside
+    `source` is read and nothing outside `target` is written. A missing `source` copies
+    nothing.
 
     Returns:
         The number of files copied.
@@ -58,15 +82,33 @@ def copy_mod_config(source: Path, target: Path) -> int:
             if path.is_symlink() or not path.is_file():
                 logger.warning("mod_config_copy_skipped", path=str(path), reason="not a file")
                 continue
+            linked = _symlinked_folder(target, into)
+            if linked is not None:
+                logger.warning(
+                    "mod_config_copy_skipped", path=str(path), reason=f"{linked} is a symlink"
+                )
+                continue
             destination = into / name
             working = destination.with_name(destination.name + WORKING_SUFFIX)
             try:
                 into.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(path, working)
+                _copy_file(path, working)
                 working.replace(destination)
             except OSError as e:
-                working.unlink(missing_ok=True)
+                _remove_working(working)
                 raise ModConfigCopyError(copied, path, e) from e
             copied += 1
     logger.info("mod_config_copied", source=str(source), target=str(target), files=copied)
     return copied
+
+
+def _remove_working(working: Path) -> None:
+    """Remove a failed copy's working file; a failure here is logged, never raised.
+
+    The copy's own error is what the caller reports: when the target folder could not
+    be made (a file in its place), removing the working file fails too.
+    """
+    try:
+        working.unlink(missing_ok=True)
+    except OSError as e:
+        logger.warning("mod_config_copy_working_file_left", path=str(working), error=str(e))
