@@ -136,11 +136,14 @@ Not changed, as the maintainer said: the Task 1 `refactor` commit type; the smal
 
 **`just test-e2e-ci` (2026-12-19, against an image `vss-325-e2e` built from this branch with `E2E_IMAGE`, removed afterwards):** the first run failed 5 of 436 untagged tests, both causes in this review's changes: the world dialogs' width test stubbed `/world-options` exactly, so the Reset dialog's `?world=` read went unstubbed and it showed no World generation section (4 tests, both projects), and the new monospace check expected the browser's bare `monospace` where the app's CSS gives `code` its `--font-mono` stack (1 test). The stub now matches `?world=` and answers the asked world as the API does; the check asserts a monospace stack without Verdana. The second run: exit 0; 436 untagged passed (both projects, `wide-font.spec.ts` included), 4 `@worlds` passed (the reset test with the backup's content), API E2E 4 passed, 27 `@moddb` passed.
 
+**Follow-up from the fixer, done by the orchestrator (2026-12-19):** saving or restoring the root `serverconfig.json` in the config editor now also refetches the world options, which read that file (`useSaveConfigFile`, `useRestoreConfigRevision`; tests in `use-config-files.test.tsx` fail without it).
+
 ### File List
 
 - `_bmad-output/implementation-artifacts/32-5-the-web-sets-world-options-and-resets-worlds.md` (new)
 - `_bmad-output/planning-artifacts/architecture/epic-32-making-and-remaking-worlds.md` (modified in the code review: ADR-1 decision 6, `?world`)
 - `api/src/vintagestory_api/routers/world_options.py` (modified in the code review: `?world`, `world`, 404)
+- `web/src/hooks/use-config-files.ts`, `web/src/hooks/use-config-files.test.tsx` (modified in the code review: a serverconfig.json save or restore refetches the world options)
 - `api/src/vintagestory_api/services/world_options.py` (modified in the code review: `WorldValues`, `world_values`, `known_world`)
 - `api/tests/test_world_options_router.py` (modified in the code review: `TestAWorldsOwnValues`)
 - `web/e2e/README.md` (modified: the wide-font project, the counts, the reset test)

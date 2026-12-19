@@ -127,7 +127,8 @@ export function isRootServerConfig(path: readonly string[]): boolean {
 
 /**
  * Save a config file's text (Story 23.5); on success its read and history are refetched, and for
- * serverconfig.json the game settings and the path check too (Story 25.2).
+ * serverconfig.json the game settings and the path check too (Story 25.2), and the world
+ * options (Story 32.5).
  */
 export function useSaveConfigFile() {
   const queryClient = useQueryClient();
@@ -146,6 +147,11 @@ export function useSaveConfigFile() {
         queryClient.invalidateQueries({ queryKey: queryKeys.config.file(path.join('/')) }),
         isRootServerConfig(path)
           ? queryClient.invalidateQueries({ queryKey: queryKeys.config.game })
+          : undefined,
+        // Story 32.5: the world options answer the worlds' current play style and options,
+        // read from serverconfig.json
+        isRootServerConfig(path)
+          ? queryClient.invalidateQueries({ queryKey: queryKeys.worldOptions.all })
           : undefined,
       ]);
     },
@@ -231,6 +237,11 @@ export function useRestoreConfigRevision() {
         queryClient.invalidateQueries({ queryKey: queryKeys.config.file(path.join('/')) }),
         isRootServerConfig(path)
           ? queryClient.invalidateQueries({ queryKey: queryKeys.config.game })
+          : undefined,
+        // Story 32.5: the world options answer the worlds' current play style and options,
+        // read from serverconfig.json
+        isRootServerConfig(path)
+          ? queryClient.invalidateQueries({ queryKey: queryKeys.worldOptions.all })
           : undefined,
       ]);
     },

@@ -602,6 +602,8 @@ describe('useSaveConfigFile', () => {
       const queryClient = createTestQueryClient();
       queryClient.setQueryData(queryKeys.config.game, { status: 'ok' });
       queryClient.setQueryData(queryKeys.config.gamePaths, { status: 'ok' });
+      queryClient.setQueryData(queryKeys.worldOptions.all, { status: 'ok' });
+      queryClient.setQueryData(queryKeys.worldOptions.forWorld('test'), { status: 'ok' });
       const { result } = renderHook(() => useSaveConfigFile(), {
         wrapper: createWrapper(queryClient),
       });
@@ -612,6 +614,11 @@ describe('useSaveConfigFile', () => {
 
       expect(queryClient.getQueryState(queryKeys.config.game)?.isInvalidated).toBe(true);
       expect(queryClient.getQueryState(queryKeys.config.gamePaths)?.isInvalidated).toBe(true);
+      // Story 32.5: the world options read serverconfig.json
+      expect(queryClient.getQueryState(queryKeys.worldOptions.all)?.isInvalidated).toBe(true);
+      expect(
+        queryClient.getQueryState(queryKeys.worldOptions.forWorld('test'))?.isInvalidated
+      ).toBe(true);
     }
   );
 
@@ -622,6 +629,7 @@ describe('useSaveConfigFile', () => {
     });
     const queryClient = createTestQueryClient();
     queryClient.setQueryData(queryKeys.config.gamePaths, { status: 'ok' });
+    queryClient.setQueryData(queryKeys.worldOptions.all, { status: 'ok' });
     const { result } = renderHook(() => useSaveConfigFile(), {
       wrapper: createWrapper(queryClient),
     });
@@ -635,6 +643,7 @@ describe('useSaveConfigFile', () => {
     });
 
     expect(queryClient.getQueryState(queryKeys.config.gamePaths)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(queryKeys.worldOptions.all)?.isInvalidated).toBe(false);
   });
 });
 
@@ -812,6 +821,7 @@ describe('config history hooks', () => {
     });
     const queryClient = createTestQueryClient();
     queryClient.setQueryData(queryKeys.config.gamePaths, { status: 'ok' });
+    queryClient.setQueryData(queryKeys.worldOptions.all, { status: 'ok' });
     const { result } = renderHook(() => useRestoreConfigRevision(), {
       wrapper: createWrapper(queryClient),
     });
@@ -825,5 +835,7 @@ describe('config history hooks', () => {
     });
 
     expect(queryClient.getQueryState(queryKeys.config.gamePaths)?.isInvalidated).toBe(true);
+    // Story 32.5: the world options read serverconfig.json
+    expect(queryClient.getQueryState(queryKeys.worldOptions.all)?.isInvalidated).toBe(true);
   });
 });
