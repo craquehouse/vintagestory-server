@@ -11,6 +11,7 @@ import type {
   BrowseParams,
   GameVersionsData,
   ModBrowseData,
+  ModComparisonData,
   ModsListData,
   ModLookupData,
   ModInstallData,
@@ -323,4 +324,14 @@ export async function deleteUnusedFile(name: string): Promise<ApiResponse<Unused
  */
 export async function rescanMods(): Promise<ApiResponse<ModRescanData>> {
   return apiClient<ApiResponse<ModRescanData>>(`${API_PREFIX}/rescan`, { method: 'POST' });
+}
+
+/**
+ * Compare the active world's mods with another world's (Story 32.6, on Story 32.4's API).
+ *
+ * Accessible to both Admin and Monitor roles.
+ */
+export async function compareMods(from: string): Promise<ApiResponse<ModComparisonData>> {
+  const query = new URLSearchParams({ from });
+  return apiClient<ApiResponse<ModComparisonData>>(`${API_PREFIX}/compare?${query}`);
 }

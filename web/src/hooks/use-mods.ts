@@ -34,6 +34,7 @@ import {
   rescanMods,
   uploadMod,
   installModFromUrl,
+  compareMods,
 } from '@/api/mods';
 import type {
   ApiResponse,
@@ -578,5 +579,22 @@ export function useAddModFromFileOrLink() {
       invalidateInstalledMods(queryClient);
       invalidateModDetails(queryClient);
     },
+  });
+}
+
+/**
+ * Story 32.6: the active world's mods compared with another world's (Epic 32 ADR-4
+ * decision 2; any role). Read when a world is chosen and on demand, never polled: a copy
+ * sends this answer's fingerprint, so the answer shown is the one a copy is checked against.
+ */
+export function useModComparison(from: string | null) {
+  return useQuery({
+    queryKey: queryKeys.mods.compare(from ?? ''),
+    queryFn: () => compareMods(from ?? ''),
+    enabled: from !== null,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    // A refusal (another world busy, unreadable) answers the same until something changes
+    retry: (failureCount: number, error: Error) => failureCount < 1 && !isClientError(error),
   });
 }

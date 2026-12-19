@@ -22,6 +22,7 @@ import {
   useDeleteUnusedFile,
   useRescanMods,
   useAddModFromFileOrLink,
+  useModComparison,
 } from './use-mods';
 import { queryKeys } from '@/api/query-keys';
 import { handleApiError } from '@/api/error-handler';
@@ -2048,4 +2049,53 @@ describe('the restart notice follows the answer (Story 32.6, VSS-hnt1)', () => {
       }
     });
   }
+});
+
+describe('useModComparison (Story 32.6)', () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    import.meta.env.VITE_API_KEY = 'test-api-key';
+    import.meta.env.VITE_API_BASE_URL = 'http://localhost:8080';
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it('asks nothing without a world', () => {
+    globalThis.fetch = vi.fn();
+    const queryClient = createTestQueryClient();
+    renderHook(() => useModComparison(null), { wrapper: createWrapper(queryClient) });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it('reads the comparison with the world, under its own key, in camelCase', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          status: 'ok',
+          data: {
+            from: 'test',
+            active: 'main',
+            differences: [],
+            fingerprint: 'fp',
+            has_mod_config: true,
+          },
+        }),
+    });
+    const queryClient = createTestQueryClient();
+    const { result } = renderHook(() => useModComparison('test'), {
+      wrapper: createWrapper(queryClient),
+    });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'http://localhost:8080/api/v1alpha1/mods/compare?from=test',
+      expect.anything()
+    );
+    expect(result.current.data?.data.hasModConfig).toBe(true);
+    expect(queryClient.getQueryData(queryKeys.mods.compare('test'))).toBeDefined();
+  });
 });

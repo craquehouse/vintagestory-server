@@ -61,6 +61,8 @@ import { toast } from 'sonner';
 import { queryKeys } from '@/api/query-keys';
 import { setViewportWidth } from '../../../tests/viewport';
 import { seedRole } from '../../../tests/role';
+import { twoWorlds, worldsResponse } from '../../../tests/worlds';
+import type { World } from '@/api/types';
 
 // Create a fresh QueryClient for each test
 function createTestQueryClient() {
@@ -1199,5 +1201,70 @@ describe('InstalledTab', () => {
         within(cards).queryByTestId('installed-mod-card-smithingplus')
       ).not.toBeInTheDocument();
     });
+  });
+});
+
+describe('InstalledTab: Copy from world (Story 32.6)', () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    import.meta.env.VITE_API_KEY = 'test-api-key';
+    import.meta.env.VITE_API_BASE_URL = 'http://localhost:8080';
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  /** The stack with `worlds`; everything else as an empty, stopped stack. */
+  function stubWorlds(worlds: World[]) {
+    globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+      if (url.includes('/worlds')) return Promise.resolve(worldsResponse(worlds));
+      if (url.includes('/mods/unused-files')) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ status: 'ok', data: { files: [] } }),
+        });
+      }
+      if (url.includes('/mods')) {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(mockEmptyModsResponse) });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(mockServerStatusResponse) });
+    });
+  }
+
+  function renderAs(role: 'admin' | 'monitor') {
+    render(<InstalledTab />, { wrapper: createWrapper(seedRole(createTestQueryClient(), role)) });
+  }
+
+  it('is not offered with one world', async () => {
+    stubWorlds([twoWorlds()[0]]);
+    renderAs('admin');
+    await screen.findByTestId('mod-table-empty');
+    await waitFor(() =>
+      expect(
+        vi.mocked(globalThis.fetch).mock.calls.some(([url]) => String(url).includes('/worlds'))
+      ).toBe(true)
+    );
+    expect(screen.queryByTestId('mods-copy-from-world')).not.toBeInTheDocument();
+  });
+
+  it('is "Copy from world…" for an Admin with two worlds, and opens the dialog', async () => {
+    stubWorlds(twoWorlds());
+    renderAs('admin');
+    const button = await screen.findByTestId('mods-copy-from-world');
+    expect(button).toHaveTextContent('Copy from world…');
+    expect(button).toHaveClass('max-lg:h-11');
+    fireEvent.click(button);
+    expect(await screen.findByTestId('copy-mods-dialog')).toBeInTheDocument();
+  });
+
+  it('is "Compare with world…" for a Monitor (ADR-5 decision 6)', async () => {
+    stubWorlds(twoWorlds());
+    renderAs('monitor');
+    expect(await screen.findByTestId('mods-copy-from-world')).toHaveTextContent(
+      'Compare with world…'
+    );
   });
 });

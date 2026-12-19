@@ -24,12 +24,12 @@ so that **I move a tested mod set safely**.
   - [x] `useSetModEnabled` (`web/src/hooks/use-mods.ts`): `onMutate` changes only the row's `enabled`, never `pendingRestart`; `onSuccess` writes `pendingRestart: true` into the cached list only when the answer's `pendingRestart` is true (an answer of false leaves the cached value: an earlier change may still need the restart); the rollback in `onError` restores only the row.
   - [x] `useRemoveMod`: `onMutate` removes the row and leaves `pendingRestart`; `onSuccess` as above.
   - [x] Tests (`use-mods.test.tsx`): while a toggle or remove is in flight the cached `pendingRestart` stays false; an answer with `pending_restart: true` sets it before the refetch; with `false` it stays false; the rollback restores the row. A `PendingRestartBanner` test renders the banner with a stopped game, disables and removes a mod with answers of `pending_restart: false`, and records the banner on every render: it never appears. Running (answer `true`), it appears.
-- [ ] Task 2: "Copy from world…" opens a comparison with another world + tests (AC 1, 3)
-  - [ ] Types (`web/src/api/types.ts`): `ModCopyChangeKind`, `ModCopySide`, `ModDifference`, `ModComparisonData` (`from`, `active`, `differences`, `fingerprint`, `hasModConfig`), `ModCopyRequest`, `ModCopyFailure`, `ModCopyResultData`. API functions (`web/src/api/mods.ts`): `compareMods(from)` (`GET /mods/compare?from=`), `copyModsFrom(request)` (`POST /mods/copy-from`, body `from`, `fingerprint`, `slugs`, `copyModConfig`, turned into snake_case by the client).
-  - [ ] Query key `queryKeys.mods.compare(from)` = `['mods', '@compare', from]` ('@' cannot start a mod ID, and it is three long, so neither the detail predicate nor `invalidateInstalledMods` touches it). `useModComparison(from)`: enabled only with a world, no polling, `staleTime: 0`, no retry for a 4xx.
-  - [ ] `CopyModsDialog` (`web/src/features/mods/CopyModsDialog.tsx`): a world picker listing the other worlds (`useWorlds`); a world not `ready` is listed but cannot be chosen. Once chosen, the differences grouped in the order Added, Removed, Other version, Enabled or disabled, each row with the mod's name, slug and both sides (version, enabled state); "No differences" when there are none; a refusal (`WORLD_BUSY`, `MODS_SOURCE_UNREADABLE`, ...) shows its message.
-  - [ ] `InstalledTab`: the button shows when the worlds list has more than one world: "Copy from world…" for an Admin, "Compare with world…" for a Monitor (ADR-5 decision 6: a Monitor sees the comparison).
-  - [ ] Tests (`CopyModsDialog.test.tsx`, `InstalledTab.test.tsx`): the button hidden with one world and shown with two, with each label; the active world not offered; a world not ready not choosable; the groups and their rows; no differences; a refusal's message.
+- [x] Task 2: "Copy from world…" opens a comparison with another world + tests (AC 1, 3)
+  - [x] Types (`web/src/api/types.ts`): `ModCopyChangeKind`, `ModCopySide`, `ModDifference`, `ModComparisonData` (`from`, `active`, `differences`, `fingerprint`, `hasModConfig`), `ModCopyRequest`, `ModCopyFailure`, `ModCopyResultData`. API functions (`web/src/api/mods.ts`): `compareMods(from)` (`GET /mods/compare?from=`), `copyModsFrom(request)` (`POST /mods/copy-from`, body `from`, `fingerprint`, `slugs`, `copyModConfig`, turned into snake_case by the client).
+  - [x] Query key `queryKeys.mods.compare(from)` = `['mods', '@compare', from]` ('@' cannot start a mod ID, and it is three long, so neither the detail predicate nor `invalidateInstalledMods` touches it). `useModComparison(from)`: enabled only with a world, no polling, `staleTime: 0`, no retry for a 4xx.
+  - [x] `CopyModsDialog` (`web/src/features/mods/CopyModsDialog.tsx`): a world picker listing the other worlds (`useWorlds`); a world not `ready` is listed but cannot be chosen. Once chosen, the differences grouped in the order Added, Removed, Other version, Enabled or disabled, each row with the mod's name, slug and both sides (version, enabled state); "No differences" when there are none; a refusal (`WORLD_BUSY`, `MODS_SOURCE_UNREADABLE`, ...) shows its message.
+  - [x] `InstalledTab`: the button shows when the worlds list has more than one world: "Copy from world…" for an Admin, "Compare with world…" for a Monitor (ADR-5 decision 6: a Monitor sees the comparison).
+  - [x] Tests (`CopyModsDialog.test.tsx`, `InstalledTab.test.tsx`): the button hidden with one world and shown with two, with each label; the active world not offered; a world not ready not choosable; the groups and their rows; no differences; a refusal's message.
 - [ ] Task 3: Choose the differences and copy them + tests (AC 1, 2, 3)
   - [ ] For an Admin: each difference has a checkbox, all checked when a comparison arrives; each group has a checkbox that checks or clears the group (mixed when partly checked); "Also copy mod settings" unchecked (disabled with a note when the other world has no `ModConfig/`). "Copy N changes" sends the comparison's fingerprint and the checked slugs; disabled with none checked.
   - [ ] `useCopyModsFrom()`: the dialog reports every error itself, so the hook silences the global toast (`onError: () => {}` with the comment) and the one caller passes `onError` to `mutate`. Settles: `invalidateInstalledMods`, the mod details, and the comparison.
@@ -85,9 +85,17 @@ Claude Opus 5.5 (claude-opus-5-5)
 ### Completion Notes List
 
 - Task 1 (VSS-hnt1): `useSetModEnabled` and `useRemoveMod` no longer write `pendingRestart: true` in `onMutate`; `notePendingRestart` sets it in `onSuccess` only when the answer says so, and a false answer leaves the cached value. The banner test with the game stopped watches the DOM with a `MutationObserver` through disable, enable and remove; it failed on the old hooks (the banner appeared) and passes now.
+- Task 2: `compareMods`, `queryKeys.mods.compare(from)`, `useModComparison(from)` (not polled, no retry for a 4xx); `CopyModsDialog` picks another world (one being created or failed is listed but cannot be picked) and shows the differences grouped with both sides (`active → other`). The Installed tab shows the button with more than one world: "Copy from world…" for an Admin, "Compare with world…" for a Monitor. The worlds list is read defensively (`worlds?.length`), since other tests answer every URL with one body.
 
 ### File List
 
 - `web/src/hooks/use-mods.ts`
 - `web/src/hooks/use-mods.test.tsx`
 - `web/src/components/PendingRestartBanner.test.tsx`
+- `web/src/api/types.ts`
+- `web/src/api/mods.ts`
+- `web/src/api/query-keys.ts`
+- `web/src/features/mods/CopyModsDialog.tsx` (new)
+- `web/src/features/mods/CopyModsDialog.test.tsx` (new)
+- `web/src/features/mods/InstalledTab.tsx`
+- `web/src/features/mods/InstalledTab.test.tsx`

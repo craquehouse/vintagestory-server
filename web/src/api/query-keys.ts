@@ -40,6 +40,9 @@ export const queryKeys = {
     updateStatus: ['mods', '@updates'] as const,
     // Story 24.6: Admin only; under 'mods', so a mods invalidation refreshes it
     unusedFiles: ['mods', '@unused-files'] as const,
+    // Story 32.6: the active world's mods compared with another world's. Three long, so the
+    // detail invalidation and invalidateInstalledMods (exact) leave it alone
+    compare: (from: string) => ['mods', '@compare', from] as const,
   },
   server: {
     status: ['server', 'status'] as const,

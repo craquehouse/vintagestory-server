@@ -166,6 +166,47 @@ export interface ModFileInstallData {
 }
 
 /**
+ * Story 32.6: how a mod differs between another world and the active world (Epic 32 ADR-4
+ * decision 2): only in the other world, only in the active world, another version, or the
+ * same version enabled in one and disabled in the other.
+ */
+export type ModCopyChangeKind = 'added' | 'removed' | 'version' | 'enabled';
+
+/** One world's copy of a mod in a comparison (Story 32.4). */
+export interface ModCopySide {
+  filename: string;
+  version: string;
+  enabled: boolean;
+  source: string;
+  sourceUrl: string | null;
+  assetId: number;
+}
+
+/** One mod that differs between another world and the active world (Story 32.4). */
+export interface ModDifference {
+  /** The mod ID, as the other world spells it (the active world's for `removed`) */
+  slug: string;
+  /** The mod's name; the mod ID when none is known */
+  name: string;
+  change: ModCopyChangeKind;
+  /** The other world's copy; null for `removed` */
+  fromMod: ModCopySide | null;
+  /** The active world's copy; null for `added` */
+  activeMod: ModCopySide | null;
+}
+
+/** GET /mods/compare?from=<id> (Story 32.4): the differences, sorted by mod ID. */
+export interface ModComparisonData {
+  from: string;
+  active: string;
+  differences: ModDifference[];
+  /** What a copy must send, so nothing changes if either list changed meanwhile */
+  fingerprint: string;
+  /** Whether the other world has mod settings (ModConfig) to copy */
+  hasModConfig: boolean;
+}
+
+/**
  * Response from GET /api/v1alpha1/mods (list installed mods).
  */
 export interface ModsListData {

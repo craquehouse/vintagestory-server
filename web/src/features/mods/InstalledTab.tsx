@@ -12,11 +12,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { toast } from 'sonner';
-import { Loader2, RefreshCw, ArrowUpCircle, FolderSearch, Upload } from 'lucide-react';
+import { Loader2, RefreshCw, ArrowUpCircle, FolderSearch, Upload, Copy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ModTable } from '@/components/ModTable';
 import { UpdateAllDialog } from '@/components/UpdateAllDialog';
 import { AddModDialog } from '@/components/AddModDialog';
+import { CopyModsDialog } from '@/features/mods/CopyModsDialog';
 import { UnusedFilesNotice } from '@/components/UnusedFilesNotice';
 import { InstalledModsFilterBar } from '@/components/InstalledModsFilterBar';
 import {
@@ -29,6 +30,7 @@ import {
 import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { useDebounce } from '@/hooks/use-debounce';
 import { useServerStatus } from '@/hooks/use-server-status';
+import { useWorlds } from '@/hooks/use-worlds';
 import { useCheckModUpdates, useModUpdates, useMods, useRescanMods } from '@/hooks/use-mods';
 
 /**
@@ -42,6 +44,8 @@ import { useCheckModUpdates, useModUpdates, useMods, useRescanMods } from '@/hoo
  * - Rescan the mods folder and see files it does not use, Admin only (Story 24.6)
  * - Filter by name, compatibility and available update, kept in the URL (Story 24.7)
  * - Add a mod from a file or a link, Admin only (Story 28.4)
+ * - Compare with another world, and for an Admin copy its mods, when there is more than one
+ *   world (Story 32.6)
  *
  * For discovering and installing new mods, use the Browse tab.
  */
@@ -124,6 +128,11 @@ export function InstalledTab() {
   const [updateAllOpen, setUpdateAllOpen] = useState(false);
   // Story 28.4: install a mod from a file or a link
   const [addOpen, setAddOpen] = useState(false);
+  // Story 32.6 (Epic 32 ADR-5 decisions 3 and 6): with more than one world, an Admin copies
+  // mods from another world and a Monitor compares with one
+  const { data: worldsData } = useWorlds();
+  const hasOtherWorlds = (worldsData?.data?.worlds?.length ?? 0) > 1;
+  const [copyOpen, setCopyOpen] = useState(false);
   const offeredUpdates = (updatesData?.data?.mods ?? []).filter(
     (item) => item.status === 'update_available'
   );
@@ -244,6 +253,18 @@ export function InstalledTab() {
               Add from file or link
             </Button>
           )}
+          {hasOtherWorlds && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="max-lg:h-11"
+              onClick={() => setCopyOpen(true)}
+              data-testid="mods-copy-from-world"
+            >
+              <Copy className="mr-2 h-4 w-4" />
+              {isAdmin ? 'Copy from world…' : 'Compare with world…'}
+            </Button>
+          )}
           {isAdmin && (
             <Button
               variant="outline"
@@ -281,6 +302,7 @@ export function InstalledTab() {
         onAddMod={isAdmin ? () => setAddOpen(true) : undefined}
       />
       {isAdmin && <AddModDialog open={addOpen} onOpenChange={setAddOpen} />}
+      {hasOtherWorlds && <CopyModsDialog open={copyOpen} onOpenChange={setCopyOpen} />}
       {isAdmin && (
         <UpdateAllDialog
           open={updateAllOpen}
