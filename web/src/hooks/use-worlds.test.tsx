@@ -13,6 +13,7 @@ import { queryClient as appQueryClient } from '@/api/query-client';
 import { queryKeys } from '@/api/query-keys';
 import type { ApiResponse, World, WorldsData } from '@/api/types';
 import { refusal, twoWorlds, world, worldsData, worldsResponse } from '../../tests/worlds';
+import { rawWorldOptions, worldOptionsData } from '../../tests/world-options';
 import {
   WORLDS_CREATING_POLL_INTERVAL,
   WORLDS_POLL_INTERVAL,
@@ -20,7 +21,9 @@ import {
   useCreateWorld,
   useDeleteWorld,
   useRefreshOnWorldChange,
+  useResetWorld,
   useUpdateWorld,
+  useWorldOptions,
   useWorlds,
   worldsPollInterval,
 } from './use-worlds';
@@ -141,6 +144,7 @@ describe('the world changes', () => {
     ['activate', useActivateWorld, 'test'],
     ['update', useUpdateWorld, { id: 'test', change: { primary: true } }],
     ['delete', useDeleteWorld, 'test'],
+    ['reset', useResetWorld, { id: 'test', request: { seed: null } }],
   ];
 
   it.each(cases)('%s writes the answer into the cache', async (_, useChange, arg) => {
@@ -154,7 +158,7 @@ describe('the world changes', () => {
     await waitFor(() =>
       expect(queryClient.getQueryData(queryKeys.worlds.all)).toEqual(answer(worlds))
     );
-    // The create's worldId is not part of the list
+    // The create's and the reset's worldId is not part of the list
     expect(
       queryClient.getQueryData<ApiResponse<WorldsData>>(queryKeys.worlds.all)?.data
     ).not.toHaveProperty('worldId');
@@ -278,5 +282,40 @@ describe('useRefreshOnWorldChange', () => {
     expect(seeded(queryClient).mods).toBeUndefined();
     expect(seeded(queryClient).status).toBeUndefined();
     expect(seeded(queryClient).me).toBeDefined();
+  });
+});
+
+// Story 32.5
+describe('useWorldOptions', () => {
+  beforeEach(() => {
+    import.meta.env.VITE_API_KEY = 'test-api-key';
+    import.meta.env.VITE_API_BASE_URL = '';
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('reads the world options under their own key, with the game keys as they are', async () => {
+    const data = worldOptionsData();
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ status: 'ok', data: rawWorldOptions(data) }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const queryClient = appClient();
+    const { result } = renderHook(() => useWorldOptions(), { wrapper: wrapperFor(queryClient) });
+
+    await waitFor(() => expect(result.current.data?.data).toEqual(data));
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1alpha1/world-options');
+    expect(queryClient.getQueryData(queryKeys.worldOptions.all)).toEqual({ status: 'ok', data });
+  });
+
+  it('reads nothing while not enabled', () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    renderHook(() => useWorldOptions({ enabled: false }), { wrapper: wrapperFor(appClient()) });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

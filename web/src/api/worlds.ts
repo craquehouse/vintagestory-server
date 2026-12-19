@@ -6,9 +6,24 @@
  */
 
 import { apiClient } from './client';
-import type { ApiResponse, CreateWorldRequest, WorldCreatedData, WorldsData } from './types';
+import type {
+  ApiResponse,
+  CreateWorldRequest,
+  ResetWorldRequest,
+  WorldCreatedData,
+  WorldOptionsData,
+  WorldResetData,
+  WorldsData,
+} from './types';
 
 const API_PREFIX = '/api/v1alpha1/worlds';
+const WORLD_OPTIONS_PATH = '/api/v1alpha1/world-options';
+
+/**
+ * Maps keyed by the game's own names (option codes such as `worldClimate`, a mod's
+ * `some_option`): the client passes them on as they are, both ways (Story 32.5).
+ */
+const GAME_KEYED = ['world_options', 'world_config', 'world_configuration'] as const;
 
 function worldPath(id: string): string {
   return `${API_PREFIX}/${encodeURIComponent(id)}`;
@@ -23,7 +38,11 @@ export async function fetchWorlds(): Promise<ApiResponse<WorldsData>> {
 export async function createWorld(
   body: CreateWorldRequest
 ): Promise<ApiResponse<WorldCreatedData>> {
-  return apiClient<ApiResponse<WorldCreatedData>>(API_PREFIX, { method: 'POST', body });
+  return apiClient<ApiResponse<WorldCreatedData>>(API_PREFIX, {
+    method: 'POST',
+    body,
+    opaqueKeys: GAME_KEYED,
+  });
 }
 
 /** Story 31.2: switch to a world (Admin); the game server must be stopped. */
@@ -43,5 +62,29 @@ export async function updateWorld(
 export async function deleteWorld(id: string): Promise<ApiResponse<WorldsData>> {
   return apiClient<ApiResponse<WorldsData>>(`${worldPath(id)}?confirm=${encodeURIComponent(id)}`, {
     method: 'DELETE',
+  });
+}
+
+/**
+ * Story 32.5 (API: Story 32.1): the installed game's play styles and world options, and the
+ * primary world's current values. Any role; `available: false` when they are not known.
+ */
+export async function fetchWorldOptions(): Promise<ApiResponse<WorldOptionsData>> {
+  return apiClient<ApiResponse<WorldOptionsData>>(WORLD_OPTIONS_PATH, { opaqueKeys: GAME_KEYED });
+}
+
+/**
+ * Story 32.5 (API: Story 32.3): reset a world (Admin): its save is taken away, so the game
+ * makes a new one at its next start. Its id goes again as `confirm`; leave `seed` out to
+ * keep the world's seed.
+ */
+export async function resetWorld(
+  id: string,
+  request: ResetWorldRequest
+): Promise<ApiResponse<WorldResetData>> {
+  return apiClient<ApiResponse<WorldResetData>>(`${worldPath(id)}/reset`, {
+    method: 'POST',
+    body: { confirm: id, ...request },
+    opaqueKeys: GAME_KEYED,
   });
 }

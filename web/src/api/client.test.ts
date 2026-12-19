@@ -127,6 +127,38 @@ describe('camelToSnake', () => {
   });
 });
 
+// Story 32.5: maps keyed by the game's own names pass through both transforms unchanged
+describe('opaque keys', () => {
+  const opaque = new Set(['world_options', 'world_config']);
+
+  it('turns the field name into snake_case and leaves the keys inside its value', () => {
+    expect(
+      camelToSnake(
+        { playStyle: 'exploration', worldOptions: { worldClimate: 'realistic', a_b: true } },
+        opaque
+      )
+    ).toEqual({
+      play_style: 'exploration',
+      world_options: { worldClimate: 'realistic', a_b: true },
+    });
+  });
+
+  it('turns the field name into camelCase and leaves the keys inside its value', () => {
+    expect(
+      snakeToCamel(
+        { play_styles: [{ list_order: 1, world_config: { worldClimate: 'x', mod_key: 1 } }] },
+        opaque
+      )
+    ).toEqual({ playStyles: [{ listOrder: 1, worldConfig: { worldClimate: 'x', mod_key: 1 } }] });
+  });
+
+  it('transforms everything without opaque keys, as before', () => {
+    expect(camelToSnake({ worldOptions: { worldClimate: 'x' } })).toEqual({
+      world_options: { world_climate: 'x' },
+    });
+  });
+});
+
 describe('apiClient', () => {
   const originalFetch = globalThis.fetch;
   const originalEnv = { ...import.meta.env };
@@ -148,6 +180,28 @@ describe('apiClient', () => {
       }
     });
     Object.assign(import.meta.env, originalEnv);
+  });
+
+  // Story 32.5
+  it('passes opaque fields on as they are in the body and the answer', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({ status: 'ok', data: { world_options: { worldClimate: 'x', a_b: 1 } } }),
+    });
+    globalThis.fetch = fetchMock;
+    const result = await apiClient<{ data: unknown }>('/test', {
+      method: 'POST',
+      body: { worldOptions: { daysPerMonth: '6' }, keepOldSave: true },
+      opaqueKeys: ['world_options'],
+    });
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(JSON.parse(String(init.body))).toEqual({
+      world_options: { daysPerMonth: '6' },
+      keep_old_save: true,
+    });
+    expect(result.data).toEqual({ worldOptions: { worldClimate: 'x', a_b: 1 } });
+    expect(init).not.toHaveProperty('opaqueKeys');
   });
 
   // Story 28.4 (Epic 28 ADR-6)

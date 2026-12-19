@@ -21,12 +21,12 @@ so that **I can make and remake worlds without touching files**.
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: The world options and reset in the API client, and the form's rules + tests (AC 1, 2, 3)
-  - [ ] `apiClient` option `opaqueKeys`: the named fields' own keys are translated, the keys inside their values are not, so option codes (`worldClimate`) and a mod's `WorldConfiguration` keys reach the API and the page as the game writes them.
-  - [ ] Types: the `GET /world-options` answer, `World.resetAt`, the reset request and answer, `WorldSwitchReason` `world_resetting`, the reset refusal reasons; `CreateWorldRequest` gains `playStyle` and `worldOptions`.
-  - [ ] `fetchWorldOptions`, `resetWorld` (the id as `confirm`; `seed` left out to keep it); query key `worldOptions.all`; hooks `useWorldOptions`, `useResetWorld` (the answer's list into the cache, as the other world changes).
-  - [ ] `world-generation.ts`: the form's starting values from the primary (its `WorldConfiguration` over its play style's values over the defaults), a chosen play style's values, the request fields (only a chosen play style and the options that differ from what the world would get anyway), bools read from `true` or `"true"`.
-  - [ ] Tests: the client's opaque keys both ways; the API functions' requests; the form rules (prefill, unknown primary play style, values not offered, changing the play style, the defaults, nothing chosen sends nothing).
+- [x] Task 1: The world options and reset in the API client, and the form's rules + tests (AC 1, 2, 3)
+  - [x] `apiClient` option `opaqueKeys`: the named fields' own keys are translated, the keys inside their values are not, so option codes (`worldClimate`) and a mod's `WorldConfiguration` keys reach the API and the page as the game writes them.
+  - [x] Types: the `GET /world-options` answer, `World.resetAt`, the reset request and answer, `WorldSwitchReason` `world_resetting`, the reset refusal reasons; `CreateWorldRequest` gains `playStyle` and `worldOptions`.
+  - [x] `fetchWorldOptions`, `resetWorld` (the id as `confirm`; `seed` left out to keep it); query key `worldOptions.all`; hooks `useWorldOptions`, `useResetWorld` (the answer's list into the cache, as the other world changes).
+  - [x] `world-generation.ts`: the form's starting values from the primary (its `WorldConfiguration` over its play style's values over the defaults), a chosen play style's values, the request fields (only a chosen play style and the options that differ from what the world would get anyway), bools read from `true` or `"true"`.
+  - [x] Tests: the client's opaque keys both ways; the API functions' requests; the form rules (prefill, unknown primary play style, values not offered, changing the play style, the defaults, nothing chosen sends nothing).
 - [ ] Task 2: The "World generation" section in the New world dialog + tests (AC 1, 2)
   - [ ] `WorldGenerationSection`: closed by default; play style select, then each category's options (a select for a dropdown, a switch for a bool), labelled, with "Use the play style's defaults"; not rendered while the options load, when they are not available or cannot be read.
   - [ ] The New world dialog shows it for Blank and Mods from… and not for Copy of…; the create request carries `playStyle` and `worldOptions` only when chosen; a `WORLD_OPTION_INVALID` refusal shows in the dialog.

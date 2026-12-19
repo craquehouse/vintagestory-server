@@ -10,8 +10,16 @@ import { useEffect, useRef } from 'react';
 import { hashKey, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, ForbiddenError, UnauthorizedError } from '@/api/errors';
 import { queryKeys } from '@/api/query-keys';
-import { activateWorld, createWorld, deleteWorld, fetchWorlds, updateWorld } from '@/api/worlds';
-import type { ApiResponse, World, WorldsData } from '@/api/types';
+import {
+  activateWorld,
+  createWorld,
+  deleteWorld,
+  fetchWorldOptions,
+  fetchWorlds,
+  resetWorld,
+  updateWorld,
+} from '@/api/worlds';
+import type { ApiResponse, ResetWorldRequest, World, WorldsData } from '@/api/types';
 import { findWorld } from '@/features/game-server/world-display';
 
 /** How often the list is read again. */
@@ -47,7 +55,9 @@ export function useWorlds() {
  * A world change: the answer is the full list, so it goes into the cache at once; the
  * list is read again after it, and after a refusal, not awaited.
  */
-function useWorldChange<A>(change: (arg: A) => Promise<ApiResponse<WorldsData>>) {
+function useWorldChange<A, D extends WorldsData = WorldsData>(
+  change: (arg: A) => Promise<ApiResponse<D>>
+) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: change,
@@ -96,6 +106,27 @@ export function useUpdateWorld() {
 
 export function useDeleteWorld() {
   return useWorldChange(deleteWorld);
+}
+
+/** Story 32.5: reset a world; the answer also says where the old save went. */
+export function useResetWorld() {
+  return useWorldChange(({ id, request }: { id: string; request: ResetWorldRequest }) =>
+    resetWorld(id, request)
+  );
+}
+
+/**
+ * Story 32.5: the installed game's play styles and world options, and the primary's values
+ * (any role). They change only with a game install or an edit of the primary's config, so
+ * they are not polled; an answer counts as fresh for a minute.
+ */
+export function useWorldOptions({ enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: queryKeys.worldOptions.all,
+    queryFn: fetchWorldOptions,
+    enabled,
+    staleTime: 60_000,
+  });
 }
 
 /** The queries a switch keeps: the key's role and the worlds list itself. */
