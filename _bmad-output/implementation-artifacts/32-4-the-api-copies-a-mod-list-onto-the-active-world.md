@@ -115,6 +115,8 @@ Reviewer: Gemini Helium (thought level high). Verdict: changes required. Each fi
 
 Considered and not changed: the fingerprint does not cover `ModConfig/` contents or active-folder changes not yet rescanned (ADR-4 does not require it; noted in Dev Notes); the copy stays synchronous (deliberate, as `rescan` and `install_archive`); `enabled` in `mods.json` is trusted as `sync_state_with_disk` trusts it; the `refactor` commit types stay.
 
+**Re-check (2026-12-18, Gemini Helium, thought level high): approve.** All eight findings resolved. One optional point taken: a source `Mods/` folder that is a symlink, or cannot be listed, is now refused with `409 MODS_SOURCE_UNREADABLE` instead of being read as empty, which would have shown every active mod as a removal. Left as they are: the saves and folder snapshots that run even when a first step failed before changing anything (harmless), `remove_cached_modinfo` with a mod ID listed twice (from before this story), and small logging and test notes.
+
 ### File List
 
 - `api/src/vintagestory_api/services/mod_copy.py` (new)

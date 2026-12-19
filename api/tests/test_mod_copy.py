@@ -177,7 +177,25 @@ class TestReadWorldMods:
         world.mods_dir.rename(outside)
         os.symlink(outside, world.mods_dir)
 
-        assert world.read() == []
+        # Refused, not read as empty: every active mod would show as a removal
+        with pytest.raises(SourceModsUnreadableError):
+            world.read()
+
+    def test_a_mods_folder_that_cannot_be_listed_is_refused(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        world.add("a.zip", "a")
+        real_iterdir = Path.iterdir
+
+        def iterdir(path: Path) -> Any:
+            if path == world.mods_dir:
+                raise PermissionError(13, "denied")
+            return real_iterdir(path)
+
+        monkeypatch.setattr(Path, "iterdir", iterdir)
+
+        with pytest.raises(SourceModsUnreadableError):
+            world.read()
 
     def test_a_file_gone_while_it_is_read_is_left_out(
         self, world: World, monkeypatch: pytest.MonkeyPatch

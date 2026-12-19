@@ -160,20 +160,23 @@ def read_world_mods(world_id: str, data_dir: Path, state_dir: Path) -> list[Sour
     - A mod ID listed twice (ignoring case) keeps the first file by name, as the sync does.
 
     Raises:
-        SourceModsUnreadableError: `mods.json` exists but cannot be used.
+        SourceModsUnreadableError: `mods.json` exists but cannot be used, or the `Mods`
+            folder is a symlink or cannot be listed.
     """
     mods_dir = data_dir / MODS_DIRNAME
     reader = ModStateManager(state_dir=state_dir, mods_dir=mods_dir)
     entries = _read_entries(state_dir / MODS_STATE_FILENAME, world_id)
-    listing: list[str] = []
+    # A folder that cannot be listed is refused, not read as empty: every active mod
+    # would then show as a removal. A symlink is never read through, as no other path
+    # of the copy does.
     if mods_dir.is_symlink():
-        # Never read through it, as no other path of the copy does
         logger.warning("mod_copy_source_unlisted", world=world_id, error="Mods is a symlink")
-    else:
-        try:
-            listing = sorted(p.name for p in mods_dir.iterdir()) if mods_dir.is_dir() else []
-        except OSError as e:
-            logger.warning("mod_copy_source_unlisted", world=world_id, error=str(e))
+        raise SourceModsUnreadableError(world_id, "its Mods folder is a symlink")
+    try:
+        listing = sorted(p.name for p in mods_dir.iterdir()) if mods_dir.is_dir() else []
+    except OSError as e:
+        logger.warning("mod_copy_source_unlisted", world=world_id, error=str(e))
+        raise SourceModsUnreadableError(world_id, type(e).__name__) from e
     present = set(listing)
 
     mods: dict[str, SourceMod] = {}
