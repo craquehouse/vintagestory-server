@@ -117,6 +117,17 @@ class EntitySpawningStore:
         self._save(record)
         return record
 
+    def forget(self) -> None:
+        """Remove the record: it described a save that a reset took away (Epic 32 ADR-3
+        decision 5). A missing file is fine.
+
+        Raises:
+            OSError: The file could not be removed; the record in memory is kept.
+        """
+        self._path.unlink(missing_ok=True)
+        self._record = None
+        self._loaded = True
+
     def _load(self) -> EntitySpawningRecord | None:
         if not self._path.exists():
             return None
@@ -205,6 +216,14 @@ class EntitySpawningWatcher:
     def seen_since_start(self) -> bool:
         """Whether the game reported the value since this start (ADR-5 decision 2)."""
         return self._seen_since_start
+
+    def forget(self) -> None:
+        """Remove the last value the game reported, file and memory (Story 32.3's reset).
+
+        Raises:
+            OSError: The file could not be removed.
+        """
+        self._store.forget()
 
     def reset(self) -> None:
         """A game process starts or ends: forget readiness and stop waiting."""

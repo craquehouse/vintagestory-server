@@ -124,6 +124,7 @@ class WorldView:
     source_world_id: str | None
     size_bytes: int | None
     size_at: datetime | None
+    reset_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -192,6 +193,7 @@ def list_worlds() -> WorldsView:
                 source_world_id=w.source.world_id,
                 size_bytes=w.size_bytes,
                 size_at=w.size_at,
+                reset_at=w.reset_at,
             )
             for w in registry.worlds
         ],

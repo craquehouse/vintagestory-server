@@ -59,7 +59,7 @@ from vintagestory_api.services.config_parse import (
     parse_config_text,
 )
 from vintagestory_api.services.game_config import REDACTED, redact_secrets
-from vintagestory_api.services.worlds import active_world
+from vintagestory_api.services.worlds import World, active_world
 
 logger = structlog.get_logger()
 
@@ -248,6 +248,7 @@ class ConfigFilesService:
         settings: Settings,
         history: ConfigHistory | None = None,
         history_limits: Callable[[], tuple[int, int]] | None = None,
+        world: World | None = None,
     ) -> None:
         """Initialize the service with settings.
 
@@ -257,16 +258,24 @@ class ConfigFilesService:
                 `state_dir/config-history`, built when a save first needs it.
             history_limits: Returns (keep_count, max_age_days) at each save; by default
                 read from the API settings.
+            world: The world whose files are read and saved; by default the active world,
+                read on each call. Story 32.3's reset saves another world's
+                serverconfig.json, keeping its revision in that world's history.
         """
         self.settings = settings
+        self._world = world
         self._history = history
         self._history_limits = history_limits or self._limits_from_api_settings
+
+    def _world_paths(self) -> World:
+        """The given world, or the active one."""
+        return self._world if self._world is not None else active_world(self.settings)
 
     @property
     def history(self) -> ConfigHistory:
         """The history store (Story 23.6, Epic 23 ADR-7)."""
         if self._history is None:
-            self._history = ConfigHistory(active_world(self.settings).state_dir / "config-history")
+            self._history = ConfigHistory(self._world_paths().state_dir / "config-history")
         return self._history
 
     def _limits_from_api_settings(self) -> tuple[int, int]:
@@ -275,7 +284,7 @@ class ConfigFilesService:
 
     def relative_path(self, resolved: Path) -> str:
         """A resolved path inside the server data directory, relative to it, as POSIX."""
-        return resolved.relative_to(active_world(self.settings).data_dir.resolve()).as_posix()
+        return resolved.relative_to(self._world_paths().data_dir.resolve()).as_posix()
 
     def _safe_path(self, base_dir: Path, filename: str) -> Path:
         """Create a safe file path, preventing path traversal attacks.
@@ -324,7 +333,7 @@ class ConfigFilesService:
         directory is in MONITOR_CONFIG_DIRECTORIES, compared with casefold() (Epic 19 ADR-3
         decision 3).
         """
-        base_resolved = active_world(self.settings).data_dir.resolve()
+        base_resolved = self._world_paths().data_dir.resolve()
         if not resolved.is_relative_to(base_resolved):
             return False
         if role == UserRole.ADMIN:
@@ -346,7 +355,7 @@ class ConfigFilesService:
             ConfigPathInvalidError: If directory contains path traversal.
             ConfigDirectoryForbiddenError: If the role may not list it (existing or not).
         """
-        serverdata_dir = active_world(self.settings).data_dir
+        serverdata_dir = self._world_paths().data_dir
         if not directory:
             target_dir = serverdata_dir.resolve()
         else:
@@ -525,7 +534,7 @@ class ConfigFilesService:
             ConfigFileTooLargeError: If the file is larger than CONFIG_FILE_MAX_BYTES.
             ConfigFileReadError: If the file cannot be read (any other OSError).
         """
-        serverdata_dir = active_world(self.settings).data_dir
+        serverdata_dir = self._world_paths().data_dir
 
         # Validate path - this raises ConfigPathInvalidError if invalid
         safe_path = self._safe_path(serverdata_dir, filename)
@@ -605,7 +614,7 @@ class ConfigFilesService:
         name in the root).
         """
         if (
-            resolved.parent == active_world(self.settings).data_dir.resolve()
+            resolved.parent == self._world_paths().data_dir.resolve()
             and resolved.name.casefold() == "serverconfig.json"
         ):
             return True
@@ -629,7 +638,7 @@ class ConfigFilesService:
 
     def _target_for_write(self, filename: str) -> Path:
         """The resolved path a save or check applies to (Story 23.4, ADR-4 decision 2)."""
-        safe_path = self._safe_path(active_world(self.settings).data_dir, filename)
+        safe_path = self._safe_path(self._world_paths().data_dir, filename)
         if not self._role_may_open(safe_path, UserRole.ADMIN, file_request=True):
             raise ConfigDirectoryForbiddenError(filename)
         if not _has_json_suffix(filename):

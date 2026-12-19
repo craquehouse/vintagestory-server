@@ -266,6 +266,7 @@ class TestList:
                         "source": {"start_from": "existing", "world_id": None},
                         "size_bytes": None,
                         "size_at": None,
+                        "reset_at": None,
                     },
                     {
                         "id": "test",
@@ -278,6 +279,7 @@ class TestList:
                         "source": {"start_from": "blank", "world_id": None},
                         "size_bytes": None,
                         "size_at": None,
+                        "reset_at": None,
                     },
                 ],
             },

@@ -10,6 +10,7 @@ second request. No other route takes a world id (ADR-6 decision 4).
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated, Any, Literal, Self
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -127,8 +128,12 @@ class WorldCreateRequest(BaseModel):
         return self
 
 
+def _time(value: datetime | None) -> str | None:
+    return None if value is None else value.isoformat().replace("+00:00", "Z")
+
+
 def _data(view: WorldsView) -> dict[str, Any]:
-    """ADR-6 decision 2."""
+    """ADR-6 decision 2; `reset_at` from Epic 32 ADR-3 decision 6."""
     return {
         "active": view.active,
         "primary": view.primary,
@@ -143,9 +148,8 @@ def _data(view: WorldsView) -> dict[str, Any]:
                 "created_at": w.created_at.isoformat().replace("+00:00", "Z"),
                 "source": {"start_from": w.start_from, "world_id": w.source_world_id},
                 "size_bytes": w.size_bytes,
-                "size_at": None
-                if w.size_at is None
-                else w.size_at.isoformat().replace("+00:00", "Z"),
+                "size_at": _time(w.size_at),
+                "reset_at": _time(w.reset_at),
             }
             for w in view.worlds
         ],

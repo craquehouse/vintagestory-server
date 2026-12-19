@@ -23,11 +23,11 @@ so that **I get fresh terrain without setting up its mods, config and whitelist 
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: The pieces a reset needs from other services + tests (AC 3, 5)
-  - [ ] `WorldEntry.reset_at: AwareDatetime | None = None`, left out of `worlds.json` while it is None (`Field(exclude_if=...)`), so a registry with no reset stays readable by the manager before this story; `WorldView` and `GET /worlds` answer `reset_at` (null or an ISO time with `Z`).
-  - [ ] `ConfigFilesService(settings, world=...)`: every use of `active_world(settings)` goes through one `_world()` that answers the given world or the active one, so a save of another world's `serverconfig.json` keeps its revision in that world's `config-history/`. Behaviour without `world` is unchanged.
-  - [ ] `EntitySpawningStore.forget()` (removes the file, forgets the record in memory) and `EntitySpawningWatcher.forget()`, for the active world's watcher.
-  - [ ] Tests: `reset_at` round trip and its absence from the file when None; `GET /worlds` shows it; a `ConfigFilesService` for a non-active world saves its file and records the revision in its own history and not the active world's; `forget` removes the file and the record (a missing file is fine).
+- [x] Task 1: The pieces a reset needs from other services + tests (AC 3, 5)
+  - [x] `WorldEntry.reset_at: AwareDatetime | None = None`, left out of `worlds.json` while it is None (`Field(exclude_if=...)`), so a registry with no reset stays readable by the manager before this story; `WorldView` and `GET /worlds` answer `reset_at` (null or an ISO time with `Z`).
+  - [x] `ConfigFilesService(settings, world=...)`: every use of `active_world(settings)` goes through one `_world()` that answers the given world or the active one, so a save of another world's `serverconfig.json` keeps its revision in that world's `config-history/`. Behaviour without `world` is unchanged.
+  - [x] `EntitySpawningStore.forget()` (removes the file, forgets the record in memory) and `EntitySpawningWatcher.forget()`, for the active world's watcher.
+  - [x] Tests: `reset_at` round trip and its absence from the file when None; `GET /worlds` shows it; a `ConfigFilesService` for a non-active world saves its file and records the revision in its own history and not the active world's; `forget` removes the file and the record (a missing file is fine).
 - [ ] Task 2: `services/world_reset.py`: refusals, the old save, `Cache/`, state and record + tests (AC 1, 2, 4, 5)
   - [ ] `ResetRequest` (frozen): `world_id`, `confirm`, `seed_given`, `seed`, `generation`, `keep_old_save`.
   - [ ] `WorldResetBlockedError(reason)` with reasons `game_running`, `lifecycle_busy`, `install_running` (the active world; the same checks as a switch), `world_creating` (being created: "into"), `world_not_ready` (failed), `creation_source` (a world is being created from it, or the active world is being fully copied), `mod_operation` (the active world, `mods_busy()`), `reset_running` (another reset of this world), `config_unreadable` (its `serverconfig.json` exists but does not parse, so the save cannot be found); `WorldResetFailedError(step)` with step `save`, `cache`, `config`, `state` or `record`. `ErrorCode.WORLD_RESET_BLOCKED`, `ErrorCode.WORLD_RESET_FAILED`.
