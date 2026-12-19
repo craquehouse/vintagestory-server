@@ -20,7 +20,8 @@ from __future__ import annotations
 
 import asyncio
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -353,6 +354,26 @@ def find_shared_path(
     )
 
 
+_resetting: set[str] = set()
+"""The worlds being reset (Story 32.3); a reset runs in a worker thread, so a switch to
+the world, its delete and a creation from it are refused meanwhile."""
+
+
+def reset_running(world_id: str) -> bool:
+    """Whether `world_id` is being reset."""
+    return world_id in _resetting
+
+
+@contextmanager
+def resetting(world_id: str) -> Generator[None]:
+    """Mark `world_id` as being reset while the block runs."""
+    _resetting.add(world_id)
+    try:
+        yield
+    finally:
+        _resetting.discard(world_id)
+
+
 def mods_busy() -> bool:
     # Imported here: services/mods.py imports services/worlds.py
     from vintagestory_api.services.mod_updates import mod_update_running
@@ -378,6 +399,8 @@ async def activate(world_id: str) -> None:
         return
     if entry.state != "ready":
         raise WorldSwitchBlockedError("world_not_ready")
+    if reset_running(world_id):
+        raise WorldSwitchBlockedError("world_resetting")
 
     server = get_server_service()
     settings = server.settings
@@ -392,6 +415,8 @@ async def activate(world_id: str) -> None:
             return
         if entry.state != "ready":
             raise WorldSwitchBlockedError("world_not_ready")
+        if reset_running(world_id):
+            raise WorldSwitchBlockedError("world_resetting")
         if mods_busy():
             raise WorldSwitchBlockedError("mod_operation")
         if any(w.state == "creating" for w in registry.worlds):

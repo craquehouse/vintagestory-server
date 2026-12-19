@@ -54,6 +54,7 @@ from vintagestory_api.services.world_service import (
     measure_in_background,
     mods_busy,
     require_registry,
+    reset_running,
     resolve_path,
     save_registry,
     shared_path_in,
@@ -79,11 +80,12 @@ Kind = Literal["blank", "mods", "copy"]
 
 
 class WorldSaveOutsideError(Exception):
-    """A full copy's save is outside its world's folder, so it cannot be copied safely."""
+    """A world's save is outside its folder, so it cannot be copied (or reset) safely."""
 
-    def __init__(self) -> None:
+    def __init__(self, message: str | None = None) -> None:
         super().__init__(
-            "The source world's save (WorldConfig.SaveFileLocation) is outside its folder, "
+            message
+            or "The source world's save (WorldConfig.SaveFileLocation) is outside its folder, "
             "so it cannot be copied; use a world whose save is in its own folder"
         )
 
@@ -493,6 +495,8 @@ def _check_sources(registry: WorldsRegistry, request: CreateRequest) -> None:
             raise WorldNotFoundError(world_id)
         if entry.state != "ready":
             raise WorldBusyError(f"World {world_id!r} is being created or failed")
+        if reset_running(world_id):
+            raise WorldBusyError(f"World {world_id!r} is being reset; try again when it is done")
 
 
 def _sources(request: CreateRequest) -> frozenset[str]:
@@ -712,8 +716,8 @@ class WorldProtectedError(Exception):
 class WorldConfirmMismatchError(Exception):
     """`confirm` is not the world's id (ADR-5 decision 4)."""
 
-    def __init__(self) -> None:
-        super().__init__("To delete a world, send its id as confirm")
+    def __init__(self, action: str = "delete") -> None:
+        super().__init__(f"To {action} a world, send its id as confirm")
 
 
 _deletion_tasks: set[asyncio.Task[None]] = set()
@@ -750,6 +754,8 @@ def delete_world(world_id: str, confirm: str | None) -> None:
         raise WorldProtectedError("A world that is being created cannot be deleted")
     if world_id in creation_sources():
         raise WorldProtectedError("A world that a new world is copied from cannot be deleted")
+    if reset_running(world_id):
+        raise WorldBusyError("This world is being reset; try again when it is done")
     if confirm != world_id:
         raise WorldConfirmMismatchError()
 

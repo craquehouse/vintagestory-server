@@ -1,0 +1,569 @@
+"""Resetting a world, in the service (Story 32.3 Tasks 2 and 3, Epic 32 ADR-3).
+
+The route is tested in `test_worlds_reset_router.py`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from collections.abc import Generator
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+import vintagestory_api.services.mod_updates as mod_updates_module
+import vintagestory_api.services.mods as mods_module
+import vintagestory_api.services.server as server_module
+import vintagestory_api.services.world_create as create_module
+import vintagestory_api.services.world_reset as reset_module
+from vintagestory_api.config import Settings
+from vintagestory_api.models.server import ServerState
+from vintagestory_api.services import world_registry
+from vintagestory_api.services.entity_spawning import ENTITY_SPAWNING_FILENAME
+from vintagestory_api.services.mods import ModService
+from vintagestory_api.services.server import ServerService, WorldSwitchBlockedError
+from vintagestory_api.services.world_create import (
+    CreateRequest,
+    WorldConfirmMismatchError,
+    WorldSaveOutsideError,
+    create_world,
+    delete_world,
+    wait_for_deletions,
+)
+from vintagestory_api.services.world_registry import (
+    WorldEntry,
+    WorldSource,
+    WorldsRegistry,
+    new_registry,
+    write_registry,
+)
+from vintagestory_api.services.world_reset import (
+    ResetRequest,
+    WorldResetBlockedError,
+    WorldResetFailedError,
+    reset_world,
+)
+from vintagestory_api.services.world_service import (
+    WorldBusyError,
+    WorldNotFoundError,
+    activate,
+    reset_running,
+)
+from vintagestory_api.services.worlds import (
+    World,
+    current_registry,
+    registry_path,
+    set_registry,
+    world_for,
+)
+
+T0 = datetime(2026, 12, 18, 15, 0, tzinfo=UTC)
+NOW = datetime(2026, 12, 18, 23, 30, 5, tzinfo=UTC)
+BACKUP = "default-before-reset-20261218T233005Z.vcdbs"
+KEPT = (
+    "serverconfig.json",
+    "Mods/demo.zip",
+    "ModConfig/demo.json",
+    "Playerdata/playerdata.json",
+    "Playerdata/playerswhitelisted.json",
+    "Logs/server-main.log",
+    "Backups/backup.vcdbs",
+    "BackupSaves/older.vcdbs",
+)
+
+
+def _entry(world_id: str, state: str = "ready") -> WorldEntry:
+    return WorldEntry.model_validate(
+        {
+            "id": world_id,
+            "name": world_id.capitalize(),
+            "state": state,
+            "error": "copy_failed" if state == "failed" else None,
+            "created_at": T0,
+            "source": WorldSource(start_from="blank", world_id=None),
+            "size_bytes": None,
+            "size_at": None,
+        }
+    )
+
+
+def _use(settings: Settings, registry: WorldsRegistry) -> None:
+    write_registry(registry_path(settings), registry)
+    set_registry(registry)
+
+
+def _fill(world: World, config: dict[str, Any] | None = None) -> None:
+    """A world that has been played: a save with companions, a cache, and the rest."""
+    files = {
+        "Saves/default.vcdbs": "save",
+        "Saves/default.vcdbs-wal": "wal",
+        "Saves/default.vcdbs-shm": "shm",
+        "Saves/other.vcdbs": "another save",
+        "Cache/mapregions/a.db": "cache",
+        "Cache/b.db": "cache",
+        "Mods/demo.zip": "zip",
+        "ModConfig/demo.json": "{}",
+        "Playerdata/playerdata.json": "{}",
+        "Playerdata/playerswhitelisted.json": "[]",
+        "Logs/server-main.log": "log",
+        "Backups/backup.vcdbs": "backup",
+        "BackupSaves/older.vcdbs": "older",
+    }
+    for relative, text in files.items():
+        path = world.data_dir / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    config = config or {"ServerName": world.id, "WorldConfig": {"Seed": "123"}}
+    (world.data_dir / "serverconfig.json").write_text(json.dumps(config))
+    (world.state_dir / "players").mkdir(parents=True, exist_ok=True)
+    (world.state_dir / "players" / "history.json").write_text('{"players": {}}')
+    (world.state_dir / ENTITY_SPAWNING_FILENAME).write_text(
+        '{"value": true, "observed_at": "2026-12-18T15:00:00Z", "via": "query"}'
+    )
+    (world.state_dir / "mods.json").write_text("{}")
+
+
+def _snapshot(world: World) -> dict[str, bytes]:
+    return {p: (world.data_dir / p).read_bytes() for p in KEPT}
+
+
+@pytest.fixture
+def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Settings:
+    monkeypatch.setenv("VS_DATA_DIR", str(tmp_path))
+    return Settings(data_dir=tmp_path)
+
+
+@pytest.fixture
+def server(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Generator[ServerService]:
+    for world_id in ("main", "test", "other"):
+        _fill(world_for(settings, world_id))
+    registry = new_registry(T0)
+    worlds = [
+        *registry.worlds,
+        _entry("test"),
+        _entry("other"),
+        _entry("broken", "failed"),
+        _entry("making", "creating"),
+    ]
+    _use(settings, registry.model_copy(update={"main_state_moved_at": T0, "worlds": worlds}))
+    service = ServerService(settings)
+    monkeypatch.setattr(server_module, "_server_service", service)
+    monkeypatch.setattr(mods_module, "_mod_service", None)
+    monkeypatch.setattr(mod_updates_module, "_mod_update_service", None)
+    monkeypatch.setattr(create_module, "_creation", None)
+    monkeypatch.setattr(reset_module, "_utc_now", lambda: NOW)
+    yield service
+    set_registry(None)
+
+
+def _request(world_id: str, **changes: Any) -> ResetRequest:
+    return ResetRequest(world_id=world_id, confirm=changes.pop("confirm", world_id), **changes)
+
+
+def _files(folder: Path) -> list[str]:
+    return sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
+
+
+class TestTheReset:
+    async def test_the_save_moves_and_nothing_else_changes(
+        self, settings: Settings, server: ServerService
+    ) -> None:
+        """AC 1, AC 5: a world that is neither active nor primary."""
+        world = world_for(settings, "test")
+        kept = _snapshot(world)
+        main_before = _files(world_for(settings, "main").data_dir)
+
+        result = await reset_world(_request("test"))
+
+        assert result.old_save == f"BackupSaves/{BACKUP}"
+        backups = world.data_dir / "BackupSaves"
+        assert (backups / BACKUP).read_text() == "save"
+        assert (backups / f"{BACKUP}-wal").read_text() == "wal"
+        assert (backups / f"{BACKUP}-shm").read_text() == "shm"
+        assert _files(world.data_dir / "Saves") == ["other.vcdbs"]
+        assert (world.data_dir / "Cache").is_dir()
+        assert list((world.data_dir / "Cache").iterdir()) == []
+        assert _snapshot(world) == kept
+        assert _files(world_for(settings, "main").data_dir) == main_before
+        assert not (world.state_dir / ENTITY_SPAWNING_FILENAME).exists()
+        assert (world.state_dir / "players" / "history.json").read_text() == '{"players": {}}'
+        assert (world.state_dir / "mods.json").exists()
+        registry = current_registry()
+        assert registry is not None
+        entry = registry.get("test")
+        assert entry is not None and entry.reset_at == NOW
+        assert server.console_buffer.get_history() == []
+
+    async def test_without_keep_old_save_the_save_is_deleted(
+        self, settings: Settings, server: ServerService
+    ) -> None:
+        """AC 2."""
+        world = world_for(settings, "test")
+
+        result = await reset_world(_request("test", keep_old_save=False))
+
+        assert result.old_save is None
+        assert _files(world.data_dir / "Saves") == ["other.vcdbs"]
+        assert _files(world.data_dir / "BackupSaves") == ["older.vcdbs"]
+
+    async def test_the_active_primary_world(
+        self, settings: Settings, server: ServerService
+    ) -> None:
+        """The primary is reset like any other world (maintainer, 2026-12-18)."""
+        world = world_for(settings, "main")
+        assert server.entity_spawning.record is not None
+
+        result = await reset_world(_request("main"))
+
+        assert result.old_save == f"BackupSaves/{BACKUP}"
+        assert not (world.data_dir / "Saves" / "default.vcdbs").exists()
+        assert server.entity_spawning.record is None
+        assert not (world.state_dir / ENTITY_SPAWNING_FILENAME).exists()
+        assert server.console_buffer.get_history() == ['World "Main" was reset']
+
+    async def test_a_world_with_no_save(self, settings: Settings, server: ServerService) -> None:
+        world = world_for(settings, "test")
+        for name in ("default.vcdbs", "default.vcdbs-wal", "default.vcdbs-shm"):
+            (world.data_dir / "Saves" / name).unlink()
+
+        result = await reset_world(_request("test"))
+
+        assert result.old_save is None
+        assert list((world.data_dir / "Cache").iterdir()) == []
+
+    async def test_a_taken_name_is_numbered(
+        self, settings: Settings, server: ServerService
+    ) -> None:
+        backups = world_for(settings, "test").data_dir / "BackupSaves"
+        (backups / f"{BACKUP}-wal").write_text("from before")
+
+        result = await reset_world(_request("test"))
+
+        numbered = "default-before-reset-20261218T233005Z-2.vcdbs"
+        assert result.old_save == f"BackupSaves/{numbered}"
+        assert (backups / numbered).read_text() == "save"
+        assert (backups / f"{numbered}-wal").read_text() == "wal"
+        assert (backups / f"{BACKUP}-wal").read_text() == "from before"
+
+    async def test_a_save_elsewhere_in_the_world(
+        self, settings: Settings, server: ServerService
+    ) -> None:
+        world = world_for(settings, "test")
+        config = {"WorldConfig": {"SaveFileLocation": "worlds/test/Saves/other.vcdbs"}}
+        (world.data_dir / "serverconfig.json").write_text(json.dumps(config))
+
+        result = await reset_world(_request("test"))
+
+        assert result.old_save == "BackupSaves/other-before-reset-20261218T233005Z.vcdbs"
+        assert _files(world.data_dir / "Saves") == [
+            "default.vcdbs",
+            "default.vcdbs-shm",
+            "default.vcdbs-wal",
+        ]
+
+    async def test_companions_left_by_a_stopped_reset_still_move(
+        self, settings: Settings, server: ServerService
+    ) -> None:
+        world = world_for(settings, "test")
+        (world.data_dir / "Saves" / "default.vcdbs").unlink()
+
+        result = await reset_world(_request("test"))
+
+        assert result.old_save is None
+        assert _files(world.data_dir / "Saves") == ["other.vcdbs"]
+        assert (world.data_dir / "BackupSaves" / f"{BACKUP}-wal").read_text() == "wal"
+
+    async def test_a_link_in_the_cache_is_removed_not_followed(
+        self, settings: Settings, server: ServerService, tmp_path: Path
+    ) -> None:
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "keep.txt").write_text("keep")
+        cache = world_for(settings, "test").data_dir / "Cache"
+        os.symlink(outside, cache / "link")
+
+        await reset_world(_request("test"))
+
+        assert list(cache.iterdir()) == []
+        assert (outside / "keep.txt").read_text() == "keep"
+
+
+class TestRefusals:
+    """AC 4: each refusal changes nothing."""
+
+    @staticmethod
+    def _unchanged(settings: Settings) -> Generator[None]:
+        worlds = ("main", "test")
+        before = {i: _files(world_for(settings, i).data_dir) for i in worlds}
+        state = {i: _files(world_for(settings, i).state_dir) for i in worlds}
+        registry = registry_path(settings).read_bytes()
+        yield
+        assert {i: _files(world_for(settings, i).data_dir) for i in worlds} == before
+        assert {i: _files(world_for(settings, i).state_dir) for i in worlds} == state
+        assert registry_path(settings).read_bytes() == registry
+
+    async def _refused(self, settings: Settings, request: ResetRequest) -> Exception:
+        check = self._unchanged(settings)
+        next(check)
+        with pytest.raises(Exception) as caught:
+            await reset_world(request)
+        next(check, None)
+        return caught.value
+
+    async def test_game_running(
+        self, settings: Settings, server: ServerService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(server, "_process", SimpleNamespace(returncode=None, pid=4242))
+
+        error = await self._refused(settings, _request("main"))
+
+        assert isinstance(error, WorldResetBlockedError) and error.reason == "game_running"
+
+    @pytest.mark.parametrize("state", [ServerState.STARTING, ServerState.STOPPING])
+    async def test_starting_or_stopping(
+        self,
+        settings: Settings,
+        server: ServerService,
+        monkeypatch: pytest.MonkeyPatch,
+        state: ServerState,
+    ) -> None:
+        monkeypatch.setattr(server, "_server_state", state)
+
+        error = await self._refused(settings, _request("main"))
+
+        assert isinstance(error, WorldResetBlockedError) and error.reason == "lifecycle_busy"
+
+    async def test_installing(
+        self, settings: Settings, server: ServerService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(server, "_install_state", ServerState.INSTALLING)
+
+        error = await self._refused(settings, _request("main"))
+
+        assert isinstance(error, WorldResetBlockedError) and error.reason == "install_running"
+
+    async def test_a_mod_operation_on_the_active_world(
+        self, settings: Settings, server: ServerService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(ModService, "busy_mod_ids", property(lambda _: frozenset({"demo"})))
+        mods_module.get_mod_service()
+
+        error = await self._refused(settings, _request("main"))
+
+        assert isinstance(error, WorldResetBlockedError) and error.reason == "mod_operation"
+
+    async def test_another_world_resets_while_the_game_runs(
+        self, settings: Settings, server: ServerService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The game runs main; mods are changing on main: neither concerns `test`."""
+        monkeypatch.setattr(server, "_process", SimpleNamespace(returncode=None, pid=4242))
+        monkeypatch.setattr(ModService, "busy_mod_ids", property(lambda _: frozenset({"demo"})))
+        mods_module.get_mod_service()
+
+        result = await reset_world(_request("test"))
+
+        assert result.old_save == f"BackupSaves/{BACKUP}"
+
+    @pytest.mark.parametrize(
+        ("world_id", "reason"), [("making", "world_creating"), ("broken", "world_not_ready")]
+    )
+    async def test_a_world_that_is_not_ready(
+        self, settings: Settings, server: ServerService, world_id: str, reason: str
+    ) -> None:
+        error = await self._refused(settings, _request(world_id))
+
+        assert isinstance(error, WorldResetBlockedError) and error.reason == reason
+
+    async def test_a_creation_source(
+        self, settings: Settings, server: ServerService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            create_module, "_creation", create_module._Creation("new", frozenset({"test"}))
+        )
+
+        error = await self._refused(settings, _request("test"))
+
+        assert isinstance(error, WorldResetBlockedError) and error.reason == "creation_source"
+
+    async def test_a_full_copy_of_the_active_world(
+        self, settings: Settings, server: ServerService
+    ) -> None:
+        server.world_copy_running = True
+
+        error = await self._refused(settings, _request("main"))
+
+        assert isinstance(error, WorldResetBlockedError) and error.reason == "creation_source"
+
+    async def test_a_wrong_confirm(self, settings: Settings, server: ServerService) -> None:
+        error = await self._refused(settings, _request("test", confirm="Test"))
+
+        assert isinstance(error, WorldConfirmMismatchError)
+        assert str(error) == "To reset a world, send its id as confirm"
+
+    async def test_no_confirm(self, settings: Settings, server: ServerService) -> None:
+        error = await self._refused(settings, _request("test", confirm=None))
+
+        assert isinstance(error, WorldConfirmMismatchError)
+
+    async def test_an_unknown_world(self, settings: Settings, server: ServerService) -> None:
+        error = await self._refused(settings, _request("nope"))
+
+        assert isinstance(error, WorldNotFoundError)
+
+    @pytest.mark.parametrize(
+        "location", ["serverdata/Saves/default.vcdbs", "Saves/x.vcdbs", "/elsewhere/x.vcdbs"]
+    )
+    async def test_a_save_outside_the_world(
+        self, settings: Settings, server: ServerService, location: str
+    ) -> None:
+        world = world_for(settings, "test")
+        config = {"WorldConfig": {"SaveFileLocation": location}}
+        (world.data_dir / "serverconfig.json").write_text(json.dumps(config))
+
+        error = await self._refused(settings, _request("test"))
+
+        assert isinstance(error, WorldSaveOutsideError)
+        assert "cannot be reset" in str(error)
+
+    async def test_a_config_that_does_not_parse(
+        self, settings: Settings, server: ServerService
+    ) -> None:
+        (world_for(settings, "test").data_dir / "serverconfig.json").write_text("{nope")
+
+        error = await self._refused(settings, _request("test"))
+
+        assert isinstance(error, WorldResetBlockedError) and error.reason == "config_unreadable"
+
+    async def test_no_config_is_the_default_save(
+        self, settings: Settings, server: ServerService
+    ) -> None:
+        (world_for(settings, "test").data_dir / "serverconfig.json").unlink()
+
+        result = await reset_world(_request("test"))
+
+        assert result.old_save == f"BackupSaves/{BACKUP}"
+        assert not (world_for(settings, "test").data_dir / "serverconfig.json").exists()
+
+
+class TestFailures:
+    async def test_a_failed_save_move_names_the_step_and_a_repeat_finishes(
+        self, settings: Settings, server: ServerService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        world = world_for(settings, "test")
+        real_rename = os.rename
+        calls: list[str] = []
+
+        def rename(source: Any, target: Any) -> None:
+            calls.append(str(source))
+            if len(calls) == 2:
+                raise PermissionError("no")
+            real_rename(source, target)
+
+        monkeypatch.setattr(reset_module.os, "rename", rename)
+        with pytest.raises(WorldResetFailedError) as caught:
+            await reset_world(_request("test"))
+        assert caught.value.step == "save"
+        assert "Reset the world again" in str(caught.value)
+        registry = current_registry()
+        assert registry is not None
+        entry = registry.get("test")
+        assert entry is not None and entry.reset_at is None
+        assert (world.state_dir / ENTITY_SPAWNING_FILENAME).exists()
+
+        monkeypatch.setattr(reset_module.os, "rename", real_rename)
+        await reset_world(_request("test"))
+
+        assert _files(world.data_dir / "Saves") == ["other.vcdbs"]
+        assert len(_files(world.data_dir / "BackupSaves")) == 4
+        assert not (world.state_dir / ENTITY_SPAWNING_FILENAME).exists()
+
+    async def test_a_failed_record_write_names_the_step(
+        self, settings: Settings, server: ServerService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def fail(*_: object, **__: object) -> None:
+            raise OSError("disk full")
+
+        monkeypatch.setattr(world_registry, "write_atomically", fail)
+
+        with pytest.raises(WorldResetFailedError) as caught:
+            await reset_world(_request("test"))
+
+        assert caught.value.step == "record"
+
+    async def test_a_cache_that_cannot_be_emptied_names_the_step(
+        self, settings: Settings, server: ServerService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def fail(*_: object, **__: object) -> None:
+            raise PermissionError("no")
+
+        monkeypatch.setattr(reset_module.shutil, "rmtree", fail)
+
+        with pytest.raises(WorldResetFailedError) as caught:
+            await reset_world(_request("test"))
+
+        assert caught.value.step == "cache"
+        assert not (world_for(settings, "test").data_dir / "Saves" / "default.vcdbs").exists()
+
+
+class TestWhileAWorldResets:
+    """A switch to it, its delete, a creation from it and a second reset are refused."""
+
+    @staticmethod
+    def _hold(monkeypatch: pytest.MonkeyPatch) -> tuple[asyncio.Event, asyncio.Event]:
+        reached, release = asyncio.Event(), asyncio.Event()
+        original = reset_module.asyncio.to_thread
+
+        async def held(func: Any, *args: Any) -> Any:
+            if func.__name__ == "_files":
+                reached.set()
+                await release.wait()
+            return await original(func, *args)
+
+        monkeypatch.setattr(reset_module.asyncio, "to_thread", held)
+        return reached, release
+
+    async def test_the_world_is_left_alone(
+        self, settings: Settings, server: ServerService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        reached, release = self._hold(monkeypatch)
+        resetting = asyncio.create_task(reset_world(_request("test")))
+        await reached.wait()
+
+        with pytest.raises(WorldSwitchBlockedError) as switch:
+            await activate("test")
+        assert switch.value.reason == "world_resetting"
+        with pytest.raises(WorldBusyError):
+            delete_world("test", "test")
+        await wait_for_deletions()
+        with pytest.raises(WorldBusyError):
+            await create_world(CreateRequest(name="New", start_from="mods", source="test"))
+        with pytest.raises(WorldResetBlockedError) as second:
+            await reset_world(_request("test"))
+        assert second.value.reason == "reset_running"
+
+        release.set()
+        await resetting
+        assert not reset_running("test")
+        delete_world("test", "test")
+        await wait_for_deletions()
+
+    async def test_a_start_waits_for_the_active_worlds_reset(
+        self, settings: Settings, server: ServerService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        reached, release = self._hold(monkeypatch)
+        resetting = asyncio.create_task(reset_world(_request("main")))
+        await reached.wait()
+
+        assert server.lifecycle_busy
+        with pytest.raises(WorldSwitchBlockedError) as caught:
+            await activate("test")
+        assert caught.value.reason == "lifecycle_busy"
+
+        release.set()
+        await resetting
+        assert not server.lifecycle_busy
