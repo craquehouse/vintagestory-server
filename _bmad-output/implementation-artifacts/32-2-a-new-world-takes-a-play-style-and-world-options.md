@@ -1,6 +1,6 @@
 # Story 32.2: A New World Takes a Play Style and World Options
 
-Status: in-progress
+Status: review
 
 <!-- Implements Epic 32 ADR-2 (decisions 4 and 5 as the maintainer changed them on 2026-12-18, after Story 32.1's research). FR416, FR417, FR418. Bead: VSS-ic59 (closes with Stories 32.1, 32.2 and 32.5). Branch story/32-2-a-new-world-takes-a-play-style-and-world-options, stacked on story/32-1-the-api-reads-the-games-world-options (PR #307, not merged yet); the PR targets main after #307. API only. -->
 
@@ -44,8 +44,8 @@ so that **it is generated the way I want at its first start**.
   - [x] README: the start check, beside the activation check.
 - [x] Task 5: Docker check: a world created with options starts and reports them (AC 5)
   - [x] Build this branch's image as `vss-322-*`, run it on a scratch data folder with a copy of the installed game 1.22.7, create a world with a play style and options, activate and start it, and ask `/worldconfig` for the chosen options; record what was run and seen below. Remove only the containers and images made for it.
-- [ ] Task 6: Validation (AC 6)
-  - [ ] `just check` green; record the counts; move the story to review.
+- [x] Task 6: Validation (AC 6)
+  - [x] `just check` green; record the counts; move the story to review.
 
 ## Dev Notes
 
@@ -102,11 +102,42 @@ Claude Opus 5.5 (claude-opus-5-5).
 - Restarted: "Loaded existing save game data. Playstyle: exploration, Playstyle Lang code: preset-exploration, WorldType: standard" and **"World size = 1024 256 512"**: the size came from `worldWidth`/`worldLength`, not `MapSizeX`/`MapSizeZ` (the first start's log line "World size = 1024000 256 1024000" is printed before the game applies them, as Story 32.1 recorded).
 - AC 4 in Docker as well: with main's `/data/serverdata/Mods` added to the world's `ModPaths` while the game ran, `POST /server/restart` answered 409 `WORLD_PATHS_SHARED` (`setting` `ModPaths`, `world_id` `main`) and the game stayed `running`; stopped, `POST /server/start` answered the same and the state stayed `installed`. With the world's `serverconfig.json` deleted (inside the container), `POST /server/start` wrote `ServerName` "VSS 322 check - Options check", `WhitelistMode` 2, `ModPaths` `["Mods", "/data/worlds/options-check/Mods"]`, `WorldName` "Options check", `Seed` null (log `world_config_made_at_start primary=main`), and the game loaded the save. A first try that deleted the file from the host side was not seen by the container yet (the API logged `config_init_check exists=True`, and the game then wrote its own default file); deleted inside the container it worked as above. That first try is a Docker Desktop bind mount effect, not the code's.
 
+**`just check` (Task 6, 2026-12-18, about 8:30 PM ET, at `ca1fa353`):** exit 0. API 5301 passed (5242 at Story 32.1's last commit; 59 added: 21 check, 13 apply, 15 route, 10 start), web 4833 passed, script tests passed, ruff, Prettier and pyright clean. During Task 4 one full API run had `test_mod_link.py::TestNoProxyFromTheEnvironment::test_https_proxy_is_ignored` fail once; it passed alone right after and in `just check`. It is in code this story does not touch; not investigated further.
+
 ### Implementation decisions
 
+- **A module of its own, `services/world_generation.py`**, for checking and writing (the story first said `world_options.py`, which stays the catalogue reader). It imports `world_options`, and `world_create` imports it; no cycle.
+- **`WorldGeneration` carries the listed and `bool` option codes**, so `apply_world_generation(config, generation)` needs no catalogue and Story 32.3 can write a checked choice as it is.
+- **Values:** a dropdown takes only a JSON string among its values (a number is refused, since the game would drop it silently); a bool takes `true`/`false` or `"true"`/`"false"` and is written as a JSON boolean, and a play style's `"true"`/`"false"` for a `bool` option is written as a boolean too. Dropdowns whose values happen to be `"true"`/`"false"` (such as `snowAccum` in 1.22.7) stay strings. An option of another data type (none in 1.22.7) is refused: the manager cannot check its value.
+- **An empty `world_options` counts as given:** it needs the catalogue (else `WORLD_OPTIONS_UNAVAILABLE`), `copy` refuses it, and it changes nothing; a `null` `WorldConfiguration` stays `null`.
+- **A play style without `worldType`** keeps the primary's `WorldType`; one without `langCode` writes its code as `PlayStyleLangCode`.
+- **`WORLD_OPTION_INVALID` answers `field`** (`play_style` or `world_options.<code>`) besides the message naming the code and value, so the web can mark the field.
+- **The start check is a `RuntimeError`** (`StartPathsSharedError`, text `WORLD_PATHS_SHARED`), so the scheduled restart and auto-start, which catch `RuntimeError`, log it like every other refused start, and the start and restart routes answer 409 with `setting` and `world_id`. A restart checks before it stops the game, so a refused restart leaves it running.
+- **A missing config of the primary itself made by hand** comes from the template, rewritten as `build_new_config` rewrites it (its paths moved from main's to its own); covered by a test.
+- **No `MapSizeX`/`MapSizeZ` write** (decision 5 as the maintainer changed it); the Docker check confirms the game sizes the world from `worldWidth`/`worldLength`.
+
 ### Completion Notes List
+
+- AC 1: Tasks 2 and 3; route tests for blank and mods and the Docker check.
+- AC 2: Task 1 (`check_world_generation`, reused by Story 32.3) and Task 3 (route 422s; `copy` refuses either field in the request model).
+- AC 3: keys the catalogue does not list are kept (apply and route tests; Docker: `mymod-option` kept).
+- AC 4: Task 4; unit and route tests, and in Docker (restart and start refused with 409, a deleted config written from the primary's).
+- AC 5: Task 5, the Docker check above: the game created the world with the play style and options and reported them.
+- AC 6: `just check` green.
+- Open, not in this story: a primary whose own `PlayStyle` names a play style the game does not offer (a mod's, since removed) still passes into a new world made without `play_style`, and would stop the game at creation (Story 32.1's note); checking it would refuse creations that work today, so it is left for the maintainer.
 
 ### File List
 
 - `_bmad-output/implementation-artifacts/32-2-a-new-world-takes-a-play-style-and-world-options.md` (new)
 - `_bmad-output/planning-artifacts/architecture/epic-32-making-and-remaking-worlds.md`
+- `api/src/vintagestory_api/services/world_generation.py` (new)
+- `api/src/vintagestory_api/services/world_create.py`
+- `api/src/vintagestory_api/services/server.py`
+- `api/src/vintagestory_api/routers/worlds.py`
+- `api/src/vintagestory_api/routers/server.py`
+- `api/src/vintagestory_api/models/errors.py`
+- `api/tests/test_world_generation_check.py` (new)
+- `api/tests/test_world_generation_apply.py` (new)
+- `api/tests/test_world_start_config.py` (new)
+- `api/tests/test_world_create.py`
+- `README.md`
