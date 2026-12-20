@@ -34,7 +34,7 @@ The maintainer asked on 2026-12-20 for export and import of RiftLauncher-compati
 - Each world's `mods.json` holds `ModState`: `filename`, `slug` (the modid), `version`, `enabled`, `installed_at`, `asset_id`, `source` (`moddb`, `folder`, `upload`, `url`) and `source_url` (`models/mods.py:76-123`). `ModMetadata.side` is `Both`, `Client`, `Server` or None (`:60`, `:163`).
 - `ModService.install_mod(slug_or_url, version=None)` installs from the mod database (`services/mods.py:1946`). `change_version(slug, version, confirm=...)` updates or rolls back (`:1645`). Enable, disable and delete are routes on `routers/mods.py` (`:1343`, `:1441`, `:1539`).
 - Epic 32's copy-from (`services/mod_copy.py`) compares two lists by mod ID ignoring case (`compare`, `:289`) into `added`, `removed`, `version` and `enabled`. It has a fingerprint (`:337`), refuses when busy (`:420-460`), and applies the chosen steps through `ModService.copy_from` (`services/mods.py:705`), stopping at the first failure. The routes are `GET /mods/compare` and `POST /mods/copy-from` (`routers/mods.py:406`, `:447`).
-- `copy_mod_config` copies a `ModConfig` folder through a working folder and refuses symlinked folders (`services/mod_config_copy.py:53`). Config files and `ModConfig` are readable by Monitor keys (`services/config_files.py:69`).
+- `copy_mod_config` copies a `ModConfig` folder through a working folder and refuses symlinked folders (`services/mod_config_copy.py:53`). Config files and `ModConfig` are readable by Monitor keys (`services/config_files.py:69`), but with every secret value (a key naming a password, token, secret, API key or webhook, and URLs with user info) replaced by `[redacted]` for any role but Admin (Story 17.5 FR186, Story 19.1 FR207). *(Story 34.1: the redaction added; it is why ADR-2 decision 4 makes config files Admin-only.)*
 - World creation kinds are `blank`, `mods` and `copy` (`services/world_create.py:80`). Creation runs in the background and leaves nothing half made (Epic 31, FR414).
 - The server config has `ServerName` and `Port` (template `:4`, `:9`). Nothing records the server's public address.
 - Uploads already exist: `POST /mods/upload` takes the request body (Epic 28 ADR-3).
@@ -52,12 +52,13 @@ The maintainer asked on 2026-12-20 for export and import of RiftLauncher-compati
 
 **Status:** Accepted; decisions 2 and 4 by the maintainer, 2026-12-20
 
-1. **Route.** `GET /mods/modpack?variant=all|server&configs=<key>&configs=<key>&bookmark=true` answers the file as `application/json`, with `Content-Disposition: attachment; filename="<name>.json"`. Admin and Monitor can call it: Monitor already reads the mod list and `ModConfig`.
+1. **Route.** `GET /mods/modpack?variant=all|server&configs=<key>&configs=<key>&bookmark=true` answers the file as `application/json`, with `Content-Disposition: attachment; filename="<name>.json"` (a safe ASCII name, plus the UTF-8 name as `filename*` when the name is not ASCII). Admin and Monitor can call it: Monitor already reads the mod list. `configs=` needs Admin (decision 4). With no game server installed there is no game version: 409 `SERVER_NOT_INSTALLED`. *(Story 34.1: the `filename*`, the Admin-only configs and the 409 added.)*
 2. **Which mods (maintainer).** `variant=all` (the default) lists the active world's enabled mods. `variant=server` lists the enabled mods whose side is not `Client`, an unknown side counting as server, as RiftLauncher's does. The pack is named after the world's display name, plus ` (Server)` for the server variant. `gameVersion` is the installed base game version.
-3. **Mods RiftLauncher cannot fetch.** Mods whose `source` is not `moddb` are left out. Their names come back in an `X-Modpack-Left-Out` header and through `GET /mods/modpack/preview-export`, which the dialog reads first. A pack never lists a mod an importer cannot download.
+3. **Mods RiftLauncher cannot fetch.** Mods whose `source` is not `moddb` are left out. Their names come back in an `X-Modpack-Left-Out` header and through `GET /mods/modpack/preview-export`, which the dialog reads first. A pack never lists a mod an importer cannot download. *(Story 34.1: the header holds the left-out mods' IDs, each percent-encoded as UTF-8 as `encodeURIComponent` encodes, joined by commas, at most 4096 bytes; `X-Modpack-Left-Out-Count` always gives the total, and the preview gives every name and source. The preview's shape is in the story file.)*
 4. **Extras (maintainer).** Both are opt-in:
    - **Bookmark:** `bookmark=true` adds one `servers` row: `{id: <uuid derived from the server>, name: <ServerName, cut to 64>, host: <public host>, port: <Port>, lastLaunched: -1}`. The host comes from a new API setting, `public_host` (empty by default). The option is refused (422) while it is empty.
-   - **Configs:** `configs=` adds the named files from the active world's `ModConfig`, each as UTF-8 text with its sha256. A name the folder does not have, a file that is not UTF-8, a symlink, or a key that breaks ADR-1's rules refuses the export (422 naming it), so a pack never silently loses a file.
+   - **Configs:** `configs=` adds the named files from the active world's `ModConfig`, each as UTF-8 text with its sha256. A name the folder does not have, a file that is not UTF-8, a symlink, or a key that breaks ADR-1's rules refuses the export (422 naming it), so a pack never silently loses a file. Only Admin may include them (403 for Monitor): the file viewer shows Monitor these files with their secrets redacted, and an export must not hand over what the viewer hides, nor carry a redacted text that would overwrite a player's real file. *(Story 34.1: Admin-only added, a planner change; the maintainer's decision, opt-in extras, is unchanged.)*
+   - *(Story 34.1)* The refusals are 422 `MODPACK_BOOKMARK_UNAVAILABLE` (no `public_host`, or no usable `ServerName` or `Port`: an empty or control-character name, a port outside 1 to 65535, an unreadable `serverconfig.json`) and 422 `MODPACK_CONFIG_INVALID` (a config file). A `serverconfig.json` not yet written, or one without `ServerName` or `Port`, takes the value the manager writes it with (the template with the `VS_CFG_*` overrides). The bookmark id is a uuid5 of the host (lower case) and port in a fixed namespace, so every export of one server gives the same id. `public_host` is stored as RiftLauncher stores a bookmark's host (trimmed, IPv6 brackets removed) and refused unless it is a host name, IPv4 or IPv6 address without a port.
 5. **Limits.** An export over 8 MiB or 2000 entries answers 422 `MODPACK_TOO_LARGE`.
 6. **Nothing secret by default.** The bookmark and configs are off unless asked for. The dialog says that config files can hold passwords or keys.
 
@@ -109,7 +110,7 @@ The maintainer asked on 2026-12-20 for export and import of RiftLauncher-compati
    - "Add this server as a bookmark", disabled with a hint linking to Settings while `public_host` is empty;
    - "Include mod config files…", which lists `ModConfig` files to tick, with a warning that configs can hold passwords or keys.
 
-   It shows the mods left out (ADR-2 decision 3) before downloading.
+   It shows the mods left out (ADR-2 decision 3) before downloading. The config file option is shown to Admin only (`can_include_configs` in the preview; ADR-2 decision 4). *(Story 34.1.)*
 2. **Public host.** The Settings page's server section gains "Public address" (`public_host`), with a note that it is what players type to join. It is used only for exported bookmarks.
 3. **Import dialog.** "Import modpack…" on the Installed tab (Admin). Pick a file, then see the preview grouped as Epic 32's copy dialog groups its list:
    - additions, version changes (with downgrades marked) and enabling, checked;
@@ -121,7 +122,7 @@ The maintainer asked on 2026-12-20 for export and import of RiftLauncher-compati
 
    A game version difference shows as a warning. `MODS_CHANGED` says the list changed and previews again.
 4. **New world.** The New world dialog gains "From a modpack…": pick a file, see the mods and settings to choose, plus the World generation section as for Blank.
-5. **Monitor.** Monitor can export and preview, and cannot import.
+5. **Monitor.** Monitor can export and preview, and cannot import or include config files (ADR-2 decision 4). *(Story 34.1: config files added.)*
 
 ## Deferred
 

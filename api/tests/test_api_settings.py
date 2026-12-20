@@ -1441,3 +1441,86 @@ class TestConfigHistoryLimits:
     ) -> None:
         with pytest.raises(ApiSettingInvalidError):
             await service.update_setting("config_history_max_age_days", 4000)
+
+
+# ==============================================================================
+# Story 34.1: the public host exported in modpack bookmarks (Epic 34 ADR-2 decision 4)
+# ==============================================================================
+
+PUBLIC_HOST = "public_host"
+
+
+class TestPublicHostModel:
+    def test_empty_by_default(self) -> None:
+        assert ApiSettings().public_host == ""
+
+    @pytest.mark.parametrize(
+        ("value", "stored"),
+        [
+            ("play.example.org", "play.example.org"),
+            ("  play.example.org\n", "play.example.org"),
+            ("203.0.113.7", "203.0.113.7"),
+            ("[2001:db8::1]", "2001:db8::1"),
+            ("2001:db8::1", "2001:db8::1"),
+            ("", ""),
+            ("   ", ""),
+            (None, ""),
+            ("a" * 253, "a" * 253),
+        ],
+    )
+    def test_stored_as_riftlauncher_stores_a_bookmark_host(
+        self, value: str | None, stored: str
+    ) -> None:
+        assert ApiSettings.model_validate({PUBLIC_HOST: value}).public_host == stored
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "play.example.org:42420",  # a port is the Port setting's
+            "https://play.example.org",
+            "play example.org",
+            "-play.example.org",
+            "play..example.org",
+            "a" * 254,
+            "ünïcode.example",
+            42,
+        ],
+    )
+    def test_refuses_what_is_not_a_host(self, value: object) -> None:
+        with pytest.raises(ValidationError):
+            ApiSettings.model_validate({PUBLIC_HOST: value})
+
+    def test_not_a_secret_or_scheduled_setting(self) -> None:
+        assert PUBLIC_HOST not in SCHEDULED_SETTINGS
+        assert ApiSettings(public_host="play.example.org").redacted()[PUBLIC_HOST] == (
+            "play.example.org"
+        )
+
+
+class TestPublicHostService:
+    async def test_saves_the_normalized_host(self, service: ApiSettingsService) -> None:
+        result = await service.update_setting(PUBLIC_HOST, " [2001:db8::1] ")
+
+        assert result == {"key": PUBLIC_HOST, "value": "2001:db8::1"}
+        assert json.loads(service.settings_file.read_text())[PUBLIC_HOST] == "2001:db8::1"
+        assert service.get_settings().public_host == "2001:db8::1"
+
+    async def test_empty_clears_it(self, service: ApiSettingsService) -> None:
+        await service.update_setting(PUBLIC_HOST, "play.example.org")
+
+        result = await service.update_setting(PUBLIC_HOST, "")
+
+        assert result == {"key": PUBLIC_HOST, "value": ""}
+        assert service.get_settings().public_host == ""
+
+    async def test_invalid_value_saves_nothing(self, service: ApiSettingsService) -> None:
+        await service.update_setting(PUBLIC_HOST, "play.example.org")
+        before = service.settings_file.read_bytes()
+
+        with pytest.raises(ApiSettingInvalidError) as exc_info:
+            await service.update_setting(PUBLIC_HOST, "play.example.org:42420")
+
+        assert exc_info.value.reason == (
+            "must be a host name, an IPv4 or an IPv6 address, without a port"
+        )
+        assert service.settings_file.read_bytes() == before
