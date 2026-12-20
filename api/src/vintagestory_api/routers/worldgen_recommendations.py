@@ -58,10 +58,17 @@ async def get_worldgen_recommendations(
     shipped entries are still answered; an entry of it that does not fit is left out and
     named there, and its other entries are still answered.
 
+    Each entry is checked against the installed game as a create checks a request: an
+    option the game does not list, a value it does not allow, or a height outside 32 to
+    16384 is left out of the entry and listed under `ignored` with the reason; without a
+    game, every option is. `game_version` is the game they were checked against.
+
     With `?world=<id>`, only the recommendations for that world's installed mods, enabled
-    or not, each with `installed_version` and `enabled`; without it, every recommendation,
-    with both null. An unknown world answers 404 `WORLD_NOT_FOUND`; a world whose mod list
-    cannot be read answers 409 `MODS_SOURCE_UNREADABLE`.
+    or not, each with `installed_version` and `enabled`, and under `conflicts` every
+    setting on which two or more of them disagree, each value with its mod; the API picks
+    none. Without it, every recommendation, with both null, and no conflicts. An unknown
+    world answers 404 `WORLD_NOT_FOUND`; a world whose mod list cannot be read answers
+    409 `MODS_SOURCE_UNREADABLE`.
     """
     _require_known(world)
     try:

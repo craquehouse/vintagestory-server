@@ -540,3 +540,143 @@ class TestCheckedAgainstTheGame:
 
         assert terra["world_options"] == {}
         assert [i["code"] for i in terra["ignored"]] == ["gone"]
+
+
+class TestConflicts:
+    @pytest.fixture(autouse=True)
+    def _game(self, settings: Settings) -> None:
+        _install_game(settings)
+
+    def _world_with(self, settings: Settings, entries: dict[str, Any]) -> None:
+        _operator_entries(settings, entries)
+        mods = _Mods(settings, "test")
+        for modid in ["terraprety", *entries]:
+            mods.add(f"{modid}.zip", modid, "1.0.0")
+
+    def test_two_heights_are_one_conflict_listing_both(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        self._world_with(settings, {"otherworldgen": OTHER})
+
+        data = _get(api, monitor_headers, f"{URL}?world=test")
+
+        assert data["conflicts"] == [
+            {
+                "code": "map_size_y",
+                "values": [
+                    {"modid": "otherworldgen", "name": "Other Worldgen", "value": 384},
+                    {"modid": "terraprety", "name": "Terra Prety", "value": 448},
+                ],
+            }
+        ]
+        # Nothing is picked: both recommendations stay whole
+        mods = _by_modid(data)
+        assert mods["terraprety"]["map_size_y"] == 448
+        assert mods["otherworldgen"]["map_size_y"] == 384
+
+    def test_the_same_height_is_no_conflict(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        self._world_with(settings, {"otherworldgen": {**OTHER, "map_size_y": 448}})
+
+        assert _get(api, monitor_headers, f"{URL}?world=test")["conflicts"] == []
+
+    def test_only_the_option_they_disagree_on(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        self._world_with(
+            settings,
+            {
+                "otherworldgen": {
+                    **OTHER,
+                    "map_size_y": None,
+                    "world_options": {"landformScale": "2", "upheavelCommonness": "0"},
+                }
+            },
+        )
+
+        conflicts = _get(api, monitor_headers, f"{URL}?world=test")["conflicts"]
+
+        assert [c["code"] for c in conflicts] == ["landformScale"]
+        assert [(v["modid"], v["value"]) for v in conflicts[0]["values"]] == [
+            ("otherworldgen", "2"),
+            ("terraprety", "3"),
+        ]
+
+    def test_three_mods_on_one_setting(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        self._world_with(
+            settings,
+            {"aaa": {**OTHER, "name": "Aaa"}, "bbb": {**OTHER, "name": "Bbb", "map_size_y": 448}},
+        )
+
+        [conflict] = _get(api, monitor_headers, f"{URL}?world=test")["conflicts"]
+
+        assert [(v["modid"], v["value"]) for v in conflict["values"]] == [
+            ("aaa", 384),
+            ("bbb", 448),
+            ("terraprety", 448),
+        ]
+
+    def test_conflicts_are_sorted_by_code(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        self._world_with(
+            settings,
+            {"otherworldgen": {**OTHER, "world_options": {"upheavelCommonness": "1"}}},
+        )
+
+        conflicts = _get(api, monitor_headers, f"{URL}?world=test")["conflicts"]
+
+        assert [c["code"] for c in conflicts] == ["map_size_y", "upheavelCommonness"]
+
+    def test_an_ignored_value_takes_no_part(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        self._world_with(
+            settings,
+            {
+                "otherworldgen": {
+                    **OTHER,
+                    "map_size_y": 300,
+                    "world_options": {"landformScale": "4"},
+                }
+            },
+        )
+
+        data = _get(api, monitor_headers, f"{URL}?world=test")
+
+        assert data["conflicts"] == []
+        assert len(_by_modid(data)["otherworldgen"]["ignored"]) == 2
+
+    def test_a_mod_not_installed_takes_no_part(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        _operator_entries(settings, {"otherworldgen": OTHER})
+        _Mods(settings, "test").add("terraprety.zip", "terraprety", "1.0.0")
+
+        assert _get(api, monitor_headers, f"{URL}?world=test")["conflicts"] == []
+
+    def test_the_whole_list_has_no_conflicts(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        _operator_entries(settings, {"otherworldgen": OTHER})
+
+        data = _get(api, monitor_headers)
+
+        assert len(data["recommendations"]) == 2
+        assert data["conflicts"] == []
+
+    def test_a_bool_written_two_ways_is_no_conflict(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        self._world_with(
+            settings,
+            {
+                "aaa": {**OTHER, "map_size_y": 448, "world_options": {"snowAccum": "true"}},
+                "bbb": {**OTHER, "map_size_y": 448, "world_options": {"snowAccum": True}},
+            },
+        )
+
+        assert _get(api, monitor_headers, f"{URL}?world=test")["conflicts"] == []

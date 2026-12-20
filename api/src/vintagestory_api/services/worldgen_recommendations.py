@@ -326,6 +326,31 @@ def check_entry(
     )
 
 
+def find_conflicts(answered: list[Recommendation]) -> list[Conflict]:
+    """Every setting on which two or more of the recommendations disagree, sorted by code,
+    each value with its mod, in the recommendations' order (ADR-2 decision 5).
+
+    Only what is served counts: a setting left out under `ignored` takes no part. None is
+    picked, and every recommendation stays whole.
+    """
+    by_code: dict[str, list[ConflictValue]] = {}
+    for r in answered:
+        settings: list[tuple[str, int | OptionValue]] = []
+        if r.map_size_y is not None:
+            settings.append((MAP_SIZE_Y_FIELD, r.map_size_y))
+        settings.extend(r.world_options.items())
+        for code, value in settings:
+            by_code.setdefault(code, []).append(
+                ConflictValue(modid=r.modid, name=r.name, value=value)
+            )
+    return [
+        Conflict(code=code, values=values)
+        for code, values in sorted(by_code.items())
+        # By type too: a bool is an int in Python, and true is not 1 here
+        if len({(type(v.value), v.value) for v in values}) > 1
+    ]
+
+
 def installed_mods(settings: Settings, world_id: str) -> dict[str, SourceMod]:
     """The world's mods, enabled or not, by `recommendation_key`: what a rescan would list
     (its `mods.json` and its `Mods/` folder), read without writing anything, for the
@@ -345,7 +370,9 @@ def recommendations(settings: Settings, world_id: str | None = None) -> Worldgen
     name, then modid. The operator's file is read on every call, so an edit shows at once.
 
     With `world_id`, only those for the world's installed mods, enabled or not, each with
-    the mod's installed version and whether it is enabled (ADR-2 decision 4). Each is
+    the mod's installed version and whether it is enabled (ADR-2 decision 4), and the
+    settings on which they disagree (`conflicts`, decision 5); without it, no conflicts,
+    since the whole list is not one world's mods. Each is
     checked against the installed game (`check_entry`). Blocking: it may parse the game's
     assemblies and open mod archives.
 
@@ -373,6 +400,6 @@ def recommendations(settings: Settings, world_id: str | None = None) -> Worldgen
         world=world_id,
         game_version=catalogue.game_version,
         recommendations=answered,
-        conflicts=[],
+        conflicts=find_conflicts(answered) if world_id is not None else [],
         override_error=override_error,
     )
