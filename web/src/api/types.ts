@@ -824,7 +824,40 @@ export interface VersionInfo {
  * Response from GET /api/v1alpha1/versions.
  */
 export interface VersionListResponse {
+  /** Story 33.5: always 'vanilla' here; `?build=stratum` answers StratumVersionListResponse */
+  build: 'vanilla';
   versions: VersionInfo[];
+  total: number;
+  cached: boolean;
+  cachedAt: string | null; // ISO 8601
+}
+
+/**
+ * The server build: Vintage Story itself, or Stratum, its server-side fork (Epic 33).
+ */
+export type ServerBuild = 'vanilla' | 'stratum';
+
+/**
+ * One Stratum release from GET /api/v1alpha1/versions?build=stratum (Story 33.5).
+ * `version` is Stratum's (`1.22.7-stratum.3`), `baseVersion` the Vintage Story version it
+ * runs. A prerelease is on the unstable channel.
+ */
+export interface StratumVersionInfo {
+  version: string;
+  baseVersion: string;
+  prerelease: boolean;
+  publishedAt: string | null; // ISO 8601
+  channel: VersionChannel;
+  isLatest: boolean;
+}
+
+/**
+ * Response from GET /api/v1alpha1/versions?build=stratum (Story 33.5): always from the
+ * API's cache, so `cached` is true and `cachedAt` is when GitHub was last read.
+ */
+export interface StratumVersionListResponse {
+  build: 'stratum';
+  versions: StratumVersionInfo[];
   total: number;
   cached: boolean;
   cachedAt: string | null; // ISO 8601

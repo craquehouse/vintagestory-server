@@ -4,6 +4,10 @@ Story 13.1: Server Versions API
 
 Provides endpoints for listing and viewing VintageStory server versions.
 Supports channel filtering and includes cache status indicators.
+
+Story 33.5 (Epic 33 ADR-4 decision 1): `GET /versions?build=stratum` lists Stratum's
+releases from the cache the `server_versions_check` job fills; it never asks GitHub per
+request, except once to fill an empty cache, within the same throttle as the job.
 """
 
 from typing import Literal
@@ -14,9 +18,17 @@ from fastapi import APIRouter, HTTPException, Query
 
 from vintagestory_api.models.errors import ErrorCode
 from vintagestory_api.models.responses import ApiResponse
-from vintagestory_api.models.server import VersionInfo
-from vintagestory_api.models.versions import VersionDetailResponse, VersionListResponse
+from vintagestory_api.models.server import ServerBuild, VersionInfo
+from vintagestory_api.models.versions import (
+    StratumVersionListResponse,
+    VersionDetailResponse,
+    VersionListResponse,
+)
 from vintagestory_api.services.server import get_server_service
+from vintagestory_api.services.stratum_versions import (
+    STRATUM_REFRESH_MIN_SECONDS,
+    refresh_stratum_versions,
+)
 from vintagestory_api.services.versions_cache import get_versions_cache
 
 logger = structlog.get_logger()
@@ -123,6 +135,9 @@ async def list_versions(
     channel: Literal["stable", "unstable"] | None = Query(
         None, description="Filter by release channel"
     ),
+    build: ServerBuild = Query(
+        ServerBuild.VANILLA, description="Vintage Story (vanilla) or Stratum releases"
+    ),
 ) -> ApiResponse:
     """List available server versions.
 
@@ -131,10 +146,18 @@ async def list_versions(
 
     Args:
         channel: Optional filter for "stable" or "unstable" channel.
+        build: "vanilla" (default) or "stratum" (Story 33.5): Stratum's releases, newest
+            first, from the cache; a prerelease is on the unstable channel.
 
     Returns:
         ApiResponse with versions list, total count, and cache status.
+
+    Raises:
+        HTTPException: 503 if the versions cannot be read and none are cached.
     """
+    if build == ServerBuild.STRATUM:
+        return await _list_stratum_versions(channel)
+
     cache = get_versions_cache()
 
     if channel:
@@ -149,6 +172,32 @@ async def list_versions(
         cached_at=cache.cached_at if is_cached else None,
     )
 
+    return ApiResponse(status="ok", data=response_data.model_dump(mode="json"))
+
+
+async def _list_stratum_versions(channel: Literal["stable", "unstable"] | None) -> ApiResponse:
+    """Stratum's releases from the cache; an empty cache is filled once (Story 33.5)."""
+    cache = get_versions_cache()
+    if cache.stratum_cached_at is None:
+        # The job is disabled (interval 0) or has not read GitHub yet
+        await refresh_stratum_versions(get_server_service())
+    if cache.stratum_cached_at is None:
+        minutes = STRATUM_REFRESH_MIN_SECONDS // 60
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": ErrorCode.EXTERNAL_API_ERROR,
+                "message": (
+                    "Stratum's releases could not be read from GitHub. GitHub is asked at "
+                    f"most once every {minutes} minutes, to stay within its limit of 60 "
+                    "requests an hour; try again later."
+                ),
+            },
+        )
+    versions = [v for v in cache.get_stratum_versions() if channel in (None, v.channel)]
+    response_data = StratumVersionListResponse(
+        versions=versions, total=len(versions), cached_at=cache.stratum_cached_at
+    )
     return ApiResponse(status="ok", data=response_data.model_dump(mode="json"))
 
 

@@ -250,17 +250,20 @@ async def _no_stratum_refresh(_service: object) -> bool:
 
 @pytest.fixture(autouse=True)
 def no_github_stratum_list(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep the version job from asking GitHub (Story 33.5).
+    """Keep the version job and `GET /versions` from asking GitHub (Story 33.5).
 
     Every lifespan client runs `server_versions_check` once at start, and the job now reads
-    Stratum's releases from api.github.com; a test must not reach GitHub, so the job gets a
-    refresh that reads nothing. Tests of the refresh itself (which serve GitHub's answers
-    with respx) ask for the `real_stratum_refresh` fixture to keep it.
+    Stratum's releases from api.github.com; a test must not reach GitHub, so the job and the
+    route get a refresh that reads nothing. Tests of the refresh itself (which serve
+    GitHub's answers with respx) ask for the `real_stratum_refresh` fixture to keep it.
     """
     if "real_stratum_refresh" in request.fixturenames:
         return
     monkeypatch.setattr(
         "vintagestory_api.jobs.server_versions.refresh_stratum_versions", _no_stratum_refresh
+    )
+    monkeypatch.setattr(
+        "vintagestory_api.routers.versions.refresh_stratum_versions", _no_stratum_refresh
     )
 
 
