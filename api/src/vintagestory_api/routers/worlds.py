@@ -3,6 +3,7 @@
 Story 31.2: The API Keeps a List of Worlds and Switches Between Them (FR401, FR402, FR408
 to FR410)
 Story 32.3: The API Resets a World (FR419, FR420)
+Story 33.1: The API Sets a World's Height (FR425, FR426; Epic 33 ADR-1)
 
 Any role can list the worlds; every change takes an Admin key (Monitor 403, none 401).
 Every change answers with the list as `GET /worlds` gives it, so the caller needs no
@@ -21,6 +22,7 @@ from pydantic import (
     Field,
     JsonValue,
     StrictBool,
+    StrictInt,
     StrictStr,
     model_validator,
 )
@@ -42,6 +44,9 @@ from vintagestory_api.services.world_create import (
     delete_world,
 )
 from vintagestory_api.services.world_generation import (
+    MAP_SIZE_Y_MAX,
+    MAP_SIZE_Y_MIN,
+    MAP_SIZE_Y_STEP,
     WorldOptionInvalidError,
     WorldOptionsUnavailableError,
     resolve_world_generation,
@@ -71,6 +76,11 @@ from vintagestory_api.services.world_service import (
 router = APIRouter(prefix="/worlds", tags=["Worlds"])
 
 RequireAuth = Annotated[str, Depends(get_current_user)]
+
+MAP_SIZE_Y_DESCRIPTION = (
+    f"The world's height in blocks (MapSizeY): a multiple of {MAP_SIZE_Y_STEP} from "
+    f"{MAP_SIZE_Y_MIN} to {MAP_SIZE_Y_MAX}"
+)
 
 
 class WorldUpdateRequest(BaseModel):
@@ -116,6 +126,12 @@ class WorldCreateRequest(BaseModel):
             "string, a bool as true or false (blank, mods)"
         ),
     )
+    map_size_y: StrictInt | None = Field(
+        default=None,
+        description=(
+            f"{MAP_SIZE_Y_DESCRIPTION}; left out keeps the primary's (blank, mods; Epic 33 ADR-1)"
+        ),
+    )
 
     @model_validator(mode="after")
     def _options_fit_the_kind(self) -> Self:
@@ -128,9 +144,11 @@ class WorldCreateRequest(BaseModel):
         ):
             raise ValueError("A full copy keeps the source's seed and players")
         if self.start_from == "copy" and (
-            self.play_style is not None or self.world_options is not None
+            self.play_style is not None
+            or self.world_options is not None
+            or self.map_size_y is not None
         ):
-            raise ValueError("A full copy keeps the source's play style and world options")
+            raise ValueError("A full copy keeps the source's play style, world options and height")
         if self.start_from != "mods" and self.copy_mod_config is not None:
             raise ValueError("copy_mod_config is for a world made with another world's mods")
         return self
@@ -282,12 +300,16 @@ async def post_world(
 
     A `play_style` and `world_options` are checked against the installed game's first
     (Epic 32 ADR-2 decision 2): 422 `WORLD_OPTION_INVALID` naming the `field`, or 422
-    `WORLD_OPTIONS_UNAVAILABLE` when the game's are not known.
+    `WORLD_OPTIONS_UNAVAILABLE` when the game's are not known. A `map_size_y` outside its
+    bounds is 422 `WORLD_OPTION_INVALID` with `field` `map_size_y`; it needs no game, and
+    is written to both `MapSizeY` keys (Epic 33 ADR-1 decisions 2 and 3).
 
     The answer is the list as `GET /worlds` gives it, with `world_id`, the new world's id.
     """
     try:
-        generation = await resolve_world_generation(settings, body.play_style, body.world_options)
+        generation = await resolve_world_generation(
+            settings, body.play_style, body.world_options, body.map_size_y
+        )
     except (WorldOptionInvalidError, WorldOptionsUnavailableError) as e:
         raise _translate(e) from None
     request = CreateRequest(
