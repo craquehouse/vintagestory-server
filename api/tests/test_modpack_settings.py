@@ -10,12 +10,15 @@ from __future__ import annotations
 
 import hashlib
 import os
+import stat
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from vintagestory_api.models.modpack import ModpackSetting
+from vintagestory_api.services import modpack_settings
 from vintagestory_api.services.mod_config_copy import ModSettingsWriteError
 from vintagestory_api.services.modpack_format import (
     ModpackSettingMismatchError,
@@ -284,3 +287,160 @@ class TestSwappedPaths:
         assert record.written == ["a.json"]
         assert record.failed is not None and record.failed.key == "b.json"
         assert tree(mod_config) == {"a.json": "{}"}
+
+
+class TestReviewFollowUps:
+    """Story 34.3 review: the rename re-checks its target, only the write's own working
+    file is removed, `ModConfig` is opened once, and new entries are fsynced."""
+
+    @staticmethod
+    def swap_after_writing(
+        monkeypatch: pytest.MonkeyPatch, new: bytes, swap: Callable[[], object]
+    ) -> None:
+        """Run `swap` once the working file holds `new`, before it is renamed."""
+        real = modpack_settings._write_all
+
+        def write_all(fd: int, data: bytes) -> None:
+            real(fd, data)
+            if data == new:
+                swap()
+
+        monkeypatch.setattr(modpack_settings, "_write_all", write_all)
+
+    def test_a_symlink_put_in_the_files_place_is_not_replaced(
+        self, mod_config: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        target = mod_config / "a.json"
+        target.write_text("old")
+        files = check_settings(mod_config, {"a.json": setting("new")}, ["a.json"])
+        secret = tmp_path / "secret.json"
+        secret.write_text("secret")
+
+        def swap() -> None:
+            target.unlink()
+            target.symlink_to(secret)
+
+        self.swap_after_writing(monkeypatch, b"new", swap)
+        record = SettingsWriteRecord()
+
+        with pytest.raises(ModSettingsWriteError, match="ModConfig/a.json is a symlink"):
+            write_settings(mod_config, files, now=NOW, record=record)
+
+        assert target.is_symlink()
+        assert secret.read_text() == "secret"
+        assert not (mod_config / "a.json.vsm-tmp").exists()
+        assert record.written == []
+
+    def test_a_file_swapped_in_after_the_backup_is_not_overwritten(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        target = mod_config / "a.json"
+        target.write_text("old")
+        files = check_settings(mod_config, {"a.json": setting("new")}, ["a.json"])
+
+        def swap() -> None:
+            other = mod_config / "other"
+            other.write_text("written meanwhile")
+            os.replace(other, target)
+
+        self.swap_after_writing(monkeypatch, b"new", swap)
+
+        with pytest.raises(ModSettingsWriteError, match="was replaced while it was being written"):
+            write_settings(mod_config, files, now=NOW, record=SettingsWriteRecord())
+
+        assert tree(mod_config) == {"a.json": "written meanwhile", f"{BACKUP}/a.json": "old"}
+
+    def test_a_file_created_where_there_was_none_is_not_overwritten(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        files = check_settings(mod_config, {"a.json": setting("new")}, ["a.json"])
+        self.swap_after_writing(
+            monkeypatch, b"new", lambda: (mod_config / "a.json").write_text("made meanwhile")
+        )
+
+        with pytest.raises(ModSettingsWriteError, match="was created while it was being written"):
+            write_settings(mod_config, files, now=NOW, record=SettingsWriteRecord())
+
+        assert tree(mod_config) == {"a.json": "made meanwhile"}
+
+    def test_a_backed_up_file_removed_meanwhile_is_not_recreated(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        target = mod_config / "a.json"
+        target.write_text("old")
+        files = check_settings(mod_config, {"a.json": setting("new")}, ["a.json"])
+        self.swap_after_writing(monkeypatch, b"new", target.unlink)
+
+        with pytest.raises(ModSettingsWriteError, match="was removed while it was being written"):
+            write_settings(mod_config, files, now=NOW, record=SettingsWriteRecord())
+
+        assert tree(mod_config) == {f"{BACKUP}/a.json": "old"}
+
+    def test_a_working_file_that_was_not_this_writes_is_left(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        files = check_settings(mod_config, {"a.json": setting("new")}, ["a.json"])
+        real = modpack_settings._clear_working
+
+        def clear_then_race(folder: int, working: str) -> None:
+            real(folder, working)
+            # Something else makes the working file after it was cleared
+            (mod_config / working).write_text("not ours")
+
+        monkeypatch.setattr(modpack_settings, "_clear_working", clear_then_race)
+
+        with pytest.raises(ModSettingsWriteError, match="ModConfig/a.json"):
+            write_settings(mod_config, files, now=NOW, record=SettingsWriteRecord())
+
+        assert tree(mod_config) == {"a.json.vsm-tmp": "not ours"}
+
+    def test_a_mod_config_swapped_part_way_keeps_backup_and_file_together(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (mod_config / "a.json").write_text("old")
+        settings = {"a.json": setting("new"), "b.json": setting("b")}
+        files = check_settings(mod_config, settings, list(settings))
+        moved = mod_config.parent / "ModConfig-moved"
+        real = modpack_settings._digest
+        swapped: list[bool] = []
+
+        def digest(fd: int) -> str:
+            if not swapped:
+                # Another real folder takes ModConfig's place while a.json is written
+                swapped.append(True)
+                mod_config.rename(moved)
+                mod_config.mkdir()
+            return real(fd)
+
+        monkeypatch.setattr(modpack_settings, "_digest", digest)
+
+        write_settings(mod_config, files, now=NOW, record=SettingsWriteRecord())
+
+        assert tree(moved) == {"a.json": "new", f"{BACKUP}/a.json": "old", "b.json": "b"}
+        assert tree(mod_config) == {}
+
+    def test_each_folder_that_gains_an_entry_is_synced(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (mod_config / "a.json").write_text("old")
+        files = check_settings(mod_config, {"a.json": setting("new")}, ["a.json"])
+        real = os.fsync
+        folders: list[tuple[int, int]] = []
+
+        def fsync(fd: int) -> None:
+            info = os.fstat(fd)
+            if stat.S_ISDIR(info.st_mode):
+                folders.append((info.st_dev, info.st_ino))
+            real(fd)
+
+        monkeypatch.setattr(os, "fsync", fsync)
+
+        write_settings(mod_config, files, now=NOW, record=SettingsWriteRecord())
+
+        def identity(path: Path) -> tuple[int, int]:
+            info = path.stat()
+            return info.st_dev, info.st_ino
+
+        # ModConfig for the new backup folder and for the renamed file, and the backup folder
+        assert folders.count(identity(mod_config)) == 2
+        assert folders.count(identity(mod_config / BACKUP)) == 1

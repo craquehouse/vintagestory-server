@@ -31,7 +31,7 @@ import hashlib
 import os
 import stat
 from collections.abc import Generator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -50,10 +50,14 @@ from vintagestory_api.services.modpack_format import (
     ModpackSettingPathError,
 )
 from vintagestory_api.services.safe_open import (
+    IS_A_FOLDER,
+    IS_NOT_A_REGULAR_FILE,
+    IS_SYMLINK,
     OpenedFile,
     SafeOpenError,
     open_file_at,
     open_file_under,
+    open_folder_at,
     open_folder_under,
 )
 
@@ -160,46 +164,126 @@ def _write_all(fd: int, data: bytes) -> None:
         view = view[os.write(fd, view) :]
 
 
-@contextmanager
-def _open_in(
-    folder: int, name: str, shown: str, flags: int = os.O_RDONLY, *, mode: int = 0o644
-) -> Generator[OpenedFile | None]:
-    """`open_file_at` for the file `name` in the open folder `folder`, its errors naming
-    `shown` (the path as the admin knows it) instead of the bare name."""
+def _sync_folder(fd: int) -> None:
+    """Make a new or renamed entry of the open folder durable, as
+    `durable_files.sync_directory` does: a failure is logged, not raised, since the
+    change is in place by then."""
     try:
-        with open_file_at(folder, [name], flags, mode=mode) as opened:
-            yield opened
-    except SafeOpenError as error:
-        if error.path != name:
-            raise
-        raise SafeOpenError(shown, error.reason, error.error) from error
+        os.fsync(fd)
+    except OSError as error:
+        logger.warning("modpack_settings_folder_not_synced", errno=error.errno)
+
+
+def _clear_working(folder: int, working: str) -> None:
+    """Remove a working file a crash left (whatever it is: unlinking never follows a
+    symlink); a folder there fails the write."""
+    try:
+        os.unlink(working, dir_fd=folder)
+    except FileNotFoundError:
+        pass
+
+
+def _identity(info: os.stat_result) -> tuple[int, int]:
+    return info.st_dev, info.st_ino
+
+
+def _remove_own(folder: int, working: str, created: tuple[int, int]) -> None:
+    """Remove the working file this write created, and nothing else put there since."""
+    try:
+        info = os.stat(working, dir_fd=folder, follow_symlinks=False)
+        if _identity(info) == created:
+            os.unlink(working, dir_fd=folder)
+    except OSError:
+        pass
+
+
+def _check_unchanged(folder: int, name: str, shown: str, replaced: tuple[int, int] | None) -> None:
+    """Refuse to rename over `name` unless it is still what this write checked: the file
+    it backed up (`replaced`), or nothing when there was none.
+
+    `renameat` replaces a symlink rather than failing, and would overwrite a file put
+    there after the backup without a copy of it (Story 34.3 review). What remains is the
+    moment between this check and the rename, which no portable call closes.
+
+    Raises:
+        SafeOpenError: A symlink, a folder or another non-file is there now, or another
+            file than the one backed up, or a file where there was none, or none where
+            the backed-up file was.
+    """
+    try:
+        info = os.stat(name, dir_fd=folder, follow_symlinks=False)
+    except FileNotFoundError:
+        if replaced is not None:
+            raise SafeOpenError(shown, "was removed while it was being written") from None
+        return
+    if stat.S_ISLNK(info.st_mode):
+        raise SafeOpenError(shown, IS_SYMLINK)
+    if stat.S_ISDIR(info.st_mode):
+        raise SafeOpenError(shown, IS_A_FOLDER)
+    if not stat.S_ISREG(info.st_mode):
+        raise SafeOpenError(shown, IS_NOT_A_REGULAR_FILE)
+    if replaced is None:
+        raise SafeOpenError(shown, "was created while it was being written")
+    if _identity(info) != replaced:
+        raise SafeOpenError(shown, "was replaced while it was being written")
 
 
 class _Writer:
-    """Writes files under one `ModConfig`, with one backup folder made on demand."""
+    """Writes files under one open `ModConfig`, with one backup folder made on demand.
 
-    def __init__(self, mod_config: Path, now: datetime) -> None:
-        self._world = mod_config.parent
-        self._mod_config = mod_config.name
+    Every folder and file is opened below the `ModConfig` descriptor `write_settings`
+    opened once (Story 34.3 review), so a `ModConfig` swapped for another folder part way
+    cannot split a backup from the file it backs up, or one file from the next.
+    """
+
+    def __init__(self, mod_config_fd: int, mod_config_name: str, now: datetime) -> None:
+        self._fd = mod_config_fd
+        self._name = mod_config_name
         self._stamp = now.strftime(BACKUP_TIMESTAMP)
         self.backup: str | None = None
 
+    @contextmanager
+    def _folder(self, segments: Sequence[str]) -> Generator[int]:
+        """The folder `segments` below `ModConfig`, made when missing; errors name its
+        path from `ModConfig`."""
+        with ExitStack() as stack:
+            try:
+                fd = stack.enter_context(open_folder_at(self._fd, segments, create=True))
+            except SafeOpenError as error:
+                raise SafeOpenError(
+                    f"{self._name}/{error.path}", error.reason, error.error
+                ) from error
+            assert fd is not None  # made when missing
+            yield fd
+
+    @staticmethod
+    @contextmanager
+    def _file(
+        folder: int, name: str, shown: str, flags: int = os.O_RDONLY, *, mode: int = 0o644
+    ) -> Generator[OpenedFile | None]:
+        """`open_file_at` for the file `name` of the open folder; errors name `shown`."""
+        with ExitStack() as stack:
+            try:
+                opened = stack.enter_context(open_file_at(folder, [name], flags, mode=mode))
+            except SafeOpenError as error:
+                raise SafeOpenError(shown, error.reason, error.error) from error
+            yield opened
+
     def _backup_name(self) -> str:
-        """The backup folder, made the first time a file is overwritten."""
+        """The backup folder, made in `ModConfig` the first time a file is overwritten."""
         if self.backup is None:
             base = f"{BACKUP_PREFIX}{self._stamp}"
-            with open_folder_under(self._world, [self._mod_config]) as root:
-                assert root is not None
-                for counter in range(1, 1000):
-                    name = base if counter == 1 else f"{base}-{counter}"
-                    try:
-                        os.mkdir(name, 0o755, dir_fd=root)
-                    except FileExistsError:
-                        continue
-                    self.backup = name
-                    break
-                else:
-                    raise FileExistsError(f"{self._mod_config}/{base}")
+            for counter in range(1, 1000):
+                name = base if counter == 1 else f"{base}-{counter}"
+                try:
+                    os.mkdir(name, 0o755, dir_fd=self._fd)
+                except FileExistsError:
+                    continue
+                self.backup = name
+                _sync_folder(self._fd)
+                break
+            else:
+                raise FileExistsError(f"{self._name}/{base}")
         assert self.backup is not None
         return self.backup
 
@@ -210,17 +294,17 @@ class _Writer:
         Raises:
             SafeOpenError, OSError, _NotLanded: No good copy could be made.
         """
-        folders = [self._mod_config, self._backup_name(), *segments[:-1]]
-        shown = "/".join([*folders, segments[-1]])
-        with open_folder_under(self._world, folders, create=True) as folder:
-            assert folder is not None
+        backup = self._backup_name()
+        shown = "/".join([self._name, backup, *segments])
+        with self._folder([backup, *segments[:-1]]) as folder:
             os.lseek(source, 0, os.SEEK_SET)
-            with _open_in(folder, segments[-1], shown, _CREATE, mode=0o600) as copy:
+            with self._file(folder, segments[-1], shown, _CREATE, mode=0o600) as copy:
                 assert copy is not None
                 while chunk := os.read(source, _CHUNK):
                     _write_all(copy.fd, chunk)
                 os.fsync(copy.fd)
-            with _open_in(folder, segments[-1], shown) as check:
+            _sync_folder(folder)
+            with self._file(folder, segments[-1], shown) as check:
                 if check is None or _digest(check.fd) != digest:
                     raise _NotLanded(f"{shown} is not a copy of the file it replaces")
 
@@ -233,37 +317,37 @@ class _Writer:
         """
         segments = key.split("/")
         name = segments[-1]
-        shown = f"{self._mod_config}/{key}"
+        shown = f"{self._name}/{key}"
         data = text_utf8_bytes(setting.text)
         wanted = hashlib.sha256(data).hexdigest()
-        folders = [self._mod_config, *segments[:-1]]
-        with open_folder_under(self._world, folders, create=True) as folder:
-            assert folder is not None
+        with self._folder(segments[:-1]) as folder:
             mode = 0o644
-            with _open_in(folder, name, shown) as existing:
+            replaced: tuple[int, int] | None = None
+            with self._file(folder, name, shown) as existing:
                 if existing is not None:
                     current = _digest(existing.fd)
                     if current == wanted:
                         return False
                     mode = stat.S_IMODE(existing.info.st_mode)
                     self._save_backup(segments, existing.fd, current)
+                    replaced = _identity(existing.info)
             working = name + WORKING_SUFFIX
+            _clear_working(folder, working)
+            created: tuple[int, int] | None = None
             try:
-                os.unlink(working, dir_fd=folder)
-            except FileNotFoundError:
-                pass
-            try:
-                with _open_in(folder, working, shown, _CREATE, mode=mode) as out:
+                with self._file(folder, working, shown, _CREATE, mode=mode) as out:
                     assert out is not None
+                    created = _identity(out.info)
                     _write_all(out.fd, data)
                     os.fsync(out.fd)
+                _check_unchanged(folder, name, shown, replaced)
                 os.replace(working, name, src_dir_fd=folder, dst_dir_fd=folder)
             except OSError, SafeOpenError:
-                try:
-                    os.unlink(working, dir_fd=folder)
-                except OSError:
-                    pass
+                # Only what this write made: a file that was there first is not ours
+                if created is not None:
+                    _remove_own(folder, working, created)
                 raise
+            _sync_folder(folder)
         return True
 
 
@@ -277,31 +361,49 @@ def write_settings(
     """Write `files` (as `check_settings` returned them) under `mod_config`.
 
     `ModConfig` and missing folders are made (its parent, the world's data folder, must
-    exist). Files are written in order; `record` says what happened to each. A file that
+    exist); `ModConfig` is opened once and every file written below that descriptor.
+    Files are written in order; `record` says what happened to each. A file that
     already holds the pack's bytes is left as it is. Before a file is overwritten its
     bytes are copied to the same relative path under
     `ModConfig/.modpack-backup-<now, UTC>/` (a `-2`, `-3` … suffix when that folder
-    exists), and the new file keeps the old one's mode. Nothing is deleted.
+    exists), and the new file keeps the old one's mode. The file is renamed into place
+    only while it is still the one backed up (or still absent); each folder that gains
+    an entry is fsynced. Nothing is deleted.
 
     Returns:
         The number of files written (created or overwritten).
 
     Raises:
         ModSettingsWriteError: A file could not be written (a symlink or a non-folder
-            found on the way, or a file system error); the files before it stay written,
-            the file itself is as it was, and the rest are not tried.
+            found on the way, a file changed meanwhile, or a file system error); the
+            files before it stay written, the file itself is as it was, and the rest are
+            not tried.
     """
     record.not_tried = [key for key, _ in files]
-    writer = _Writer(mod_config, now)
-    for key, setting in files:
-        try:
-            changed = writer.write(key, setting)
-        except (OSError, SafeOpenError, _NotLanded) as error:
+    if not files:
+        return 0
+    writer: _Writer | None = None
+    try:
+        with open_folder_under(mod_config.parent, [mod_config.name], create=True) as root:
+            assert root is not None  # made when missing
+            writer = _Writer(root, mod_config.name, now)
+            for key, setting in files:
+                try:
+                    changed = writer.write(key, setting)
+                except (OSError, SafeOpenError, _NotLanded) as error:
+                    _note_backup(record, mod_config, writer)
+                    return _fail(record, mod_config, key, error)
+                record.not_tried.remove(key)
+                (record.written if changed else record.unchanged).append(key)
+    except (OSError, SafeOpenError) as error:
+        # Opening ModConfig failed, or closing it did once every file was written
+        if writer is not None:
             _note_backup(record, mod_config, writer)
-            return _fail(record, mod_config, key, error)
-        record.not_tried.remove(key)
-        (record.written if changed else record.unchanged).append(key)
-    _note_backup(record, mod_config, writer)
+        if record.not_tried:
+            return _fail(record, mod_config, record.not_tried[0], error)
+        logger.warning("modpack_settings_folder_not_closed", error_type=type(error).__name__)
+    if writer is not None:
+        _note_backup(record, mod_config, writer)
     logger.info(
         "modpack_settings_written",
         written=len(record.written),
