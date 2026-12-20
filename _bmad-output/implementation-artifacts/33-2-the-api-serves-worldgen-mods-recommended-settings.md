@@ -1,6 +1,6 @@
 # Story 33.2: The API Serves Worldgen Mods' Recommended Settings
 
-Status: review
+Status: done
 
 <!-- Implements Epic 33 ADR-2 (decisions 2 and 5 by the maintainer, 2026-12-20). FR427 to FR430. Branch story/33-2-the-api-serves-worldgen-mods-recommended-settings, from story/33-1-the-api-sets-a-worlds-height (d576475e), since the height bounds this story checks recommendations against come from Story 33.1. API only, with the web's API types and client function; Story 33.3 adds the UI (the recommendations panel and Apply). -->
 
