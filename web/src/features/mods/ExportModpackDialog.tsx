@@ -142,8 +142,8 @@ function LeftOutMods({
   );
 }
 
-/** Where an Admin sets the server's public address (ADR-5 decision 2). */
-const PUBLIC_ADDRESS_SETTINGS = '/settings?tab=api-settings';
+/** Where an Admin sets the server's public address: VSManager settings, API Settings tab (ADR-5 decision 2). */
+const PUBLIC_ADDRESS_SETTINGS = '/config?tab=api-settings';
 
 /** The address a bookmark joins: an IPv6 host in brackets, as players type it. */
 function joinAddress(host: string, port: number | null): string {
@@ -178,12 +178,12 @@ function BookmarkOption({
           className="underline underline-offset-2"
           data-testid="export-modpack-settings-link"
         >
-          Settings
+          VSManager settings
         </Link>{' '}
         first: it is what players type to join.
       </>
     ) : (
-      "An Admin sets the server's public address in Settings first: it is what players type to join."
+      "An Admin sets the server's public address in VSManager settings first: it is what players type to join."
     );
   } else {
     hint = bookmark.reason ?? 'This server cannot be added as a bookmark.';

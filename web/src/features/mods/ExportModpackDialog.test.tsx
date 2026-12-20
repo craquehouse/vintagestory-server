@@ -303,11 +303,11 @@ describe('ExportModpackDialog (Story 34.5)', () => {
       await previewShown();
       expect(screen.getByTestId('export-modpack-bookmark')).toBeDisabled();
       expect(screen.getByTestId('export-modpack-bookmark-hint')).toHaveTextContent(
-        "Set the server's public address in Settings first: it is what players type to join."
+        "Set the server's public address in VSManager settings first: it is what players type to join."
       );
       expect(screen.getByTestId('export-modpack-settings-link')).toHaveAttribute(
         'href',
-        '/settings?tab=api-settings'
+        '/config?tab=api-settings'
       );
     });
 
@@ -317,7 +317,7 @@ describe('ExportModpackDialog (Story 34.5)', () => {
       await previewShown();
       expect(screen.getByTestId('export-modpack-bookmark')).toBeDisabled();
       expect(screen.getByTestId('export-modpack-bookmark-hint')).toHaveTextContent(
-        "An Admin sets the server's public address in Settings first"
+        "An Admin sets the server's public address in VSManager settings first"
       );
       expect(screen.queryByTestId('export-modpack-settings-link')).toBeNull();
     });
