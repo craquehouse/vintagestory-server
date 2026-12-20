@@ -31,10 +31,10 @@ so that **the stories build on facts**.
   - [x] 2.2: List what a world's folder holds besides the save (`Playerdata/`, `ModConfig/`, `Logs/`, mod data folders, `Cache/`) and whether any of it records the height.
   - [x] 2.3: Change `MapSizeY` on a world whose save is kept and start it: refused, ignored, new chunks only, or broken. Record the evidence.
   - [x] 2.4: Record the answer for ADR-1 decision 5; if a reset cannot take a new height cleanly, stop and report (maintainer decision).
-- [ ] Task 3: Stratum installs and starts in the image (AC 3, part 1)
-  - [ ] 3.1: Download `stratum-1.22.7-stratum.3-linux-x64.zip`, check its sha256 against the release's digest.
-  - [ ] 3.2: In a `vss-33-0` container as `vsmanager`, with no `DOTNET_ROOT`: unzip, `chmod +x`, run `StratumServer --stratum-prepare-only --stratum-no-banner`. Record the exit code, output, time, the files it writes (anything outside its folder?), and the prepared folder's size with and without `.vanilla-cache/`.
-  - [ ] 3.3: Delete `.vanilla-cache/` and start with `--stratum-skip-bootstrap --stratum-no-banner --dataPath worlds/<id>` in a container with no network (`--network none`); record that it reaches readiness and that `--stratum-skip-bootstrap` makes no request. Also record what a start without it does with no network.
+- [x] Task 3: Stratum installs and starts in the image (AC 3, part 1)
+  - [x] 3.1: Download `stratum-1.22.7-stratum.3-linux-x64.zip`, check its sha256 against the release's digest.
+  - [x] 3.2: In a `vss-33-0` container as `vsmanager`, with no `DOTNET_ROOT`: unzip, `chmod +x`, run `StratumServer --stratum-prepare-only --stratum-no-banner`. Record the exit code, output, time, the files it writes (anything outside its folder?), and the prepared folder's size with and without `.vanilla-cache/`.
+  - [x] 3.3: Delete `.vanilla-cache/` and start with `--stratum-skip-bootstrap --stratum-no-banner --dataPath worlds/<id>` in a container with no network (`--network none`); record that it reaches readiness and that `--stratum-skip-bootstrap` makes no request. Also record what a start without it does with no network.
 - [ ] Task 4: What the manager reads from Stratum (AC 3, part 2)
   - [ ] 4.1: List the console lines the manager parses (`services/players.py`, `entity_spawning.py`, `console_replies.py`, `player_access.py`) and check Stratum prints each: ready line, join/leave, "Handling Console Command", whitelist/ban and entity spawning replies.
   - [ ] 4.2: Read the world option catalogue with `services/world_options.py` from Stratum's prepared `Mods/` and compare with vanilla's (play styles, options, defaults).
@@ -162,6 +162,41 @@ How it was found (2026-12-20, about 10:40 to 11:00 AM ET): the game's code decom
 
 - The README warns that editing `MapSizeY` on a world that keeps its save does nothing until the world is reset (Story 33.6, README).
 - `GET /world-options`' current height is the config's, which is what the next new save gets; it may differ from a kept save's real height if someone edited the config by hand (the same caveat Story 32.1 recorded for options). Reading the height out of the save (a protobuf blob in SQLite) is not worth it for a prefill.
+
+### Task 3: Stratum installs and starts in the image (AC 3, part 1)
+
+Source read at the release tag `v1.22.7-stratum.3` (commit `30822e7a`; `main` at `c5ffd31b` differs from it only in `.github/workflows/release.yml`).
+
+**1. Download and digest.** `GET https://api.github.com/repos/StratumServer/Stratum/releases/tags/v1.22.7-stratum.3`: not a prerelease, published 2026-11-21 6:13 AM ET; `stratum-1.22.7-stratum.3-linux-x64.zip` 10,893,304 bytes, `digest` `sha256:32dcfac5cca391f3faf927472cca9a3e8f3d8939ab5b935d6f0f535b7158d0f0`; `shasum -a 256` of the download matched. The zip holds `LICENSE`, `NOTICE.md`, `README.md` and `StratumServer` (19,704,747 bytes). The arm64 and win-x64 assets carry digests too.
+
+**2. It runs on the image's runtime as `vsmanager`, with no `DOTNET_ROOT`.** In a `vss-33-0` container (`id`: `uid=999(vsmanager)`; the environment has `DOTNET_VERSION=10.0.14` and `DOTNET_RUNNING_IN_CONTAINER=true`, no `DOTNET_ROOT`; the runtime is `/usr/share/dotnet`, `/usr/bin/dotnet`): `chmod +x StratumServer`, `./StratumServer --stratum-version` printed `Stratum 1.22.7-stratum.3`, `Base game: Vintage Story 1.22.7`, `Protocol mode: vanilla-compatible`. The apphost finds the runtime in its default location; the started game logs `C# Framework: .net 10.0.14`.
+
+**3. `--stratum-prepare-only --stratum-no-banner`: exit 0 in 24 s**, output:
+
+```
+Stratum: downloading vanilla base game from https://cdn.vintagestory.at/gamefiles/stable/vs_server_linux-x64_1.22.7.tar.gz
+Stratum: unpacking vs_server_linux-x64_1.22.7.tar.gz
+Stratum: installed 9637 vanilla file(s) (existing files were refreshed)
+Stratum: applied patched files (10 file(s))
+Stratum: prepare complete
+```
+
+- The base comes from `api.vintagestory.at/stable-unstable.json` and `cdn.vintagestory.at`, checked by MD5 (`VanillaBootstrap.cs`), the hosts a vanilla install uses.
+- What it writes, all inside its own folder: the vanilla server files (`VintagestoryServer.dll`, `VintagestoryLib.dll`, `VintagestoryAPI.dll`, `Lib/`, `Mods/`, `assets/`, `server.sh`, ...), the 10 patched files over them (`VintagestoryLib`, `VintagestoryAPI`, `cairo-sharp`, `Mods/VSSurvivalMod`, `Mods/VSEssentials`, each `.dll` and `.pdb`), the markers `.stratum-base` (`1.22.7`), `.stratum-patched-files` (`1.22.7-stratum.3`) and `.stratum-patched-files-manifest` (stamp, then name, size and SHA-256 per patched file), `.vanilla-cache/`, and an empty `Data/` (the default data folder the launcher creates because prepare is run without `--dataPath`; `AddDefaultDataPath`). `find / -xdev -newer <marker>` outside `/proc`, `/sys` and `/data` found nothing, and nothing appeared in the home folder (`/data/vsmanager`).
+- **Sizes** (`du -sh`): 714 MB after prepare; `.vanilla-cache/` is 369 MB of it (the 51 MB tarball and its 318 MB unpacked copy in `extract/`, which the x64 path never deletes). **345 MB without it**, against 318 MB for a vanilla install.
+- **`.vanilla-cache/` can go.** It is read only when the base is (re)installed: `EnsureVanillaAssets` returns at once when `.stratum-base` matches the build's base version (x64; arm64 also reapplies its native overlay from the cache), and a `--stratum-refresh` or a new base version downloads again when the cached archive is missing. Deleted before every start below, and nothing missed it.
+- **The prepared folder can move.** The markers hold no paths. Prepared at `/data/server` and started from `/data/elsewhere/server` (point 4), it ran; so the manager's prepare in a staging folder and swap work.
+
+**4. A start with `--stratum-skip-bootstrap` needs no network.**
+
+- `--network none`, `.vanilla-cache/` and `Data/` deleted, `StratumServer --stratum-skip-bootstrap --stratum-no-banner --dataPath worlds/s1` (a new world from the template), cwd `/data`: `Dedicated Server now running on Port 42420 and all ips!` after 29.0 s, `/stratum` answered, and `/stop` exited 0.
+- The launcher makes no request with it: `--stratum-skip-bootstrap` skips both `EnsureVanillaAssets` and `PatchedFileOverlay.Apply`, the launcher's only network and file code (`Program.cs`); it goes straight to loading `VintagestoryLib.dll`.
+- **Surprise: the game process itself still reaches for the network**, and each attempt fails harmlessly offline:
+  - `Could not get blocked mods from api: Resource temporarily unavailable (cdn.vintagestory.at:443)`, three times. Vanilla does the same (three times in run h1), so it is not Stratum's.
+  - `[Stratum] update check failed: Resource temporarily unavailable (api.github.com:443)`: Stratum's own update checker (`stratum.json` `UpdateChecker`: `Enabled: true`, `CheckOnStartup: true`, every 12 hours, `LatestReleaseUrl` `https://api.github.com/repos/StratumServer/Stratum/releases/latest`).
+  - `[Stratum] anonymous server stats reporting is on (player count and version only, nothing identifying). Turn it off with ServerStats.Enabled=false in worlds/s1/stratum.json`: `ServerStats` `Enabled: true`, `ReportUrl` `https://my.stratumvs.dev/stratum-stats.php`, every 30 minutes, with a `ServerId` generated per world. **On by default**; raised for the maintainer (Task 6).
+- **Without `--stratum-skip-bootstrap`, also offline**, from the moved folder (`/data/elsewhere/server`): ready after 20.6 s, and a listing of every file's modification time and size in the server folder before and after was identical. On x64 the bootstrap returns at once when `.stratum-base` matches, and the overlay writes nothing when its marker and manifest match. So `--stratum-skip-bootstrap` is a guarantee (no download, no rewrite of the install even if a marker went stale), not a requirement; ADR-3 decision 6 keeps it.
+- At run time Stratum also creates a Unix socket `/tmp/CoreFxPipe_stratum-metrics-<pid>` (its "metrics pipe", logged as `\\.\pipe\stratum-metrics-7`), beside the .NET diagnostic pipes every .NET process makes in `/tmp`. Harmless in the image (`/tmp` is writable); it would matter only with a read-only root file system.
 
 ## Dev Agent Record
 
