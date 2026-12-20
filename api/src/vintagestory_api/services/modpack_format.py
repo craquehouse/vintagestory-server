@@ -137,6 +137,17 @@ def _load_json(text: str) -> object:
     )
 
 
+def load_json(text: str) -> object:
+    """JSON as JavaScript's `JSON.parse` reads it: `NaN` and `Infinity` refused, an
+    integer past Python's digit limit read as a double (Story 34.3 reads its request with
+    it, so the pack inside is read as the file would be).
+
+    Raises:
+        ValueError, RecursionError: Not JSON, or nested too deeply.
+    """
+    return _load_json(text)
+
+
 def read_modpack(raw: bytes) -> ModpackReadResult:
     """Read a modpack file's bytes as RiftLauncher's `IMPORT_MODPACK` does.
 

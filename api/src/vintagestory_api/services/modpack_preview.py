@@ -552,29 +552,34 @@ def preview_settings(
 # --- The whole preview (ADR-3 decisions 1 to 4, ADR-4 decision 2)
 
 
-async def read_body(chunks: AsyncIterator[bytes], declared_length: str | None) -> bytes:
-    """A request body of at most MAX_MODPACK_BYTES, refused by its `Content-Length` before
-    reading and counted while reading, as `POST /mods/upload` takes its body (Epic 28
-    ADR-3); kept in memory, since the preview keeps nothing (ADR-3 decision 1).
+async def read_body(
+    chunks: AsyncIterator[bytes],
+    declared_length: str | None,
+    *,
+    limit: int = MAX_MODPACK_BYTES,
+    what: str = "The modpack file",
+) -> bytes:
+    """A request body of at most `limit` bytes (8 MiB, the pack's limit, by default),
+    refused by its `Content-Length` before reading and counted while reading, as
+    `POST /mods/upload` takes its body (Epic 28 ADR-3); kept in memory, since the preview
+    keeps nothing (ADR-3 decision 1). `what` names the body in the error.
 
     Raises:
-        ModpackTooLargeError: Over 8 MiB, declared or read.
+        ModpackTooLargeError: Over the limit, declared or read.
     """
     if declared_length is not None and declared_length.isdigit():
-        if int(declared_length) > MAX_MODPACK_BYTES:
-            raise _too_large()
+        if int(declared_length) > limit:
+            raise _too_large(limit, what)
     body = bytearray()
     async for chunk in chunks:
         body.extend(chunk)
-        if len(body) > MAX_MODPACK_BYTES:
-            raise _too_large()
+        if len(body) > limit:
+            raise _too_large(limit, what)
     return bytes(body)
 
 
-def _too_large() -> ModpackTooLargeError:
-    return ModpackTooLargeError(
-        f"The modpack file is larger than {MAX_MODPACK_BYTES // (1024 * 1024)} MiB"
-    )
+def _too_large(limit: int, what: str) -> ModpackTooLargeError:
+    return ModpackTooLargeError(f"{what} is larger than {limit // (1024 * 1024)} MiB")
 
 
 async def preview_modpack(
