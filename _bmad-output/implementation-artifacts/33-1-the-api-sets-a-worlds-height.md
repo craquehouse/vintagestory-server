@@ -1,6 +1,6 @@
 # Story 33.1: The API Sets a World's Height
 
-Status: in-progress
+Status: review
 
 <!-- Implements Epic 33 ADR-1 (decisions 2 to 5 updated by Story 33.0; decision 5's reset question by the maintainer, 2026-12-20, answered by Story 33.0: a reset takes a new height cleanly). FR425, FR426. Branch story/33-1-the-api-sets-a-worlds-height, from story/33-0-epic-33-technical-preparation (79a9655a). API only; Story 33.3 adds the web (height field, warnings, recommendations). Story 33.2 (recommendations) and Story 33.4 (Stratum) are separate. -->
 
@@ -38,8 +38,8 @@ so that **worldgen mods built for taller worlds get the room they need**.
   - [x] Tests (`test_world_options_router.py`): the primary's height (top-level 256, `WorldConfig.MapSizeY` null: 256); `WorldConfig.MapSizeY` 448 over top-level 256: 448; `WorldConfig.MapSizeY` missing (Stratum's shape): the top-level value; a non-integer (`"448"`, `true`) read as missing; a missing config: null; `?world` answers that world's own height.
 - [x] Task 5: Docker check: a world created 448 high starts 448 high (AC 5)
   - [x] Build this branch's image as `vss-33-1`, run it as `vss-33-1-check` on a scratch data folder, host ports 19181 (API) and 42431 (game); install the game (1.22.7) through the API; create a `blank` world with `map_size_y` 448; activate it and start it; record the log lines showing the height (`World size = 1024000 448 1024000`, `Loading 7x7x14 spawn chunks`) and the world's config keys. Record the commands. Remove the container, image and scratch data afterwards; touch nothing else.
-- [ ] Task 6: Validation (AC 6)
-  - [ ] `just check` green; record the counts; complete the Dev Agent Record and File List; move the story to review.
+- [x] Task 6: Validation (AC 6)
+  - [x] `just check` green; record the counts; complete the Dev Agent Record and File List; move the story to review.
 
 ## Dev Notes
 
@@ -92,6 +92,8 @@ so that **worldgen mods built for taller worlds get the room they need**.
 ## Dev Agent Record
 
 ### Agent Model Used
+
+Claude Opus 5.5 (`claude-opus-5-5`), as the implementation worker delegated by the Epic 33 coordinator.
 
 ### Debug Log References
 
@@ -149,4 +151,30 @@ docker rm -f vss-33-1-check && docker rmi vss-33-1 && rm -rf "$S/vss-33-1-data"
 
 ### Completion Notes List
 
+- AC 1 (Task 2): `WorldCreateRequest.map_size_y` (`StrictInt | None`) goes through `resolve_world_generation` into the `WorldGeneration` that `build_new_config` already applies, so a `blank` or `mods` world gets the height in the top-level `MapSizeY` and `WorldConfig.MapSizeY`; left out, both keys are the primary's as they were; `copy` with it answers 422 (pydantic, as `copy` with a play style does). Tests: `test_world_create.py::TestHeight`.
+- AC 2 (Task 3): `WorldResetRequest.map_size_y` rides the same `WorldGeneration` into `_config_change`, saved through `ConfigFilesService.save_file`, so the replaced text is a config history revision; the reset log line carries `map_size_y`. Tests: `test_worlds_reset_router.py::TestHeight` (both keys, the revision holding the old text, the save moved, the same height as no change, Stratum's missing key). The Docker check also reset a world to 512 and saw the new save 512 high.
+- AC 3 (Task 1): `check_map_size_y` refuses anything but a multiple of 32 from 32 to 16384 with `WorldOptionInvalidError("map_size_y", ...)`, which the router already answers as 422 `WORLD_OPTION_INVALID` with `field`. The height is checked before the catalogue, and a height alone needs no game installed (it is not a world option). A value that is not an integer (`"448"`, `448.5`, `true`) is a pydantic 422, like `play_style: 3`. Tests: `test_world_generation_check.py::TestHeight`, and the create and reset route tests.
+- AC 4 (Task 4): `WorldValues.map_size_y` is the height the world's next new save takes: `WorldConfig.MapSizeY` when it is an integer, otherwise the top-level `MapSizeY` when that is one, otherwise null; a missing `WorldConfig.MapSizeY` (Stratum) reads as null and so falls back to the top-level key. Answered for `primary` and `world`. Web: `WorldValues.mapSizeY` added to `web/src/api/types.ts` (a type mirror only, no UI) with its fixtures, and `worlds.test.ts` checks that `map_size_y` arrives as `mapSizeY`. Tests: `test_world_options_router.py::TestHeight`.
+- AC 5 (Task 5): Docker check passed: `World size = 1024000 448 1024000`, `Loading 7x7x14 spawn chunks...`, `/info mapsize` → `1024000x448x1024000` (see Debug Log References).
+- AC 6 (Task 6): `just check` green: API 5552 passed; web 193 files, 4965 tests passed; ruff, Prettier, pyright and tsc clean; ShellCheck and actionlint clean. The first run failed two web tests in `src/hooks/use-worlds.test.tsx`: Task 4 had added `mapSizeY` to the shared fixture but not to `rawWorldOptions` (its snake_case twin), which my targeted web run had not covered; fixed in `df139eef`. `just semgrep` was not run (not part of `just check`).
+- No deviation from ADR-1. One planner-level choice recorded: `GET /world-options` answers a single `map_size_y` per world (the effective height the game would use), not the two keys separately, since that is what a prefill needs and ADR-1 decision 4 asks for "the current height".
+- No suppressions were added.
+
 ### File List
+
+- `_bmad-output/implementation-artifacts/33-1-the-api-sets-a-worlds-height.md` (created)
+- `api/src/vintagestory_api/services/world_generation.py` (modified: height bounds, `check_map_size_y`, `WorldGeneration.map_size_y`, both keys written)
+- `api/src/vintagestory_api/routers/worlds.py` (modified: `map_size_y` on create and reset requests)
+- `api/src/vintagestory_api/services/world_reset.py` (modified: log field, docstring)
+- `api/src/vintagestory_api/services/world_options.py` (modified: `WorldValues.map_size_y`, `map_size_y()`)
+- `api/src/vintagestory_api/routers/world_options.py` (modified: docstrings)
+- `api/tests/test_world_generation_check.py` (modified)
+- `api/tests/test_world_generation_apply.py` (modified)
+- `api/tests/test_world_create.py` (modified)
+- `api/tests/test_worlds_reset_router.py` (modified)
+- `api/tests/test_world_options_router.py` (modified)
+- `web/src/api/types.ts` (modified: `WorldValues.mapSizeY`)
+- `web/src/api/worlds.test.ts` (modified)
+- `web/src/features/game-server/ResetWorldDialog.test.tsx` (modified: fixture)
+- `web/src/features/game-server/world-generation.test.ts` (modified: fixture)
+- `web/tests/world-options.ts` (modified: fixtures)
