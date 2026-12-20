@@ -22,7 +22,7 @@ import {
   stormlessMod,
   terraPrety,
 } from '../../../tests/worldgen-recommendations';
-import { PACK, emptyPreview, ok, packFile } from '../../../tests/modpack';
+import { PACK, emptyPreview, gate, heldFile, ok, packFile } from '../../../tests/modpack';
 import { NEW_WORLD_GENERATION_NOTE, NewWorldDialog } from './NewWorldDialog';
 import {
   OVERRIDE_ERROR_HINT,
@@ -1196,7 +1196,79 @@ describe('NewWorldDialog', () => {
       );
       await waitFor(() => expect(previewUrls).toHaveLength(2));
       await screen.findByTestId('modpack-preview');
+      await waitFor(() =>
+        expect(screen.getByTestId('new-world-error')).toHaveTextContent(
+          'It was previewed again: check the mods and create again.'
+        )
+      );
       expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    });
+
+    it('says the pack is being previewed again, and when that failed, after MODS_CHANGED', async () => {
+      createAnswer = () => refusal(409, 'MODS_CHANGED', 'The release offered for epsilon changed.');
+      const again = gate<unknown>();
+      previewAnswer = () => {
+        previewAnswer = () => again.promise;
+        return ok(emptyPreview());
+      };
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Pack world');
+      await choosePack(user);
+      await screen.findByTestId('modpack-preview');
+      await user.click(createButton());
+      await waitFor(() =>
+        expect(screen.getByTestId('new-world-error')).toHaveTextContent('Previewing again…')
+      );
+      expect(screen.getByTestId('new-world-error')).not.toHaveTextContent('It was previewed again');
+
+      again.open(refusal(422, 'MODPACK_TOO_LARGE', 'A modpack lists at most 2000 mods.'));
+      await waitFor(() =>
+        expect(screen.getByTestId('new-world-error')).toHaveTextContent('Previewing again failed.')
+      );
+      expect(screen.getByTestId('new-world-modpack-error')).toBeInTheDocument();
+    });
+
+    it('clears a refusal when another kind is chosen', async () => {
+      createAnswer = () => refusal(409, 'MODS_CHANGED', 'The release offered for epsilon changed.');
+      const user = userEvent.setup();
+      const { queryClient } = renderDialog();
+      await user.type(nameField(), 'Pack world');
+      await choosePack(user);
+      await screen.findByTestId('modpack-preview');
+      await user.click(createButton());
+      expect(await screen.findByTestId('new-world-error')).toBeInTheDocument();
+      await settled(queryClient);
+
+      await user.click(screen.getByRole('radio', { name: 'Blank' }));
+      expect(screen.queryByTestId('new-world-error')).not.toBeInTheDocument();
+
+      createAnswer = () => refusal(409, 'WORLD_NAME_TAKEN', 'A world named Pack world exists.');
+      await user.click(createButton());
+      expect(await screen.findByTestId('new-world-error')).toHaveTextContent(
+        'A world named Pack world exists.'
+      );
+      await user.click(screen.getByRole('radio', { name: 'From a modpack…' }));
+      expect(screen.queryByTestId('new-world-error')).not.toBeInTheDocument();
+      await settled(queryClient);
+    });
+
+    it('keeps the latest file picked when an earlier one finishes reading after it', async () => {
+      const user = userEvent.setup();
+      renderDialog();
+      const slow = heldFile('slow.json');
+      await choosePack(user, slow.file);
+      await user.upload(screen.getByLabelText('Modpack file'), packFile());
+      await screen.findByTestId('modpack-preview');
+
+      await act(async () => {
+        slow.open('oops');
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(screen.queryByTestId('modpack-file-error')).not.toBeInTheDocument();
+      expect(screen.getByTestId('modpack-file-name')).toHaveTextContent('friends.json');
+      expect(screen.getByTestId('modpack-preview')).toBeInTheDocument();
+      expect(previewUrls).toHaveLength(1);
     });
 
     it('shows another refusal with its message', async () => {

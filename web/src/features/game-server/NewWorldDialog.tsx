@@ -35,9 +35,11 @@
  * every mod to add and every settings file new), choose the mods and settings, with Seed and
  * World generation as for Blank. It takes no players from another world (the API refuses
  * them). The world's progress and failure show on the Worlds page as for the other kinds.
+ * Story 34.6 review: the MODS_CHANGED notice says how previewing again went; only the latest
+ * file picked is read; another kind clears the last refusal.
  */
 
-import { useId, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import type { World, WorldgenRecommendation } from '@/api/types';
@@ -65,7 +67,12 @@ import { ModpackPreview } from '@/features/mods/ModpackPreview';
 import { useModpackPreview } from '@/hooks/use-modpack';
 import { useServerStatus } from '@/hooks/use-server-status';
 import { chosenRequest, initialChoice, type ModpackChoice } from '@/lib/modpack-choice';
-import { previewErrorText, readModpackFile, type PickedModpack } from '@/lib/modpack-file';
+import {
+  previewErrorText,
+  previewedAgainText,
+  readModpackFile,
+  type PickedModpack,
+} from '@/lib/modpack-file';
 import { useCreateWorld, useWorldOptions, useWorldgenRecommendations } from '@/hooks/use-worlds';
 import { isServerActive } from '@/lib/server-utils';
 import { createRequestFrom, worldNameProblem, type NewWorldForm } from './world-display';
@@ -113,9 +120,15 @@ const START_FROM: { value: NewWorldForm['startFrom']; label: string }[] = [
   { value: 'modpack', label: 'From a modpack…' },
 ];
 
-/** Story 34.6: what the dialog says when the mod database answered otherwise than the preview. */
-const MODPACK_CHANGED_TEXT =
-  'The mod database now offers another release than the preview showed, so no world was made. The pack was previewed again: check the mods and create again.';
+/**
+ * Story 34.6: what the dialog says when the mod database answered otherwise than the
+ * preview; review: by what previewing again gave.
+ */
+function modpackChangedText(preview: { isFetching: boolean; isError: boolean }): string {
+  const changed =
+    'The mod database now offers another release than the preview showed, so no world was made.';
+  return `${changed} ${previewedAgainText(preview, 'check the mods and create again')}`;
+}
 
 interface NewWorldDialogProps {
   open: boolean;
@@ -153,9 +166,14 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
   // Story 33.3 review: what Apply set, and for which source world, so it can be undone
   const [applied, setApplied] = useState<AppliedRecommendations | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Story 34.6 review: a MODS_CHANGED refusal, said by how previewing again goes
+  const [modsChanged, setModsChanged] = useState(false);
   // Story 34.6: the picked modpack, its preview against an empty world, and the choice
   const [picked, setPicked] = useState<(PickedModpack & { pick: number }) | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
+  // Story 34.6 review: the latest pick's number, so a slower read of an earlier file never
+  // replaces the file picked after it
+  const latestPick = useRef(0);
   const modpackPreview = useModpackPreview(startFrom === 'modpack' ? picked : null, 'empty');
   const preview = modpackPreview.data?.data;
   const [choice, setChoice] = useState<ModpackChoice>({ mods: new Set(), settings: new Set() });
@@ -240,12 +258,16 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
     // Cleared, so picking the same file again (after editing it) reads it again
     event.target.value = '';
     if (!file) return;
+    const pick = ++latestPick.current;
     setError(null);
+    setModsChanged(false);
     try {
       const read = await readModpackFile(file);
+      if (pick !== latestPick.current) return;
       setFileError(null);
       setPicked((last) => ({ ...read, pick: (last?.pick ?? 0) + 1 }));
     } catch (failure) {
+      if (pick !== latestPick.current) return;
       setPicked(null);
       setFileError(failure instanceof Error ? failure.message : String(failure));
     }
@@ -255,6 +277,7 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
     event.preventDefault();
     if (!canCreate || busy) return;
     setError(null);
+    setModsChanged(false);
     const modpack =
       startFrom === 'modpack' && picked && preview
         ? { pack: picked.pack, ...chosenRequest(preview, choice) }
@@ -278,7 +301,7 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
       onError: (failure) => {
         if (failure instanceof ApiError && failure.code === 'MODS_CHANGED') {
           // Story 34.6: the new answer resets the choice
-          setError(MODPACK_CHANGED_TEXT);
+          setModsChanged(true);
           void modpackPreview.refetch();
         } else {
           setError(previewErrorText(failure));
@@ -347,6 +370,9 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
                     onChange={() => {
                       setStartFrom(kind.value);
                       setChosenSource(null);
+                      // Story 34.6 review: the last refusal was about the other kind's form
+                      setError(null);
+                      setModsChanged(false);
                     }}
                     className="size-4"
                     data-testid={`new-world-start-${kind.value}`}
@@ -538,13 +564,13 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
             />
           )}
 
-          {error && (
+          {(error || modsChanged) && (
             <p
               role="alert"
               className="text-sm wrap-anywhere text-destructive"
               data-testid="new-world-error"
             >
-              {error}
+              {modsChanged ? modpackChangedText(modpackPreview) : error}
             </p>
           )}
 
