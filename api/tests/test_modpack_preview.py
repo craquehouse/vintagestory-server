@@ -1,11 +1,15 @@
 """Previewing a RiftLauncher modpack: the comparison, the fingerprint and the game version.
 
-Story 34.2 Tasks 2 to 4 (AC 2 to 4; Epic 34 ADR-3 decisions 2 to 4, ADR-4 decision 2).
+Story 34.2 Tasks 2 to 4 (AC 2 to 4; Epic 34 ADR-3 decisions 2 to 4, ADR-4 decision 2),
+and the review's findings on the settings read, the lookups and the request body.
 """
 
 from __future__ import annotations
 
+import errno
 import hashlib
+import os
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -13,10 +17,12 @@ from typing import Any
 import pytest
 import respx
 from httpx import Response
+from test_safe_open import fail_open_of, within_seconds
 
 import vintagestory_api.services.modpack_preview as preview_module
 from vintagestory_api.models.moddb import ModDict, normalize_mod
 from vintagestory_api.models.modpack import (
+    MAX_MODPACK_BYTES,
     ModpackManifest,
     ModpackMod,
     ModpackServer,
@@ -26,6 +32,7 @@ from vintagestory_api.models.modpack_preview import ModpackModdbLookup, ModpackS
 from vintagestory_api.models.mods import ModState
 from vintagestory_api.services.mod_api import ModApiClient
 from vintagestory_api.services.mod_copy import ActiveMod
+from vintagestory_api.services.modpack_format import ModpackTooLargeError
 from vintagestory_api.services.modpack_preview import (
     PackRow,
     RowLookup,
@@ -37,6 +44,7 @@ from vintagestory_api.services.modpack_preview import (
     preview_fingerprint,
     preview_mod,
     preview_settings,
+    read_body,
     version_direction,
 )
 
@@ -437,6 +445,27 @@ class TestLookupRows:
 
     @respx.mock
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "modid",
+        ["https://mods.vintagestory.at/carryon", "mods.vintagestory.at/carryon", " carryon "],
+    )
+    async def test_a_mod_id_that_is_not_a_slug_sends_no_request(
+        self, tmp_path: Path, modid: str
+    ) -> None:
+        # `get_mod` would ask about "carryon": a link's last segment, or the name stripped
+        client = ModApiClient(cache_dir=tmp_path)
+        respx.get(MOD_URL.format("carryon")).mock(
+            return_value=Response(
+                200, json={"statuscode": "200", "mod": {"releases": [rel("1", modid="carryon")]}}
+            )
+        )
+        looked = await lookup_rows(client, compare_pack(pack((modid, "1")), []).rows, None)
+
+        assert looked[modid.lower()].lookup.status == "not-on-moddb"
+        assert not respx.calls
+
+    @respx.mock
+    @pytest.mark.asyncio
     async def test_lookups_come_from_the_cache(self, tmp_path: Path) -> None:
         client = ModApiClient(cache_dir=tmp_path)
         route = respx.get(MOD_URL.format("a")).mock(
@@ -662,6 +691,36 @@ class TestSettings:
         assert result["b.json"]["disk"]["text_omitted"] == "too-large"
         assert result["b.json"]["disk"]["sha256"] == hashlib.sha256(b"12345").hexdigest()
 
+    def test_a_same_file_gives_no_text_and_spends_none_of_the_budget(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(preview_module, "DISK_TEXT_TOTAL_MAX_BYTES", 6)
+        for name in ("a", "b", "c"):
+            (mod_config / f"{name}.json").write_text("123")
+
+        result = settings_of(
+            with_settings(**{"a.json": "123", "b.json": "{}", "c.json": "{}"}), mod_config
+        )
+
+        assert result["a.json"]["status"] == "same"
+        assert result["a.json"]["disk"] == {
+            "sha256": hashlib.sha256(b"123").hexdigest(),
+            "size": 3,
+            "text": None,
+            "text_omitted": "same",
+        }
+        # Both differing files still get their text
+        assert [result[f"{n}.json"]["disk"]["text"] for n in "bc"] == ["123", "123"]
+
+    def test_a_monitor_key_is_told_monitor_for_a_same_file(self, mod_config: Path) -> None:
+        (mod_config / "a.json").write_text("{}")
+
+        disk = settings_of(with_settings(**{"a.json": "{}"}), mod_config, show_text=False)[
+            "a.json"
+        ]["disk"]
+
+        assert (disk["text"], disk["text_omitted"]) == (None, "monitor")
+
     def test_the_texts_together_stay_within_the_limit(
         self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -741,6 +800,78 @@ class TestSettings:
             "ModConfig/sub is not a folder",
         )
 
+    def test_a_fifo_is_blocked_without_waiting(self, mod_config: Path) -> None:
+        os.mkfifo(mod_config / "a.json")
+
+        with within_seconds(5):
+            result = settings_of(with_settings(**{"a.json": "{}"}), mod_config)["a.json"]
+
+        assert (result["status"], result["blocked_reason"]) == (
+            "blocked",
+            "ModConfig/a.json is not a regular file",
+        )
+
+    def test_a_folder_swapped_for_a_symlink_while_it_is_read_is_blocked(
+        self, mod_config: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (mod_config / "sub").mkdir()
+        (mod_config / "sub" / "c.json").write_text("{}")
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "c.json").write_text('{"secret": true}')
+
+        def swap() -> None:
+            (mod_config / "sub").rename(tmp_path / "moved")
+            (mod_config / "sub").symlink_to(outside, target_is_directory=True)
+
+        fail_open_of(monkeypatch, "sub", swap)
+
+        result = settings_of(with_settings(**{"sub__c.json": "{}"}), mod_config)["sub/c.json"]
+
+        assert (result["status"], result["disk"], result["blocked_reason"]) == (
+            "blocked",
+            None,
+            "ModConfig/sub is a symlink",
+        )
+
+    def test_an_unreadable_folder_is_blocked(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # As `chmod 000` would, also when the tests run as root
+        (mod_config / "sub").mkdir()
+        fail_open_of(monkeypatch, "sub", PermissionError(errno.EACCES, "Permission denied"))
+
+        result = settings_of(with_settings(**{"sub__c.json": "{}"}), mod_config)["sub/c.json"]
+
+        assert (result["status"], result["choosable"], result["blocked_reason"]) == (
+            "blocked",
+            False,
+            "ModConfig/sub could not be read: Permission denied",
+        )
+
+    def test_an_unreadable_mod_config_blocks_every_file(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fail_open_of(monkeypatch, "ModConfig", PermissionError(errno.EACCES, "Permission denied"))
+
+        result = settings_of(with_settings(**{"a.json": "{}"}), mod_config)["a.json"]
+
+        assert result["blocked_reason"] == "ModConfig could not be read: Permission denied"
+
+    def test_a_read_that_fails_is_blocked(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (mod_config / "a.json").write_text("{}")
+
+        def broken(*args: Any, **kwargs: Any) -> Any:
+            raise OSError(errno.EIO, "Input/output error")
+
+        monkeypatch.setattr(preview_module.os, "fdopen", broken)
+
+        result = settings_of(with_settings(**{"a.json": "{}"}), mod_config)["a.json"]
+
+        assert result["blocked_reason"] == "ModConfig/a.json could not be read: Input/output error"
+
     def test_a_digest_that_does_not_match_cannot_be_chosen(self, mod_config: Path) -> None:
         manifest = ModpackManifest(
             name="P",
@@ -759,3 +890,54 @@ class TestSettings:
         assert result["blocked_reason"] == (
             "The pack's sha256 is not the digest of its text, so the import refuses it"
         )
+
+
+# --- The request body (review finding 4)
+
+
+async def chunks_of(*parts: bytes) -> AsyncIterator[bytes]:
+    for part in parts:
+        yield part
+
+
+class TestReadBody:
+    @pytest.mark.asyncio
+    async def test_reads_the_body(self) -> None:
+        assert await read_body(chunks_of(b"ab", b"cd"), "4") == b"abcd"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "declared",
+        [str(MAX_MODPACK_BYTES + 1), "9" * 5000, "0" * 30 + str(MAX_MODPACK_BYTES + 1)],
+    )
+    async def test_a_declared_length_over_the_limit_is_refused(self, declared: str) -> None:
+        with pytest.raises(ModpackTooLargeError):
+            await read_body(chunks_of(b"{}"), declared)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "declared",
+        [str(MAX_MODPACK_BYTES), "0" * 30 + "2", "0", "\u00b2", "\u0663", "-1", " 2", ""],
+    )
+    async def test_any_other_declared_length_is_read_and_counted(self, declared: str) -> None:
+        # Unicode digits (², Arabic-Indic 3) are not a length: int() would raise
+        assert await read_body(chunks_of(b"{}"), declared) == b"{}"
+
+    @pytest.mark.asyncio
+    async def test_exactly_the_limit_is_read(self) -> None:
+        half = b"x" * (MAX_MODPACK_BYTES // 2)
+
+        assert len(await read_body(chunks_of(half, half), None)) == MAX_MODPACK_BYTES
+
+    @pytest.mark.asyncio
+    async def test_a_chunk_past_the_limit_is_refused_before_it_is_kept(self) -> None:
+        kept: list[bytes] = []
+
+        async def parts() -> AsyncIterator[bytes]:
+            for part in (b"x" * MAX_MODPACK_BYTES, b"y"):
+                kept.append(part)
+                yield part
+
+        with pytest.raises(ModpackTooLargeError):
+            await read_body(parts(), None)
+        assert len(kept) == 2

@@ -1,6 +1,6 @@
 # Story 34.2: The API Reads and Previews a Modpack
 
-Status: review
+Status: done
 
 <!-- Implements Epic 34 ADR-1 decision 2, ADR-3 decisions 1 to 4 and ADR-4 decision 2. FR439, FR443. Closes VSS-g4uy (AC 6). Branch story/34-2-the-api-reads-and-previews-a-modpack, from b9ee1f70 (Story 34.1 part A), not from plan/epic-34: see Dev Notes. API only; Story 34.6 adds the web's import dialog. -->
 
@@ -117,7 +117,7 @@ so that **I import only what I mean to**.
 
 **Starting choice and `choosable`:** `added` and `version` are choosable (and chosen) when `moddb.status` is `available`, or `unavailable` with a `substitute` (the import then installs `substitute.version`); `not-on-moddb`, `lookup-failed`, `unavailable` without a substitute, and a `version` change of a mod installed from an upload or a link are not choosable. `enabled` is choosable and chosen (no lookup). `removed` is choosable and unchosen. `same` is neither. Settings are choosable unless `blocked` or `digest_matches` is false, and never start chosen.
 
-**`disk.text`:** only for an Admin key, a UTF-8 file of at most 2 MiB (`CONFIG_FILE_MAX_BYTES`), all texts of one preview together at most 8 MiB; otherwise null with `text_omitted` `monitor`, `too-large` or `not-utf8`. The pack's side of a diff is the pack's own text, which the web already holds.
+**`disk.text`:** only for an Admin key, a UTF-8 file of at most 2 MiB (`CONFIG_FILE_MAX_BYTES`), all texts of one preview together at most 8 MiB; otherwise null with `text_omitted` `monitor`, `same` (the file's bytes are the pack's text: no text given and none of the 8 MiB spent, since the web diffs only `differs`; review finding 6), `too-large` or `not-utf8`. `monitor` wins over the others. The pack's side of a diff is the pack's own text, which the web already holds.
 
 **Fingerprint** (`preview_fingerprint`): sha256 (hex) of `json.dumps({"against", "world", "pack", "active_mods"}, sort_keys=True, separators=(",", ":"))` where `pack` is `canonical_pack_json(manifest)` (the manifest as read, with RiftLauncher's normalization and drops, `model_dump(mode="json", by_alias=True)`, sorted keys, compact, ASCII), `world` the active world's id, and `active_mods` the sorted `mod_copy.entry_fields` of every active mod entry (file, mod ID, version, enabled, source, source URL, asset ID; not `installed_at`), as Epic 32's fingerprint covers the active world. `against=empty` has `world: null` and no mods. Story 34.3 recomputes it from the pack it is sent and the world's list then, and answers 409 `MODS_CHANGED` when it differs. It does not cover the `ModConfig` files or the mod database's answers.
 
@@ -127,6 +127,26 @@ so that **I import only what I mean to**.
 
 - Monitor may preview (ADR-3 decision 2). The config files API redacts secrets in `ModConfig` files for Monitor (`services/config_files.py` `read_file`), so the preview gives a Monitor key no disk text, only status, digest and size.
 - Settings keys already pass RiftLauncher's rules (no `..`, no empty segment, no backslash); the path is still built from the segments and checked for symlinked folders.
+
+### Safe opens under `ModConfig` (review, for Story 34.3)
+
+`services/safe_open.py` opens a path under a trusted root folder one segment at a time, each segment relative to the folder opened before it (`dir_fd`) with `O_NOFOLLOW`, so a folder swapped for a symlink between a check and an open cannot lead outside the root. The preview reads settings files with it; Story 34.3 can write them with it.
+
+```python
+@contextmanager
+def open_folder_under(root: Path, segments: Sequence[str], *, create: bool = False) -> Generator[int | None]
+@contextmanager
+def open_file_under(root: Path, segments: Sequence[str], flags: int = os.O_RDONLY, *,
+                    mode: int = 0o644, create_folders: bool = False) -> Generator[OpenedFile | None]
+class OpenedFile: fd: int; info: os.stat_result          # fd closed by the with block
+class SafeOpenError(Exception): path: str; reason: str; error: OSError | None
+```
+
+- `root` (a world's data folder) is trusted and opened by its path; every segment below it (`["ModConfig", "carryon", "config.json"]`) is opened with `O_NOFOLLOW` (folders also `O_DIRECTORY`). Segments must be single names (`ValueError` otherwise).
+- The file is opened with `flags | O_NOFOLLOW | O_NONBLOCK` and refused unless `fstat` says it is a regular file, so a FIFO never blocks (for writing with no reader, `ENXIO`).
+- Missing root, folder or file: yields None, unless `create` / `create_folders` (folders, mode 0o755) or `O_CREAT` (the file) makes it.
+- Refusals raise `SafeOpenError` with `path` as the admin knows it (`ModConfig/sub`) and `reason` one of `IS_SYMLINK`, `IS_NOT_A_FOLDER`, `IS_A_FOLDER`, `IS_NOT_A_REGULAR_FILE` or `could not be opened: <OS reason>` (then `error` holds the `OSError`). Kinds come from the errno (`ELOOP`, `EISDIR`, `ENXIO`); Linux answers a symlink opened with `O_DIRECTORY | O_NOFOLLOW` with `ENOTDIR`, as for a file, so those are told apart by `os.stat(name, dir_fd=parent, follow_symlinks=False)`, never by a path.
+- Every descriptor is closed when the `with` block ends, also on an error. Do not close the yielded one; wrap it only with `os.fdopen(fd, ..., closefd=False)`. For an atomic write, open the folder with `open_folder_under(..., create=True)` and create the temporary file and `os.replace(..., src_dir_fd=fd, dst_dir_fd=fd)` relative to it.
 
 ### Testing
 
@@ -152,12 +172,14 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 **Checks (2026-12-20, about 4:35 PM ET, at the Task 5 commit plus the Task 6 documents):** `just check` exit 0: API 6493 passed (161 added by this story: 13 in `test_mod_lookup_cache.py`, 77 in `test_modpack_preview.py`, 71 in `test_modpack_preview_router.py`, parametrized cases counted), web 5229 passed, every script test passed, ruff, Prettier and pyright clean (0 errors). `just semgrep`: 0 findings (280 rules, 345 files); no `nosemgrep` added. No Docker or E2E check: the ACs ask for none, and `project-context.md` asks for no API-level E2E; Story 34.6 plans the import E2E.
 
+**Checks after the review follow-ups (2026-12-20, about 4:54 PM ET, at `7518b531`):** `just check` exit 0: API 6554 passed (61 added: 30 in `test_safe_open.py`, 7 in `test_mod_lookup_cache.py`, 24 in `test_modpack_preview.py`, parametrized cases counted), web 5229 passed, every script test passed, ruff, Prettier and pyright clean (0 errors). `just semgrep`: 0 findings (280 rules, 346 files); no `nosemgrep` added. Review mutation checks: without `O_NONBLOCK` both FIFO tests fail (by the 5-second alarm, not a hang); without the fetch-number check `test_a_slow_answer_does_not_replace_a_fresher_one` fails; without the shared fetch four `TestConcurrentLookups` tests fail.
+
 **Mutation checks:** with any one of the three `fresh=True` call sites reverted to a cached lookup, `test_mod_lookup_cache.py` fails.
 
 ### Implementation decisions
 
 - **34.2 is based on 34.1 part A, commit b9ee1f70, to share the ADR-1 model.** No change to part A's modules (`models/modpack.py`, `services/modpack_format.py`).
-- **Cache (AC 6, VSS-g4uy).** `ModApiClient.get_mod(slug, *, fresh=False)` keeps each answer, a "not found" included, for `BROWSE_CACHE_TTL` (5 minutes), at most `MOD_CACHE_MAX_ENTRIES` (1000, oldest evicted); failures are not kept; each caller gets a deep copy. Fresh callers: `resolve_install` (every install, the modpack import's to come included), `ModService._prepare_version_change` (version change, update, update all) and `ModUpdateService._check_one` (the manual "Check for updates" and the scheduled check, which share it). Their fresh answer refreshes the cache. Cached: `lookup_mod` (`GET /mods/lookup/{slug}`, the Installed tab) and the preview.
+- **Cache (AC 6, VSS-g4uy).** `ModApiClient.get_mod(slug, *, fresh=False)` keeps each answer, a "not found" included, for `BROWSE_CACHE_TTL` (5 minutes), at most `MOD_CACHE_MAX_ENTRIES` (1000, oldest evicted); failures are not kept; each caller gets a deep copy. Since the review, concurrent misses for a slug share one request, and an answer never replaces one from a fetch that started later (Review Follow-ups 3). Fresh callers: `resolve_install` (every install, the modpack import's to come included), `ModService._prepare_version_change` (version change, update, update all) and `ModUpdateService._check_one` (the manual "Check for updates" and the scheduled check, which share it). Their fresh answer refreshes the cache. Cached: `lookup_mod` (`GET /mods/lookup/{slug}`, the Installed tab) and the preview.
 - **Reuse of Epic 32.** The pack comparison is its own function (`compare_pack`): `mod_copy.compare` takes another world's files (`SourceMod` with sizes and times). It reuses `mod_key`, `index_active`, `active_mods`, `ModCopySide` and the fingerprint's entry fields; `_side` and `_entry_fields` were made public (`copy_side`, `entry_fields`) for it, with no behaviour change.
 - **Upgrade or downgrade.** The mod database's release order when it lists both versions (as `change_version`'s "older" reason and `evaluate_update` order releases), else `is_newer` (the repo's version comparison), else null. RiftLauncher compares version numbers; list order is the manager's rule (Epic 14 ADR-1).
 - **Substitute.** The newest release of the mod ID with a file whose compatibility is `compatible`, else `not_verified` (same major.minor, untagged, or no server installed), as the update check prefers; none when every release is incompatible. RiftLauncher falls back further to the newest release whatever its tags; the manager does not offer an incompatible release silently, and the entry is then not choosable with the reason.
@@ -185,6 +207,31 @@ In `architecture/epic-34-riftlauncher-modpacks.md`, each marked "Story 34.2"; no
 - **AC 7:** `just check` green (above).
 - Four existing tests replace `get_mod` with a stand-in; their stand-ins now accept `fresh` (`test_mod_operation_lock.py`, `test_mod_operation_lock_router.py`, `test_mod_updates.py`, `test_mod_upload.py`).
 
+### Review Follow-ups (2026-12-20)
+
+The reviewer passed the story with nits; each finding was checked against the code before it was changed, and all nine held. Commits `e7ae8e8f`, `60433f98`, `9deaa69f`, `7518b531`; no API contract change except the new `text_omitted` value `same`.
+
+1. **[Medium] A FIFO under `ModConfig` blocked the event loop.** The settings file is now opened with `O_NONBLOCK` (in `safe_open.open_file_under`), so a FIFO opens at once and `fstat` blocks it as `ModConfig/<key> is not a regular file`. Tests: `test_modpack_preview.py::TestSettings::test_a_fifo_is_blocked_without_waiting`, `test_safe_open.py::TestRefusals::test_a_fifo_is_refused_without_waiting` (reading and writing; both run under a 5-second `SIGALRM`, so a regression fails instead of hanging; both fail with `O_NONBLOCK` removed).
+2. **[Medium] Folders checked by path, then the file opened by path (TOCTOU).** New reusable `services/safe_open.py` (see "Safe opens under `ModConfig`" in Dev Notes): from the world folder, `ModConfig` and each segment are opened with `O_RDONLY | O_DIRECTORY | O_NOFOLLOW` relative to the folder before them, the file with `dir_fd`, every fd closed in `finally`. `_check_folders` and `_shown` are gone; `_read_disk_file` reads through it. Same statuses and reasons. Tests: `test_safe_open.py` (30: reading, every refusal, a folder swapped for a symlink in the middle of the walk is refused, a folder swapped after it was opened changes nothing, descriptors counted in `/dev/fd` before and after, creating folders and files, bad segments) and `TestSettings::test_a_folder_swapped_for_a_symlink_while_it_is_read_is_blocked` (the swap happens between opening `ModConfig` and opening `sub`, where the old path check would already have passed).
+3. **[Medium] `get_mod`'s cache neither shared concurrent misses nor kept the newest answer.** Non-fresh misses for a slug share one request through `SharedFetches` (`_mod_fetches`, awaited through `asyncio.shield`, cancelled by `close()`), as the listings do; `fresh=True` always asks the mod database, even while a cached lookup is running. Each fetch takes a number from a counter as it starts (`_mod_fetch_numbers`), kept with the cache entry, and `_keep_mod` keeps an answer only if no later-started fetch has cached one. Tests: `test_mod_lookup_cache.py::TestConcurrentLookups` (7: one request for concurrent misses with a copy each, a failure reaches every waiter and is not kept, one cancelled waiter does not cancel the rest, fresh asks while a cached lookup runs, a slow answer does not replace a fresher one, a later answer replaces an earlier one, `close` cancels). With the number check removed, or the sharing removed, these fail.
+4. **[Low] `read_body`'s `isdigit()`.** A declared length counts only as ASCII digits (`isascii() and isdigit()`); leading zeros are dropped and the digit count compared before `int()`, so `"9" * 5000` is too large rather than a `ValueError`. Anything else (`²`, `٣`, `-1`, spaces) declares nothing and the read still counts, as before for non-digits. A chunk is checked (`len(body) + len(chunk)`) before it is kept. Tests: `test_modpack_preview.py::TestReadBody` (14 cases).
+5. **[Low] Unmapped `OSError`.** Any `OSError` from opening a folder or the file, `fstat` or reading is a `blocked` setting (`<path> could not be read: <reason>`), the fd closed. Tests use monkeypatching rather than `chmod 000`, so they hold also when the tests run as root: `TestSettings::test_an_unreadable_folder_is_blocked`, `test_an_unreadable_mod_config_blocks_every_file`, `test_a_read_that_fails_is_blocked`, and `test_safe_open.py` `test_an_unreadable_folder_names_the_os_error`, `test_a_failed_fstat_closes_the_file`, `test_an_unreadable_root`.
+6. **[Low] `same` files spent the 8 MiB disk-text budget.** A file whose sha256 is the pack text's gets no text, `text_omitted: "same"` (new `DiskTextOmitted` value; Monitor keys still get `monitor`), and spends none of the budget. Tests: `TestSettings::test_a_same_file_gives_no_text_and_spends_none_of_the_budget`, `test_a_monitor_key_is_told_monitor_for_a_same_file`.
+7. **[Low] A URL-shaped mod ID was looked up.** `lookup_rows` answers `not-on-moddb` without a request when `validate_slug` refuses the pack's mod ID (a link, or a name with spaces, which `extract_slug` would strip). Test: `TestLookupRows::test_a_mod_id_that_is_not_a_slug_sends_no_request` (3 cases, no request made).
+8. **[Nit] Two `deepcopy`s per cache miss.** The cache keeps the fetched value; `get_mod` copies once on the way out, for a hit or a miss, so no caller holds the cached object (`test_changing_an_answer_does_not_change_the_cache` and the concurrent-copies test still pass).
+9. **[Nit] Re-stat after a failed open.** Fell out of 2: the kind comes from the errno (`ELOOP`, `EISDIR`, `ENXIO`). On Linux a symlink opened with `O_DIRECTORY | O_NOFOLLOW` answers `ENOTDIR`, the same as a file, so that one case is told apart by an `lstat` relative to the open parent fd (`os.stat(name, dir_fd=..., follow_symlinks=False)`), which cannot be redirected by a swapped folder above it; it only chooses the message, the open is refused either way.
+
+### Second review (2026-12-20, `adba4c76..062563ae`): PASS WITH NITS
+
+All nine findings confirmed fixed, and `safe_open.py` confirmed fit for Story 34.3's writes. Remaining, none blocking:
+
+- [ ] (Low) `test_a_chunk_past_the_limit_is_refused_before_it_is_kept` does not observe `read_body`'s buffer, so it would also pass on the old code; the code itself checks before extending.
+- [ ] (Nit) `within_seconds` in `test_safe_open.py` resets `ITIMER_REAL` on exit, cancelling `pytest-timeout`'s signal timer for the rest of the test; restore the previous timer.
+- [ ] (Nit) `open_folder_under`'s `finally` stops closing descriptors if one `os.close` raises.
+- Notes for Story 34.3, handed to its review: `O_CREAT | O_EXCL` on a symlink answers `EEXIST`, not `ELOOP`; `os.replace` with `dir_fd` replaces a symlink at the destination instead of failing, so check the destination with `os.stat(name, dir_fd=fd, follow_symlinks=False)` first.
+
+These are carried to the epic's consolidation of the safe `ModConfig` helpers (with Story 34.1's export helper) when the tracks join.
+
 ### File List
 
 - `api/src/vintagestory_api/services/mod_api.py` (modified, Task 1)
@@ -199,4 +246,7 @@ In `architecture/epic-34-riftlauncher-modpacks.md`, each marked "Story 34.2"; no
 - `api/src/vintagestory_api/routers/mods.py` (modified, Task 5: `POST /mods/modpack/preview`)
 - `api/tests/test_modpack_preview_router.py` (new, Task 5)
 - `_bmad-output/planning-artifacts/architecture/epic-34-riftlauncher-modpacks.md` (modified, Task 6: ADR changes above)
-- `_bmad-output/implementation-artifacts/34-2-the-api-reads-and-previews-a-modpack.md` (new)
+- `_bmad-output/implementation-artifacts/34-2-the-api-reads-and-previews-a-modpack.md` (new; review follow-ups)
+- `api/src/vintagestory_api/services/safe_open.py` (new, review: safe opens under a root)
+- `api/tests/test_safe_open.py` (new, review)
+- Modified in the review: `api/src/vintagestory_api/services/mod_api.py`, `api/src/vintagestory_api/services/modpack_preview.py`, `api/src/vintagestory_api/models/modpack_preview.py` (`text_omitted: "same"`), `api/tests/test_mod_lookup_cache.py`, `api/tests/test_modpack_preview.py`
