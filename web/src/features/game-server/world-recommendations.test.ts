@@ -1,16 +1,27 @@
 /**
  * Story 33.3: worldgen recommendations in words, and what Apply fills (Epic 33 ADR-5
- * decision 3).
+ * decision 3). Review: what leaving the source world undoes.
  */
 
 import { describe, it, expect } from 'vitest';
+import type { WorldgenRecommendation } from '@/api/types';
 import { unavailableWorldOptions, worldOptionsData } from '../../../tests/world-options';
 import { stormlessMod, terraPrety } from '../../../tests/worldgen-recommendations';
-import { NO_CHOICE, choosePlayStyle, generationFields } from './world-generation';
+import {
+  NO_CHOICE,
+  changeOption,
+  choosePlayStyle,
+  generationFields,
+  shownValues,
+} from './world-generation';
 import { NO_HEIGHT_CHOICE, typeHeight } from './world-height';
 import {
   applyRecommendation,
   canApplyRecommendation,
+  recordApply,
+  undoRecommendations,
+  type AppliedFields,
+  type AppliedRecommendations,
   isSafeExternalUrl,
   recommendationInWords,
   settingLabel,
@@ -125,5 +136,99 @@ describe('applyRecommendation', () => {
     const optionsOnly = stormlessMod({ mapSizeY: null });
     expect(canApplyRecommendation(optionsOnly, worldOptionsData())).toBe(true);
     expect(canApplyRecommendation(optionsOnly, unavailableWorldOptions())).toBe(false);
+  });
+});
+
+// Story 33.3 review: leaving the source world undoes what Apply set
+describe('undoRecommendations', () => {
+  const data = worldOptionsData();
+  /** Applies one mod after another from the given fields, as the dialog does */
+  function applyAll(start: AppliedFields, mods: WorldgenRecommendation[]) {
+    let fields = start;
+    let applied: AppliedRecommendations | null = null;
+    for (const mod of mods) {
+      applied = recordApply(data, applied, fields, 'source', mod);
+      fields = applyRecommendation(data, fields.generation, fields.height, mod);
+    }
+    if (applied === null) throw new Error('give at least one mod');
+    return { fields, applied };
+  }
+
+  it('records the fields before the first Apply and the options each set, the last winning', () => {
+    const start = { generation: NO_CHOICE, height: typeHeight('320') };
+    const { applied } = applyAll(start, [
+      stormlessMod(),
+      terraPrety({ worldOptions: { temporalStorms: 'sometimes', unknownOption: 'x' } }),
+    ]);
+    expect(applied.source).toBe('source');
+    expect(applied.before).toEqual(start);
+    expect(applied.options).toEqual({ daysPerMonth: '3', temporalStorms: 'sometimes' });
+  });
+
+  it('records no option when the game is not installed', () => {
+    const applied = recordApply(
+      unavailableWorldOptions(),
+      null,
+      { generation: NO_CHOICE, height: NO_HEIGHT_CHOICE },
+      'source',
+      stormlessMod()
+    );
+    expect(applied.options).toEqual({});
+  });
+
+  it('puts back the height and options as they were before the first Apply', () => {
+    const start = {
+      generation: changeOption(data, NO_CHOICE, 'allowFallingBlocks', false),
+      height: typeHeight('320'),
+    };
+    const { fields, applied } = applyAll(start, [stormlessMod(), terraPrety()]);
+    expect(fields.height.text).toBe('448');
+    const undone = undoRecommendations(data, fields, applied);
+    expect(undone.height).toEqual(start.height);
+    expect(shownValues(data, undone.generation)).toEqual(shownValues(data, start.generation));
+    expect(generationFields(undone.generation)).toEqual({
+      worldOptions: { allowFallingBlocks: false },
+    });
+  });
+
+  it('keeps a height typed after Apply, and an option changed after it', () => {
+    const { fields, applied } = applyAll({ generation: NO_CHOICE, height: NO_HEIGHT_CHOICE }, [
+      stormlessMod(),
+    ]);
+    const edited = {
+      generation: changeOption(data, fields.generation, 'daysPerMonth', '9'),
+      height: typeHeight('480'),
+    };
+    const undone = undoRecommendations(data, edited, applied);
+    expect(undone.height).toEqual(typeHeight('480'));
+    // temporalStorms still showed the applied "off" and goes back; daysPerMonth was edited
+    expect(generationFields(undone.generation)).toEqual({ worldOptions: { daysPerMonth: '9' } });
+  });
+
+  it('touches no option once another play style was chosen', () => {
+    const { applied } = applyAll({ generation: NO_CHOICE, height: NO_HEIGHT_CHOICE }, [
+      stormlessMod(),
+    ]);
+    const restyled = {
+      generation: changeOption(data, choosePlayStyle('exploration'), 'temporalStorms', 'off'),
+      height: NO_HEIGHT_CHOICE,
+    };
+    expect(undoRecommendations(data, restyled, applied).generation).toBe(restyled.generation);
+  });
+
+  it('puts back only the height without the game', () => {
+    const unavailable = unavailableWorldOptions();
+    const applied = recordApply(
+      unavailable,
+      null,
+      { generation: NO_CHOICE, height: NO_HEIGHT_CHOICE },
+      'source',
+      terraPrety()
+    );
+    const fields = applyRecommendation(unavailable, NO_CHOICE, NO_HEIGHT_CHOICE, terraPrety());
+    expect(undoRecommendations(unavailable, fields, applied)).toEqual({
+      generation: NO_CHOICE,
+      height: NO_HEIGHT_CHOICE,
+    });
   });
 });

@@ -17,6 +17,11 @@
  * Mods from… also shows the settings the source world's worldgen mods recommend
  * (ADR-5 decision 3, ADR-2 decision 6); Apply fills the fields, nothing is filled without
  * it. A blank world has no mods, so it has none.
+ *
+ * Story 33.3 review: what Apply set belongs to the source world it came from. When the
+ * source world or the kind changes, it is undone (`undoRecommendations`): the height and
+ * each applied option go back to what they were before the first Apply, unless the Admin
+ * edited them since.
  */
 
 import { useId, useState, type FormEvent } from 'react';
@@ -47,7 +52,12 @@ import { isServerActive } from '@/lib/server-utils';
 import { createRequestFrom, worldNameProblem, type NewWorldForm } from './world-display';
 import { RecommendationsPanel } from './RecommendationsPanel';
 import { WorldGenerationSection } from './WorldGenerationSection';
-import { applyRecommendation } from './world-recommendations';
+import {
+  applyRecommendation,
+  recordApply,
+  undoRecommendations,
+  type AppliedRecommendations,
+} from './world-recommendations';
 import {
   NO_CHOICE,
   generationFields,
@@ -110,6 +120,8 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
   const [copyPlayersFrom, setCopyPlayersFrom] = useState('');
   const [generation, setGeneration] = useState<GenerationChoice>(NO_CHOICE);
   const [height, setHeight] = useState<HeightChoice>(NO_HEIGHT_CHOICE);
+  // Story 33.3 review: what Apply set, and for which source world, so it can be undone
+  const [applied, setApplied] = useState<AppliedRecommendations | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const ready = worlds.filter((w) => w.state === 'ready');
@@ -140,16 +152,29 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
   const canCreate =
     nameProblem === null && (startFrom === 'blank' || source !== '') && !heightBlocked;
   // Story 33.3: the source world's mods' recommendations, for Mods from… only
-  const recommendations = useWorldgenRecommendations({
-    worldId: startFrom === 'mods' ? source : undefined,
+  const recommendationsSource = startFrom === 'mods' ? source : '';
+  const recommendationsQuery = useWorldgenRecommendations({
+    worldId: recommendationsSource || undefined,
     enabled: open && showGeneration,
-  }).data?.data;
+  });
+  const recommendations = recommendationsQuery.data?.data;
+
+  // Story 33.3 review: another source world (or kind) undoes what Apply set for the last,
+  // however the source changed (a pick, a kind, or the active world it defaulted to)
+  if (applied !== null && applied.source !== recommendationsSource) {
+    const undone = undoRecommendations(worldOptions, { generation, height }, applied);
+    setGeneration(undone.generation);
+    setHeight(undone.height);
+    setApplied(null);
+  }
 
   const apply = (recommendation: WorldgenRecommendation) => {
     if (!worldOptions) return;
-    const applied = applyRecommendation(worldOptions, generation, height, recommendation);
-    setGeneration(applied.generation);
-    setHeight(applied.height);
+    const current = { generation, height };
+    const next = applyRecommendation(worldOptions, generation, height, recommendation);
+    setApplied(recordApply(worldOptions, applied, current, recommendationsSource, recommendation));
+    setGeneration(next.generation);
+    setHeight(next.height);
   };
 
   const submit = (event: FormEvent) => {
@@ -377,9 +402,7 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
                   />
                 )
               }
-              recommendedBy={
-                startFrom === 'mods' ? recommendations?.recommendations.map((r) => r.name) : []
-              }
+              recommendedBy={recommendations?.recommendations.map((r) => r.name)}
               disabled={busy}
             />
           )}

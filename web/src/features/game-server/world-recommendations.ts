@@ -12,10 +12,16 @@
 import type {
   WorldgenRecommendation,
   WorldOption,
+  WorldOptionValues,
   WorldOptionsData,
   WorldOptionValue,
 } from '@/api/types';
-import { changeOption, hasWorldOptions, type GenerationChoice } from './world-generation';
+import {
+  changeOption,
+  hasWorldOptions,
+  shownValues,
+  type GenerationChoice,
+} from './world-generation';
 import type { HeightChoice } from './world-height';
 
 /** The code the API gives the height in `ignored` and `conflicts`. */
@@ -108,4 +114,73 @@ export function applyRecommendation(
     }
   }
   return { generation: nextGeneration, height: nextHeight };
+}
+
+/** The fields Apply fills: the play style and options, and the height. */
+export interface AppliedFields {
+  generation: GenerationChoice;
+  height: HeightChoice;
+}
+
+/**
+ * What the Apply clicks since the source world was chosen did: the fields as they were
+ * before the first, and each option an Apply set, with the value it set (the last wins).
+ */
+export interface AppliedRecommendations {
+  /** The source world whose mods' recommendations were applied */
+  source: string;
+  before: AppliedFields;
+  options: WorldOptionValues;
+}
+
+/**
+ * Remember an Apply: the fields before the first Apply for this source, and the options it
+ * set (only those the game lists, as `applyRecommendation` sets only those).
+ */
+export function recordApply(
+  data: WorldOptionsData,
+  applied: AppliedRecommendations | null,
+  current: AppliedFields,
+  source: string,
+  recommendation: WorldgenRecommendation
+): AppliedRecommendations {
+  const options: WorldOptionValues = { ...applied?.options };
+  if (hasWorldOptions(data)) {
+    for (const [code, value] of Object.entries(recommendation.worldOptions)) {
+      if (findOption(data, code) !== undefined) options[code] = value;
+    }
+  }
+  return { source, before: applied?.before ?? current, options };
+}
+
+/**
+ * Undo what Apply set, when the source world it came from is left (Story 33.3 review): a
+ * recommendation belongs to that world's mods. Only what the Admin has not edited since
+ * goes back to what it was before the first Apply:
+ *
+ * - the height, while a recommendation still set it ("Recommended by" shows: typing over it
+ *   drops that), goes back to the height before the first Apply;
+ * - each option an Apply set, while it still shows the applied value and the play style is
+ *   still the one it was applied under, goes back to its value before the first Apply. A
+ *   play style chosen since has already replaced the applied options, so none is touched.
+ *
+ * Everything else the Admin chose stays.
+ */
+export function undoRecommendations(
+  data: WorldOptionsData | undefined,
+  current: AppliedFields,
+  applied: AppliedRecommendations
+): AppliedFields {
+  const height = current.height.recommendedBy !== null ? applied.before.height : current.height;
+  let generation = current.generation;
+  if (hasWorldOptions(data) && generation.playStyle === applied.before.generation.playStyle) {
+    const shown = shownValues(data, generation);
+    const before = shownValues(data, applied.before.generation);
+    for (const [code, value] of Object.entries(applied.options)) {
+      const previous = before[code];
+      if (shown[code] !== value || previous === undefined) continue;
+      generation = changeOption(data, generation, code, previous);
+    }
+  }
+  return { generation, height };
 }

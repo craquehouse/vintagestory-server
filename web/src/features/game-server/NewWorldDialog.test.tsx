@@ -34,7 +34,7 @@ let createAnswer: () => unknown;
 /** Story 32.5: the world options answer (unavailable unless a test says otherwise) */
 let optionsAnswer: () => unknown;
 /** Story 33.3: the recommendations answer (none unless a test says otherwise), and the asks */
-let recsAnswer: () => unknown;
+let recsAnswer: (url: string) => unknown;
 let recsUrls: string[];
 
 const recsOk = (data = recommendationsData([])) => ({
@@ -62,7 +62,7 @@ function renderDialog(worlds: World[] = WORLDS) {
     vi.fn().mockImplementation((url: string, init?: RequestInit) => {
       if (url.includes('/worldgen-recommendations')) {
         recsUrls.push(url);
-        return Promise.resolve(recsAnswer());
+        return Promise.resolve(recsAnswer(url));
       }
       if (url.endsWith('/worlds') && init?.method === 'POST') {
         posts.push(JSON.parse(String(init.body)));
@@ -761,6 +761,75 @@ describe('NewWorldDialog', () => {
       await user.clear(heightInput());
       await user.type(heightInput(), '480');
       expect(screen.queryByTestId('world-height-recommended-by')).not.toBeInTheDocument();
+    });
+  });
+
+  // Story 33.3 review: what Apply set belongs to the source world it came from
+  describe('leaving the source world after Apply', () => {
+    const toggle = () => screen.getByRole('button', { name: 'World generation' });
+
+    it('undoes the height and options when another source world is picked', async () => {
+      optionsAnswer = () => optionsOk();
+      // The main world has Stormless; the third has no worldgen mod
+      recsAnswer = (url) =>
+        recsOk(recommendationsData(url.endsWith('world=main') ? [stormlessMod()] : []));
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Calm');
+      await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      await user.click(await screen.findByRole('button', { name: "Apply Stormless's settings" }));
+      expect(heightInput()).toHaveValue(384);
+      expect(screen.getByRole('combobox', { name: 'Temporal storms' })).toHaveTextContent('Off');
+
+      await pick(user, 'Source world', 'new-world-source-third');
+      expect(heightInput()).toHaveValue(256);
+      expect(screen.queryByTestId('world-height-recommended-by')).not.toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: 'Temporal storms' })).toHaveTextContent(
+        'Every few days'
+      );
+      expect(screen.getByRole('combobox', { name: 'Days per month' })).toHaveTextContent('12 days');
+      await waitFor(() =>
+        expect(screen.queryByTestId('recommendation-stormless')).not.toBeInTheDocument()
+      );
+      await user.click(createButton());
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toEqual({
+        name: 'Calm',
+        start_from: 'mods',
+        source: 'third',
+        copy_mod_config: true,
+      });
+    });
+
+    it('undoes the height when switching to Blank, and keeps one typed after Apply', async () => {
+      recsAnswer = () => recsOk(recommendationsData([terraPrety()]));
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Flat');
+      await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+      await screen.findByTestId('world-generation-recommended-hint');
+      await user.click(toggle());
+      await user.click(screen.getByRole('button', { name: "Apply Terra Prety's settings" }));
+      expect(heightInput()).toHaveValue(448);
+
+      await user.click(screen.getByRole('radio', { name: 'Blank' }));
+      expect(heightInput()).toHaveValue(256);
+      expect(screen.queryByTestId('world-height-recommended-by')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('worldgen-recommendations')).not.toBeInTheDocument();
+
+      // Typed over after Apply: the Admin's own height stays
+      await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+      await user.click(await screen.findByRole('button', { name: "Apply Terra Prety's settings" }));
+      await user.clear(heightInput());
+      await user.type(heightInput(), '480');
+      await user.click(screen.getByRole('radio', { name: 'Blank' }));
+      expect(heightInput()).toHaveValue(480);
+      await user.click(createButton());
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toEqual({ name: 'Flat', start_from: 'blank', map_size_y: 480 });
     });
   });
 
