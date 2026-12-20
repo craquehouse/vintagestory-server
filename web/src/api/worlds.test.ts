@@ -148,6 +148,7 @@ describe('worlds API', () => {
               play_style_lang_code: null,
               world_type: 'standard',
               world_configuration: { daysPerMonth: '6', other_mod: true },
+              map_size_y: 256,
             },
           },
         }),
@@ -167,6 +168,7 @@ describe('worlds API', () => {
       playStyleLangCode: null,
       worldType: 'standard',
       worldConfiguration: { daysPerMonth: '6', other_mod: true },
+      mapSizeY: 256,
     });
   });
 
@@ -177,6 +179,7 @@ describe('worlds API', () => {
       play_style_lang_code: 'wildernesssurvival',
       world_type: 'standard',
       world_configuration: { daysPerMonth: '3', other_mod: 1 },
+      map_size_y: 448,
     };
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
@@ -205,6 +208,7 @@ describe('worlds API', () => {
       playStyleLangCode: 'wildernesssurvival',
       worldType: 'standard',
       worldConfiguration: { daysPerMonth: '3', other_mod: 1 },
+      mapSizeY: 448,
     });
   });
 

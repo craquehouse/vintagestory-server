@@ -228,6 +228,7 @@ describe('ResetWorldDialog', () => {
           playStyleLangCode: 'preset-exploration',
           worldType: 'standard',
           worldConfiguration: { daysPerMonth: '3' },
+          mapSizeY: 256,
         },
       });
 
