@@ -160,6 +160,17 @@ docker rm -f vss-33-1-check && docker rmi vss-33-1 && rm -rf "$S/vss-33-1-data"
 - No deviation from ADR-1. One planner-level choice recorded: `GET /world-options` answers a single `map_size_y` per world (the effective height the game would use), not the two keys separately, since that is what a prefill needs and ADR-1 decision 4 asks for "the current height".
 - No suppressions were added.
 
+#### Review fixes (2026-12-20)
+
+An independent review found one medium and three low issues; all four are fixed:
+
+1. (Medium) `test_world_create.py::TestHeight::test_a_null_height_is_left_out` gave `main` no height, so it would pass even if `map_size_y: null` cleared the primary's. It now sets the primary to 320 / `WorldConfig` 384 and checks that the new world keeps both. (`2e9be272`)
+2. (Low) `check_map_size_y` took `448.0` from a direct caller and refused `True` only by accident. It now refuses anything but an `int`, and a `bool`, with `WorldOptionInvalidError("map_size_y", ...)`, as `_integer` in `world_options.py` does, since Story 33.2's loader will call it on JSON values. Tests: `test_world_generation_check.py::TestHeight::test_a_height_that_is_not_an_integer_is_refused_naming_it`. (`dff414c4`)
+3. (Low) With a play style or options, `resolve_world_generation` read the catalogue (parsing the assemblies) before checking the height. It now checks the height first in every case. Test: `test_resolve_refuses_a_bad_height_before_reading_the_game`, which fails without the fix. (`8b880aad`)
+4. (Low) `test_with_a_play_style_and_options` now checks the top-level `MapSizeY` too, and the reset's `test_a_height_that_is_not_an_integer_is_422` also covers `448.5` and `true`. (`2e9be272`)
+
+`just check` green after the fixes: API 5562 passed; web 193 files, 4965 tests passed; ruff, Prettier, pyright and tsc clean; script tests, ShellCheck and actionlint clean.
+
 ### File List
 
 - `_bmad-output/implementation-artifacts/33-1-the-api-sets-a-worlds-height.md` (created)
