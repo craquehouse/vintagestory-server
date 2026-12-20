@@ -271,7 +271,9 @@ def load_operator(path: Path) -> tuple[dict[str, RecommendationEntry], str | Non
     A missing file is no error. A file that is a symlink, not a regular file, larger
     than `OPERATOR_MAX_BYTES`, cannot be read or is not a JSON object gives no entries.
     An entry that does not fit is left out and named, and the others are still used:
-    one bad entry hides nothing else (ADR-2 decision 3).
+    one bad entry hides nothing else (ADR-2 decision 3). Entries whose modids differ
+    only in case name one mod (`recommendation_key`), so none of them is used, whatever
+    their order, and they are named: a shipped entry for that mod then stands.
     """
     try:
         text = _read_operator(path)
@@ -287,11 +289,23 @@ def load_operator(path: Path) -> tuple[dict[str, RecommendationEntry], str | Non
         return {}, _report(f"{OPERATOR_FILENAME} is not valid JSON ({e})")
     if not isinstance(data, dict):
         return {}, _report(f"{OPERATOR_FILENAME} is not a JSON object of modid to recommendation")
+    items = cast(dict[str, object], data)
+    same_mod: dict[str, list[str]] = {}
+    for modid in items:
+        same_mod.setdefault(recommendation_key(modid), []).append(modid)
     entries: dict[str, RecommendationEntry] = {}
     problems: list[str] = []
-    for modid, value in cast(dict[str, object], data).items():
+    for modid, value in items.items():
         if not modid.strip():
             problems.append("an entry has an empty or blank modid")
+            continue
+        modids = same_mod[recommendation_key(modid)]
+        if len(modids) > 1:
+            if modid == modids[0]:
+                problems.append(
+                    f"entries {', '.join(repr(m) for m in modids)} name one mod"
+                    " (modids match ignoring case), so none of them is used"
+                )
             continue
         try:
             entries[modid] = RecommendationEntry.model_validate(value)

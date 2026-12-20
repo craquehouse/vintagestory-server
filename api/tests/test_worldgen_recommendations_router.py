@@ -263,6 +263,43 @@ class TestTheOperatorFile:
         assert [r["modid"] for r in data["recommendations"]] == ["TerraPrety"]
         assert data["recommendations"][0]["origin"] == "operator"
 
+    def test_modids_differing_only_in_case_are_all_left_out_and_named(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        _operator_entries(
+            settings,
+            {
+                "otherworldgen": OTHER,
+                "TerraPrety": {**OTHER, "name": "Terra Prety (first)"},
+                "terraprety": {**OTHER, "name": "Terra Prety (second)"},
+                "TERRAPRETY": {**OTHER, "name": "Terra Prety (third)"},
+            },
+        )
+
+        data = _get(api, monitor_headers)
+
+        mods = _by_modid(data)
+        # None of them replaces the shipped entry, whichever comes first
+        assert mods["terraprety"]["origin"] == "shipped"
+        assert mods["terraprety"]["name"] == "Terra Prety"
+        assert mods["otherworldgen"]["origin"] == "operator"
+        assert data["override_error"] == (
+            "worldgen-recommendations.json: entries 'TerraPrety', 'terraprety', 'TERRAPRETY'"
+            " name one mod (modids match ignoring case), so none of them is used"
+        )
+
+    def test_modids_differing_only_in_case_are_left_out_even_when_one_is_invalid(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        _operator_entries(settings, {"newmod": OTHER, "NewMod": {**OTHER, "map_size_y": "448"}})
+
+        data = _get(api, monitor_headers)
+
+        assert "newmod" not in _by_modid(data)
+        assert "NewMod" not in _by_modid(data)
+        assert "'newmod', 'NewMod' name one mod" in data["override_error"]
+        assert "not a valid recommendation" not in data["override_error"]
+
     def test_no_file_is_no_error(
         self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
     ) -> None:
