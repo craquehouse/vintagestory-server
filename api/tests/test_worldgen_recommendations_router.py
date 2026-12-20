@@ -432,6 +432,87 @@ class TestTheOperatorFile:
         assert error.count("an entry has an empty or blank modid") == 2
 
 
+class TestTheOperatorFileIsReportedBriefly:
+    """The file is the operator's: `override_error` and the log hold only so much of it."""
+
+    def test_a_long_modid_is_cut_short(
+        self,
+        api: TestClient,
+        settings: Settings,
+        monitor_headers: dict[str, str],
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        modid = "m" * 64 + "TAIL" * 2500
+        _operator_entries(settings, {modid: {**OTHER, "map_size_y": "448"}})
+
+        error = _get(api, monitor_headers)["override_error"]
+
+        assert f"entry '{'m' * 64}…' is not a valid recommendation" in error
+        assert "TAIL" not in error
+        log = capsys.readouterr().out
+        assert "worldgen_recommendations_override_invalid" in log
+        assert "TAIL" not in log
+
+    def test_a_long_unknown_field_is_cut_short_and_escaped(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        field = "x\n" + "y" * 62 + "TAIL" * 2500
+        _operator_entries(settings, {"newmod": {**OTHER, field: 1}})
+
+        error = _get(api, monitor_headers)["override_error"]
+
+        assert f"(x\\n{'y' * 62}…: Extra inputs are not permitted)" in error
+        assert "TAIL" not in error
+        assert "\n" not in error
+
+    def test_a_control_character_in_a_modid_shows_escaped(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        _operator_entries(settings, {"bad\nmod": {**OTHER, "map_size_y": "448"}})
+
+        error = _get(api, monitor_headers)["override_error"]
+
+        assert "entry 'bad\\nmod' is not a valid recommendation" in error
+
+    def test_only_five_problems_are_named_and_the_rest_counted(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        bad = {**OTHER, "map_size_y": "448"}
+        _operator_entries(settings, {f"mod{i:02}": bad for i in range(20)} | {"good": OTHER})
+
+        data = _get(api, monitor_headers)
+
+        error = data["override_error"]
+        assert [f"'mod{i:02}'" in error for i in range(20)] == [True] * 5 + [False] * 15
+        assert error.endswith("; and 15 more")
+        assert _by_modid(data)["good"]["origin"] == "operator"
+
+    def test_five_problems_are_all_named(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        bad = {**OTHER, "map_size_y": "448"}
+        _operator_entries(settings, {f"mod{i}": bad for i in range(5)})
+
+        error = _get(api, monitor_headers)["override_error"]
+
+        assert error.count("is not a valid recommendation") == 5
+        assert "more" not in error
+
+    def test_many_modids_differing_only_in_case_name_three(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        _operator_entries(
+            settings, {m: OTHER for m in ["newmod", "NEWMOD", "NewMod", "newMod", "nEwmod"]}
+        )
+
+        error = _get(api, monitor_headers)["override_error"]
+
+        assert error == (
+            "worldgen-recommendations.json: entries 'newmod', 'NEWMOD', 'NewMod', and 2 more"
+            " name one mod (modids match ignoring case), so none of them is used"
+        )
+
+
 class TestOneWorld:
     def test_only_its_installed_mods_with_their_versions(
         self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]

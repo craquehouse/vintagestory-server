@@ -54,6 +54,13 @@ OPERATOR_FILENAME = "worldgen-recommendations.json"
 OPERATOR_MAX_BYTES = 1 << 20
 """The operator's file is read on every request: a larger one is refused, not read."""
 
+MAX_SHOWN_KEY = 64
+"""The most of an operator's key (a modid, an option code) `override_error` shows."""
+MAX_SHOWN_DETAIL = 200
+"""The most of one entry's schema error `override_error` shows."""
+MAX_SHOWN_PROBLEMS = 5
+"""The most problems `override_error` names; the rest are counted."""
+
 type OptionValue = str | bool
 """A world option's value as the game writes it: a dropdown's as a string, a bool's as a
 boolean (Story 32.1's research)."""
@@ -224,10 +231,35 @@ def operator_path(settings: Settings) -> Path:
     return settings.vsmanager_dir / OPERATOR_FILENAME
 
 
+def _clip(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
+def _shown(key: str) -> str:
+    """An operator's key as a problem shows it: cut short, a control character escaped.
+    The file is the operator's, so the answer and the log hold only so much of it."""
+    return "".join(
+        c if c.isprintable() else c.encode("unicode_escape").decode("ascii")
+        for c in _clip(key, MAX_SHOWN_KEY)
+    )
+
+
+def _label(key: str) -> str:
+    """An operator's modid as a problem names it: quoted, cut short, escaped."""
+    return repr(_clip(key, MAX_SHOWN_KEY))
+
+
+def _counted(items: list[str], limit: int) -> list[str]:
+    """The first `limit` items, then "and N more" for the rest."""
+    rest = len(items) - limit
+    return items if rest <= 0 else [*items[:limit], f"and {rest} more"]
+
+
 def _first_error(error: ValidationError) -> str:
     first = error.errors()[0]
-    where = ".".join(str(part) for part in first["loc"])
-    return f"{where}: {first['msg']}" if where else first["msg"]
+    # A location may hold the operator's keys (an unknown field, an option code)
+    where = ".".join(_shown(part) if isinstance(part, str) else str(part) for part in first["loc"])
+    return _clip(f"{where}: {first['msg']}" if where else first["msg"], MAX_SHOWN_DETAIL)
 
 
 class _FileRefusedError(Exception):
@@ -303,17 +335,21 @@ def load_operator(path: Path) -> tuple[dict[str, RecommendationEntry], str | Non
         if len(modids) > 1:
             if modid == modids[0]:
                 problems.append(
-                    f"entries {', '.join(repr(m) for m in modids)} name one mod"
+                    f"entries {', '.join(_counted([_label(m) for m in modids], 3))} name one mod"
                     " (modids match ignoring case), so none of them is used"
                 )
             continue
         try:
             entries[modid] = RecommendationEntry.model_validate(value)
         except ValidationError as e:
-            problems.append(f"entry {modid!r} is not a valid recommendation ({_first_error(e)})")
+            problems.append(
+                f"entry {_label(modid)} is not a valid recommendation ({_first_error(e)})"
+            )
     if not problems:
         return entries, None
-    return entries, _report(f"{OPERATOR_FILENAME}: " + "; ".join(problems))
+    return entries, _report(
+        f"{OPERATOR_FILENAME}: " + "; ".join(_counted(problems, MAX_SHOWN_PROBLEMS))
+    )
 
 
 def _report(problem: str) -> str:
