@@ -131,6 +131,8 @@ The maintainer asked on 2026-12-20 for export and import of RiftLauncher-compati
    - the pack's bookmarks, shown only.
 
    A game version difference shows as a warning. `MODS_CHANGED` says the list changed and previews again.
+
+   *(Story 34.6:)* every role opens the dialog, since FR439 and decision 5 let Monitor preview: for a Monitor key the button is "Preview modpack…" and the dialog has no checkboxes and no Import. Groups beyond the list above: mods already as the pack lists them (named in one line), and what RiftLauncher's reader dropped (bookmarks, a settings block, a mod ID listed twice). The import's result also lists the dependencies the installed releases lack (ADR-3 decision 9), and the Worlds page lists them for a ready world made from a modpack. The diff is a line diff in the web (`lib/line-diff.ts`), not computed above 4 million line pairs.
 4. **New world.** The New world dialog gains "From a modpack…": pick a file, see the mods and settings to choose, plus the World generation section as for Blank.
 5. **Monitor.** Monitor can export and preview, and cannot import or include config files (ADR-2 decision 4). *(Story 34.1: config files added.)*
 

@@ -1,6 +1,6 @@
 # Story 34.6: The Web Imports a Modpack
 
-Status: in-progress
+Status: review
 
 <!-- Implements Epic 34 ADR-5 decisions 3 to 5. FR439, FR440, FR442, FR443, FR444. Closes VSS-cm1p (AC 7). Branch story/34-6-the-web-imports-a-modpack, from 4fc3ecc6 (the head of story/34-4-a-new-world-from-a-modpack, in review): see Dev Notes. Web, README and E2E; the API is Stories 34.2 to 34.4. -->
 
@@ -44,9 +44,9 @@ so that **I bring in packs from players and other servers**.
   - [x] Find and fix each warning's cause in GameConfigPanel, ModsPage, ScheduledRestartsSetting, WorldBadge, EchoParent, BrowseTab and any other found
   - [x] Vitest shows passing tests' console output whatever the environment (config), CI output stays readable
 - [x] Task 5: README "RiftLauncher modpacks" (AC 6)
-- [ ] Task 6: E2E, validation and story to review (AC 8)
-  - [ ] E2E: importing into the active world and creating a world from a pack, in the CI set, mod database answers from fixtures
-  - [ ] Merge `story/34-4-a-new-world-from-a-modpack` if it moved past `4fc3ecc6`; `just check`, `just test-e2e-ci`, `just semgrep`; Dev Agent Record and File List; story to review
+- [x] Task 6: E2E, validation and story to review (AC 8)
+  - [x] E2E: importing into the active world and creating a world from a pack, in the CI set, mod database answers from fixtures
+  - [x] Merge `story/34-4-a-new-world-from-a-modpack` if it moved past `4fc3ecc6`; `just check`, `just test-e2e-ci`, `just semgrep`; Dev Agent Record and File List; story to review
 
 ## Dev Notes
 
@@ -68,6 +68,8 @@ so that **I bring in packs from players and other servers**.
 1. **Monitor opens the dialog too** ("Preview modpack…"), since FR439 lets any role preview and ADR-5 decision 5 says Monitor can preview; ADR-5 decision 3 wrote "(Admin)" for the import itself. Monitor gets no Import button and a note.
 2. **The preview is a query keyed by the picked file** (a counter per pick), like the copy dialog's comparison: an import's settling invalidates it, `MODS_CHANGED` refetches it, and a new answer resets the choices to the preview's `chosen`.
 3. **The diff is a small line diff in `lib/line-diff.ts`** (no diff library in the web); above a size limit it says the files are too large to compare line by line and gives both sizes.
+4. **A made download in the mod database replay** (found while writing the E2E). The CI set's first pass cannot reach the mod database at all, and the second pass replays only real recorded answers, none of them a download. A world from a pack must download its mods, so `modpack-new-world.spec.ts` (`@moddb`) needs one: `web/e2e/fixtures/moddb/download-carryon-1.14.3.zip` answers `/download?fileid=113014` (Carry On 1.14.3 in the recorded `/api/mod/carryon`). It is a 373-byte zip whose `modinfo.json` names carryon 1.14.3, made for the test rather than recorded, so the repository holds no third-party mod. Its manifest entry has the new trim `made` and `content_type` `application/zip` (the replay already served any content type); `scripts/moddb-record.py` never fetches or rewrites a `made` entry and `--only` refuses one (`test-moddb-record.sh`); `test-e2e-ci.sh` checks a `made` file is a zip with a `modinfo.json`. The import into the active world (`modpack-import.spec.ts`, `@worlds`, first pass) uses enabling, removal and settings, which need no mod database; its pack's unknown mod shows as one that can't be chosen, since the lookup fails there.
+5. **The import dialog's client code in new files** (`api/modpack.ts`, `hooks/use-modpack.ts`, `lib/modpack-*.ts`, `features/mods/ImportModpackButton.tsx`), its types at the end of `api/types.ts`, its query keys away from Story 34.5's, and its button test in its own file, so the join with Story 34.5 touches `InstalledTab.tsx` in one import and one line.
 
 ### Testing
 
@@ -85,8 +87,48 @@ so that **I bring in packs from players and other servers**.
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5).
+
 ### Debug Log References
+
+**Base and merge.** Branch made from `4fc3ecc6` (Story 34.4 in review). Before review `story/34-4-a-new-world-from-a-modpack` had moved to `1751702a` ("mark story 34.4 done": its story file and `sprint-status.yaml`); merged as `06510a54`, no conflict. `just check`, `just semgrep` and `just test-e2e-ci` were run again after the merge.
+
+**act(...) warnings (AC 7, VSS-cm1p).** Found with `env -u AI_AGENT -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT just test-web` (three full runs, plus `src/features/mods/` and single files repeated); each cause fixed in the test, none by filtering output:
+
+- `WorldBadge.test.tsx`: "links to the Worlds page" clicked the link outside act (a `MemoryRouter` update): the click is in `act`. Three "shows nothing …" tests slept one tick outside act while the query's error or empty answer reached the badge: they wait for the read to settle (`readSettled`), then take the notifying tick inside act.
+- `GameConfigPanel.test.tsx`: "does not refetch the settings while a save is in flight (M1)" ended with the save still pending and resolved it as the test ended, so it settled after the test, and refetched the status outside act: the refetches are in act and the test waits for the save to finish (`settledSave`). "a successful change keeps the new value (AC 4)" awaited `import('sonner')` after the click, and the save settled during that await, outside act: the import comes before the click and the test waits for the save and the reads to finish. The 502 test had the same order and was changed the same way.
+- `ScheduledRestartsSetting.test.tsx` (the `EchoParent` and `ScheduledRestartsSetting` warnings): `addTime` committed a time with a synchronous `fireEvent`, and the save's mocked answer updated the editor and the echoing parent a microtask later, while the caller's `await addTime()` was outside act and outside `waitFor`: the commit is in an async `act`.
+- `ModsPage.test.tsx` ("An update to BrowseTab", intermittent; the warning 34.5's worker saw from the Browse tab): the history tests' `settle()` slept 50 ms outside act while the Browse tab's list answered: the sleep is in `act`. Five repeated runs of `BrowseTab.test.tsx` and `ModsPage.test.tsx` show no other.
+
+Every run now shows no act warning. The only console output left is React's "Encountered a script tag while rendering React component" in `App.test.tsx` and `App.no-key.test.tsx`: `next-themes`' ThemeProvider renders an inline script meant for server rendering (a follow-up, not an act warning).
+
+**Vitest's console (AC 7).** Vitest 5 uses the `minimal` reporter when std-env's `isAgent` is true (`AI_AGENT`, `CLAUDECODE` …), and that reporter sets `silent: 'passed-only'`. `web/vitest.config.ts` now sets `reporters` to `['default']`, plus `'github-actions'` on GitHub Actions as Vitest's own default adds it, so CI's output is what it was. Checked: a throwaway test's `console.warn` shows in an agent's `just test-web`, and with `GITHUB_ACTIONS=true`.
+
+**Checks (2026-12-20, about 6:40 PM ET, before the merge of 34.4's docs-only head):** `just check` exit 0: API 6892 passed, web 5312 passed (205 files), every script test passed (`test-moddb-record.sh` 36, `test-e2e-ci.sh` 78), ruff, Prettier, pyright and tsc clean. After the merge: `just semgrep` 0 findings (280 rules, 361 files); no `nosemgrep`.
+
+**E2E (about 6:46 PM ET, after the merge):** image `vss-34-6-e2e` built from the branch, `E2E_IMAGE=vss-34-6-e2e just test-e2e-ci` exit 0: 440 untagged passed, 7 `@worlds` passed (5 before, plus `modpack-import.spec.ts`'s 2), API E2E 4 passed, 28 `@moddb` passed on the replay (27 before, plus `modpack-new-world.spec.ts`), and no mod database request went past the replay. The image was removed afterwards.
 
 ### Completion Notes List
 
+- AC 1, 2, 4, 5: `ImportModpackButton` on the Installed tab opens `ImportModpackDialog`; `ModpackPreview` shows the groups (to add, other version with downgrades marked, to enable, not in the pack, other release offered, can't be chosen with the preview's reason, already as listed), the settings with a line diff or why there is none (`textOmitted`), the bookmarks, the game version warning and what RiftLauncher dropped; the starting choice is the preview's `chosen`. Import sends `{pack, fingerprint, mods, settings}` with substitutes' versions; `ImportResult` shows done, failed, not tried, settings written / unchanged / failed / not tried, the backup folder, missing dependencies and the restart. `MODS_CHANGED` previews again (the hook invalidates the preview). Tests: `ImportModpackDialog.test.tsx` (20), `ImportModpackButton.test.tsx`, `use-modpack.test.tsx`, `modpack.test.ts`, `modpack-file.test.ts`, `line-diff.test.ts`; E2E `modpack-import.spec.ts`.
+- AC 3: "From a modpack…" in `NewWorldDialog` (file, preview against an empty world, choice, seed, World generation; no players, which the API refuses); `createRequestFrom` sends the pack and choices; `MODS_CHANGED` previews again. The Worlds page lists a ready modpack world's missing dependencies. Tests: `NewWorldDialog.test.tsx` (7 new), `world-display.test.ts`, `WorldsPage.test.tsx`, `worlds.test.ts`; E2E `modpack-new-world.spec.ts`.
+- AC 6: README "RiftLauncher modpacks", after "Mods added by hand".
+- AC 7: above.
+- AC 8: above; `just check` green, E2E in the CI set.
+- The active world changing while the dialog is open resets every query (Epic 31's `useRefreshOnWorldChange`), so the preview is read again for the new world and the choice starts again; a result already shown stays.
+
 ### File List
+
+- `README.md` (modified)
+- `_bmad-output/implementation-artifacts/34-6-the-web-imports-a-modpack.md` (new)
+- `_bmad-output/planning-artifacts/architecture/epic-34-riftlauncher-modpacks.md` (modified: ADR-5 decision 3 note)
+- `scripts/moddb-record.py`, `scripts/tests/test-moddb-record.sh`, `scripts/tests/test-e2e-ci.sh` (modified)
+- `web/e2e/README.md`, `web/e2e/fixtures/moddb/manifest.json` (modified); `web/e2e/fixtures/moddb/download-carryon-1.14.3.zip`, `web/e2e/modpack-import.spec.ts`, `web/e2e/modpack-new-world.spec.ts` (new)
+- `web/vitest.config.ts` (modified)
+- `web/src/api/modpack.ts`, `web/src/api/modpack.test.ts` (new); `web/src/api/query-keys.ts`, `web/src/api/types.ts`, `web/src/api/worlds.ts`, `web/src/api/worlds.test.ts` (modified)
+- `web/src/hooks/use-modpack.ts`, `web/src/hooks/use-modpack.test.tsx` (new); `web/src/hooks/use-mods.ts` (modified: `invalidateModDetails` exported)
+- `web/src/lib/line-diff.ts`, `line-diff.test.ts`, `missing-dependency.ts`, `missing-dependency.test.ts`, `modpack-choice.ts`, `modpack-file.ts`, `modpack-file.test.ts` (new)
+- `web/src/features/mods/ImportModpackButton.tsx`, `ImportModpackButton.test.tsx`, `ImportModpackDialog.tsx`, `ImportModpackDialog.test.tsx`, `ModpackFileInput.tsx`, `ModpackPreview.tsx` (new); `InstalledTab.tsx`, `InstalledTab.test.tsx`, `ModsPage.test.tsx` (modified)
+- `web/src/features/game-server/NewWorldDialog.tsx`, `NewWorldDialog.test.tsx`, `WorldsPage.tsx`, `WorldsPage.test.tsx`, `world-display.ts`, `world-display.test.ts`, `GameConfigPanel.test.tsx` (modified)
+- `web/src/features/settings/ScheduledRestartsSetting.test.tsx`, `web/src/components/layout/WorldBadge.test.tsx` (modified)
+- `web/tests/modpack.ts` (new)
