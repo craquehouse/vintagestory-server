@@ -6,7 +6,10 @@ writes the version into it (`VERSION_MARKER`), moves the live server to `backup`
 killed in between leaves the staging directory, and perhaps no live server or the wrong
 version on record; `recover_interrupted_install` puts that right when the API starts.
 
-The marker travels with the files, so it says for certain which version a server is.
+The marker travels with the files, so it says for certain which version a server is. A
+Stratum server also carries `BUILD_MARKER`, written before the version marker, and the build
+on record (`vsmanager/server_build.json`) follows the version wherever it is written or
+corrected (Epic 33 ADR-3 decision 5). No build marker and no record mean vanilla.
 Managers up to 0.3.0-rc.1 wrote none. Their servers are known only by `current_version`,
 which describes the live server at the time it was written: if a server was moved to a
 `backup` after that, the version belongs to that backup and not to the live server.
@@ -15,13 +18,17 @@ Files to delete are first renamed to `.server-discard-XXXX`, so a deletion that 
 interrupted never leaves half a server that looks whole.
 """
 
+import json
 import shutil
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 import structlog
 
 from vintagestory_api.config import Settings
+from vintagestory_api.models.server import ServerBuild
 
 logger = structlog.get_logger()
 
@@ -42,6 +49,12 @@ STAGED_REPLACED = "replaced"
 
 VERSION_MARKER = ".vsmanager-version"
 """File in a server directory that holds the version of the files beside it."""
+
+BUILD_MARKER = ".vsmanager-build"
+"""File in a Stratum server directory that holds its build, as `server_build.json` does."""
+
+BUILD_RECORD = "server_build.json"
+"""The installed build on record, in `vsmanager/`; none for vanilla (ADR-3 decision 5)."""
 
 # Required server files to verify installation
 REQUIRED_SERVER_FILES = ["VintagestoryServer.dll", "VintagestoryLib.dll"]
@@ -92,6 +105,103 @@ def _write_atomically(path: Path, text: str) -> None:
     temp = path.with_name(path.name + ".tmp")
     temp.write_text(text)
     temp.rename(path)
+
+
+@dataclass(frozen=True)
+class InstalledBuild:
+    """A server's build and the build's own version (Epic 33 ADR-3 decision 5).
+
+    `version` is Stratum's (`1.22.7-stratum.3`) for Stratum and the game's for vanilla; the
+    base game version stays in `current_version` for both.
+    """
+
+    build: ServerBuild
+    version: str | None
+
+    @property
+    def is_stratum(self) -> bool:
+        return self.build == ServerBuild.STRATUM
+
+
+def _build_text(build: InstalledBuild) -> str:
+    return json.dumps({"build": build.build.value, "version": build.version})
+
+
+def _read_build(path: Path) -> InstalledBuild | None:
+    """The Stratum build a file holds; None without one. A damaged file is logged and read
+    as none, so it never stops a start or a recovery."""
+    try:
+        data: object = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeDecodeError, ValueError) as e:
+        logger.warning("build_file_damaged", file=path.name, error_type=type(e).__name__)
+        return None
+    if isinstance(data, dict):
+        record = cast(dict[str, object], data)
+        build, version = record.get("build"), record.get("version")
+        if build == ServerBuild.STRATUM.value and isinstance(version, str) and version:
+            return InstalledBuild(ServerBuild.STRATUM, version)
+        if build == ServerBuild.VANILLA.value:
+            return None
+    logger.warning("build_file_damaged", file=path.name, error_type="unexpected_content")
+    return None
+
+
+def _write_build(path: Path, build: InstalledBuild | None) -> None:
+    """Write a Stratum build to `path`, or remove `path` for vanilla."""
+    if build is None or not build.is_stratum:
+        path.unlink(missing_ok=True)
+    else:
+        _write_atomically(path, _build_text(build))
+
+
+def write_build_marker(server_dir: Path, build: InstalledBuild | None) -> None:
+    """Write the build of a complete server into its directory, before its version marker."""
+    _write_build(server_dir / BUILD_MARKER, build)
+
+
+def read_build_marker(server_dir: Path) -> InstalledBuild | None:
+    """The Stratum build a server directory says it is; None for vanilla."""
+    return _read_build(server_dir / BUILD_MARKER)
+
+
+def _build_file(settings: Settings) -> Path:
+    return settings.vsmanager_dir / BUILD_RECORD
+
+
+def read_build_record(settings: Settings) -> InstalledBuild | None:
+    """The Stratum build on record; None for vanilla."""
+    return _read_build(_build_file(settings))
+
+
+def save_installed_build(settings: Settings, build: InstalledBuild | None) -> None:
+    """Record the installed build, atomically; vanilla removes the record."""
+    _write_build(_build_file(settings), build)
+    logger.info(
+        "build_saved",
+        build=(build.build if build is not None else ServerBuild.VANILLA).value,
+        build_version=build.version if build is not None else None,
+    )
+
+
+def read_installed_build(settings: Settings) -> InstalledBuild:
+    """The installed build: Stratum's record, else vanilla at the recorded version."""
+    record = read_build_record(settings)
+    if record is not None:
+        return record
+    return InstalledBuild(ServerBuild.VANILLA, read_installed_version(settings))
+
+
+def _record_build_of(settings: Settings, server_dir: Path) -> None:
+    """Put the build of the server in `server_dir` on record, when the record differs."""
+    build = read_build_marker(server_dir)
+    if build != read_build_record(settings):
+        save_installed_build(settings, build)
+        logger.warning(
+            "install_recovery_build_corrected",
+            build=(build.build if build is not None else ServerBuild.VANILLA).value,
+        )
 
 
 def discard_staging(staging: Path) -> None:
@@ -195,9 +305,12 @@ def _ensure_working_server(settings: Settings, leftovers: list[Path]) -> bool:
             if version != recorded:
                 save_installed_version(settings, version)
                 logger.warning("install_recovery_version_corrected", version=version, was=recorded)
+            _record_build_of(settings, live)
             return True
         if not moved:
-            # Nothing replaced this server since its version was recorded
+            # Nothing replaced this server since its version was recorded. It has no version
+            # marker, so no build marker either: it is vanilla
+            _record_build_of(settings, live)
             return True
 
     for source, version in _servers_of_known_version(leftovers, moved, recorded):
@@ -249,8 +362,8 @@ def _marked(server: Path) -> Iterator[tuple[Path, str]]:
 def _put_in_place(settings: Settings, source: Path, version: str) -> None:
     """Make `source` the live server and record its version.
 
-    The marker is written first and the version last, so a kill at any point leaves files
-    the next start can decide from. An incomplete or unknown live server is moved into the
+    The marker is written first and the version and build last, so a kill at any point leaves
+    files the next start can decide from. An incomplete or unknown live server is moved into the
     staging directory, which is deleted only after everything here worked.
     """
     live = settings.server_dir
@@ -270,3 +383,4 @@ def _put_in_place(settings: Settings, source: Path, version: str) -> None:
             replaced.rename(live)
         raise
     save_installed_version(settings, version)
+    _record_build_of(settings, live)

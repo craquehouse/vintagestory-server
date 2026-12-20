@@ -8,6 +8,16 @@ from pydantic import BaseModel, Field
 from vintagestory_api.models.responses import DiskSpaceData
 
 
+class ServerBuild(StrEnum):
+    """Which server the install is: Vintage Story itself or the Stratum fork (Epic 33 ADR-3).
+
+    One build for every world, like the version (ADR-3 decision 1).
+    """
+
+    VANILLA = "vanilla"
+    STRATUM = "stratum"
+
+
 class InstallationStage(StrEnum):
     """Stages during server installation process."""
 

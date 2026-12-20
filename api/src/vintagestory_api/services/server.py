@@ -40,13 +40,18 @@ from vintagestory_api.services.install_errors import (
     install_failure_reason,
 )
 from vintagestory_api.services.install_recovery import (
+    BUILD_RECORD,
     STAGED_BACKUP,
     STAGED_SERVER,
     STAGING_PREFIX,
+    InstalledBuild,
     discard_failed_staging,
     discard_leftovers,
     has_required_server_files,
+    read_build_record,
+    read_installed_build,
     read_installed_version,
+    save_installed_build,
     save_installed_version,
     write_version_marker,
 )
@@ -989,6 +994,17 @@ class ServerService:
         """
         return read_installed_version(self._settings)
 
+    def get_installed_build(self) -> InstalledBuild | None:
+        """The installed server's build and the build's version, or None when not installed.
+
+        Vanilla's version is the game version; Stratum's is its own (`1.22.7-stratum.3`),
+        while `get_installed_version` keeps answering the base game version (Epic 33 ADR-3
+        decision 5).
+        """
+        if not self.is_installed():
+            return None
+        return read_installed_build(self._settings)
+
     def _save_installed_version(self, version: str) -> None:
         """Record installed version to file.
 
@@ -1190,33 +1206,46 @@ class ServerService:
         self._settings.vsmanager_dir.mkdir(parents=True, exist_ok=True)
 
     def _swap_and_record_version(
-        self, staged_server_dir: Path, backup_dir: Path, version: str
+        self,
+        staged_server_dir: Path,
+        backup_dir: Path,
+        version: str,
+        build: InstalledBuild | None = None,
     ) -> None:
         """Atomically replace the live server directory with staged files and save version.
 
-        If replacing an existing installation fails partway through, rolls back to the
-        backed-up live server directory so an existing working server is never lost.
+        The version is recorded, then the build (`None` or vanilla removes the build record,
+        Epic 33 ADR-3 decision 5). If replacing an existing installation fails partway
+        through, rolls back to the backed-up live server directory and the records it had,
+        so an existing working server is never lost.
 
         Raises:
             ServerNotPutBackError: If that failed too. The backup stays where it is, for
                 `recover_interrupted_install` at the next start.
         """
         live_dir = self._settings.server_dir
+        previous_version = self.get_installed_version()
+        previous_build = read_build_record(self._settings)
         backed_up = False
         swapped = False
+        recorded = False
         try:
             if live_dir.exists():
                 live_dir.rename(backup_dir)
                 backed_up = True
             staged_server_dir.rename(live_dir)
             swapped = True
+            recorded = True
             self._save_installed_version(version)
+            save_installed_build(self._settings, build)
         except Exception as e:
             try:
                 if swapped:
                     live_dir.rename(staged_server_dir)
                 if backed_up:
                     backup_dir.rename(live_dir)
+                if recorded:
+                    self._restore_records(previous_version, previous_build)
             except OSError as restore_err:
                 logger.error(
                     "install_rollback_failed",
@@ -1228,6 +1257,14 @@ class ServerService:
                 if backed_up:
                     raise ServerNotPutBackError from e
             raise
+
+    def _restore_records(self, version: str | None, build: InstalledBuild | None) -> None:
+        """Put the version and build on record back as they were before a failed swap."""
+        if version is None:
+            (self._settings.vsmanager_dir / "current_version").unlink(missing_ok=True)
+        else:
+            self._save_installed_version(version)
+        save_installed_build(self._settings, build)
 
     async def install_server(self, version: str, *, force: bool = False) -> InstallProgress:
         """Install VintageStory server.
@@ -2115,14 +2152,18 @@ class ServerService:
                 logger.error("server_dir_delete_failed", path=str(server_dir), error=str(e))
                 raise RuntimeError(ErrorCode.UNINSTALL_FAILED) from e
 
-        # Delete version tracking file
-        version_file = self._settings.vsmanager_dir / "current_version"
-        if version_file.exists():
+        # Delete the version and build records (Epic 33 ADR-3 decision 5)
+        for record in (
+            self._settings.vsmanager_dir / "current_version",
+            self._settings.vsmanager_dir / BUILD_RECORD,
+        ):
+            if not record.exists():
+                continue
             try:
-                version_file.unlink()
-                logger.info("version_file_deleted", path=str(version_file))
+                record.unlink()
+                logger.info("version_file_deleted", path=str(record))
             except OSError as e:
-                logger.error("version_file_delete_failed", path=str(version_file), error=str(e))
+                logger.error("version_file_delete_failed", path=str(record), error=str(e))
                 raise RuntimeError(ErrorCode.UNINSTALL_FAILED) from e
 
         # Reset internal state
