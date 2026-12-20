@@ -213,13 +213,16 @@ async def resolve_world_generation(
 
     The catalogue is read only when a play style or options are given, in a worker thread
     (the first read after an install parses about 10 MB of assemblies), so a world made
-    without either, with or without a height, needs no game installed.
+    without either, with or without a height, needs no game installed. A bad height is
+    refused before the catalogue is read in every case.
 
     Raises:
         WorldOptionsUnavailableError, WorldOptionInvalidError.
     """
     if play_style is None and world_options is None:
         return _height_only(map_size_y)
+    if map_size_y is not None:
+        check_map_size_y(map_size_y)
     catalogue = await asyncio.to_thread(read_catalogue, settings)
     return check_world_generation(catalogue, play_style, world_options, map_size_y)
 

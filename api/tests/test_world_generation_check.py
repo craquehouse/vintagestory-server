@@ -13,6 +13,7 @@ import pytest
 from world_options_helpers import CREATIVE, SURVIVAL, fake_assembly, option
 
 from vintagestory_api.config import Settings
+from vintagestory_api.services import world_generation
 from vintagestory_api.services.world_generation import (
     WorldOptionInvalidError,
     WorldOptionsUnavailableError,
@@ -281,3 +282,17 @@ class TestHeight:
         with pytest.raises(WorldOptionsUnavailableError):
             await resolve_world_generation(settings, None, {"gameMode": "creative"}, 448)
         clear_cache()
+
+    async def test_resolve_refuses_a_bad_height_before_reading_the_game(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The first read after an install parses about 10 MB of assemblies
+        reads: list[Settings] = []
+        monkeypatch.setattr(world_generation, "read_catalogue", reads.append)
+        settings = Settings(data_dir=tmp_path)
+
+        with pytest.raises(WorldOptionInvalidError) as caught:
+            await resolve_world_generation(settings, "exploration", {"worldClimate": "patchy"}, 300)
+
+        assert caught.value.field == "map_size_y"
+        assert reads == []
