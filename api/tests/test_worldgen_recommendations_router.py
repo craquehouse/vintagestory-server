@@ -20,7 +20,7 @@ from vintagestory_api.config import Settings
 from vintagestory_api.main import app
 from vintagestory_api.middleware.auth import get_settings
 from vintagestory_api.services.install_recovery import save_installed_version
-from vintagestory_api.services.world_options import clear_cache
+from vintagestory_api.services.world_options import NO_OPTIONS, clear_cache
 from vintagestory_api.services.world_registry import (
     WorldEntry,
     WorldSource,
@@ -167,7 +167,9 @@ class TestTheWholeList:
             "checked_version": "7.11.2-pre.1",
             "map_size_y": 448,
             "world_options": {"landformScale": "3", "upheavelCommonness": "0"},
-            "note": terra["note"],
+            "note": (
+                "The game warns that this height is not optimized; the mod says to ignore it."
+            ),
             "origin": "shipped",
             "installed_version": None,
             "enabled": None,
@@ -226,6 +228,22 @@ class TestTheOperatorFile:
         names = [r["name"] for r in _get(api, monitor_headers)["recommendations"]]
 
         assert names == ["aardvark", "Terra Prety", "Zebra"]
+
+    def test_one_name_is_ordered_by_modid(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        _operator_entries(
+            settings,
+            {
+                "zzz": {**OTHER, "name": "Same Name"},
+                "MMM": {**OTHER, "name": "same name"},
+                "aaa": {**OTHER, "name": "SAME NAME"},
+            },
+        )
+
+        modids = [r["modid"] for r in _get(api, monitor_headers)["recommendations"]]
+
+        assert modids == ["aaa", "MMM", "zzz", "terraprety"]
 
     def test_an_entry_for_a_shipped_modid_replaces_it_whole(
         self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
@@ -311,11 +329,11 @@ class TestTheOperatorFile:
     @pytest.mark.parametrize(
         ("content", "problem"),
         [
-            ("{not json", "is not valid JSON"),
-            ('{"a": NaN}', "is not valid JSON"),
-            ("[]", "is not a JSON object"),
-            ('"terraprety"', "is not a JSON object"),
-            (b"\xff\xfe\x00{", "cannot be read"),
+            ('{"leak-marker" not json', "is not valid JSON"),
+            ('{"leak-marker": NaN}', "is not valid JSON"),
+            ('["leak-marker"]', "is not a JSON object"),
+            ('"leak-marker"', "is not a JSON object"),
+            (b'\xff\xfe\x00{"leak-marker"', "cannot be read"),
         ],
     )
     def test_a_file_that_does_not_parse_is_reported_and_the_shipped_entries_served(
@@ -335,7 +353,11 @@ class TestTheOperatorFile:
         assert "worldgen-recommendations.json" in data["override_error"]
         assert [r["modid"] for r in data["recommendations"]] == ["terraprety"]
         assert data["recommendations"][0]["origin"] == "shipped"
-        assert "worldgen_recommendations_override_invalid" in capsys.readouterr().out
+        assert "leak-marker" not in data["override_error"]
+        log = capsys.readouterr().out
+        assert "worldgen_recommendations_override_invalid" in log
+        # The reason only, never the file's contents
+        assert "leak-marker" not in log
 
     def _assert_refused(self, data: dict[str, Any], problem: str) -> None:
         assert (
@@ -691,6 +713,27 @@ class TestCheckedAgainstTheGame:
         assert [i["code"] for i in terra["ignored"]] == ["landformScale", "upheavelCommonness"]
         assert "The game is not installed" in terra["ignored"][0]["reason"]
 
+    def test_a_game_whose_assemblies_hold_no_options_ignores_every_option(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        mods = settings.server_dir / "Mods"
+        mods.mkdir(parents=True)
+        (mods / "VSSurvivalMod.dll").write_bytes(fake_assembly("not json"))
+        settings.vsmanager_dir.mkdir(parents=True, exist_ok=True)
+        save_installed_version(settings, "1.22.7")
+
+        data = _get(api, monitor_headers)
+
+        assert data["game_version"] == "1.22.7"
+        terra = _by_modid(data)["terraprety"]
+        assert terra["map_size_y"] == 448
+        assert terra["world_options"] == {}
+        assert [i["code"] for i in terra["ignored"]] == ["landformScale", "upheavelCommonness"]
+        assert terra["ignored"][0]["reason"] == (
+            f"The installed game's world options are not known ({NO_OPTIONS}),"
+            " so no option can be set"
+        )
+
     @pytest.mark.parametrize("height", [300, 16, 16416, 0])
     def test_a_height_the_game_cannot_take_is_ignored(
         self, api: TestClient, settings: Settings, monitor_headers: dict[str, str], height: int
@@ -856,6 +899,29 @@ class TestConflicts:
 
         assert len(data["recommendations"]) == 2
         assert data["conflicts"] == []
+
+    def test_true_and_false_are_a_conflict(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        self._world_with(
+            settings,
+            {
+                "aaa": {**OTHER, "map_size_y": 448, "world_options": {"snowAccum": True}},
+                "bbb": {**OTHER, "map_size_y": 448, "world_options": {"snowAccum": "false"}},
+            },
+        )
+
+        conflicts = _get(api, monitor_headers, f"{URL}?world=test")["conflicts"]
+
+        assert conflicts == [
+            {
+                "code": "snowAccum",
+                "values": [
+                    {"modid": "aaa", "name": "Other Worldgen", "value": True},
+                    {"modid": "bbb", "name": "Other Worldgen", "value": False},
+                ],
+            }
+        ]
 
     def test_a_bool_written_two_ways_is_no_conflict(
         self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
