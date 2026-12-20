@@ -543,7 +543,8 @@ class BookmarkStatus(BaseModel):
     host: str | None
     """The `public_host` setting, or None while it is empty."""
     name: str | None
-    """The bookmark's name: `ServerName`, trimmed and cut to 64 characters."""
+    """The bookmark's name: `ServerName`, trimmed, and cut to 64 UTF-16 code units when
+    longer (`bookmark_name`)."""
     port: int | None
     reason: str | None
     """Why it is not available, or None."""
@@ -609,8 +610,9 @@ def _server_name_and_port(settings: Settings) -> tuple[object, object]:
 
 
 def server_bookmark(settings: Settings, public_host: str) -> ModpackServer:
-    """This server as one bookmark row (ADR-2 decision 4): a stable id, `ServerName` cut to
-    64, the `public_host` setting and the config's `Port`, never launched.
+    """This server as one bookmark row (ADR-2 decision 4): a stable id, `ServerName` as
+    `bookmark_name` gives it (cut to 64 UTF-16 code units only when longer), the
+    `public_host` setting and the config's `Port`, never launched.
 
     Raises:
         ModpackBookmarkUnavailableError: `public_host` is empty, or `serverconfig.json`
