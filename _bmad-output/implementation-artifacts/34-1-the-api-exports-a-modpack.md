@@ -24,11 +24,11 @@ so that **players install exactly the server's mods in one step**.
 
 ### Part A: the modpack format (ADR-1)
 
-- [ ] Task 1: The manifest model and RiftLauncher's rules + tests (AC 6)
-  - [ ] `models/modpack.py`: Pydantic models for the manifest (`name`, `gameVersion`, `mods` of `{modid, version, name?}`, optional `servers` of `{id, name, host, port, lastLaunched}`, optional `settings` of key → `{sha256, text}`), each field checked by the same rule functions the reader runs, with RiftLauncher's lengths counted as JavaScript counts them (UTF-16 code units).
-  - [ ] The rules, each citing its RiftLauncher source: required strings (non-empty, no NUL, at most 256/128/256/256), bookmarks (`normalizeServerBookmarks`/`checkServerBookmark`: at most 50, id at most 128 and unique, name trimmed with JavaScript's `trim`, at most 64, no control character, host trimmed and unbracketed, hostname/IPv4 or IPv6 pattern, port an integer 1 to 65535, no second row with the same host (any case) and port, `lastLaunched` a finite number or -1), settings keys (`assertModConfigKey`: at most 512, `/` segments each a safe file name, last segment ends in `.json`, no Windows-forbidden, control, `Cf` or default-ignorable character, no device name, no trailing dot or space; case-folded duplicates refused), digests (64 lowercase hex; the reader checks shape only), text (at most 8 Mi UTF-16 units, may be empty, no NUL); the limits 8 MiB per file and 2000 entries.
-  - [ ] Error codes `MODPACK_INVALID`, `MODPACK_TOO_LARGE` and `MODPACK_SETTING_MISMATCH` in `models/errors.py` (`MODPACK_SETTING_PATH` is left for Story 34.3, which raises it).
-  - [ ] Tests: each rule at its edge (at the limit passes, one over fails), RiftLauncher's own valid and invalid key and bookmark examples, JavaScript length and trim semantics.
+- [x] Task 1: The manifest model and RiftLauncher's rules + tests (AC 6)
+  - [x] `models/modpack.py`: Pydantic models for the manifest (`name`, `gameVersion`, `mods` of `{modid, version, name?}`, optional `servers` of `{id, name, host, port, lastLaunched}`, optional `settings` of key → `{sha256, text}`), each field checked by the same rule functions the reader runs, with RiftLauncher's lengths counted as JavaScript counts them (UTF-16 code units).
+  - [x] The rules, each citing its RiftLauncher source: required strings (non-empty, no NUL, at most 256/128/256/256), bookmarks (`normalizeServerBookmarks`/`checkServerBookmark`: at most 50, id at most 128 and unique, name trimmed with JavaScript's `trim`, at most 64, no control character, host trimmed and unbracketed, hostname/IPv4 or IPv6 pattern, port an integer 1 to 65535, no second row with the same host (any case) and port, `lastLaunched` a finite number or -1), settings keys (`assertModConfigKey`: at most 512, `/` segments each a safe file name, last segment ends in `.json`, no Windows-forbidden, control, `Cf` or default-ignorable character, no device name, no trailing dot or space; case-folded duplicates refused), digests (64 lowercase hex; the reader checks shape only), text (at most 8 Mi UTF-16 units, may be empty, no NUL); the limits 8 MiB per file and 2000 entries.
+  - [x] Error codes `MODPACK_INVALID`, `MODPACK_TOO_LARGE` and `MODPACK_SETTING_MISMATCH` in `models/errors.py` (`MODPACK_SETTING_PATH` is left for Story 34.3, which raises it).
+  - [x] Tests: each rule at its edge (at the limit passes, one over fails), RiftLauncher's own valid and invalid key and bookmark examples, JavaScript length and trim semantics.
 - [ ] Task 2: Reading with RiftLauncher's tolerance + tests (AC 6; Story 34.2 AC 1 and 5 use it)
   - [ ] `services/modpack_format.py` `read_modpack(raw: bytes)` and `parse_modpack(value)`: a file over 8 MiB or with more than 2000 mods is `MODPACK_TOO_LARGE`; bytes that do not parse as JSON (as Node reads them), a document that is not an object, `mods` not a list, or a bad required field refuses the file as `MODPACK_INVALID` naming the field, in RiftLauncher's order; bad server rows are dropped one at a time and reported with their index and reason; a bad settings block is dropped whole and reported with its reason and the key that caused it; the mods still read. Unknown fields are ignored.
   - [ ] The result carries the manifest (as RiftLauncher normalizes it: trimmed names, unbracketed hosts) and a structured report, both serializable in an API response.
@@ -88,3 +88,8 @@ Claude Opus 5.5 (claude-opus-5-5).
 ### Completion Notes List
 
 ### File List
+
+- `api/src/vintagestory_api/models/modpack.py` (new, Task 1)
+- `api/src/vintagestory_api/models/errors.py` (modified, Task 1)
+- `api/tests/test_modpack_model.py` (new, Task 1)
+- `_bmad-output/implementation-artifacts/34-1-the-api-exports-a-modpack.md` (new)
