@@ -12,7 +12,7 @@ Story 33.5 lists the releases with `parse_releases`.
 
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import cast
 
 import httpx
@@ -26,9 +26,10 @@ logger = structlog.get_logger()
 STRATUM_RELEASES_API = "https://api.github.com/repos/StratumServer/Stratum/releases"
 
 STRATUM_VERSION_PATTERN = re.compile(
-    r"^(?P<base>\d+\.\d+\.\d+)-stratum\.\d+(?:\.\d+)?(?:-indev\.\d+)?$"
+    r"(?P<base>\d+\.\d+\.\d+)-stratum\.\d+(?:\.\d+)?(?:-indev\.\d+)?"
 )
-"""A Stratum version: the release tag without its `v`, e.g. `1.22.7-stratum.3`."""
+"""A Stratum version: the release tag without its `v`, e.g. `1.22.7-stratum.3`. Match it
+with `fullmatch`, so that nothing, not even a newline, may follow."""
 
 STRATUM_ASSET_SUFFIX = "-linux-x64.zip"
 """The only asset installed: the image is amd64 (ADR-3 decision 3)."""
@@ -47,12 +48,12 @@ GITHUB_HEADERS = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version
 
 def is_stratum_version(version: str) -> bool:
     """Whether `version` has the shape of a Stratum version."""
-    return STRATUM_VERSION_PATTERN.match(version) is not None
+    return STRATUM_VERSION_PATTERN.fullmatch(version) is not None
 
 
 def stratum_base_version(version: str) -> str | None:
     """The base game version of a Stratum version (`1.22.7` for `1.22.7-stratum.3`)."""
-    match = STRATUM_VERSION_PATTERN.match(version)
+    match = STRATUM_VERSION_PATTERN.fullmatch(version)
     return match.group("base") if match else None
 
 
@@ -103,19 +104,24 @@ def parse_releases(data: object) -> list[StratumRelease]:
     releases = [r for r in map(parse_release, cast(list[object], data)) if r is not None]
     dated = sorted(
         (r for r in releases if r.published_at is not None),
-        key=lambda r: r.published_at or datetime.min,
+        key=lambda r: r.published_at or datetime.min.replace(tzinfo=UTC),
         reverse=True,
     )
     return dated + [r for r in releases if r.published_at is None]
 
 
 def _parse_time(value: object) -> datetime | None:
+    """An ISO 8601 time in UTC; one without a zone is read as UTC (GitHub's are), so that
+    any two compare. None for anything that is not such a time."""
     if not isinstance(value, str):
         return None
     try:
-        return datetime.fromisoformat(value)
+        parsed = datetime.fromisoformat(value)
     except ValueError:
         return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
 
 
 async def resolve_stratum_release(client: httpx.AsyncClient, version: str) -> StratumRelease | None:
