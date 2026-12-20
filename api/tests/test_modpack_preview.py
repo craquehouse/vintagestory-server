@@ -6,7 +6,9 @@ and the review's findings on the settings read, the lookups and the request body
 
 from __future__ import annotations
 
+import errno
 import hashlib
+import os
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,6 +17,7 @@ from typing import Any
 import pytest
 import respx
 from httpx import Response
+from test_safe_open import fail_open_of, within_seconds
 
 import vintagestory_api.services.modpack_preview as preview_module
 from vintagestory_api.models.moddb import ModDict, normalize_mod
@@ -766,6 +769,78 @@ class TestSettings:
             "blocked",
             "ModConfig/sub is not a folder",
         )
+
+    def test_a_fifo_is_blocked_without_waiting(self, mod_config: Path) -> None:
+        os.mkfifo(mod_config / "a.json")
+
+        with within_seconds(5):
+            result = settings_of(with_settings(**{"a.json": "{}"}), mod_config)["a.json"]
+
+        assert (result["status"], result["blocked_reason"]) == (
+            "blocked",
+            "ModConfig/a.json is not a regular file",
+        )
+
+    def test_a_folder_swapped_for_a_symlink_while_it_is_read_is_blocked(
+        self, mod_config: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (mod_config / "sub").mkdir()
+        (mod_config / "sub" / "c.json").write_text("{}")
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "c.json").write_text('{"secret": true}')
+
+        def swap() -> None:
+            (mod_config / "sub").rename(tmp_path / "moved")
+            (mod_config / "sub").symlink_to(outside, target_is_directory=True)
+
+        fail_open_of(monkeypatch, "sub", swap)
+
+        result = settings_of(with_settings(**{"sub__c.json": "{}"}), mod_config)["sub/c.json"]
+
+        assert (result["status"], result["disk"], result["blocked_reason"]) == (
+            "blocked",
+            None,
+            "ModConfig/sub is a symlink",
+        )
+
+    def test_an_unreadable_folder_is_blocked(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # As `chmod 000` would, also when the tests run as root
+        (mod_config / "sub").mkdir()
+        fail_open_of(monkeypatch, "sub", PermissionError(errno.EACCES, "Permission denied"))
+
+        result = settings_of(with_settings(**{"sub__c.json": "{}"}), mod_config)["sub/c.json"]
+
+        assert (result["status"], result["choosable"], result["blocked_reason"]) == (
+            "blocked",
+            False,
+            "ModConfig/sub could not be read: Permission denied",
+        )
+
+    def test_an_unreadable_mod_config_blocks_every_file(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fail_open_of(monkeypatch, "ModConfig", PermissionError(errno.EACCES, "Permission denied"))
+
+        result = settings_of(with_settings(**{"a.json": "{}"}), mod_config)["a.json"]
+
+        assert result["blocked_reason"] == "ModConfig could not be read: Permission denied"
+
+    def test_a_read_that_fails_is_blocked(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (mod_config / "a.json").write_text("{}")
+
+        def broken(*args: Any, **kwargs: Any) -> Any:
+            raise OSError(errno.EIO, "Input/output error")
+
+        monkeypatch.setattr(preview_module.os, "fdopen", broken)
+
+        result = settings_of(with_settings(**{"a.json": "{}"}), mod_config)["a.json"]
+
+        assert result["blocked_reason"] == "ModConfig/a.json could not be read: Input/output error"
 
     def test_a_digest_that_does_not_match_cannot_be_chosen(self, mod_config: Path) -> None:
         manifest = ModpackManifest(

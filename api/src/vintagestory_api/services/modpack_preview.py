@@ -13,7 +13,6 @@ import asyncio
 import hashlib
 import json
 import os
-import stat
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -68,6 +67,7 @@ from vintagestory_api.services.mod_release_selection import has_file, select_ins
 from vintagestory_api.services.mod_releases import is_newer
 from vintagestory_api.services.modpack_format import ModpackTooLargeError
 from vintagestory_api.services.mods import ModService
+from vintagestory_api.services.safe_open import SafeOpenError, open_file_under
 from vintagestory_api.services.world_service import require_registry
 from vintagestory_api.services.worlds import world_for
 
@@ -432,67 +432,46 @@ class _TextBudget:
     show: bool
 
 
-def _check_folders(mod_config: Path, segments: Sequence[str]) -> bool:
-    """Whether every folder from `ModConfig` down to the file's exists; raises `_Blocked`
-    for one that is a symlink or not a folder (nothing is read or written through a
-    symlink, as `copy_mod_config` checks)."""
-    folder = mod_config
-    for part in (None, *segments[:-1]):
-        if part is not None:
-            folder = folder / part
-        if folder.is_symlink():
-            raise _Blocked(f"{_shown(mod_config, folder)} is a symlink")
-        if not folder.exists():
-            return False
-        if not folder.is_dir():
-            raise _Blocked(f"{_shown(mod_config, folder)} is not a folder")
-    return True
+def _blocked(error: SafeOpenError) -> _Blocked:
+    """A safe open's failure as the preview reports it."""
+    if error.error is not None:
+        return _Blocked(f"{error.path} could not be read: {error.error.strerror or error.error}")
+    return _Blocked(str(error))
 
 
-def _shown(mod_config: Path, path: Path) -> str:
-    """A path as the admin knows it: `ModConfig/...`."""
-    return Path(mod_config.name, path.relative_to(mod_config)).as_posix()
-
-
-def _read_disk_file(mod_config: Path, path: Path, budget: _TextBudget) -> ModpackDiskFile | None:
-    """The file at `path` (None when there is none), opened without following a symlink.
+def _read_disk_file(
+    mod_config: Path, segments: Sequence[str], budget: _TextBudget
+) -> ModpackDiskFile | None:
+    """The file at `segments` under `mod_config` (None when it or a folder on the way is
+    missing), opened from the world folder one segment at a time without following a
+    symlink (`safe_open.open_file_under`), and never waiting on a FIFO.
 
     Raises:
-        _Blocked: A symlink, a folder or another non-file at the path, or a read failure.
+        _Blocked: A symlink, a folder or another non-file at the path or on the way, or
+            a part of it that could not be opened or read.
     """
+    shown = "/".join((mod_config.name, *segments))
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-    except FileNotFoundError:
-        return None
-    except OSError as error:
-        if path.is_symlink():
-            raise _Blocked(f"{_shown(mod_config, path)} is a symlink") from error
-        if path.is_dir():
-            raise _Blocked(f"{_shown(mod_config, path)} is a folder") from error
-        raise _Blocked(
-            f"{_shown(mod_config, path)} could not be read: {error.strerror or error}"
-        ) from error
-    info = os.fstat(fd)
-    if not stat.S_ISREG(info.st_mode):
-        os.close(fd)
-        kind = "a folder" if stat.S_ISDIR(info.st_mode) else "not a regular file"
-        raise _Blocked(f"{_shown(mod_config, path)} is {kind}")
-    with os.fdopen(fd, "rb") as handle:
-        try:
+        with open_file_under(mod_config.parent, (mod_config.name, *segments)) as opened:
+            if opened is None:
+                return None
+            limit = min(DISK_TEXT_MAX_BYTES, budget.left)
             digest = hashlib.sha256()
             kept = bytearray()
-            keep = budget.show and info.st_size <= min(DISK_TEXT_MAX_BYTES, budget.left)
+            keep = budget.show and opened.info.st_size <= limit
             size = 0
-            while chunk := handle.read(_READ_CHUNK):
-                digest.update(chunk)
-                size += len(chunk)
-                if keep:
-                    kept.extend(chunk)
-                    keep = size <= min(DISK_TEXT_MAX_BYTES, budget.left)
-        except OSError as error:
-            raise _Blocked(
-                f"{_shown(mod_config, path)} could not be read: {error.strerror or error}"
-            ) from error
+            with os.fdopen(opened.fd, "rb", closefd=False) as handle:
+                while chunk := handle.read(_READ_CHUNK):
+                    digest.update(chunk)
+                    size += len(chunk)
+                    if keep:
+                        kept.extend(chunk)
+                        keep = size <= limit
+    except SafeOpenError as error:
+        raise _blocked(error) from error
+    except OSError as error:
+        raise _Blocked(f"{shown} could not be read: {error.strerror or error}") from error
+    sha256 = digest.hexdigest()
     text: str | None = None
     omitted: DiskTextOmitted | None = None
     if not budget.show:
@@ -505,7 +484,7 @@ def _read_disk_file(mod_config: Path, path: Path, budget: _TextBudget) -> Modpac
             budget.left -= size
         except UnicodeDecodeError:
             omitted = "not-utf8"
-    return ModpackDiskFile(sha256=digest.hexdigest(), size=size, text=text, text_omitted=omitted)
+    return ModpackDiskFile(sha256=sha256, size=size, text=text, text_omitted=omitted)
 
 
 def preview_setting(
@@ -514,14 +493,13 @@ def preview_setting(
     """One pack settings file against the file at its path under `mod_config` (None: an
     empty world, where every file is new). Starts unchosen (ADR-3 decision 3)."""
     pack_bytes = text_utf8_bytes(setting.text)
+    pack_sha256 = hashlib.sha256(pack_bytes).hexdigest()
     digest_matches = setting.digest_matches()
     disk: ModpackDiskFile | None = None
     blocked: str | None = None
     if mod_config is not None:
-        segments = key.split("/")
         try:
-            if _check_folders(mod_config, segments):
-                disk = _read_disk_file(mod_config, mod_config.joinpath(*segments), budget)
+            disk = _read_disk_file(mod_config, key.split("/"), budget)
         except _Blocked as error:
             blocked = str(error)
     if blocked is not None:
@@ -529,8 +507,7 @@ def preview_setting(
     elif disk is None:
         status = "new"
     else:
-        same = disk.sha256 == hashlib.sha256(pack_bytes).hexdigest()
-        status = "same" if same else "differs"
+        status = "same" if disk.sha256 == pack_sha256 else "differs"
     if blocked is None and not digest_matches:
         blocked = "The pack's sha256 is not the digest of its text, so the import refuses it"
     return ModpackPreviewSetting(
