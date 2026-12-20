@@ -169,6 +169,12 @@ class TestVanillaUpdates:
             ("1.22.7", "1.22.7", None),
             ("1.23.0-pre.1", "1.22.7", None),
             ("1.22.6", None, None),
+            # Numeric, not text, comparison: 10 is newer than 9
+            ("1.21.9", "1.21.10", "1.21.10"),
+            # An installed version that cannot be read gets no update offer
+            ("unknown", "1.21.9", None),
+            ("beta", "1.21.9", None),
+            ("", "1.21.9", None),
         ],
     )
     def test_update(self, installed: str, latest_stable: str | None, expected: str | None) -> None:
