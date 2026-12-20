@@ -4,11 +4,13 @@
  * Story 13.5: Quick install button component for version page.
  *
  * Shows:
- * - "Install Latest Stable ({version})" when not installed
- * - "Update to {version}" when installed with update available
- * - Hidden when the installed version is the latest stable or newer (Story 21.5: by
- *   version precedence, so an installed 1.22.0-rc.2 is not offered 1.21.9), or no
- *   versions are available
+ * - "Install Latest Stable ({version})" when not installed: the latest stable Vintage Story
+ * - "Update to {version}" when installed and the status names an update (`updateVersion`,
+ *   Story 33.6): the installed build's newer release, "Update to Stratum
+ *   1.22.7-stratum.4" for Stratum. The API decides it (Story 33.5, Epic 33 ADR-4 decision
+ *   3, and Story 21.5's precedence rule for Vintage Story); the button installs that exact
+ *   version with the installed build, never an alias.
+ * - Nothing when installed without an update, or before a fresh install has a version
  *
  * While the server is active the API refuses an install, so a click opens a dialog that
  * asks to stop it first; its confirm button works once the server has stopped.
@@ -31,14 +33,18 @@ import {
 import { ServerActiveNotice } from '@/components/ServerActiveNotice';
 import { useInstallServer } from '@/hooks/use-server-status';
 import { isServerActive } from '@/lib/server-utils';
-import { compareVersions } from '@/lib/version-compare';
-import type { VersionInfo, ServerState } from '@/api/types';
+import { buildVersionLabel } from '@/lib/server-build';
+import type { ServerBuild, VersionInfo, ServerState } from '@/api/types';
 
 interface QuickInstallButtonProps {
-  /** List of available versions */
+  /** Vintage Story's versions: a fresh install offers the latest stable of them */
   versions: VersionInfo[];
   /** Currently installed version (null if not installed) */
   installedVersion: string | null;
+  /** The installed build's newer release, from the server status (null: up to date) */
+  updateVersion?: string | null;
+  /** The installed build, which an update installs again (Vintage Story when unknown) */
+  installedBuild?: ServerBuild | null;
   /** Whether versions are still loading */
   isLoadingVersions: boolean;
   /** Current server state (an active server has to be stopped first) */
@@ -61,6 +67,8 @@ interface QuickInstallButtonProps {
 export function QuickInstallButton({
   versions,
   installedVersion,
+  updateVersion = null,
+  installedBuild = null,
   isLoadingVersions,
   serverState,
   className,
@@ -68,34 +76,34 @@ export function QuickInstallButton({
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
   const installMutation = useInstallServer();
 
+  const isInstalled = installedVersion !== null;
   const latestStable = versions.find((v) => v.channel === 'stable' && v.isLatest);
+  const build: ServerBuild = isInstalled ? (installedBuild ?? 'vanilla') : 'vanilla';
+  const targetVersion = isInstalled ? updateVersion : (latestStable?.version ?? null);
 
-  // Don't render if loading, no versions, no latest stable, or the installed version is
-  // the latest stable or newer
-  if (
-    isLoadingVersions ||
-    !latestStable ||
-    (installedVersion !== null && compareVersions(latestStable.version, installedVersion) <= 0)
-  ) {
+  // Installed: only the update the status names. Not installed: the latest stable, once loaded
+  if (targetVersion === null || (!isInstalled && isLoadingVersions)) {
     return null;
   }
 
-  const targetVersion = latestStable.version;
+  const version: string = targetVersion;
   const isActive = isServerActive(serverState);
   const isInstalling = serverState === 'installing';
-  const buttonText = installedVersion
-    ? `Update to ${targetVersion}`
-    : `Install Latest Stable (${targetVersion})`;
+  const targetLabel = buildVersionLabel(build, version);
+  const buttonText = isInstalled
+    ? `Update to ${targetLabel}`
+    : `Install Latest Stable (${version})`;
 
   function performInstall(): void {
     installMutation.mutate(
       {
-        version: targetVersion,
-        force: !!installedVersion,
+        version,
+        force: isInstalled,
+        build,
       },
       {
         onSuccess: () => {
-          toast.success(`Installing version ${targetVersion}`, {
+          toast.success(`Installing version ${targetLabel}`, {
             description: 'Server installation started.',
           });
         },

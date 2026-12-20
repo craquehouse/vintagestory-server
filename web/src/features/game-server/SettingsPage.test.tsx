@@ -40,6 +40,10 @@ function statusResponse(state: ServerState, version: string | null): ApiResponse
     data: {
       state,
       version,
+      build: version === null ? null : 'vanilla',
+      buildVersion: version,
+      updateVersion: null,
+      newerGameVersion: null,
       uptimeSeconds: null,
       lastExitCode: null,
       availableStableVersion: null,

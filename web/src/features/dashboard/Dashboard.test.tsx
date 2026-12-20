@@ -65,6 +65,10 @@ function createServerStatus(
   return {
     state: overrides.state,
     version: overrides.version ?? null,
+    build: overrides.build ?? null,
+    buildVersion: overrides.buildVersion ?? null,
+    updateVersion: overrides.updateVersion ?? null,
+    newerGameVersion: overrides.newerGameVersion ?? null,
     uptimeSeconds: overrides.uptimeSeconds ?? null,
     lastExitCode: overrides.lastExitCode ?? null,
     availableStableVersion: overrides.availableStableVersion ?? null,
@@ -372,6 +376,26 @@ describe('Dashboard', () => {
       await waitFor(() => {
         expect(screen.getByText('Version 1.21.3')).toBeInTheDocument();
       });
+    });
+
+    it('displays Stratum with its base game version (Story 33.6)', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        mockServerStatus(
+          createServerStatus({
+            state: 'running',
+            version: '1.22.7',
+            build: 'stratum',
+            buildVersion: '1.22.7-stratum.3',
+          })
+        )
+      );
+
+      const queryClient = createTestQueryClient();
+      render(<Dashboard />, { wrapper: createWrapper(queryClient) });
+
+      expect(await screen.findByTestId('server-status-card-version')).toHaveTextContent(
+        'Stratum 1.22.7-stratum.3 (Vintage Story 1.22.7)'
+      );
     });
 
     it('enables Stop/Restart buttons and disables Start when running', async () => {

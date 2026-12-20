@@ -33,18 +33,22 @@ export function ServerInstallCard({ isInstalling, installStatus }: ServerInstall
       return;
     }
 
-    installMutation.mutate(version.trim(), {
-      onSuccess: () => {
-        toast.success('Installation started', {
-          description: `Installing VintageStory ${version}...`,
-        });
-      },
-      onError: (error) => {
-        toast.error('Failed to start installation', {
-          description: error.message,
-        });
-      },
-    });
+    // This card installs Vintage Story only (Story 33.6: every caller names the build)
+    installMutation.mutate(
+      { version: version.trim(), build: 'vanilla' },
+      {
+        onSuccess: () => {
+          toast.success('Installation started', {
+            description: `Installing VintageStory ${version}...`,
+          });
+        },
+        onError: (error) => {
+          toast.error('Failed to start installation', {
+            description: error.message,
+          });
+        },
+      }
+    );
   };
 
   const isButtonDisabled = installMutation.isPending || !version.trim();

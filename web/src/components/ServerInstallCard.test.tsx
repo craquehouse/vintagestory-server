@@ -154,6 +154,7 @@ describe('ServerInstallCard', () => {
     it.each([
       ['downloading', 'Downloading...'],
       ['extracting', 'Extracting...'],
+      ['preparing', 'Preparing...'],
       ['configuring', 'Configuring...'],
       [null, 'Installing...'],
     ] as const)('shows the stage %s as "%s"', (stage, display) => {
@@ -249,7 +250,7 @@ describe('ServerInstallCard', () => {
           'http://localhost:8080/api/v1alpha1/server/install',
           expect.objectContaining({
             method: 'POST',
-            body: JSON.stringify({ version: '1.21.3' }),
+            body: JSON.stringify({ version: '1.21.3', force: false, build: 'vanilla' }),
           })
         );
       });
@@ -403,7 +404,7 @@ describe('ServerInstallCard', () => {
           'http://localhost:8080/api/v1alpha1/server/install',
           expect.objectContaining({
             method: 'POST',
-            body: JSON.stringify({ version: '1.21.3' }),
+            body: JSON.stringify({ version: '1.21.3', force: false, build: 'vanilla' }),
           })
         );
       });

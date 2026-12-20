@@ -175,6 +175,8 @@ export function Dashboard() {
             <ServerStatusCard
               state={state}
               version={serverStatus?.version}
+              build={serverStatus?.build}
+              buildVersion={serverStatus?.buildVersion}
               lastExitCode={serverStatus?.lastExitCode}
             />
           </StatCardErrorBoundary>

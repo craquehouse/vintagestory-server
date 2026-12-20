@@ -701,6 +701,10 @@ class TestRealInstallStateAndApiContracts:
         assert set(status_data.keys()) == {
             "state",
             "version",
+            "build",
+            "build_version",
+            "update_version",
+            "newer_game_version",
             "uptime_seconds",
             "last_exit_code",
             "available_stable_version",
@@ -710,6 +714,9 @@ class TestRealInstallStateAndApiContracts:
         }
         assert status_data["state"] == "installing"
         assert status_data["version"] is None
+        assert status_data["build"] is None
+        assert status_data["build_version"] is None
+        assert status_data["update_version"] is None
         assert status_data["uptime_seconds"] is None
         assert status_data["last_exit_code"] is None
         assert status_data["available_stable_version"] == "1.22.6"

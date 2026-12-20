@@ -6,7 +6,7 @@
  */
 
 import { apiClient } from './client';
-import type { ApiResponse, ServerStatus, InstallStatus, ActionMessage } from './types';
+import type { ApiResponse, ServerStatus, InstallStatus, ActionMessage, ServerBuild } from './types';
 
 const API_PREFIX = '/api/v1alpha1/server';
 
@@ -57,6 +57,8 @@ export interface InstallServerOptions {
   version: string;
   /** Force installation even if a server is already installed. */
   force?: boolean;
+  /** Story 33.6: the build to install; the API installs Vintage Story when it is left out */
+  build?: ServerBuild;
 }
 
 /**
@@ -73,7 +75,11 @@ export async function installServer(
   const body =
     typeof options === 'string'
       ? { version: options }
-      : { version: options.version, force: options.force ?? false };
+      : {
+          version: options.version,
+          force: options.force ?? false,
+          ...(options.build ? { build: options.build } : {}),
+        };
 
   return apiClient<ApiResponse<ActionMessage>>(`${API_PREFIX}/install`, {
     method: 'POST',

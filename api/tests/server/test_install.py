@@ -281,6 +281,29 @@ class TestDownloadServer:
         assert len(progress_values) > 0
         assert progress_values[-1] == 100
 
+    @pytest.mark.parametrize("length", ["abc", "-5", "1.5"], ids=["text", "negative", "decimal"])
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_download_server_with_a_malformed_length(
+        self, test_settings: Settings, length: str
+    ) -> None:
+        """A malformed Content-Length only leaves the progress unknown (Story 33.4 review)."""
+        tarball_bytes, _ = create_mock_server_tarball(test_settings.server_dir)
+        url = f"{VS_CDN_BASE}/stable/vs_server_linux-x64_1.22.3.tar.gz"
+        respx.get(url).mock(
+            return_value=Response(200, content=tarball_bytes, headers={"content-length": length})
+        )
+        progress_values: list[int] = []
+
+        service = ServerService(test_settings)
+        tarball_path = await service.download_server(
+            "1.22.3", "stable", progress_callback=progress_values.append
+        )
+        await service.close()
+
+        assert tarball_path.read_bytes() == tarball_bytes
+        assert progress_values == []
+
     @respx.mock
     @pytest.mark.asyncio
     async def test_download_server_sets_stage(self, test_settings: Settings) -> None:

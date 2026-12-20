@@ -201,7 +201,7 @@ for word in VS_DEBUG VS_MOD_DB_URL; do
     if [[ $create_block != *$word* ]]; then pass; else fail "the shared docker create sets no $word"; fi
 done
 assert_eq "the blocked hosts" \
-    "BLOCKED_HOSTS=(mods.vintagestory.at api.vintagestory.at cdn.vintagestory.at moddbcdn.vintagestory.at)" \
+    "BLOCKED_HOSTS=(mods.vintagestory.at api.vintagestory.at cdn.vintagestory.at moddbcdn.vintagestory.at api.github.com github.com)" \
     "$(grep -E '^BLOCKED_HOSTS=' "$e2e_script" 2>/dev/null)"
 remove_block=$(sed -n '/^remove_all() {/,/^}/p' "$e2e_script" 2>/dev/null)
 assert_contains "cleanup removes the three containers" \

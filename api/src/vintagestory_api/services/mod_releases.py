@@ -81,6 +81,8 @@ class ReleaseLink:
 class ReleaseAsset:
     name: str
     download_url: str
+    digest: str | None = None
+    """GitHub's `sha256:<hex>` for the asset, when the forge gives one (Epic 33 ADR-3)."""
 
 
 @dataclass(frozen=True)
@@ -173,17 +175,30 @@ def _parse_latest(body: bytes) -> LatestRelease:
     tag = release.get("tag_name")
     if not isinstance(tag, str) or not tag:
         raise LinkDownloadError("The latest release has no tag.")
+    return LatestRelease(tag=tag, assets=parse_assets(release.get("assets")))
+
+
+def parse_assets(raw_assets: object) -> list[ReleaseAsset]:
+    """The assets of a GitHub or Forgejo release answer; entries without a name or download
+    link are skipped. Also read for Stratum's releases (Epic 33 ADR-3 decision 3)."""
     assets: list[ReleaseAsset] = []
-    raw_assets = release.get("assets")
-    if isinstance(raw_assets, list):
-        for item in cast(list[object], raw_assets):
-            if not isinstance(item, dict):
-                continue
-            entry = cast(dict[str, object], item)
-            name, url = entry.get("name"), entry.get("browser_download_url")
-            if isinstance(name, str) and isinstance(url, str):
-                assets.append(ReleaseAsset(name=name, download_url=url))
-    return LatestRelease(tag=tag, assets=assets)
+    if not isinstance(raw_assets, list):
+        return assets
+    for item in cast(list[object], raw_assets):
+        if not isinstance(item, dict):
+            continue
+        entry = cast(dict[str, object], item)
+        name, url = entry.get("name"), entry.get("browser_download_url")
+        digest = entry.get("digest")
+        if isinstance(name, str) and isinstance(url, str):
+            assets.append(
+                ReleaseAsset(
+                    name=name,
+                    download_url=url,
+                    digest=digest if isinstance(digest, str) and digest else None,
+                )
+            )
+    return assets
 
 
 def release_lookup(

@@ -24,6 +24,7 @@ from vintagestory_api.models.server import (
     InstallProgress,
     LifecycleAction,
     LifecycleResponse,
+    ServerBuild,
     ServerState,
     ServerStatus,
     VersionInfo,
@@ -36,18 +37,25 @@ from vintagestory_api.services.console_replies import ConsoleReplyWatcher
 from vintagestory_api.services.entity_spawning import EntitySpawningWatcher
 from vintagestory_api.services.install_errors import (
     DownloadServerError,
+    InstallRecordsMismatchError,
     ServerNotPutBackError,
+    StratumChecksumError,
     install_failure_reason,
 )
 from vintagestory_api.services.install_recovery import (
+    BUILD_RECORD,
     STAGED_BACKUP,
     STAGED_SERVER,
     STAGING_PREFIX,
+    InstalledBuild,
     discard_failed_staging,
     discard_leftovers,
     has_required_server_files,
+    read_installed_build,
     read_installed_version,
+    save_installed_build,
     save_installed_version,
+    write_build_marker,
     write_version_marker,
 )
 from vintagestory_api.services.pending_config_edits import (
@@ -63,6 +71,27 @@ from vintagestory_api.services.player_history import (
 )
 from vintagestory_api.services.player_lists import PLAYERDATA_DIRNAME
 from vintagestory_api.services.players import PlayerTracker
+from vintagestory_api.services.server_updates import server_update
+from vintagestory_api.services.stratum_install import (
+    START_ARGUMENTS as STRATUM_START_ARGUMENTS,
+)
+from vintagestory_api.services.stratum_install import (
+    STRATUM_LAUNCHER,
+    STRATUM_PREPARE_TIMEOUT_SECONDS,
+    download_asset,
+    prepare,
+    set_aside_server_roles,
+    tidy,
+    unpack,
+    verify_digest,
+)
+from vintagestory_api.services.stratum_releases import (
+    STRATUM_ALIASES,
+    StratumRelease,
+    is_stratum_version,
+    list_stratum_releases,
+    resolve_stratum_release,
+)
 from vintagestory_api.services.worlds import active_world
 
 # Lazy import to avoid circular dependency - imported at runtime when needed
@@ -783,6 +812,22 @@ class ServerService:
                 "connection and try again."
             ) from e
 
+    async def resolve_stratum_release(self, version: str) -> StratumRelease | None:
+        """The Stratum release a Stratum version or alias names, or None (Story 33.4).
+
+        Raises:
+            DownloadServerError: GitHub gave no usable answer.
+        """
+        return await resolve_stratum_release(await self._get_http_client(), version)
+
+    async def list_stratum_releases(self) -> list[StratumRelease]:
+        """Stratum's releases, newest first, read from GitHub in one request (Story 33.5).
+
+        Raises:
+            DownloadServerError: GitHub gave no usable answer.
+        """
+        return await list_stratum_releases(await self._get_http_client())
+
     async def get_available_versions(self, channel: str = "stable") -> dict[str, VersionInfo]:
         """Fetch available versions from VintageStory API.
 
@@ -989,6 +1034,17 @@ class ServerService:
         """
         return read_installed_version(self._settings)
 
+    def get_installed_build(self) -> InstalledBuild | None:
+        """The installed server's build and the build's version, or None when not installed.
+
+        Vanilla's version is the game version; Stratum's is its own (`1.22.7-stratum.3`),
+        while `get_installed_version` keeps answering the base game version (Epic 33 ADR-3
+        decision 5).
+        """
+        if not self.is_installed():
+            return None
+        return read_installed_build(self._settings)
+
     def _save_installed_version(self, version: str) -> None:
         """Record installed version to file.
 
@@ -1094,7 +1150,9 @@ class ServerService:
         async with client.stream("GET", url, timeout=timeout) as response:
             response.raise_for_status()
 
-            total = int(response.headers.get("content-length", 0))
+            # A missing or malformed length only means the progress is unknown
+            declared = response.headers.get("content-length", "")
+            total = int(declared) if declared.isascii() and declared.isdigit() else 0
             downloaded = 0
 
             with tarball_path.open("wb") as f:
@@ -1190,20 +1248,34 @@ class ServerService:
         self._settings.vsmanager_dir.mkdir(parents=True, exist_ok=True)
 
     def _swap_and_record_version(
-        self, staged_server_dir: Path, backup_dir: Path, version: str
+        self,
+        staged_server_dir: Path,
+        backup_dir: Path,
+        version: str,
+        build: InstalledBuild | None = None,
     ) -> None:
         """Atomically replace the live server directory with staged files and save version.
 
-        If replacing an existing installation fails partway through, rolls back to the
-        backed-up live server directory so an existing working server is never lost.
+        The version is recorded, then the build (`None` or vanilla removes the build record,
+        Epic 33 ADR-3 decision 5). If replacing an existing installation fails partway
+        through, rolls back to the backed-up live server directory and the version it had on
+        record, so an existing working server is never lost. The build record needs no
+        rollback: it is written last, atomically, so a failure leaves it as it was.
 
         Raises:
-            ServerNotPutBackError: If that failed too. The backup stays where it is, for
-                `recover_interrupted_install` at the next start.
+            ServerNotPutBackError: The previous server could not be moved back. The backup
+                stays where it is, for `recover_interrupted_install` at the next start.
+            InstallRecordsMismatchError: The files are back but the version on record could
+                not be put back, or there was no previous server and the new one could not
+                be moved out again. The records may not match the files: the caller keeps
+                the staging directory, so `recover_interrupted_install` sets them from the
+                live server's markers at the next start.
         """
         live_dir = self._settings.server_dir
+        previous_version = self.get_installed_version()
         backed_up = False
         swapped = False
+        version_saved = False
         try:
             if live_dir.exists():
                 live_dir.rename(backup_dir)
@@ -1211,12 +1283,18 @@ class ServerService:
             staged_server_dir.rename(live_dir)
             swapped = True
             self._save_installed_version(version)
+            version_saved = True
+            save_installed_build(self._settings, build)
         except Exception as e:
+            # Each flag is cleared once its rename back succeeds, so it says what is still out
+            # of place if a later step fails
             try:
                 if swapped:
                     live_dir.rename(staged_server_dir)
+                    swapped = False
                 if backed_up:
                     backup_dir.rename(live_dir)
+                    backed_up = False
             except OSError as restore_err:
                 logger.error(
                     "install_rollback_failed",
@@ -1227,17 +1305,42 @@ class ServerService:
                 )
                 if backed_up:
                     raise ServerNotPutBackError from e
+                # Nothing was installed before: the new server stays in place
+                raise InstallRecordsMismatchError from e
+            if version_saved:
+                try:
+                    self._restore_version_record(previous_version)
+                except OSError as record_err:
+                    logger.error(
+                        "install_version_record_not_restored",
+                        version_on_record=version,
+                        previous_version=previous_version,
+                        install_error=str(e),
+                        error=str(record_err),
+                        hint="The previous server is back in place. The next start corrects "
+                        "the version on record from its files",
+                    )
+                    raise InstallRecordsMismatchError from e
             raise
 
-    async def install_server(self, version: str, *, force: bool = False) -> InstallProgress:
-        """Install VintageStory server.
+    def _restore_version_record(self, version: str | None) -> None:
+        """Put the version on record back as it was before a failed swap."""
+        if version is None:
+            (self._settings.vsmanager_dir / "current_version").unlink(missing_ok=True)
+        else:
+            self._save_installed_version(version)
+
+    async def install_server(
+        self, version: str, *, force: bool = False, build: ServerBuild = ServerBuild.VANILLA
+    ) -> InstallProgress:
+        """Install the game server: Vintage Story, or Stratum (Epic 33 ADR-3).
 
         Performs:
         1. Precondition checks (server stopped, not already installing)
         2. Version validation and availability check
         3. Download into a staging directory with progress tracking
         4. Checksum verification
-        5. Extraction and verification in staging directory
+        5. Extraction (and, for Stratum, prepare) and verification in staging directory
         6. Post-install setup (directories)
         7. Atomic swap into live server directory and version persistence
 
@@ -1245,21 +1348,24 @@ class ServerService:
         Lock ordering invariant: always acquire _install_lock before _lifecycle_lock.
 
         Args:
-            version: Version to install (e.g., "1.21.3")
+            version: Version to install (e.g., "1.21.3"), or for Stratum a Stratum version
+                (e.g., "1.22.7-stratum.3"); "stable" or "unstable" for either.
             force: If True, allows reinstall/upgrade/downgrade when server is already
-                installed. Story 13.4.
+                installed. Story 13.4. Switching builds is an install with force.
+            build: Which server to install (Story 33.4).
 
         Returns:
             InstallProgress with final state.
         """
         # Use lock to prevent race conditions from concurrent requests
         async with self._install_lock:
+            if build == ServerBuild.STRATUM:
+                return await self._install_stratum_locked(version, force=force)
             return await self._install_server_locked(version, force=force)
 
-    async def _install_server_locked(self, version: str, *, force: bool = False) -> InstallProgress:
-        """Internal installation logic (must be called with _install_lock held)."""
-        logger.debug("install_server_begin", version=version, force=force)
-
+    async def _refuse_install_now(self) -> InstallProgress | None:
+        """The error progress when no install may start now (an install runs or the game is
+        active), else None. Clears an earlier error first."""
         # Clear any previous error state to allow retry (AC3: return to not_installed)
         if self._install_state == ServerState.ERROR:
             logger.debug("install_server_clearing_error_state")
@@ -1288,6 +1394,106 @@ class ServerService:
                     ErrorCode.SERVER_RUNNING,
                 )
                 return self.get_install_progress()
+        return None
+
+    async def _begin_install(self, version: str, *, force: bool) -> InstallProgress | None:
+        """Move to INSTALLING under the lifecycle lock; the error progress when the game is
+        active or a server is installed without `force`."""
+        async with self._lifecycle_lock:
+            if self.is_server_active:
+                self._set_install_error(
+                    "Server must be stopped before installing.",
+                    ErrorCode.SERVER_RUNNING,
+                )
+                return self.get_install_progress()
+
+            if self.is_installed() and not force:
+                installed_ver = self.get_installed_version()
+                self._set_install_error(
+                    f"Server version {installed_ver} is already installed",
+                    ErrorCode.SERVER_ALREADY_INSTALLED,
+                )
+                return self.get_install_progress()
+
+            # Transition atomically before network calls so status reflects installing immediately
+            self._install_state = ServerState.INSTALLING
+            self._install_stage = InstallationStage.DOWNLOADING
+            self._install_percentage = 0
+            self._installing_version = version
+        return None
+
+    def _fail_staged_install(
+        self, staging_dir: Path | None, version: str, error: str, error_code: str
+    ) -> InstallProgress:
+        """End an install that failed after it began: its own files go, the live server stays."""
+        self._cleanup_failed_install(staging_dir)
+        self._installing_version = version
+        self._set_install_error(error, error_code)
+        return self.get_install_progress()
+
+    def _install_crashed(
+        self, error: Exception, staging_dir: Path | None, version: str
+    ) -> InstallProgress:
+        """End an install that raised: logged, and answered in words a user can act on."""
+        # Clean up staging artifacts on failure without touching existing live server files
+        logger.error(
+            "installation_failed",
+            version=version,
+            error_type=type(error).__name__,
+            error=str(error),
+        )
+        return self._fail_staged_install(
+            staging_dir,
+            version,
+            install_failure_reason(error),
+            ErrorCode.EXTERNAL_API_ERROR
+            if isinstance(error, DownloadServerError)
+            else ErrorCode.INSTALLATION_FAILED,
+        )
+
+    async def _put_staged_in_place(
+        self,
+        staging_dir: Path,
+        staged_server_dir: Path,
+        version: str,
+        build: InstalledBuild | None,
+        before_swap: Callable[[], None] | None = None,
+    ) -> InstallProgress | None:
+        """Swap the staged server in under the lifecycle lock and record it.
+
+        `before_swap` runs under the lock right before the swap; an exception from it fails
+        the install with the live server untouched.
+
+        Returns:
+            None once installed, else the error progress (the game became active).
+        """
+        async with self._lifecycle_lock:
+            if self.is_server_active:
+                return self._fail_staged_install(
+                    staging_dir,
+                    version,
+                    "Server must be stopped before installing.",
+                    ErrorCode.SERVER_RUNNING,
+                )
+
+            if before_swap is not None:
+                before_swap()
+            self._swap_and_record_version(
+                staged_server_dir, staging_dir / STAGED_BACKUP, version, build
+            )
+            self._install_state = ServerState.INSTALLED
+            self._install_stage = None
+            self._install_percentage = None
+            self._server_state = ServerState.INSTALLED
+        return None
+
+    async def _install_server_locked(self, version: str, *, force: bool = False) -> InstallProgress:
+        """Internal installation logic (must be called with _install_lock held)."""
+        logger.debug("install_server_begin", version=version, force=force)
+
+        refused = await self._refuse_install_now()
+        if refused is not None:
+            return refused
 
         # Resolve version aliases (stable/unstable) to actual version numbers
         if version.lower() in VERSION_ALIASES:
@@ -1321,27 +1527,9 @@ class ServerService:
             )
             return self.get_install_progress()
 
-        async with self._lifecycle_lock:
-            if self.is_server_active:
-                self._set_install_error(
-                    "Server must be stopped before installing.",
-                    ErrorCode.SERVER_RUNNING,
-                )
-                return self.get_install_progress()
-
-            if self.is_installed() and not force:
-                installed_ver = self.get_installed_version()
-                self._set_install_error(
-                    f"Server version {installed_ver} is already installed",
-                    ErrorCode.SERVER_ALREADY_INSTALLED,
-                )
-                return self.get_install_progress()
-
-            # Transition atomically before network calls so status reflects installing immediately
-            self._install_state = ServerState.INSTALLING
-            self._install_stage = InstallationStage.DOWNLOADING
-            self._install_percentage = 0
-            self._installing_version = version
+        begun = await self._begin_install(version, force=force)
+        if begun is not None:
+            return begun
 
         staging_dir: Path | None = None
         installed = False
@@ -1368,26 +1556,24 @@ class ServerService:
             # Verify checksum if available
             if version_info and version_info.md5:
                 if not self.verify_checksum(tarball, version_info.md5):
-                    self._cleanup_failed_install(staging_dir)
-                    self._installing_version = version
-                    self._set_install_error(
+                    return self._fail_staged_install(
+                        staging_dir,
+                        version,
                         "Downloaded server file checksum verification failed",
                         ErrorCode.CHECKSUM_MISMATCH,
                     )
-                    return self.get_install_progress()
 
             # Extract into staging
             self.extract_server(tarball, dest_dir=staged_server_dir)
 
             # Verify staged installation
             if not self._has_required_server_files(staged_server_dir):
-                self._cleanup_failed_install(staging_dir)
-                self._installing_version = version
-                self._set_install_error(
+                return self._fail_staged_install(
+                    staging_dir,
+                    version,
                     "Installation verification failed - required files missing",
                     ErrorCode.INSTALLATION_FAILED,
                 )
-                return self.get_install_progress()
 
             # From here on the files say which version they are, also after a kill
             write_version_marker(staged_server_dir, version)
@@ -1395,46 +1581,156 @@ class ServerService:
             # Post-install setup
             self.setup_post_install()
 
-            # Swap staged directory into live server_dir under _lifecycle_lock
-            async with self._lifecycle_lock:
-                if self.is_server_active:
-                    self._cleanup_failed_install(staging_dir)
-                    self._installing_version = version
-                    self._set_install_error(
-                        "Server must be stopped before installing.",
-                        ErrorCode.SERVER_RUNNING,
-                    )
-                    return self.get_install_progress()
-
-                self._swap_and_record_version(
-                    staged_server_dir, staging_dir / STAGED_BACKUP, version
-                )
-                installed = True
-                self._install_state = ServerState.INSTALLED
-                self._install_stage = None
-                self._install_percentage = None
-                self._server_state = ServerState.INSTALLED
+            # Swap staged directory into live server_dir under _lifecycle_lock; a vanilla
+            # install removes a Stratum build record (Epic 33 ADR-3 decision 5)
+            refused = await self._put_staged_in_place(staging_dir, staged_server_dir, version, None)
+            if refused is not None:
+                return refused
+            installed = True
 
             logger.info("installation_complete", version=version)
             return self.get_install_progress()
 
+        except InstallRecordsMismatchError as e:
+            # The staging directory stays, so the next start records the live server's version
+            kept, staging_dir = staging_dir, None
+            logger.error("install_staging_kept", directory=kept.name if kept else None)
+            return self._install_crashed(e, None, version)
         except Exception as e:
-            # Clean up staging artifacts on failure without touching existing live server files
-            logger.error(
-                "installation_failed", version=version, error_type=type(e).__name__, error=str(e)
-            )
-            self._cleanup_failed_install(staging_dir)
-            self._installing_version = version
-            self._set_install_error(
-                install_failure_reason(e),
-                ErrorCode.EXTERNAL_API_ERROR
-                if isinstance(e, DownloadServerError)
-                else ErrorCode.INSTALLATION_FAILED,
-            )
-            return self.get_install_progress()
+            return self._install_crashed(e, staging_dir, version)
         finally:
             if installed:
                 # A working server is in place: also remove what earlier installs left
+                discard_leftovers(self._settings)
+            elif staging_dir is not None:
+                discard_failed_staging(staging_dir)
+
+    def _set_aside_roles_on_switch(self) -> None:
+        """On a switch to Stratum from vanilla or from nothing installed, set each world's
+        `serverroles.json` aside, so Stratum takes the roles from `serverconfig.json`
+        (Epic 33 ADR-3 decision 8). Stratum to Stratum keeps them: there they are the roles
+        edited under Stratum. Runs under the lifecycle lock, right before the swap.
+        """
+        installed = self.get_installed_build()
+        if installed is not None and installed.is_stratum:
+            return
+        set_aside_server_roles(self._settings)
+
+    async def _install_stratum_locked(self, version: str, *, force: bool) -> InstallProgress:
+        """Install Stratum (Story 33.4, Epic 33 ADR-3 decisions 2 to 5); `_install_lock` held.
+
+        The release is resolved before the install begins, as a vanilla alias is. The zip is
+        checked against GitHub's sha256 digest, unpacked and prepared in staging, and swapped
+        in as a vanilla install is: `current_version` and `.vsmanager-version` hold the base
+        game version, `server_build.json` and `.vsmanager-build` the build.
+        """
+        logger.debug("install_stratum_begin", version=version, force=force)
+
+        refused = await self._refuse_install_now()
+        if refused is not None:
+            return refused
+
+        if version.lower() not in STRATUM_ALIASES and not is_stratum_version(version):
+            self._set_install_error(
+                f"Invalid Stratum version format: {version}",
+                ErrorCode.INVALID_VERSION,
+            )
+            return self.get_install_progress()
+
+        try:
+            release = await self.resolve_stratum_release(version)
+        except DownloadServerError as e:
+            self._set_install_error(str(e), ErrorCode.EXTERNAL_API_ERROR)
+            return self.get_install_progress()
+        if release is None:
+            self._set_install_error(
+                f"Stratum release '{version}' not found",
+                ErrorCode.VERSION_NOT_FOUND,
+            )
+            return self.get_install_progress()
+        if not self.is_version_supported(release.base_version):
+            self._set_install_error(
+                f"Stratum {release.version} runs Vintage Story {release.base_version}, which "
+                f"is not supported: {MIN_SUPPORTED_VERSION_TEXT} or newer is required",
+                ErrorCode.VERSION_NOT_SUPPORTED,
+            )
+            return self.get_install_progress()
+        asset = release.asset
+        if asset is None:
+            self._set_install_error(
+                f"Stratum {release.version} has no linux-x64 download",
+                ErrorCode.VERSION_NOT_FOUND,
+            )
+            return self.get_install_progress()
+
+        begun = await self._begin_install(release.version, force=force)
+        if begun is not None:
+            return begun
+
+        staging_dir: Path | None = None
+        installed = False
+        try:
+            self._settings.data_dir.mkdir(parents=True, exist_ok=True)
+            staging_dir = Path(tempfile.mkdtemp(prefix=STAGING_PREFIX, dir=self._settings.data_dir))
+            staged_server_dir = staging_dir / STAGED_SERVER
+
+            def on_progress(percentage: int) -> None:
+                self._install_percentage = percentage
+
+            zip_path, sha256 = await download_asset(
+                await self._get_http_client(),
+                asset,
+                staging_dir,
+                httpx.Timeout(DOWNLOAD_STALL_SECONDS, connect=DOWNLOAD_CONNECT_TIMEOUT_SECONDS),
+                on_progress,
+            )
+            verify_digest(sha256, asset.digest)
+
+            self._install_stage = InstallationStage.EXTRACTING
+            self._install_percentage = None
+            await asyncio.to_thread(unpack, zip_path, staged_server_dir)
+
+            self._install_stage = InstallationStage.PREPARING
+            await prepare(staged_server_dir, release.base_version, STRATUM_PREPARE_TIMEOUT_SECONDS)
+            await asyncio.to_thread(tidy, staged_server_dir)
+
+            # The build first, then the version: a marked server always carries its build
+            build = InstalledBuild(ServerBuild.STRATUM, release.version)
+            write_build_marker(staged_server_dir, build)
+            write_version_marker(staged_server_dir, release.base_version)
+
+            self.setup_post_install()
+
+            refused = await self._put_staged_in_place(
+                staging_dir,
+                staged_server_dir,
+                release.base_version,
+                build,
+                before_swap=self._set_aside_roles_on_switch,
+            )
+            if refused is not None:
+                return refused
+            installed = True
+
+            logger.info(
+                "installation_complete", version=release.base_version, build_version=release.version
+            )
+            return self.get_install_progress()
+
+        except StratumChecksumError as e:
+            logger.error("installation_failed", version=release.version, error=str(e))
+            return self._fail_staged_install(
+                staging_dir, release.version, str(e), ErrorCode.CHECKSUM_MISMATCH
+            )
+        except InstallRecordsMismatchError as e:
+            # The staging directory stays, so the next start records the live server's build
+            kept, staging_dir = staging_dir, None
+            logger.error("install_staging_kept", directory=kept.name if kept else None)
+            return self._install_crashed(e, None, release.version)
+        except Exception as e:
+            return self._install_crashed(e, staging_dir, release.version)
+        finally:
+            if installed:
                 discard_leftovers(self._settings)
             elif staging_dir is not None:
                 discard_failed_staging(staging_dir)
@@ -1471,7 +1767,8 @@ class ServerService:
 
         Returns:
             ServerStatus with current state, version, uptime, exit code,
-            latest available versions from cache (Story 8.2), and disk space (API-008).
+            latest available versions from cache (Story 8.2), disk space (API-008),
+            and the installed build, its version and its update (Story 33.5).
         """
         # Import here to avoid circular imports
         from vintagestory_api.routers.health import get_disk_space_data
@@ -1484,49 +1781,54 @@ class ServerService:
         # Get disk space data (API-008)
         disk_space = get_disk_space_data()
 
-        # Report active installation state for both fresh installs and upgrades
-        if self._install_state == ServerState.INSTALLING:
-            return ServerStatus(
-                state=ServerState.INSTALLING,
-                version=self.get_installed_version() if self.is_installed() else None,
-                available_stable_version=latest_versions.stable_version,
-                available_unstable_version=latest_versions.unstable_version,
-                version_last_checked=latest_versions.last_checked,
-                disk_space=disk_space,
-            )
-
-        # If not installed, report install error state if a fresh install failed, else not_installed
-        if not self.is_installed():
-            state = (
-                ServerState.ERROR
-                if self._install_state == ServerState.ERROR
-                else ServerState.NOT_INSTALLED
-            )
-            return ServerStatus(
-                state=state,
-                available_stable_version=latest_versions.stable_version,
-                available_unstable_version=latest_versions.unstable_version,
-                version_last_checked=latest_versions.last_checked,
-                disk_space=disk_space,
-            )
-
-        # Determine current runtime state
-        current_state = self._get_runtime_state()
-
-        uptime_seconds = None
-        if current_state == ServerState.RUNNING and self._server_start_time is not None:
-            uptime_seconds = int(time.time() - self._server_start_time)
-
-        return ServerStatus(
-            state=current_state,
-            version=self.get_installed_version(),
-            uptime_seconds=uptime_seconds,
-            last_exit_code=self._last_exit_code,
+        status = ServerStatus(
+            state=ServerState.NOT_INSTALLED,
             available_stable_version=latest_versions.stable_version,
             available_unstable_version=latest_versions.unstable_version,
             version_last_checked=latest_versions.last_checked,
             disk_space=disk_space,
         )
+
+        # Report active installation state for both fresh installs and upgrades
+        if self._install_state == ServerState.INSTALLING:
+            status.state = ServerState.INSTALLING
+            self._add_installed_build(status)
+            return status
+
+        # If not installed, report install error state if a fresh install failed, else not_installed
+        if not self.is_installed():
+            if self._install_state == ServerState.ERROR:
+                status.state = ServerState.ERROR
+            return status
+
+        # Determine current runtime state
+        status.state = self._get_runtime_state()
+        if status.state == ServerState.RUNNING and self._server_start_time is not None:
+            status.uptime_seconds = int(time.time() - self._server_start_time)
+        status.last_exit_code = self._last_exit_code
+        self._add_installed_build(status)
+        return status
+
+    def _add_installed_build(self, status: ServerStatus) -> None:
+        """Set the installed server's version, build, build version and update on `status`
+        (Story 33.5, Epic 33 ADR-4 decisions 2 and 3); nothing when not installed."""
+        from vintagestory_api.services.versions_cache import get_versions_cache
+
+        installed = self.get_installed_build()
+        if installed is None:
+            return
+        cache = get_versions_cache()
+        status.version = self.get_installed_version()
+        status.build = installed.build
+        status.build_version = installed.version
+        update = server_update(
+            installed,
+            status.version,
+            cache.get_latest_versions().stable_version,
+            cache.get_stratum_versions(),
+        )
+        status.update_version = update.update_version
+        status.newer_game_version = update.newer_game_version
 
     def _get_runtime_state(self) -> ServerState:
         """Get the current runtime state of the server process.
@@ -1626,12 +1928,7 @@ class ServerService:
         # just the relative portion: "serverdata" for main, "worlds/<id>" for another world
         world = active_world(self._settings)
         serverdata_relative = world.data_dir.relative_to(self._settings.data_dir)
-        command = [
-            "dotnet",
-            str(self._settings.server_dir / "VintagestoryServer.dll"),
-            "--dataPath",
-            str(serverdata_relative),
-        ]
+        command = self._game_command(serverdata_relative)
 
         logger.info(
             "starting_server",
@@ -1707,6 +2004,22 @@ class ServerService:
             self._server_state = ServerState.INSTALLED
             logger.error("server_start_failed", error=str(e))
             raise RuntimeError(ErrorCode.SERVER_START_FAILED) from e
+
+    def _game_command(self, data_path: Path) -> list[str]:
+        """The command that runs the installed build on the world at `data_path`.
+
+        Vanilla runs `VintagestoryServer.dll` on `dotnet`; Stratum its own launcher, which
+        never downloads or rewrites the install at a start (Epic 33 ADR-3 decision 6).
+        """
+        server_dir = self._settings.server_dir
+        if read_installed_build(self._settings).is_stratum:
+            return [
+                str(server_dir / STRATUM_LAUNCHER),
+                *STRATUM_START_ARGUMENTS,
+                "--dataPath",
+                str(data_path),
+            ]
+        return ["dotnet", str(server_dir / "VintagestoryServer.dll"), "--dataPath", str(data_path)]
 
     async def stop_server(self, timeout: float = 10.0) -> LifecycleResponse:
         """Stop the game server gracefully, force kill after timeout.
@@ -2115,14 +2428,18 @@ class ServerService:
                 logger.error("server_dir_delete_failed", path=str(server_dir), error=str(e))
                 raise RuntimeError(ErrorCode.UNINSTALL_FAILED) from e
 
-        # Delete version tracking file
-        version_file = self._settings.vsmanager_dir / "current_version"
-        if version_file.exists():
+        # Delete the version and build records (Epic 33 ADR-3 decision 5)
+        for record in (
+            self._settings.vsmanager_dir / "current_version",
+            self._settings.vsmanager_dir / BUILD_RECORD,
+        ):
+            if not record.exists():
+                continue
             try:
-                version_file.unlink()
-                logger.info("version_file_deleted", path=str(version_file))
+                record.unlink()
+                logger.info("version_file_deleted", path=str(record))
             except OSError as e:
-                logger.error("version_file_delete_failed", path=str(version_file), error=str(e))
+                logger.error("version_file_delete_failed", path=str(record), error=str(e))
                 raise RuntimeError(ErrorCode.UNINSTALL_FAILED) from e
 
         # Reset internal state

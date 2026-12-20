@@ -8,7 +8,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { VersionTable } from './VersionTable';
-import type { VersionInfo } from '@/api/types';
+import type { StratumVersionInfo, VersionInfo } from '@/api/types';
 
 // Test fixtures - reuse same data structure as VersionGrid tests
 const mockVersions: VersionInfo[] = [
@@ -167,6 +167,22 @@ describe('VersionTable', () => {
 
     expect(handleSelect).toHaveBeenCalledTimes(1);
     expect(handleSelect).toHaveBeenCalledWith('1.20.0');
+  });
+
+  // Story 33.6 review: the columns are built once per handler, so a re-render with the same
+  // props keeps every cell, and a click lands on the button that was there
+  it('keeps its cells across a re-render with the same props', () => {
+    const handleSelect = vi.fn();
+    const { rerender } = render(
+      <VersionTable versions={mockVersions} onVersionSelect={handleSelect} />
+    );
+    const selectButton = screen.getByTestId('version-table-select-1.20.0');
+    const version = screen.getByTestId('version-table-version-1.20.0');
+
+    rerender(<VersionTable versions={mockVersions} onVersionSelect={handleSelect} />);
+
+    expect(screen.getByTestId('version-table-select-1.20.0')).toBe(selectButton);
+    expect(screen.getByTestId('version-table-version-1.20.0')).toBe(version);
   });
 
   it('has no Actions column when no handler is provided (a read-only table)', () => {
@@ -673,5 +689,133 @@ describe('VersionTable', () => {
       await user.click(button);
       expect(onVersionSelect).toHaveBeenCalledWith('1.19.8');
     });
+  });
+});
+
+describe('VersionTable with Stratum releases (Story 33.6)', () => {
+  // Newest first, as the API orders them: by base game version, then publication date, so an
+  // indev build published after its release comes first
+  const stratumReleases: StratumVersionInfo[] = [
+    {
+      version: '1.22.7-stratum.3-indev.1',
+      baseVersion: '1.22.7',
+      prerelease: true,
+      publishedAt: '2026-12-19T10:00:00Z',
+      channel: 'unstable',
+      isLatest: true,
+    },
+    {
+      version: '1.22.7-stratum.3',
+      baseVersion: '1.22.7',
+      prerelease: false,
+      publishedAt: '2026-12-18T10:00:00Z',
+      channel: 'stable',
+      isLatest: true,
+    },
+    {
+      version: '1.22.6-stratum.2',
+      baseVersion: '1.22.6',
+      prerelease: false,
+      publishedAt: '2026-12-01T10:00:00Z',
+      channel: 'stable',
+      isLatest: false,
+    },
+  ];
+
+  function rowVersions(): string[] {
+    return screen
+      .getAllByTestId(/^version-table-row-/)
+      .map((row) => row.getAttribute('data-testid')!.replace('version-table-row-', ''));
+  }
+
+  it('shows the base game in place of the size, and links the GitHub release', () => {
+    render(<VersionTable build="stratum" versions={stratumReleases} />);
+
+    expect(screen.getByTestId('version-table-header-baseVersion')).toHaveTextContent('Base game');
+    expect(screen.queryByTestId('version-table-header-filesize')).not.toBeInTheDocument();
+    expect(screen.getByTestId('version-table-base-1.22.6-stratum.2')).toHaveTextContent(
+      'Vintage Story 1.22.6'
+    );
+    expect(screen.getByTestId('version-table-changelog-1.22.7-stratum.3')).toHaveAttribute(
+      'href',
+      'https://github.com/StratumServer/Stratum/releases/tag/v1.22.7-stratum.3'
+    );
+  });
+
+  it("keeps the API's order, newest first, and reverses it when sorted ascending", async () => {
+    const user = userEvent.setup();
+    render(<VersionTable build="stratum" versions={stratumReleases} />);
+
+    expect(rowVersions()).toEqual([
+      '1.22.7-stratum.3-indev.1',
+      '1.22.7-stratum.3',
+      '1.22.6-stratum.2',
+    ]);
+
+    // From the default (descending) one click removes the sort, the next sorts ascending
+    await user.click(screen.getByTestId('version-table-header-version'));
+    await user.click(screen.getByTestId('version-table-header-version'));
+
+    expect(rowVersions()).toEqual([
+      '1.22.6-stratum.2',
+      '1.22.7-stratum.3',
+      '1.22.7-stratum.3-indev.1',
+    ]);
+  });
+
+  it('marks the installed release, and the newer ones by the list', () => {
+    render(
+      <VersionTable
+        build="stratum"
+        versions={stratumReleases}
+        installedVersion="1.22.7-stratum.3"
+        onVersionSelect={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('version-table-installed-1.22.7-stratum.3')).toBeInTheDocument();
+    expect(screen.getByTestId('version-table-row-1.22.7-stratum.3-indev.1')).toHaveClass(
+      'bg-primary/5'
+    );
+    expect(screen.getByTestId('version-table-row-1.22.6-stratum.2')).not.toHaveClass(
+      'bg-primary/5'
+    );
+    expect(screen.getByTestId('version-table-select-1.22.6-stratum.2')).toBeInTheDocument();
+  });
+
+  it('compares by the whole list when the rows are one channel of it', () => {
+    // The installed indev build was published after its release: filtered to Stable, the
+    // rows no longer hold it, and only the whole list says the release is not newer
+    const stable = stratumReleases.filter((release) => release.channel === 'stable');
+    render(
+      <VersionTable
+        build="stratum"
+        versions={stable}
+        releaseOrder={stratumReleases.map((release) => release.version)}
+        installedVersion="1.22.7-stratum.3-indev.1"
+      />
+    );
+
+    expect(screen.getByTestId('version-table-row-1.22.7-stratum.3')).not.toHaveClass(
+      'bg-primary/5'
+    );
+    expect(screen.getByTestId('version-table-row-1.22.6-stratum.2')).not.toHaveClass(
+      'bg-primary/5'
+    );
+  });
+
+  it('compares by the numbers for an installed release the list does not hold', () => {
+    render(
+      <VersionTable
+        build="stratum"
+        versions={stratumReleases}
+        installedVersion="1.22.7-stratum.2"
+      />
+    );
+
+    expect(screen.getByTestId('version-table-row-1.22.7-stratum.3')).toHaveClass('bg-primary/5');
+    expect(screen.getByTestId('version-table-row-1.22.6-stratum.2')).not.toHaveClass(
+      'bg-primary/5'
+    );
   });
 });

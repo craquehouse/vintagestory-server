@@ -116,6 +116,40 @@ describe('ServerStatusCard', () => {
       expect(versionElement).toHaveTextContent('Version 1.19.8');
     });
 
+    it('displays Stratum with its base game version (Story 33.6, ADR-5 decision 5)', () => {
+      const queryClient = createTestQueryClient();
+      render(
+        <ServerStatusCard
+          state="installed"
+          version="1.22.7"
+          build="stratum"
+          buildVersion="1.22.7-stratum.3"
+        />,
+        { wrapper: createWrapper(queryClient) }
+      );
+
+      expect(screen.getByTestId('server-status-card-version')).toHaveTextContent(
+        'Stratum 1.22.7-stratum.3 (Vintage Story 1.22.7)'
+      );
+    });
+
+    it('displays Vintage Story as before when the build is vanilla', () => {
+      const queryClient = createTestQueryClient();
+      render(
+        <ServerStatusCard
+          state="installed"
+          version="1.22.7"
+          build="vanilla"
+          buildVersion="1.22.7"
+        />,
+        { wrapper: createWrapper(queryClient) }
+      );
+
+      expect(screen.getByTestId('server-status-card-version')).toHaveTextContent(
+        /^Version 1\.22\.7$/
+      );
+    });
+
     it('does not display version when null', () => {
       const queryClient = createTestQueryClient();
       render(<ServerStatusCard state="running" version={null} />, {

@@ -8,11 +8,22 @@ from pydantic import BaseModel, Field
 from vintagestory_api.models.responses import DiskSpaceData
 
 
+class ServerBuild(StrEnum):
+    """Which server the install is: Vintage Story itself or the Stratum fork (Epic 33 ADR-3).
+
+    One build for every world, like the version (ADR-3 decision 1).
+    """
+
+    VANILLA = "vanilla"
+    STRATUM = "stratum"
+
+
 class InstallationStage(StrEnum):
     """Stages during server installation process."""
 
     DOWNLOADING = "downloading"
     EXTRACTING = "extracting"
+    PREPARING = "preparing"  # Stratum's prepare (Story 33.4)
     CONFIGURING = "configuring"
 
 
@@ -33,15 +44,25 @@ class InstallRequest(BaseModel):
 
     # Accepts either:
     # - Specific version: 1.21.3, 1.22.0-rc, 1.22.0-pre.1, 1.21.3+build.123
+    # - A Stratum version: 1.22.7-stratum.3, 1.22.7-stratum.3.1, 1.22.7-stratum.4-indev.2
     # - Channel alias: "stable" or "unstable" (resolved to latest version)
     version: str = Field(
         ...,
-        pattern=r"^(\d+\.\d+\.\d+(?:-[a-zA-Z0-9]+(?:\.\d+)?)?(?:\+[a-zA-Z0-9.]+)?|stable|unstable)$",
+        pattern=(
+            r"^(\d+\.\d+\.\d+(?:-[a-zA-Z0-9]+(?:\.\d+)?)?(?:\+[a-zA-Z0-9.]+)?"
+            r"|\d+\.\d+\.\d+-stratum\.\d+(?:\.\d+)?(?:-indev\.\d+)?"
+            r"|stable|unstable)$"
+        ),
     )
     force: bool = Field(
         default=False,
         description="Force installation even if a server version is already installed. "
-        "Use for upgrades, downgrades, or reinstalls.",
+        "Use for upgrades, downgrades, or reinstalls, and to switch builds.",
+    )
+    build: ServerBuild = Field(
+        default=ServerBuild.VANILLA,
+        description="The server to install: Vintage Story (vanilla) or the Stratum fork. "
+        "For Stratum, version is a Stratum version such as 1.22.7-stratum.3, or an alias.",
     )
 
 
@@ -98,7 +119,15 @@ class ServerStatus(BaseModel):
     """Current server status information."""
 
     state: ServerState
-    version: str | None = None
+    version: str | None = None  # The base game version, for Stratum too
+    # Story 33.5 (Epic 33 ADR-4 decision 2): the installed build and the build's own version
+    # (Stratum's `1.22.7-stratum.3`, or the game version for vanilla); null when not installed
+    build: ServerBuild | None = None
+    build_version: str | None = None
+    # Story 33.5 (ADR-4 decision 3): the installed build's newer release an update installs,
+    # and, with Stratum, a stable Vintage Story newer than Stratum's newest base (information)
+    update_version: str | None = None
+    newer_game_version: str | None = None
     uptime_seconds: int | None = None  # If running
     last_exit_code: int | None = None  # If stopped after running
     # Story 8.2: Latest available versions from cache

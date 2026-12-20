@@ -26,6 +26,8 @@ from fastapi.testclient import TestClient
 import vintagestory_api.main as main_module
 from vintagestory_api.config import Settings
 from vintagestory_api.main import app
+from vintagestory_api.services.install_errors import DownloadServerError
+from vintagestory_api.services.stratum_releases import StratumRelease
 from vintagestory_api.services.worlds import set_registry
 
 # Shared test API keys - use these instead of defining locally in test files
@@ -241,6 +243,35 @@ def no_real_disk_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
     before this fixture runs and give it a temporary data directory.
     """
     monkeypatch.setattr("vintagestory_api.jobs.disk_cleanup.disk_cleanup", _no_op_disk_cleanup)
+
+
+async def _no_github_stratum_list(_service: object) -> list[StratumRelease]:
+    """Stands in for `ServerService.list_stratum_releases`: GitHub is not asked (Story 33.5)."""
+    raise DownloadServerError("Tests do not read Stratum's releases from GitHub.")
+
+
+@pytest.fixture(autouse=True)
+def no_github_stratum_list(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep every reader of Stratum's version list from asking GitHub (Story 33.5).
+
+    Every lifespan client runs `server_versions_check` once at start, and the job reads
+    Stratum's releases from api.github.com, as does `GET /versions?build=stratum` with an
+    empty cache. Both read them through `ServerService.list_stratum_releases`, so that method
+    is replaced on the class: the refresh runs as it does offline (the read fails, is logged,
+    and counts for the throttle), whoever calls it and however it was imported. Tests that
+    serve GitHub's answers with respx ask for the `real_stratum_refresh` fixture to keep it.
+    """
+    if "real_stratum_refresh" in request.fixturenames:
+        return
+    monkeypatch.setattr(
+        "vintagestory_api.services.server.ServerService.list_stratum_releases",
+        _no_github_stratum_list,
+    )
+
+
+@pytest.fixture
+def real_stratum_refresh() -> None:
+    """Ask for it to keep the real read of Stratum's releases from GitHub (Story 33.5)."""
 
 
 @pytest.fixture

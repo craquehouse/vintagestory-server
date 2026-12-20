@@ -9,6 +9,8 @@ import type { InstallStage, InstallStatus } from '@/api/types';
 const STAGE_LABELS: Record<InstallStage, string> = {
   downloading: 'Downloading...',
   extracting: 'Extracting...',
+  // Stratum's prepare: it downloads the base game and patches it (Story 33.4)
+  preparing: 'Preparing...',
   configuring: 'Configuring...',
 };
 

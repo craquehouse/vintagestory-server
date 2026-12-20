@@ -29,6 +29,7 @@ from vintagestory_api.services.config_init_service import ConfigInitService
 from vintagestory_api.services.config_parse import ConfigParseError, parse_config_text
 from vintagestory_api.services.durable_files import write_atomically
 from vintagestory_api.services.mod_state import ModStateManager
+from vintagestory_api.services.stratum_install import STRATUM_WORLD_FILES
 from vintagestory_api.services.world_generation import WorldGeneration, apply_world_generation
 from vintagestory_api.services.world_registry import (
     DELETING_PREFIX,
@@ -322,7 +323,10 @@ SPACE_MARGIN = 1024**3
 PLAYERDATA_DIRNAME = "Playerdata"
 PLAYER_FILES = ("playerswhitelisted.json", "playersbanned.json", "playerdata.json")
 """The whitelist, the bans and the roles (ADR-4 decision 7)."""
-COPY_SKIPPED_DATA = frozenset({"Logs", "Cache", "Backups", "BackupSaves"})
+COPY_SKIPPED_DATA = frozenset({"Logs", "Cache", "Backups", "BackupSaves"} | STRATUM_WORLD_FILES)
+"""Stratum's per-world files are not copied (Epic 33 ADR-3 decision 7): a copy gets
+Stratum's defaults and its own stats `ServerId` on its first start, and its roles come from
+the copied `serverconfig.json`."""
 COPY_SKIPPED_STATE = frozenset({"config-history", "pending-config-edits.json"})
 COPY_SKIPPED_PLAYER_RECORDS = ("history.json", "history.unreadable-*")
 """A copy has no player history (ADR-4 decision 8), nor damaged history kept beside it."""

@@ -10,6 +10,9 @@ periodic job and consumed by the status API to show available updates.
 Story 13.1 extends this to also cache complete version lists for each channel,
 enabling the /versions API endpoint to serve cached data.
 
+Story 33.5 adds Stratum's releases (Epic 33 ADR-4 decision 1): the list, when it was read,
+and when GitHub was last asked, which `stratum_versions` uses to throttle its requests.
+
 The cache is a singleton to ensure consistent state across the application.
 """
 
@@ -18,6 +21,8 @@ from __future__ import annotations
 import datetime
 from dataclasses import dataclass
 from typing import Any
+
+from vintagestory_api.models.versions import StratumVersionInfo
 
 # Module-level singleton instance
 _versions_cache: LatestVersionsCache | None = None
@@ -62,6 +67,10 @@ class LatestVersionsCache:
             "unstable": [],
         }
         self._cached_at: datetime.datetime | None = None
+        # Story 33.5: Stratum's releases
+        self._stratum_versions: list[StratumVersionInfo] = []
+        self._stratum_cached_at: datetime.datetime | None = None
+        self._stratum_attempted_at: float | None = None
 
     @property
     def cached_at(self) -> datetime.datetime | None:
@@ -144,6 +153,31 @@ class LatestVersionsCache:
         """
         return bool(self._version_lists.get("stable")) or bool(self._version_lists.get("unstable"))
 
+    # Story 33.5: Stratum's releases
+
+    @property
+    def stratum_cached_at(self) -> datetime.datetime | None:
+        """When Stratum's releases were last read from GitHub (UTC), or None."""
+        return self._stratum_cached_at
+
+    @property
+    def stratum_attempted_at(self) -> float | None:
+        """When GitHub was last asked for Stratum's releases (`time.monotonic()`), or None."""
+        return self._stratum_attempted_at
+
+    def mark_stratum_attempt(self, monotonic_time: float) -> None:
+        """Record that GitHub is being asked for Stratum's releases now."""
+        self._stratum_attempted_at = monotonic_time
+
+    def get_stratum_versions(self) -> list[StratumVersionInfo]:
+        """Stratum's releases as last read, newest first; empty before the first read."""
+        return self._stratum_versions
+
+    def set_stratum_versions(self, versions: list[StratumVersionInfo]) -> None:
+        """Replace Stratum's releases with a list just read from GitHub."""
+        self._stratum_versions = versions
+        self._stratum_cached_at = datetime.datetime.now(datetime.UTC)
+
     def clear(self) -> None:
         """Clear all cached version data.
 
@@ -152,6 +186,9 @@ class LatestVersionsCache:
         self._versions = LatestVersions()
         self._version_lists = {"stable": [], "unstable": []}
         self._cached_at = None
+        self._stratum_versions = []
+        self._stratum_cached_at = None
+        self._stratum_attempted_at = None
 
 
 def get_versions_cache() -> LatestVersionsCache:
