@@ -1,6 +1,6 @@
 # Story 33.3: The Web Sets Height and Applies Recommendations
 
-Status: ready-for-dev
+Status: in-progress
 
 <!-- Implements Epic 33 ADR-5 decisions 1 to 3 and 6 (decisions 1 and 2 updated by Story 33.0), with ADR-1 decision 3's bounds and ADR-2's route. FR425, FR426, FR428 to FR430. Branch story/33-3-the-web-sets-height-and-applies-recommendations, from story/33-2-the-api-serves-worldgen-mods-recommended-settings (7ce98e7d; Story 33.2 in review, its later fixes are merged in, never rebased). Web only, plus E2E. -->
 
@@ -21,12 +21,12 @@ so that **I set up a modded world in one go**.
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: The height and recommendation rules, the request fields, and the recommendations query + tests (AC 1 to 4)
-  - [ ] `web/src/features/game-server/world-height.ts`: `MAP_SIZE_Y_MIN` 32, `MAP_SIZE_Y_MAX` 16384, `MAP_SIZE_Y_STEP` 32, `DEFAULT_MAP_SIZE_Y` 256 (the start when the API answers `map_size_y: null`, a primary that never started); `startingHeight(data)` (the asked world's `mapSizeY`, else the primary's, else 256); `heightProblem(text)` (empty, not a whole number, not a multiple of 32, outside 32 to 16384: a sentence for people; null when fine); `heightWarnings(height, playStyle)` following ADR-5 decision 2's table exactly: `creativebuilding` by code alone, every other code (and none) the survival rules; the game's own texts from `en.json` with `{0}` filled in, plus the web's two further warnings (below 128, above 2048). `HeightChoice` (`text` typed or applied, null for untouched; `recommendedBy`, the mod whose Apply set it) and `heightField(data, choice)` (the request's `mapSizeY`: only when the shown height differs from the start, as the other generation fields are sent only when changed).
-  - [ ] `web/src/features/game-server/world-recommendations.ts`: `settingLabel` and `settingValueText` (Height, or the catalogue's option label and value label when the game's options are known, else the code and raw value), `recommendationInWords(rec, data)` ("Height 448, Landform scale 300%, Upheaval 0%"), `isSafeExternalUrl` (http/https only, defense in depth over Story 33.2's schema check), `applyRecommendation(data, generation, rec)` (the height choice with `recommendedBy`, and the options through `changeOption` when the game's options are known; options the game does not list were already left out by the API).
-  - [ ] Types: `CreateWorldRequest.mapSizeY`, `ResetWorldRequest.mapSizeY`; `createRequestFrom` and `resetRequestFrom` carry it (not for `copy`). `useResetWorld` counts a height as a config write (refetches the world options and, for the active world, serverconfig.json's reads).
-  - [ ] Query key `worldgenRecommendations.all` / `forWorld(id)`; hook `useWorldgenRecommendations({ worldId, enabled })` (any role; disabled without a world, as a `blank` world has no mods).
-  - [ ] Tests: every row of ADR-5 decision 2's table at its edges (32, 96, 128, 224, 256, 384, 416, 1024, 1056, 2048, 2080) for `creativebuilding`, `surviveandbuild`, a mod's play style and none; the problem texts (300, 0, 16416, "abc", ""); the start (null → 256; the asked world over the primary); the request field (unchanged not sent, applied sent); the words with and without the catalogue; unsafe URLs; Apply's height and options; the requests with `mapSizeY`; the hook's path and key.
+- [x] Task 1: The height and recommendation rules, the request fields, and the recommendations query + tests (AC 1 to 4)
+  - [x] `web/src/features/game-server/world-height.ts`: `MAP_SIZE_Y_MIN` 32, `MAP_SIZE_Y_MAX` 16384, `MAP_SIZE_Y_STEP` 32, `DEFAULT_MAP_SIZE_Y` 256 (the start when the API answers `map_size_y: null`, a primary that never started); `startingHeight(data)` (the asked world's `mapSizeY`, else the primary's, else 256); `heightProblem(text)` (empty, not a whole number, not a multiple of 32, outside 32 to 16384: a sentence for people; null when fine); `heightWarnings(height, playStyle)` following ADR-5 decision 2's table exactly: `creativebuilding` by code alone, every other code (and none) the survival rules; the game's own texts from `en.json` with `{0}` filled in, plus the web's two further warnings (below 128, above 2048). `HeightChoice` (`text` typed or applied, null for untouched; `recommendedBy`, the mod whose Apply set it) and `heightField(data, choice)` (the request's `mapSizeY`: only when the shown height differs from the start, as the other generation fields are sent only when changed).
+  - [x] `web/src/features/game-server/world-recommendations.ts`: `settingLabel` and `settingValueText` (Height, or the catalogue's option label and value label when the game's options are known, else the code and raw value), `recommendationInWords(rec, data)` ("Height 448, Landform scale 300%, Upheaval 0%"), `isSafeExternalUrl` (http/https only, defense in depth over Story 33.2's schema check), `applyRecommendation(data, generation, rec)` (the height choice with `recommendedBy`, and the options through `changeOption` when the game's options are known; options the game does not list were already left out by the API).
+  - [x] Types: `CreateWorldRequest.mapSizeY`, `ResetWorldRequest.mapSizeY`; `createRequestFrom` and `resetRequestFrom` carry it (not for `copy`). `useResetWorld` counts a height as a config write (refetches the world options and, for the active world, serverconfig.json's reads).
+  - [x] Query key `worldgenRecommendations.all` / `forWorld(id)`; hook `useWorldgenRecommendations({ worldId, enabled })` (any role; disabled without a world, as a `blank` world has no mods).
+  - [x] Tests: every row of ADR-5 decision 2's table at its edges (32, 96, 128, 224, 256, 384, 416, 1024, 1056, 2048, 2080) for `creativebuilding`, `surviveandbuild`, a mod's play style and none; the problem texts (300, 0, 16416, "abc", ""); the start (null → 256; the asked world over the primary); the request field (unchanged not sent, applied sent); the words with and without the catalogue; unsafe URLs; Apply's height and options; the requests with `mapSizeY`; the hook's path and key.
 - [ ] Task 2: The World height field and its warnings in the New world and Reset dialogs + tests (AC 1, 2)
   - [ ] `WorldGenerationSection` shows a "World height" number input (`min` 32, `max` 16384, `step` 32, the unit "blocks") before the play style; the play style and options only when the game's options are known (`hasWorldOptions`). The section is now shown whenever `GET /world-options` answered (the height needs no game, Story 33.1), and not while it loads or when it failed, so a create or reset then sends no height and keeps the config's.
   - [ ] Below the field: the problem (destructive, `aria-invalid`), else the warnings for the shown play style (the chosen one, else the world's), and "Recommended by <mod>" when a recommendation set the height. A problem blocks Create/Reset; when the starting height is already a problem (a hand-edited config), the section starts open so the reason is visible.
@@ -120,3 +120,12 @@ so that **I set up a modded world in one go**.
 ### Completion Notes List
 
 ### File List
+
+- `_bmad-output/implementation-artifacts/33-3-the-web-sets-height-and-applies-recommendations.md` (created)
+- `web/src/features/game-server/world-height.ts`, `world-height.test.ts` (created)
+- `web/src/features/game-server/world-recommendations.ts`, `world-recommendations.test.ts` (created)
+- `web/src/features/game-server/world-display.ts`, `world-display.test.ts` (modified: the height in the create and reset requests)
+- `web/src/api/types.ts` (modified: `mapSizeY` in `CreateWorldRequest` and `ResetWorldRequest`)
+- `web/src/api/query-keys.ts` (modified: `worldgenRecommendations`)
+- `web/src/hooks/use-worlds.ts`, `use-worlds.test.tsx` (modified: `useWorldgenRecommendations`; a reset's height refetches the world options)
+- `web/tests/worldgen-recommendations.ts` (created)

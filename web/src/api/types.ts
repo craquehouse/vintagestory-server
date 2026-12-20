@@ -1135,6 +1135,8 @@ export interface CreateWorldRequest {
   playStyle?: string;
   /** blank and mods (Story 32.2): option code to value, keys as the game writes them */
   worldOptions?: WorldOptionValues;
+  /** blank and mods (Story 33.1): the height, a multiple of 32 from 32 to 16384 */
+  mapSizeY?: number;
 }
 
 /** Story 31.2: why a switch was refused (`WORLD_SWITCH_BLOCKED`, `details.reason`). */
@@ -1163,6 +1165,8 @@ export interface ResetWorldRequest {
   seed?: string | null;
   playStyle?: string;
   worldOptions?: WorldOptionValues;
+  /** Story 33.1: the new save's height, a multiple of 32 from 32 to 16384 */
+  mapSizeY?: number;
   /** Default true: the old save moves into BackupSaves */
   keepOldSave?: boolean;
 }

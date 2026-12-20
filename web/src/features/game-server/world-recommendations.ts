@@ -1,0 +1,111 @@
+/**
+ * Worldgen mods' recommended settings in the world dialogs (Story 33.3, Epic 33 ADR-5
+ * decision 3; API: Story 33.2).
+ *
+ * A recommendation is shown in words ("Height 448, Landform scale 300%, Upheaval 0%"),
+ * with the game's own labels when its options are known. Nothing is applied until the
+ * Admin clicks Apply, which fills the height and, when the game's options are known, the
+ * options; the fields stay editable. The API has already left out (and listed under
+ * `ignored`) what the installed game would not take.
+ */
+
+import type {
+  WorldgenRecommendation,
+  WorldOption,
+  WorldOptionsData,
+  WorldOptionValue,
+} from '@/api/types';
+import { changeOption, hasWorldOptions, type GenerationChoice } from './world-generation';
+import type { HeightChoice } from './world-height';
+
+/** The code the API gives the height in `ignored` and `conflicts`. */
+export const HEIGHT_CODE = 'map_size_y';
+
+function findOption(data: WorldOptionsData | undefined, code: string): WorldOption | undefined {
+  for (const category of data?.categories ?? []) {
+    const option = category.options.find((o) => o.code === code);
+    if (option) return option;
+  }
+  return undefined;
+}
+
+/** A setting's name: "Height", the game's label for an option, else the option code. */
+export function settingLabel(code: string, data: WorldOptionsData | undefined): string {
+  if (code === HEIGHT_CODE) return 'Height';
+  return findOption(data, code)?.label ?? code;
+}
+
+/** A setting's value in words: the game's label for a dropdown value when known. */
+export function settingValueText(
+  code: string,
+  value: number | WorldOptionValue,
+  data: WorldOptionsData | undefined
+): string {
+  if (code === HEIGHT_CODE) return String(value);
+  const option = findOption(data, code);
+  if (option?.dataType === 'bool' || typeof value === 'boolean') {
+    return value === true || value === 'true' ? 'on' : 'off';
+  }
+  const label = option?.values?.find((v) => v.value === String(value))?.label;
+  return label ?? String(value);
+}
+
+/** "Height 448, Landform scale 300%, Upheaval 0%"; empty when it recommends nothing usable. */
+export function recommendationInWords(
+  recommendation: WorldgenRecommendation,
+  data: WorldOptionsData | undefined
+): string {
+  const parts: string[] = [];
+  if (recommendation.mapSizeY !== null) parts.push(`Height ${recommendation.mapSizeY}`);
+  for (const [code, value] of Object.entries(recommendation.worldOptions)) {
+    parts.push(`${settingLabel(code, data)} ${settingValueText(code, value, data)}`);
+  }
+  return parts.join(', ');
+}
+
+/** Whether a recommendation has anything Apply could fill. */
+export function canApplyRecommendation(
+  recommendation: WorldgenRecommendation,
+  data: WorldOptionsData | undefined
+): boolean {
+  if (recommendation.mapSizeY !== null) return true;
+  return hasWorldOptions(data) && Object.keys(recommendation.worldOptions).length > 0;
+}
+
+/**
+ * Whether a URL may be a link: http or https only. The API checks the same (Story 33.2);
+ * this keeps a `javascript:` URL from ever becoming a link if that check is ever missed.
+ */
+export function isSafeExternalUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.host !== '';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Apply a recommendation: its height (marked as set by the mod), and its options when the
+ * game's options are known (each as a change, so the request sends it). The other fields
+ * are left as they are.
+ */
+export function applyRecommendation(
+  data: WorldOptionsData,
+  generation: GenerationChoice,
+  height: HeightChoice,
+  recommendation: WorldgenRecommendation
+): { generation: GenerationChoice; height: HeightChoice } {
+  const nextHeight =
+    recommendation.mapSizeY === null
+      ? height
+      : { text: String(recommendation.mapSizeY), recommendedBy: recommendation.name };
+  let nextGeneration = generation;
+  if (hasWorldOptions(data)) {
+    for (const [code, value] of Object.entries(recommendation.worldOptions)) {
+      if (findOption(data, code) === undefined) continue;
+      nextGeneration = changeOption(data, nextGeneration, code, value);
+    }
+  }
+  return { generation: nextGeneration, height: nextHeight };
+}
