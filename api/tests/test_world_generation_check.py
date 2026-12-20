@@ -206,3 +206,68 @@ def test_a_true_or_false_dropdown_refuses_a_boolean(given: bool) -> None:
         check_world_generation(TEXT_TRUE, None, {"snowAccum": given})
 
     assert caught.value.field == "world_options.snowAccum"
+
+
+class TestHeight:
+    """Story 33.1 AC 3: the height is a multiple of 32 from 32 to 16384 (Epic 33 ADR-1
+    decision 3, Story 33.0's bounds), and needs no catalogue."""
+
+    @pytest.mark.parametrize("height", [32, 128, 256, 448, 2048, 16384])
+    def test_a_height_in_the_bounds(self, height: int) -> None:
+        generation = check_world_generation(GAME, None, None, height)
+
+        assert generation is not None
+        assert generation.map_size_y == height
+        assert generation.play_style is None
+        assert generation.world_options == {}
+
+    @pytest.mark.parametrize("height", [0, -32, 16, 31, 33, 300, 1000, 16385, 16416, 20000])
+    def test_a_height_outside_the_bounds_is_refused_naming_it(self, height: int) -> None:
+        with pytest.raises(WorldOptionInvalidError) as caught:
+            check_world_generation(GAME, None, None, height)
+
+        assert caught.value.field == "map_size_y"
+        assert str(height) in str(caught.value)
+        assert "multiple of 32 from 32 to 16384" in str(caught.value)
+
+    def test_a_height_alone_needs_no_catalogue(self) -> None:
+        generation = check_world_generation(UNAVAILABLE, None, None, 448)
+
+        assert generation is not None
+        assert generation.map_size_y == 448
+
+    def test_a_bad_height_is_refused_before_the_catalogue_is_asked(self) -> None:
+        with pytest.raises(WorldOptionInvalidError) as caught:
+            check_world_generation(UNAVAILABLE, "exploration", None, 300)
+
+        assert caught.value.field == "map_size_y"
+
+    def test_a_height_with_a_play_style_and_options(self) -> None:
+        generation = check_world_generation(GAME, "exploration", {"worldClimate": "patchy"}, 448)
+
+        assert generation is not None
+        assert generation.play_style is not None
+        assert generation.play_style.code == "exploration"
+        assert generation.world_options == {"worldClimate": "patchy"}
+        assert generation.map_size_y == 448
+
+    def test_options_without_a_height_leave_it_out(self) -> None:
+        generation = check_world_generation(GAME, None, {"playerlives": "1"})
+
+        assert generation is not None
+        assert generation.map_size_y is None
+
+    async def test_resolve_reads_no_game_for_a_height_alone(self, tmp_path: Path) -> None:
+        clear_cache()
+        settings = Settings(data_dir=tmp_path)
+
+        generation = await resolve_world_generation(settings, None, None, 448)
+
+        assert generation is not None
+        assert generation.map_size_y == 448
+        with pytest.raises(WorldOptionInvalidError):
+            await resolve_world_generation(settings, None, None, 300)
+        # Options with a height still need the game
+        with pytest.raises(WorldOptionsUnavailableError):
+            await resolve_world_generation(settings, None, {"gameMode": "creative"}, 448)
+        clear_cache()
