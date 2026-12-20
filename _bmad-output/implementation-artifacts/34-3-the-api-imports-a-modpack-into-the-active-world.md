@@ -49,9 +49,9 @@ so that **the world gets them safely**.
 
 ### Base and scope
 
-- **Based on Story 34.2 at `adba4c76`**, which is in review; if its branch moves, it is merged (never rebased) before this story goes to review, and the Dev Agent Record names the head merged. Story 34.1 part B (the export routes) is on its own branch and not merged here.
+- **Based on Story 34.2 at `adba4c76`**, which is in review; if its branch moves, it is merged (never rebased) before this story goes to review, and the Dev Agent Record names the head merged. Story 34.1 part B (the export routes) was first kept out; since the review its join with Story 34.2 is merged here too (34.2's PR sits on 34.1's, and this story's on 34.2's): see Review Follow-ups.
 - Reuses 34.2's preview logic (`services/modpack_preview.py`: `compare_pack`, `preview_fingerprint`, `judge_lookup`, `preview_mod`, `preview_settings`, `read_body`) and part A's reader (`parse_modpack`), Epic 32's apply path (`ModService.copy_from`, `services/mod_copy.py`) and its busy checks.
-- Not here: a new world from a pack (34.4; the settings writer and the fetch-and-apply steps take a world's folders so it can reuse them), the web (34.6), dependencies (ADR-3 decision 9: none resolved).
+- Not here: a new world from a pack (34.4; the settings writer and the fetch-and-apply steps take a world's folders so it can reuse them), the web (34.6), resolving dependencies (ADR-3 decision 9: none resolved; since the review the answer reports the missing ones, `missing_dependencies`).
 
 ### Decisions this story makes (planner level; ADR-3 notes marked "Story 34.3")
 
@@ -108,9 +108,15 @@ The web (Story 34.6) sends `JSON.parse(fileText)` as `pack`, the preview's `fing
     "not_tried": [],                  // after a settings failure, or every chosen key after a mod failure
     "backup_folder": "ModConfig/.modpack-backup-20261220T220230Z"  // null when nothing was overwritten
   },
-  "pending_restart": true             // only while the game runs and something changed
+  "pending_restart": true,            // only while the game runs and something changed
+  "missing_dependencies": [           // information only (ADR-3 decision 9; Story 34.3 review)
+    {"modid": "carryonlib", "version": "1.0.0-rc.2", "required_by": "carryon", "status": "missing"},
+    {"modid": "helper", "version": "*", "required_by": "carryon", "status": "disabled"}
+  ]
 }
 ```
+
+**`missing_dependencies`** (for Story 34.6): what the releases this import installed or changed (the `done` steps `added` and `version`) declare in their `modinfo.json` `dependencies` that is neither an enabled mod of the world after the import nor the base game (`game`, `creative`, `survival`). `modid` and `version` are as the archive declares them (`version` `""` or `"*"`: any version; versions are not compared), `required_by` is the step's `modid` (so the web can attach it to a row), `status` is `missing` (not installed) or `disabled` (installed but disabled). Mod IDs compare ignoring case; one entry per dependency and mod that needs it, sorted by mod ID then `required_by` (ignoring case). Empty when nothing was installed or changed (a failed download, only enables and removals). It never blocks or changes the import: the web shows it as a warning after the import (e.g. "carryon needs carryonlib 1.0.0-rc.2, which is not installed"). The mod database API publishes no dependencies, so the preview cannot show them beforehand.
 
 **Refusals** (`{"detail": {"code", "message"}}`; nothing changed):
 
@@ -119,14 +125,14 @@ The web (Story 34.6) sends `JSON.parse(fileText)` as `pack`, the preview's `fing
 | 400 | `VALIDATION_ERROR` | Not a UTF-8 JSON object with `pack`; bad choices fields; a mod chosen twice, not a row of the preview, `same`, given a version it takes none for (`enabled`, `removed`), a version change of an uploaded or linked mod, or not choosable now (e.g. `not-on-moddb`, no compatible substitute); a settings key chosen twice or not in the pack (or in a dropped settings block) |
 | 422 | `MODPACK_INVALID`, `MODPACK_TOO_LARGE` | The pack as the preview refuses it (`field` names the field); a body over 10 MiB |
 | 422 | `MODPACK_SETTING_MISMATCH` | A chosen file's sha256 is not its text's (`field`: `settings["<key>"]`) |
-| 422 | `MODPACK_SETTING_PATH` | A chosen file cannot be written safely inside `ModConfig`: a symlink or non-folder on the way, a symlink, folder or non-file in its place (`field`) |
+| 422 | `MODPACK_SETTING_PATH` | A chosen file cannot be written safely inside `ModConfig`: a symlink or non-folder on the way, a symlink, folder or non-file in its place, or a key inside a recovery backup folder (first segment `.modpack-backup-*`, any case; the preview marks it `blocked`) (`field`) |
 | 409 | `MODS_CHANGED` | The fingerprint is not current (the world's mods changed, or another pack); or the release the mod database offers is not the one chosen (a substitute replaced, a version withdrawn): preview again |
 | 409 | `MODS_BUSY` | Another mod operation, import, update check or update all runs |
 | 409 | `WORLD_BUSY` | A world is being created from the active world |
 | 502 | `EXTERNAL_API_ERROR` | The mod database did not answer a lookup |
 | 502 | `WORLDS_INVALID` | `worlds.json` cannot be used |
 
-**For Story 34.4:** `services/modpack_settings.py` (`check_settings`, `write_settings`) takes any world's `ModConfig` path. `ModService.fetch_release` and `ModService.apply_changes` work on whichever world the service is bound to (ADR-4 decision 3 binds one to the new world); `_look_up`, `_copy_step` and `_result` in `services/modpack_import.py` are the pieces a new-world import would share (they take the service and the comparison rows, not the active world).
+**For Story 34.4:** `services/modpack_settings.py` (`check_settings`, `write_settings`) takes any world's `ModConfig` path. Fetch releases with `ModService.fetch_release(..., pins=pins)` inside `service.cache_eviction.pinned()` and apply inside the same block, so the cache's size limit cannot evict an archive before it is copied in. `ModService.fetch_release` and `ModService.apply_changes` work on whichever world the service is bound to (ADR-4 decision 3 binds one to the new world); `_look_up`, `_copy_step` and `_result` in `services/modpack_import.py` are the pieces a new-world import would share (they take the service and the comparison rows, not the active world).
 
 ### Security
 
@@ -147,6 +153,29 @@ The web (Story 34.6) sends `JSON.parse(fileText)` as `pack`, the preview's `fing
 - `_bmad-output/implementation-artifacts/32-4-the-api-copies-a-mod-list-onto-the-active-world.md` and `services/mod_copy.py` (copy-from)
 - RiftLauncher `0938cdb7`: `src/domain/mods/importModpack.ts`, `src/ipc/handlers/modConfigs.ts` (skips identical files, makes the recovery folder on the first overwrite, checks the copy)
 - `project-context.md`
+
+## Review Follow-ups
+
+The review (verdict CHANGES REQUIRED) gave 12 findings. Each was checked against the code before changing it; all but one (9, kept on purpose) were confirmed and fixed. The commits are on this branch, `refactor`/`test(story-34.3/review)`.
+
+**Merge first.** `story/34-2-the-api-reads-and-previews-a-modpack` at `404c599e` (its join with Story 34.1: the export routes, `services/modpack_export.py`, `public_host`, `safe_open.open_folder_at`/`open_file_at`, the shared `_modpack_refusal`) merged as `eccbf652`. Conflicts: `services/safe_open.py` (this branch's `open_file_at(folder_fd, name, shown, ...)` from `30524158` and 34.2's `open_file_at(folder_fd, segments, ...)`: 34.2's kept, which also refuses an existing non-file before opening it, and the settings writer adapted to it), `models/errors.py` (both sides' codes kept). `routers/mods.py` merged cleanly: the import's 422s already go through the shared `_modpack_refusal`. `sprint-status.yaml` merged cleanly (34-1 and 34-2 done, 34-3 review, 34-5 backlog as on 34.2's branch). `just check` green before the merge was committed. The 34.2 head was checked again before handing back: still `404c599e`.
+
+1. **High, cache eviction during the downloads (fixed).** Confirmed: every `download_release_file` runs `evict_if_needed`, which knows nothing of the import. Worse than reported: with equal access times the file just downloaded can be the one evicted, before its own check (the regression test without the fix failed on `beta` with `MOD_FILE_WRITE_FAILED`, a `FileNotFoundError` reading the archive). `CacheEvictionService.pinned()` yields `CachePins`; `fetch_release(..., pins=)` pins the cache path before acquiring it, `evict_if_needed` counts pinned files but never evicts them, and when the block ends they are released and the cache brought back under its limit. The import pins from the first download until `apply_changes` returns (and the dependency report has read the archives). Copy steps from a download say so: `ModCopyStep.from_download` makes `ModCopySourceMissingError` "Cannot install 'x': its downloaded file F is no longer in the download cache." and the invalid-file message "the downloaded file F is not that mod"; copy-from's messages are unchanged. Tests: `test_cache_eviction.py::TestPinned` (5), `test_modpack_import_router.py::TestCacheLimit` (three 600 KB releases, 1 MB limit), `test_mod_hold_every_mod.py::TestApplyChanges` (2 messages). `services/cache_eviction.py`, `services/mods.py`, `services/modpack_import.py`.
+2. **Medium, the rename did not re-check its target (fixed).** `_check_unchanged` stats the target (`follow_symlinks=False`) right before `os.replace`: a symlink, folder or other non-file refuses; with a backed-up file, `(st_dev, st_ino)` must still be its own ("was replaced/removed while it was being written"); with none, it must still be absent ("was created while it was being written"). The moment between that stat and `renameat` remains; no portable call closes it (`renameat2(RENAME_NOREPLACE)` is Linux-only and not in `os`). Tests: `test_modpack_settings.py::TestReviewFollowUps` (symlink, file swapped in, file created, backed-up file removed).
+3. **Medium, keys inside `.modpack-backup-*` (fixed).** `backup_key_reason` (first segment starts with `.modpack-backup-`, ignoring case for case-insensitive file systems): `check_settings` refuses with 422 `MODPACK_SETTING_PATH` before anything changes, and 34.2's `preview_setting` marks the file `blocked` against any world, empty included (`services/modpack_preview.py`, `models/modpack_preview.py` docs; 34.2's code, changed here as the brief allows). A folder of that name deeper down is an ordinary folder. Tests: `TestCheck::test_a_key_in_a_recovery_backup_folder_is_refused` (3 keys), `test_a_folder_deeper_down_named_as_a_backup_is_fine`, `test_modpack_preview.py::test_a_file_in_a_recovery_backup_folder_is_blocked` (2), `TestSettings::test_a_key_in_a_recovery_backup_folder_refuses_before_any_mod_changes`.
+4. **Low, `_look_up` skipped `validate_slug` (fixed).** Worse than reported: for a link such as `https://mods.vintagestory.at/carryon` the import looked up the last segment and installed `carryon`, a choice the preview showed as `not-on-moddb`. Now judged without a request, as `lookup_rows` does, so it is refused with 400. Test: `TestRefusals::test_a_mod_id_that_is_not_a_slug_is_never_looked_up` (no lookup sent).
+5. **Low, version-step update records keyed by the release's `modidstr` (fixed).** `_record_key`: the installed entry's slug for a `version` step (kept by `_apply_version_change`, as `change_version` records it), the release's `modidstr` for `added`. Test: `TestImport::test_a_version_changes_update_record_keeps_the_installed_spelling` (`CarryOn` installed, `carryon` on the mod database).
+6. **Low, mod database case sensitivity (checked live, fixed).** On 2026-12-20 at about 5:24 PM ET, `GET https://mods.vintagestory.at/api/mod/carryon`, `/CarryOn` and `/CARRYON` each answered `"200"` with the same entry (`assetid` 4405, `urlalias` and `modidstr` `carryon`). Recorded in `agentdocs/vintagestory-modapi.md`. So `ModApiClient.get_mod` caches (and shares running fetches) under the lower-cased slug, still sending the spelling given. The import's test stand-in already matched ignoring case, which is the real behaviour; its comment now says so. Tests: `test_mod_lookup_cache.py::test_one_answer_is_kept_per_mod_id_whatever_its_spelling`, `TestImport::test_a_mod_id_spelled_otherwise_than_the_mod_database_installs`.
+7. **Low, the working-file cleanup (fixed).** The cleanup runs only when this write created the working file, and unlinks it only while it is still that file (`(st_dev, st_ino)`). Test: `TestReviewFollowUps::test_a_working_file_that_was_not_this_writes_is_left`.
+8. **Low, backups re-walked from the world folder (fixed).** `write_settings` opens `ModConfig` once (`open_folder_under(world, ["ModConfig"], create=True)`); `_Writer` opens every folder, the backup folder and each file below that descriptor (`open_folder_at`, `open_file_at`). Test: `TestReviewFollowUps::test_a_mod_config_swapped_part_way_keeps_backup_and_file_together` (`ModConfig` renamed away and a new one made while the first file is written: the backup, both files and nothing else land in the original folder).
+9. **Nit, an update check started meanwhile refuses the changes (kept).** An import, like copy-from, never makes changes while an update check or update all runs; it asks before anything starts and again just before the changes, so a check started during its lookups and downloads makes it answer 409 `MODS_BUSY` with nothing changed. Kept because: copy-from refuses the same way (consistency the brief asks for); nothing has changed and the downloads stay in the cache, so trying again is quick; and the alternative, refusing update checks and update all while an import holds every mod, would add a refusal to two other routes and to the scheduled cache refresh job for a short window. Update all started meanwhile cannot change anything anyway: each of its version changes is refused while every mod is held. `test_an_update_started_meanwhile_refuses_the_changes` still pins it.
+10. **Nit, no folder fsync (fixed).** The repo does fsync folders (`services/durable_files.sync_directory`, `config_files`, `player_history`), so `_sync_folder` fsyncs `ModConfig` after the backup folder is made, the backup copy's folder after the copy, and the target's folder after the rename; a failure is logged, not raised, as `sync_directory` does. Folders made on the way by `open_folder_at(create=True)` are not fsynced in their parents (as `copy_mod_config` does not). Test: `TestReviewFollowUps::test_each_folder_that_gains_an_entry_is_synced`.
+11. **Nit, `open_folder_under`'s `finally` (confirmed fixed by the merge).** 34.2's `7ae6ba4a` closes every descriptor through `_close_all`, also after one fails; this branch now uses that code.
+12. **Nit, tests (added).** `TestTheRequest::test_a_chunked_body_past_10_mib_is_refused_while_it_is_read` (no `Content-Length`; the test client sends the whole body first, so how early the read stops stays `read_body`'s test in `test_modpack_preview.py`) and `TestSettings::test_a_settings_failure_part_way_keeps_the_mods_and_the_files_before_it` (route level: the mod stays installed, `written`, `failed` with its message, `not_tried`, restart while the game runs, `mods.json` matching the folder).
+
+**Dependency report (ADR-3 decision 9).** `ModMetadata.dependencies` reads `modinfo.json`'s `dependencies` (top-level key in any case, as the rest of modinfo; anything but an object declares nothing; a non-string version means any). `modpack_import.missing_dependencies` reads the archives of the `added` and `version` steps that were made, while they are still pinned, and compares with the world's mods after the apply; the answer's `missing_dependencies` is documented above. Base game IDs (`BASE_GAME_MOD_IDS`: `game`, `creative`, `survival`) come from the Docker check's log, since the repo had no list. Tests: `test_modpack_import_router.py::TestMissingDependencies` (3), `test_mod_state.py` (dependencies read, 4 malformed shapes). ADR-3 decisions 5, 6 and 9 updated (marked "Story 34.3 review").
+
+**Not changed, for follow-up (outside this story's scope):** (a) a single install or version change has the same eviction exposure as finding 1 (its own download's eviction pass can delete the archive it just downloaded when access times tie or the archive alone is over the limit); `fetch_release`'s pins could serve `_acquire_release_archive` too. (b) Story 34.1's export lists files under `ModConfig/.modpack-backup-*` as config files it can include; such files now show as `blocked` when the pack is imported, so the export might skip those folders.
 
 ## Dev Agent Record
 
@@ -181,6 +210,8 @@ curl -X POST -H "X-API-Key: <admin>" localhost:19083/api/v1alpha1/server/start
 
 Cleanup: `docker rm -f vss-34-3`, `docker volume rm vss-34-3-data`, `docker rmi vss-34-3`; no `vss-34-3` container, image or volume left. The dev stack and other images (`vss-spike`, not this story's) were not touched.
 
+**Review follow-ups (2026-12-20, about 5:10 to 5:40 PM ET).** Merged `story/34-2-the-api-reads-and-previews-a-modpack` at `404c599e` (merge `eccbf652`; see Review Follow-ups), then the fixes in `23d13dff`..`9935dfb4`. No Docker check: the fixes are covered by tests, and the import's behaviour against a real game is unchanged apart from the new answer field. `just check` exit 0 at `9935dfb4`: API 6845 passed (36 more than after the merge), web 5229 passed, every script test passed, ruff, Prettier and pyright clean (0 errors). `just semgrep`: 0 findings (280 rules, 350 files); no `nosemgrep` added.
+
 ### Implementation decisions
 
 The planner-level decisions are in Dev Notes "Decisions this story makes" and in ADR-3 decisions 5 to 7 (marked "Story 34.3"). In short:
@@ -192,11 +223,11 @@ The planner-level decisions are in Dev Notes "Decisions this story makes" and in
 - **Refusal codes:** 400 `VALIDATION_ERROR` for a choice the preview does not offer (copy-from's code for a slug that is not a difference; no new code); 409 `MODS_CHANGED` for a release the mod database no longer offers as previewed; 502 `EXTERNAL_API_ERROR` when a lookup is not answered; `MODPACK_SETTING_PATH` added to `ErrorCode` and `ModpackSettingPathError` to `modpack_format`.
 - **Request shape:** a JSON object with the pack as an object, not the pack as the body with choices in the query (2000 mod IDs and 2000 keys would not fit a request line) nor multipart (its file part is not bounded while reading). The body is read with `modpack_format.load_json` (JavaScript's JSON rules) and the pack with `parse_modpack`; the fingerprint makes any re-serialization difference a `MODS_CHANGED`, never a different import.
 - **Update records:** each added or changed mod's releases are stored from the import's own lookup (`ModUpdateService.record_install`), as an install does.
-- **Dependencies** (ADR-3 decision 9, "Story 34.3 may report them"): not reported; see Follow-ups in the final report. The Docker check shows why it would help (`carryon` without `carryonlib`).
+- **Dependencies** (ADR-3 decision 9, "Story 34.3 may report them"): first not reported; since the review the answer's `missing_dependencies` reports them from the downloaded archives (Review Follow-ups). The Docker check shows why it helps (`carryon` without `carryonlib`).
 
 ### ADR changes (planner decisions only)
 
-In `architecture/epic-34-riftlauncher-modpacks.md`, each marked "Story 34.3"; no maintainer decision changed: ADR-3 decision 5 (how the import runs: request shape, fetch first, copy-from's apply path, enabled after a version change, settings only after every mod change, the refusal codes), decision 6 (how settings are written: checks before anything, safe opens, `unchanged`, the backup folder's name and checks, reusable for Story 34.4), decision 7 (`MODPACK_SETTING_PATH` also for a path that cannot be written safely).
+In `architecture/epic-34-riftlauncher-modpacks.md`, each marked "Story 34.3" (or "Story 34.3 review"); no maintainer decision changed. Review: decision 5 (cache pins; the dependency report replaces "the import reads no archive's dependencies"), decision 6 (`ModConfig` opened once, the rename re-check, own working file only, folder fsyncs, backup-folder keys refused), decision 9 (where the dependency report lives and why). Before the review: ADR-3 decision 5 (how the import runs: request shape, fetch first, copy-from's apply path, enabled after a version change, settings only after every mod change, the refusal codes), decision 6 (how settings are written: checks before anything, safe opens, `unchanged`, the backup folder's name and checks, reusable for Story 34.4), decision 7 (`MODPACK_SETTING_PATH` also for a path that cannot be written safely).
 
 ### Completion Notes List
 
@@ -215,7 +246,7 @@ In `architecture/epic-34-riftlauncher-modpacks.md`, each marked "Story 34.3"; no
 - `api/src/vintagestory_api/services/mod_config_copy.py` (modified, Task 1: `ModSettingsWriteError`, the base of `ModConfigCopyError`)
 - `api/tests/test_mod_hold_every_mod.py` (new, Task 1)
 - `api/src/vintagestory_api/services/modpack_settings.py` (new, Task 2)
-- `api/src/vintagestory_api/services/safe_open.py` (modified, Task 2 after the merge: `open_file_at`)
+- `api/src/vintagestory_api/services/safe_open.py` (Task 2 added an `open_file_at`; since the review's merge the file is Story 34.2's, whose `open_file_at` the writer uses, so this story no longer changes it)
 - `api/src/vintagestory_api/services/modpack_format.py` (modified, Tasks 2 and 3: `ModpackSettingPathError`, `load_json`)
 - `api/src/vintagestory_api/models/errors.py` (modified, Task 2: `MODPACK_SETTING_PATH`)
 - `api/tests/test_modpack_settings.py` (new, Task 2)
@@ -225,5 +256,15 @@ In `architecture/epic-34-riftlauncher-modpacks.md`, each marked "Story 34.3"; no
 - `api/tests/test_modpack_import.py` (new, Task 3)
 - `api/src/vintagestory_api/routers/mods.py` (modified, Task 4: `POST /mods/modpack/import`)
 - `api/tests/test_modpack_import_router.py` (new, Task 4)
-- `_bmad-output/planning-artifacts/architecture/epic-34-riftlauncher-modpacks.md` (modified, Task 6: ADR changes above)
+- `_bmad-output/planning-artifacts/architecture/epic-34-riftlauncher-modpacks.md` (modified, Task 6 and review: ADR changes above)
+- Review follow-ups (files beyond those above that this story changed; the merge also brought Stories 34.1 and 34.2's own files, listed in their stories):
+  - `api/src/vintagestory_api/services/cache_eviction.py` (modified: `pinned`, `CachePins`)
+  - `api/src/vintagestory_api/services/mod_api.py` (modified: lookups cached under the lower-cased slug)
+  - `api/src/vintagestory_api/models/mods.py` (modified: `ModMetadata.dependencies`)
+  - `api/src/vintagestory_api/models/modpack_import.py` (modified: `ModpackMissingDependency`, `missing_dependencies`)
+  - `api/src/vintagestory_api/services/modpack_preview.py`, `api/src/vintagestory_api/models/modpack_preview.py` (modified: a backup-folder key is `blocked`)
+  - `api/src/vintagestory_api/services/mods.py`, `services/modpack_import.py`, `services/modpack_settings.py`, `routers/mods.py` (docstring) (modified)
+  - `api/tests/test_cache_eviction.py`, `api/tests/test_mod_lookup_cache.py`, `api/tests/test_mod_state.py`, `api/tests/test_modpack_preview.py` (modified)
+  - `api/tests/test_modpack_settings.py`, `api/tests/test_modpack_import_router.py`, `api/tests/test_modpack_import.py`, `api/tests/test_mod_hold_every_mod.py` (modified)
+  - `agentdocs/vintagestory-modapi.md` (modified: the slug is matched ignoring case, checked live)
 - `_bmad-output/implementation-artifacts/34-3-the-api-imports-a-modpack-into-the-active-world.md` (new)
