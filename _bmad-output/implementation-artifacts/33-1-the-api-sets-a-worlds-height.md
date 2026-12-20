@@ -36,8 +36,8 @@ so that **worldgen mods built for taller worlds get the room they need**.
   - [x] `WorldValues.map_size_y: int | None`: the height the world's next new save takes, as the game decides it (Story 33.0): `WorldConfig.MapSizeY` when it is an integer, otherwise the top-level `MapSizeY` when that is an integer, otherwise null. A missing `WorldConfig.MapSizeY` (Stratum drops null keys, ADR-3 decision 10) reads as null and so falls back to the top-level key; a missing or unreadable config gives null. Answered for `primary` and, with `?world`, for `world`. Route and model docstrings say so.
   - [x] Web: `WorldValues` in `web/src/api/types.ts` gains `mapSizeY: number | null` (the API's shape; the client camelCases it), with the test fixtures that build a `WorldValues` updated; `web/src/api/worlds.test.ts` checks that `map_size_y` arrives as `mapSizeY`. No UI change (Story 33.3).
   - [x] Tests (`test_world_options_router.py`): the primary's height (top-level 256, `WorldConfig.MapSizeY` null: 256); `WorldConfig.MapSizeY` 448 over top-level 256: 448; `WorldConfig.MapSizeY` missing (Stratum's shape): the top-level value; a non-integer (`"448"`, `true`) read as missing; a missing config: null; `?world` answers that world's own height.
-- [ ] Task 5: Docker check: a world created 448 high starts 448 high (AC 5)
-  - [ ] Build this branch's image as `vss-33-1`, run it as `vss-33-1-check` on a scratch data folder, host ports 19181 (API) and 42431 (game); install the game (1.22.7) through the API; create a `blank` world with `map_size_y` 448; activate it and start it; record the log lines showing the height (`World size = 1024000 448 1024000`, `Loading 7x7x14 spawn chunks`) and the world's config keys. Record the commands. Remove the container, image and scratch data afterwards; touch nothing else.
+- [x] Task 5: Docker check: a world created 448 high starts 448 high (AC 5)
+  - [x] Build this branch's image as `vss-33-1`, run it as `vss-33-1-check` on a scratch data folder, host ports 19181 (API) and 42431 (game); install the game (1.22.7) through the API; create a `blank` world with `map_size_y` 448; activate it and start it; record the log lines showing the height (`World size = 1024000 448 1024000`, `Loading 7x7x14 spawn chunks`) and the world's config keys. Record the commands. Remove the container, image and scratch data afterwards; touch nothing else.
 - [ ] Task 6: Validation (AC 6)
   - [ ] `just check` green; record the counts; complete the Dev Agent Record and File List; move the story to review.
 
@@ -94,6 +94,58 @@ so that **worldgen mods built for taller worlds get the room they need**.
 ### Agent Model Used
 
 ### Debug Log References
+
+#### Docker check (Task 5, AC 5), 2026-12-20, about 11:20 to 11:36 AM ET
+
+Image built from this branch at `fba01a3b` (Tasks 1 to 4); a throwaway container on a scratch data folder in the session scratchpad; nothing of the maintainer's touched (`data/` neither read nor mounted). The game's log times below are UTC (16:33 UTC = 11:33 AM ET).
+
+```bash
+docker build -t vss-33-1 .
+mkdir -p "$S/vss-33-1-data" && chmod 777 "$S/vss-33-1-data"     # $S: the session scratchpad
+docker run -d --name vss-33-1-check -p 19181:8080 -p 42431:42420/tcp -p 42431:42420/udp \
+  -v "$S/vss-33-1-data:/data" -e VS_API_KEY_ADMIN=<scratch key> -e VS_DEBUG=true -e VS_DATA_DIR=/data vss-33-1
+B=http://localhost:19181/api/v1alpha1; H="X-API-Key: <scratch key>"
+curl -X POST -H "$H" -d '{"version":"1.22.7"}' $B/server/install          # polled GET /server/install/status to "installed"
+curl -X POST -H "$H" -d '{"name":"Tall","start_from":"blank","seed":"33101","map_size_y":300}' $B/worlds
+curl -X POST -H "$H" -d '{"name":"Tall","start_from":"blank","seed":"33101","map_size_y":448}' $B/worlds
+curl -H "$H" "$B/world-options?world=tall"
+curl -X POST -H "$H" $B/worlds/tall/activate
+curl -X POST -H "$H" $B/server/start
+curl -X POST -H "$H" -d '{"command":"/info mapsize"}' $B/console/command
+# Extra: the reset path
+curl -X POST -H "$H" $B/server/stop
+curl -X POST -H "$H" -d '{"confirm":"tall","map_size_y":512}' $B/worlds/tall/reset
+curl -X POST -H "$H" $B/server/start
+curl -X POST -H "$H" $B/server/stop
+docker rm -f vss-33-1-check && docker rmi vss-33-1 && rm -rf "$S/vss-33-1-data"
+```
+
+(`Content-Type: application/json` on each POST with a body.) Seen:
+
+- `map_size_y: 300` answered 422 `{"code":"WORLD_OPTION_INVALID","message":"World height 300 is not allowed; it is a multiple of 32 from 32 to 16384","field":"map_size_y"}`, and no world was added.
+- `map_size_y: 448` made world `tall` (state `ready`); its `serverconfig.json` had `MapSizeY` 448 and `WorldConfig.MapSizeY` 448, seed `33101`. `GET /world-options?world=tall` answered `world.map_size_y` 448 (`primary.map_size_y` null: `main` had never started, so it had no config yet).
+- Started (`worlds/tall/Logs/server-main.log`):
+
+  ```text
+  20.12.2026 16:33:46 [Notification] Create new save game data. Playstyle: surviveandbuild
+  20.12.2026 16:33:46 [Notification] World size = 1024000 448 1024000
+  20.12.2026 16:34:07 [Event] Loading 7x7x14 spawn chunks...
+  20.12.2026 16:34:21 [Event] Dedicated Server now running on Port 42420 and all ips!
+  20.12.2026 16:34:32 [Notification] Handling Console Command /info mapsize
+  20.12.2026 16:34:32 [Notification] 1024000x448x1024000
+  ```
+
+  14 chunks of 32 per column is 448, as Story 33.0 recorded for its 448 runs. Both keys still said 448 after the start.
+- Extra (AC 2): the stopped world reset with `map_size_y: 512` moved the save to `BackupSaves/default-before-reset-20261220T163445Z.vcdbs`, recorded a config history revision (`config-history/serverconfig.json/20261220T163445049883Z.json`), and the next start made a new save 512 high:
+
+  ```text
+  20.12.2026 16:34:47 [Notification] Create new save game data. Playstyle: surviveandbuild
+  20.12.2026 16:34:47 [Notification] World size = 1024000 512 1024000
+  20.12.2026 16:35:07 [Event] Loading 7x7x16 spawn chunks...
+  20.12.2026 16:35:20 [Event] Dedicated Server now running on Port 42420 and all ips!
+  ```
+
+- Clean-up: container `vss-33-1-check` and image `vss-33-1` removed, the scratch data folder deleted. No volume was created (a bind mount only). No other container or image was touched; `just docker restart` was not used.
 
 ### Completion Notes List
 
