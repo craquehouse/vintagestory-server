@@ -24,6 +24,11 @@ import { InstalledTab } from '@/features/mods/InstalledTab';
 import { ModDetailPage } from '@/features/mods/ModDetailPage';
 import { setViewportWidth } from '../../tests/viewport';
 import { rawWorldsData, twoWorlds } from '../../tests/worlds';
+import {
+  rawRecommendations,
+  recommendationsData,
+  terraPrety,
+} from '../../tests/worldgen-recommendations';
 
 vi.mock('next-themes', () => ({
   useTheme: () => ({ theme: 'dark', setTheme: vi.fn(), resolvedTheme: 'dark' }),
@@ -70,6 +75,13 @@ const INSTALLED_MOD = {
 };
 
 function answer(url: string, mods: unknown[], state: string): unknown {
+  // Story 33.3: the active test world has Terra Prety
+  if (url.includes('/worldgen-recommendations')) {
+    const id = new URL(url, 'http://x').searchParams.get('world');
+    return rawRecommendations(
+      recommendationsData(id === 'test' ? [terraPrety()] : [], { world: id })
+    );
+  }
   // Story 31.4: two worlds, the active one not primary
   if (url.includes('/worlds')) return rawWorldsData(twoWorlds('test'));
   if (url.includes('/server/status'))
@@ -336,6 +348,11 @@ describe('pages by key role', () => {
 
     it('shows a Monitor the worlds, no control, the note, and sends no change', async () => {
       await visit(<WorldsPage />, 'monitor');
+
+      // Story 33.3: the recommendations show, and nothing can apply them
+      expect(screen.getByTestId('world-recommendations-test')).toHaveTextContent(
+        'Recommended by Terra Prety'
+      );
 
       expect(screen.getByTestId('world-row-main')).toBeInTheDocument();
       expect(screen.getByTestId('world-row-test')).toBeInTheDocument();

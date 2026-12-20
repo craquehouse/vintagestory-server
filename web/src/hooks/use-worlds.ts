@@ -21,6 +21,7 @@ import {
   createWorld,
   deleteWorld,
   fetchWorldOptions,
+  fetchWorldgenRecommendations,
   fetchWorlds,
   resetWorld,
   updateWorld,
@@ -124,7 +125,7 @@ export function useDeleteWorld() {
 /**
  * Story 32.5: reset a world; the answer also says where the old save went.
  *
- * A seed, play style or options are written to the world's serverconfig.json, so every
+ * A seed, play style, options or height (Story 33.3) are written to the world's serverconfig.json, so every
  * world-options answer (the world's own values, and the primary's) is refetched; for the
  * active world, the config pages' reads of serverconfig.json too (its text, its history
  * and the game settings). `active` is whether the world reset is the active one.
@@ -135,7 +136,10 @@ export function useResetWorld() {
       resetWorld(id, request),
     ({ request, active }) => {
       const configWritten =
-        'seed' in request || request.playStyle !== undefined || request.worldOptions !== undefined;
+        'seed' in request ||
+        request.playStyle !== undefined ||
+        request.worldOptions !== undefined ||
+        request.mapSizeY !== undefined;
       if (!configWritten) return [];
       const stale: InvalidateQueryFilters[] = [{ queryKey: queryKeys.worldOptions.all }];
       if (active) {
@@ -170,6 +174,26 @@ export function useWorldOptions({
     queryFn: () => fetchWorldOptions(worldId),
     enabled,
     staleTime: 60_000,
+  });
+}
+
+/**
+ * Story 33.3: the settings a world's worldgen mods recommend (any role), checked against
+ * the installed game. Not polled; read again whenever a dialog or row that shows them
+ * mounts (no `staleTime`), so a mod installed meanwhile shows. Disabled without a world: a
+ * blank world has no mods, so it has no recommendations.
+ */
+export function useWorldgenRecommendations({
+  worldId,
+  enabled = true,
+}: {
+  worldId: string | undefined;
+  enabled?: boolean;
+}) {
+  return useQuery({
+    queryKey: queryKeys.worldgenRecommendations.forWorld(worldId ?? ''),
+    queryFn: () => fetchWorldgenRecommendations(worldId),
+    enabled: enabled && worldId !== undefined && worldId !== '',
   });
 }
 

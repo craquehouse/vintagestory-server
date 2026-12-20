@@ -12,10 +12,17 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 import { queryKeys } from '@/api/query-keys';
-import type { World } from '@/api/types';
+import type { World, WorldgenRecommendationsData } from '@/api/types';
 import { setViewportWidth } from '../../../tests/viewport';
 import { refusal, twoWorlds, world, worldsResponse } from '../../../tests/worlds';
 import { rawWorldOptions, unavailableWorldOptions } from '../../../tests/world-options';
+import {
+  heightConflict,
+  rawRecommendations,
+  recommendationsData,
+  stormlessMod,
+  terraPrety,
+} from '../../../tests/worldgen-recommendations';
 import { WorldsPage } from './WorldsPage';
 
 vi.mock('sonner', () => ({
@@ -24,9 +31,20 @@ vi.mock('sonner', () => ({
 
 type Answer = (url: string, init?: RequestInit) => Promise<unknown>;
 
+/** Story 33.3: each world's recommendations, by id (none unless a test says otherwise). */
+let recommendationsFor: Record<string, WorldgenRecommendationsData> = {};
+
 /** Answers the worlds with `worlds` (or `answer`), and the server as stopped. */
 function stubApi(worlds: World[] | Answer) {
   const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+    if (url.includes('/worldgen-recommendations')) {
+      const id = new URL(url, 'http://x').searchParams.get('world') ?? '';
+      const data = recommendationsFor[id] ?? recommendationsData([], { world: id });
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({ status: 'ok', data: rawRecommendations(data) }),
+      });
+    }
     // The role is seeded, or stays unknown
     if (url.endsWith('/auth/me')) return new Promise(() => {});
     if (typeof worlds === 'function' && url.includes('/worlds')) return worlds(url, init);
@@ -311,6 +329,72 @@ describe('WorldsPage', () => {
     for (const [, init] of fetchMock.mock.calls) {
       expect((init as RequestInit | undefined)?.method ?? 'GET').toBe('GET');
     }
+  });
+
+  // Story 33.3 (Epic 33 ADR-5 decision 6)
+  describe("each world's recommended settings", () => {
+    beforeEach(() => {
+      recommendationsFor = {
+        test: recommendationsData([terraPrety(), stormlessMod()], {
+          world: 'test',
+          conflicts: [heightConflict()],
+          overrideError: 'Entry broken: name is missing',
+        }),
+      };
+    });
+
+    afterEach(() => {
+      recommendationsFor = {};
+    });
+
+    it('shows a Monitor them read-only: no Apply, and still no button on the page', async () => {
+      const fetchMock = stubApi(twoWorlds('test'));
+      renderPage('monitor');
+      const area = await screen.findByTestId('world-recommendations-test');
+      expect(
+        within(screen.getByTestId('world-row-test')).getByTestId('world-recommendations-test')
+      ).toBe(area);
+      expect(area).toHaveTextContent('Recommended by Terra Prety');
+      expect(area).toHaveTextContent('Height 448');
+      expect(within(area).getByTestId('recommendation-conflict')).toHaveTextContent(
+        'Height: 448 (Terra Prety), 384 (Stormless)'
+      );
+      expect(within(area).getAllByRole('link')).toHaveLength(2);
+      // The dialogs report the operator's file; the rows do not repeat it on every world
+      expect(screen.queryByTestId('recommendations-override-error')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+      for (const [, init] of fetchMock.mock.calls) {
+        expect((init as RequestInit | undefined)?.method ?? 'GET').toBe('GET');
+      }
+    });
+
+    it('shows an Admin them too, and nothing for a world without any', async () => {
+      stubApi(twoWorlds('test'));
+      renderPage('admin');
+      expect(await screen.findByTestId('world-recommendations-test')).toHaveTextContent(
+        'Recommended by Terra Prety'
+      );
+      expect(screen.queryByTestId('world-recommendations-main')).not.toBeInTheDocument();
+      expect(
+        within(screen.getByTestId('world-recommendations-test')).queryByRole('button')
+      ).not.toBeInTheDocument();
+    });
+
+    it('asks for no world that is being created or failed', async () => {
+      const fetchMock = stubApi([
+        ...twoWorlds(),
+        world({ id: 'busy', name: 'Busy', state: 'creating' }),
+        world({ id: 'broken', name: 'Broken', state: 'failed', error: 'copy_failed' }),
+      ]);
+      renderPage('monitor');
+      await screen.findByTestId('world-recommendations-test');
+      const asked = fetchMock.mock.calls
+        .map(([url]) => String(url))
+        .filter((url) => url.includes('/worldgen-recommendations'));
+      expect(asked.some((url) => url.endsWith('world=busy') || url.endsWith('world=broken'))).toBe(
+        false
+      );
+    });
   });
 
   it('fits a phone: rows wrap and the button is 44px high', async () => {

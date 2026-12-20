@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import { serveConfigKey } from './config-js';
+import { zipOf } from './zip';
 
 /**
  * E2E tests for the worlds in the web UI (Story 31.4, FR412, FR413, Epic 31 ADR-7).
@@ -14,7 +15,13 @@ import { serveConfigKey } from './config-js';
  * - Reset (Story 32.5, FR419, FR420): a blank world gets a save file in the throwaway
  *   container (`docker exec`), is reset from the Worlds page with a typed seed, keeping the
  *   old save; the save is then in its BackupSaves folder and its config has the seed. No
- *   game server runs, so the World generation section is not offered (no options known).
+ *   game server runs, so the World generation section offers only the height (Story 33.3).
+ * - Recommendation (Story 33.3, FR428, Epic 33 ADR-5 decision 3): a blank world gets a small
+ *   Terra Prety archive (modid `terraprety`) in its Mods folder (`docker exec`); the New
+ *   world dialog with Mods from… that world shows "Recommended by Terra Prety" (its options
+ *   listed as not applied: no game is installed), fills nothing until Apply, and Apply sets
+ *   the height to 448 with the game's warning; the created world's config has 448 in both
+ *   MapSizeY keys.
  *
  * A switch changes the active world, which every other spec reads. So these tests run alone
  * and one after another: tagged `@worlds`, in a Playwright run of their own with one worker,
@@ -27,7 +34,7 @@ import { serveConfigKey } from './config-js';
  * - `just test-e2e-ci`: a container with no game server, so a switch needs no stop, and
  *   1 GiB free for the new world's margin (a blank world copies only the config)
  * - VS_API_KEY_ADMIN, and VS_API_KEY_MONITOR for the Monitor test
- * - docker on the PATH, for the reset test's save file
+ * - docker on the PATH, for the reset test's save file and the recommendation test's mod
  */
 
 const ADMIN_KEY = process.env.VS_API_KEY_ADMIN || 'changeme';
@@ -85,6 +92,29 @@ async function createReadyWorld(request: APIRequestContext, name: string): Promi
 /** Run a command in the throwaway container, as its user (vsmanager); answers its output. */
 function inContainer(...command: string[]): string {
   return execFileSync('docker', ['exec', THROWAWAY_CONTAINER, ...command], { encoding: 'utf8' });
+}
+
+/** Write a mod archive into a world's Mods folder, as copy-mod-list.spec.ts plants one. */
+function plantMod(worldId: string, modid: string, version: string): void {
+  const archive = zipOf({
+    'modinfo.json': JSON.stringify({ modid, name: `E2E ${modid}`, version }),
+  });
+  // An argument array, no shell interpolation: the paths are arguments of `sh -c`
+  execFileSync(
+    'docker',
+    [
+      'exec',
+      '-i',
+      THROWAWAY_CONTAINER,
+      'sh',
+      '-c',
+      'mkdir -p "$1" && cat > "$1/$2"',
+      'sh',
+      `${worldDataDir(worldId)}/Mods`,
+      `${modid}.zip`,
+    ],
+    { input: archive }
+  );
 }
 
 /** A world's data folder in the container (`<data>/worlds/<id>`, Epic 31). */
@@ -224,8 +254,11 @@ test.describe('Worlds in the web UI', { tag: '@worlds' }, () => {
     await expect(dialog).toHaveAccessibleName(`Reset ${name}?`);
     await expect(dialog.getByTestId('reset-world-lost')).toContainText('the save');
     await expect(dialog.getByTestId('reset-world-kept')).toContainText('mods and mod settings');
-    // No game server here, so the game's world options are not known
-    await expect(dialog.getByRole('button', { name: 'World generation' })).toHaveCount(0);
+    // No game server here, so the game's world options are not known: only the height
+    // (Story 33.3), at the world's own 256, which this reset leaves as it is
+    await dialog.getByRole('button', { name: 'World generation' }).click();
+    await expect(dialog.getByRole('spinbutton', { name: 'World height' })).toHaveValue('256');
+    await expect(dialog.getByRole('combobox', { name: 'Play style' })).toHaveCount(0);
     await expect(
       dialog.getByRole('switch', { name: 'Keep the old save in BackupSaves' })
     ).toBeChecked();
@@ -249,6 +282,79 @@ test.describe('Worlds in the web UI', { tag: '@worlds' }, () => {
       WorldConfig: { Seed: string | null };
     };
     expect(config.WorldConfig.Seed).toBe(seed);
+  });
+
+  // Story 33.3 (Epic 33 ADR-5 decision 3, FR428)
+  test("applies a worldgen mod's recommended height in the New world dialog", async ({
+    page,
+    request,
+  }) => {
+    test.skip(process.env.E2E_CONTAINER !== THROWAWAY_CONTAINER, NOT_THROWAWAY);
+    test.setTimeout(120_000);
+    const sourceName = e2eName();
+    await createReadyWorld(request, sourceName);
+    const sourceId = (await readWorlds(request)).worlds.find((w) => w.name === sourceName)!.id;
+    plantMod(sourceId, 'terraprety', '7.11.2-pre.1');
+    const name = e2eName();
+
+    await serveConfigKey(page, ADMIN_KEY);
+    await page.goto('/game-server/worlds');
+    await expect(rowOf(page, sourceName)).toBeVisible({ timeout: 30_000 });
+    // The row shows the source world's recommendation too (any role)
+    await expect(page.getByTestId(`world-recommendations-${sourceId}`)).toContainText(
+      'Recommended by Terra Prety'
+    );
+
+    await page.getByRole('button', { name: 'New world', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Name').fill(name);
+    await dialog.getByRole('radio', { name: 'Mods from…' }).check();
+    await dialog.getByRole('combobox', { name: 'Source world' }).click();
+    await page.getByRole('option', { name: sourceName, exact: true }).click();
+    await expect(dialog.getByTestId('world-generation-recommended-hint')).toHaveText(
+      'Recommended settings from Terra Prety'
+    );
+
+    await dialog.getByRole('button', { name: 'World generation' }).click();
+    const card = dialog.getByTestId('recommendation-terraprety');
+    await expect(card).toContainText('Recommended by Terra Prety');
+    await expect(card.getByTestId('recommendation-settings')).toHaveText('Height 448');
+    await expect(card.getByRole('link', { name: /Terra Prety's mod page/ })).toHaveAttribute(
+      'href',
+      'https://mods.vintagestory.at/terraprety'
+    );
+    // No game installed: its options are reported, not applied
+    await expect(card.getByTestId('recommendation-ignored')).toContainText('Not applied');
+    // Nothing is filled without Apply
+    const height = dialog.getByRole('spinbutton', { name: 'World height' });
+    await expect(height).toHaveValue('256');
+
+    await card.getByRole('button', { name: "Apply Terra Prety's settings" }).click();
+    await expect(height).toHaveValue('448');
+    await expect(height).toBeEditable();
+    await expect(dialog.getByTestId('world-height-warning').first()).toContainText(
+      "The recommended world height for survival is 256 blocks, you've selected 448."
+    );
+    await expect(dialog.getByTestId('world-height-recommended-by')).toHaveText(
+      'Recommended by Terra Prety'
+    );
+    await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+    await expect(dialog).toBeHidden();
+
+    await expect
+      .poll(async () => (await readWorlds(request)).worlds.find((w) => w.name === name)?.state, {
+        timeout: 60_000,
+      })
+      .toBe('ready');
+    const id = (await readWorlds(request)).worlds.find((w) => w.name === name)!.id;
+    const config = JSON.parse(inContainer('cat', `${worldDataDir(id)}/serverconfig.json`)) as {
+      MapSizeY: number;
+      WorldConfig: { MapSizeY: number | null };
+    };
+    expect(config.MapSizeY).toBe(448);
+    expect(config.WorldConfig.MapSizeY).toBe(448);
+    // The mods came along with the world
+    expect(inContainer('ls', `${worldDataDir(id)}/Mods`).trim()).toBe('terraprety.zip');
   });
 
   test('fits a phone: no sideways scrolling, 44px buttons', async ({ page, request }) => {
