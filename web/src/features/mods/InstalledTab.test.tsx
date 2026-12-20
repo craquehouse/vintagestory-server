@@ -1250,6 +1250,13 @@ describe('InstalledTab: Copy from world (Story 32.6)', () => {
     expect(screen.queryByTestId('mods-copy-from-world')).not.toBeInTheDocument();
   });
 
+  // Story 34.6: the import button sits with the tab's other buttons, for every role
+  it('offers "Import modpack…" beside it', async () => {
+    stubWorlds(twoWorlds());
+    renderAs('admin');
+    expect(await screen.findByTestId('mods-import-modpack')).toHaveTextContent('Import modpack…');
+  });
+
   it('is "Copy from world…" for an Admin with two worlds, and opens the dialog', async () => {
     stubWorlds(twoWorlds());
     renderAs('admin');

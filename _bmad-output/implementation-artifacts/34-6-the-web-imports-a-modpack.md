@@ -29,13 +29,13 @@ so that **I bring in packs from players and other servers**.
   - [x] `readModpackFile(file)`: the file's text and `JSON.parse` of it, a file that is not a JSON object refused with a sentence, a file over 8 MiB refused before reading
   - [x] Hooks (`hooks/use-modpack.ts`): the preview as a query keyed by the picked file, never refetched behind the user's back; the import as a mutation that invalidates the installed mods, mod details, comparisons, the preview and the config files
   - [x] Tests: the client's requests (raw body, `?against=empty`, the pack's keys untouched), the file reader, the hooks' invalidation
-- [ ] Task 2: The Import modpack dialog on the Installed tab + tests (AC 1, 2, 4, 5)
-  - [ ] "Import modpack…" button (every role; "Preview modpack…" for Monitor), the dialog self-contained in `features/mods/ImportModpackDialog.tsx`
-  - [ ] File picker; the preview's groups as `CopyModsDialog` groups: to add, other version (downgrades marked), to enable, not in the pack (unchecked), substitutes offered, cannot be chosen (not on the mod database, lookup failed, no compatible release, uploaded or linked), settings (unchecked, each with a diff against the file on disk or why there is none), the pack's bookmarks (shown only); the game version difference as a warning; what RiftLauncher's reader dropped; starting choices from `chosen`, choosability from `choosable` and `blocked_reason`
-  - [ ] Import (Admin) sends the checked rows (substitute versions) and keys with the fingerprint; the result: done, failed with its reason, not tried, settings written / unchanged / failed / not tried, the backup folder, missing dependencies (information), pending restart
-  - [ ] `MODS_CHANGED`: says the list changed and previews again; a refused file (`MODPACK_INVALID` with `field`, `MODPACK_TOO_LARGE`, not JSON) shows its reason
-  - [ ] Monitor: sees the preview, no Import button, a note saying only an Admin imports
-  - [ ] Tests (Vitest, Testing Library), no `act(...)` warnings
+- [x] Task 2: The Import modpack dialog on the Installed tab + tests (AC 1, 2, 4, 5)
+  - [x] "Import modpack…" button (every role; "Preview modpack…" for Monitor), the dialog self-contained in `features/mods/ImportModpackDialog.tsx`
+  - [x] File picker; the preview's groups as `CopyModsDialog` groups: to add, other version (downgrades marked), to enable, not in the pack (unchecked), substitutes offered, cannot be chosen (not on the mod database, lookup failed, no compatible release, uploaded or linked), settings (unchecked, each with a diff against the file on disk or why there is none), the pack's bookmarks (shown only); the game version difference as a warning; what RiftLauncher's reader dropped; starting choices from `chosen`, choosability from `choosable` and `blocked_reason`
+  - [x] Import (Admin) sends the checked rows (substitute versions) and keys with the fingerprint; the result: done, failed with its reason, not tried, settings written / unchanged / failed / not tried, the backup folder, missing dependencies (information), pending restart
+  - [x] `MODS_CHANGED`: says the list changed and previews again; a refused file (`MODPACK_INVALID` with `field`, `MODPACK_TOO_LARGE`, not JSON) shows its reason
+  - [x] Monitor: sees the preview, no Import button, a note saying only an Admin imports
+  - [x] Tests (Vitest, Testing Library), no `act(...)` warnings
 - [ ] Task 3: "From a modpack…" in the New world dialog, and a modpack world's missing dependencies on the Worlds page + tests (AC 3, 5)
   - [ ] A fourth kind: pick a file, preview it with `?against=empty`, choose mods and settings, plus Seed and World generation as for Blank; `POST /worlds` with `start_from: "modpack"`; refusals stay in the dialog (MODS_CHANGED previews again)
   - [ ] The Worlds page shows a ready modpack world's `missingDependencies` (progress and failure already shown by Story 34.4)

@@ -18,6 +18,7 @@ import { ModTable } from '@/components/ModTable';
 import { UpdateAllDialog } from '@/components/UpdateAllDialog';
 import { AddModDialog } from '@/components/AddModDialog';
 import { CopyModsDialog } from '@/features/mods/CopyModsDialog';
+import { ImportModpackButton } from '@/features/mods/ImportModpackButton';
 import { UnusedFilesNotice } from '@/components/UnusedFilesNotice';
 import { InstalledModsFilterBar } from '@/components/InstalledModsFilterBar';
 import {
@@ -46,6 +47,7 @@ import { useCheckModUpdates, useModUpdates, useMods, useRescanMods } from '@/hoo
  * - Add a mod from a file or a link, Admin only (Story 28.4)
  * - Compare with another world, and for an Admin copy its mods, when there is more than one
  *   world (Story 32.6)
+ * - Import a RiftLauncher modpack, or for a Monitor preview one (Story 34.6)
  *
  * For discovering and installing new mods, use the Browse tab.
  */
@@ -265,6 +267,7 @@ export function InstalledTab() {
               {isAdmin ? 'Copy from world…' : 'Compare with world…'}
             </Button>
           )}
+          <ImportModpackButton />
           {isAdmin && (
             <Button
               variant="outline"

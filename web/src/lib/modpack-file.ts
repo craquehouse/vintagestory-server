@@ -5,6 +5,7 @@
  * modpack at all, with a sentence for people.
  */
 
+import { ApiError } from '@/api/errors';
 import { MAX_MODPACK_BYTES } from '@/api/modpack';
 import { formatFileSize } from '@/lib/file-size';
 
@@ -56,4 +57,20 @@ export function packSettingText(pack: Record<string, unknown>, key: string): str
   if (entry === null || typeof entry !== 'object') return null;
   const text = (entry as Record<string, unknown>).text;
   return typeof text === 'string' ? text : null;
+}
+
+/**
+ * What a refused preview says (FR443): a file RiftLauncher would refuse (`MODPACK_INVALID`,
+ * naming the field), one too large (`MODPACK_TOO_LARGE`), or any other error's message.
+ */
+export function previewErrorText(error: Error): string {
+  if (error instanceof ApiError && error.code === 'MODPACK_INVALID') {
+    const field = typeof error.details?.field === 'string' ? error.details.field : null;
+    const where = field && !error.message.includes(field) ? ` (${field})` : '';
+    return `RiftLauncher would refuse this file: ${error.message}${where}`;
+  }
+  if (error instanceof ApiError && error.code === 'MODPACK_TOO_LARGE') {
+    return `This file is too large for a modpack: ${error.message}`;
+  }
+  return error.message;
 }
