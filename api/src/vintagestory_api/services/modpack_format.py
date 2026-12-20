@@ -394,6 +394,24 @@ def setting_from_bytes(raw: bytes) -> ModpackSetting:
         SettingNotTextError: the bytes are not UTF-8, hold a NUL, or decode to more text
             than a settings entry may hold.
     """
+    return ModpackSetting.for_text(_setting_text(raw))
+
+
+def validate_setting_bytes(raw: bytes) -> int:
+    """Check that `setting_from_bytes` would accept a config file's bytes, without
+    computing the digest; the file's size in bytes. For listing files that may be
+    offered, where the text and digest are not kept.
+
+    Raises:
+        SettingNotTextError: as `setting_from_bytes` raises it.
+    """
+    _setting_text(raw)
+    return len(raw)
+
+
+def _setting_text(raw: bytes) -> str:
+    """The checks `setting_from_bytes` and `validate_setting_bytes` share, so the two
+    cannot drift: the text of `raw`, or `SettingNotTextError`."""
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as error:
@@ -402,7 +420,7 @@ def setting_from_bytes(raw: bytes) -> ModpackSetting:
         raise SettingNotTextError("nul-character", "The file holds a NUL character")
     if js_length(text) > MAX_SETTING_TEXT_LENGTH:
         raise SettingNotTextError("too-long", "The file is larger than a modpack may carry")
-    return ModpackSetting.for_text(text)
+    return text
 
 
 def build_modpack_json(manifest: ModpackManifest) -> str:
@@ -565,4 +583,5 @@ __all__ = [
     "parse_modpack",
     "read_modpack",
     "setting_from_bytes",
+    "validate_setting_bytes",
 ]

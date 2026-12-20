@@ -21,6 +21,7 @@ from vintagestory_api.models.errors import ErrorCode
 from vintagestory_api.models.modpack import (
     MAX_MODPACK_BYTES,
     MAX_MODPACK_ENTRIES,
+    MAX_SETTING_TEXT_LENGTH,
     ModpackManifest,
     ModpackMod,
     ModpackServer,
@@ -36,6 +37,7 @@ from vintagestory_api.services.modpack_format import (
     clamp_modpack_mod_name,
     read_modpack,
     setting_from_bytes,
+    validate_setting_bytes,
 )
 
 EXPORT = Path(__file__).parent / "fixtures" / "riftlauncher" / "export"
@@ -291,3 +293,33 @@ class TestHelpers:
         with pytest.raises(SettingNotTextError) as raised:
             setting_from_bytes(raw)
         assert raised.value.problem == problem
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            b"",
+            b"{}",
+            "﻿{ a: 'é' }\r\n".encode(),
+            EMOJI.encode() * 3,
+            bytes([0x7B, 0x22, 0x61, 0x22, 0x3A, 0xE7, 0x7D]),
+            b"\xef\xbf",
+            b"\xed\xa0\x80",
+            b'{"a":"\x00"}',
+            b"a" * MAX_SETTING_TEXT_LENGTH,
+            b"a" * (MAX_SETTING_TEXT_LENGTH + 1),
+        ],
+        ids=lambda raw: f"{len(raw)}-bytes",
+    )
+    def test_validate_setting_bytes_agrees_with_setting_from_bytes(self, raw: bytes) -> None:
+        # The preview lists files with validate_setting_bytes and the export reads them
+        # with setting_from_bytes: a listed file must be one the export accepts
+        try:
+            entry = setting_from_bytes(raw)
+        except SettingNotTextError as refused:
+            with pytest.raises(SettingNotTextError) as raised:
+                validate_setting_bytes(raw)
+            assert raised.value.problem == refused.problem
+            assert raised.value.message == refused.message
+        else:
+            assert validate_setting_bytes(raw) == len(raw)
+            assert len(entry.text.encode("utf-8")) == len(raw)
