@@ -40,9 +40,9 @@ so that **I bring in packs from players and other servers**.
   - [x] A fourth kind: pick a file, preview it with `?against=empty`, choose mods and settings, plus Seed and World generation as for Blank; `POST /worlds` with `start_from: "modpack"`; refusals stay in the dialog (MODS_CHANGED previews again)
   - [x] The Worlds page shows a ready modpack world's `missingDependencies` (progress and failure already shown by Story 34.4)
   - [x] Tests; Monitor cannot create worlds (unchanged role handling)
-- [ ] Task 4: The web tests show no act(...) warnings, and their console output always shows + tests (AC 7)
-  - [ ] Find and fix each warning's cause in GameConfigPanel, ModsPage, ScheduledRestartsSetting, WorldBadge, EchoParent, BrowseTab and any other found
-  - [ ] Vitest shows passing tests' console output whatever the environment (config), CI output stays readable
+- [x] Task 4: The web tests show no act(...) warnings, and their console output always shows + tests (AC 7)
+  - [x] Find and fix each warning's cause in GameConfigPanel, ModsPage, ScheduledRestartsSetting, WorldBadge, EchoParent, BrowseTab and any other found
+  - [x] Vitest shows passing tests' console output whatever the environment (config), CI output stays readable
 - [ ] Task 5: README "RiftLauncher modpacks" (AC 6)
 - [ ] Task 6: E2E, validation and story to review (AC 8)
   - [ ] E2E: importing into the active world and creating a world from a pack, in the CI set, mod database answers from fixtures
