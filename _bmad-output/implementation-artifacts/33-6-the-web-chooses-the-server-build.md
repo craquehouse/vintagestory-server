@@ -127,11 +127,28 @@ Claude Opus 5.5 (claude-opus-5-5).
 - AC 5: Task 4. README: features list and configuration note; "World height" (field, API, bounds, both keys, warnings, kept save does nothing until a reset, spawn points kept by a reset), "Recommended world settings" (route, shipped entries, the operator file with its shape, replacement by modid, limits and error reporting from Story 33.2, `ignored`, conflicts, Apply), "Stratum" (install and switch, versions and updates, each world's `stratum*.json`, roles in `serverroles.json` and the `.bak` set-aside, update check and anonymous stats on by default with what a report holds, and how to turn them off in each world's `stratum.json`). The stats question stays open for the maintainer.
 - AC 6: `just check` above; E2E above.
 
+### Review fixes
+
+An independent review (2026-12-20) found one medium and six low findings; all seven are fixed on the branch, each with its tests, and `buildOfVersion` relying on the Stratum tag pattern stays as accepted.
+
+- **The CI E2E containers reached GitHub (medium).** Since Story 33.5 the start-up version job reads Stratum's releases from `api.github.com`, which `BLOCKED_HOSTS` in `scripts/e2e-ci.sh` did not list. It now lists `api.github.com` and `github.com` (GitHub release mods and Stratum downloads); `scripts/tests/test-e2e-ci.sh` asserts the new list and `web/e2e/README.md` names GitHub. A blocked GitHub logs `stratum_releases_unreachable`, which the moddb log check does not match, and no E2E test reaches GitHub (`server-build-choice.spec.ts` uses fixtures). Commit `5fcf7ab4`.
+- **The vanilla update rule's edge cases (low).** `TestVanillaUpdates.test_update` gained the cases the removed web tests covered: `1.21.9` over `1.21.10` (numeric), and `unknown`, `beta` and `""` installed (no offer). They passed without an API change. Commit `90df224f`.
+- **Stratum's "newer" highlight under a channel filter (low).** With an installed indev build published after its release, the Stable list no longer held the installed build, and the number fallback marked the release newer. `VersionTable` takes `releaseOrder` (every release, in the API's order) for Stratum, and the Version page passes the unfiltered list's order (the same query as the list when no filter is set). Tests: `VersionTable.test.tsx` (whole-list order under a filter; numbers for a release the list no longer holds) and `VersionPage.test.tsx` (an installed `1.22.7-stratum.3-indev.1` on the Stable filter does not highlight `1.22.7-stratum.3`; fails without the fix). Commit `02580972`.
+- **The install dialog before a version exists (low).** While the chosen build's list loads or has failed, the dialog said "Reinstall Server Version" (same build) or showed the switch notice (other build). It is now titled "Change Server Version" with a server installed, and the switch notice waits for a target version. Test: `InstallVersionDialog.test.tsx`, with Vintage Story and with Stratum installed, while loading and after the failure (fails without the fix). Commit `a74888a3`.
+- **`ServerInstallCard` named no build (low).** It installs with `{ version, build: 'vanilla' }`, so every web caller names the build, as "Requests carry the build" says; its two request-body tests expect `force: false` and `build`. Commit `bbb1dd06`.
+- **README precision (low).** "World height": any other whole number answers `422 WORLD_OPTION_INVALID` naming `map_size_y`, and a value that is not a whole number gets FastAPI's standard 422 (`StrictInt`, Story 33.1). "Recommended world settings": a height that is not a multiple of 32 from 32 to 16384 is `ignored` (`check_map_size_y`, Story 33.2), and one that is not a whole number leaves the entry out. Commit `2e187889`.
+- **The stable versions query (low, optional).** It served only the install button for an uninstalled server (an update comes from `updateVersion`), so it now runs only once the status says nothing is installed (`installedVersion === null`, the button's own rule). Test: `VersionPage.test.tsx`, no `channel=stable` request with a server installed. The not-installed dialog test now waits for the install button before clicking Select: the stable list now arrives after the table, and any page re-render remounts the table's cells (its columns are rebuilt from a new `onVersionSelect` each render). That remount predates this story and is left as a follow-up. Commit `196e7e35`.
+
+**Checks after the fixes (2026-12-20):** `just check` (1:01 to 1:03 PM ET, at `196e7e35`): exit 0; API 5745 passed, web 5024 passed (195 files), every script test passed (`test-e2e-ci.sh` 61/61), ruff, Prettier and pyright clean. `just test-e2e-ci` (1:04 to 1:06 PM ET, at `196e7e35`): exit 0; first pass 440 untagged, 4 `@worlds` and 4 API E2E tests passed; second pass 27 `@moddb` passed on the recordings. No `vintagestory-manager-e2e*` container existed before the run, and the script removed its own.
+
 ### File List
 
 - `README.md`
 - `_bmad-output/implementation-artifacts/33-6-the-web-chooses-the-server-build.md` (new)
-- `web/e2e/README.md` (test counts)
+- `api/tests/server/test_server_updates.py` (review fixes)
+- `scripts/e2e-ci.sh` (review fixes)
+- `scripts/tests/test-e2e-ci.sh` (review fixes)
+- `web/e2e/README.md` (test counts; GitHub blocked, review fixes)
 - `web/e2e/fixtures/versions/stratum.json` (new)
 - `web/e2e/fixtures/versions/vanilla.json` (new)
 - `web/e2e/server-build-choice.spec.ts` (new)
@@ -145,6 +162,8 @@ Claude Opus 5.5 (claude-opus-5-5).
 - `web/src/components/QuickInstallButton.tsx`
 - `web/src/components/ServerBuildChoice.test.tsx` (new)
 - `web/src/components/ServerBuildChoice.tsx` (new)
+- `web/src/components/ServerInstallCard.test.tsx` (review fixes)
+- `web/src/components/ServerInstallCard.tsx` (review fixes)
 - `web/src/components/VersionTable.test.tsx`
 - `web/src/components/VersionTable.tsx`
 - `web/src/features/dashboard/Dashboard.test.tsx`
