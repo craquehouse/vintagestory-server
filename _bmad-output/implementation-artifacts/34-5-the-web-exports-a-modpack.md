@@ -90,6 +90,17 @@ Based on Story 34.1 at `14434cbe` (head of `story/34-1-the-api-exports-a-modpack
 - `web/e2e/README.md`, `scripts/e2e-ci.sh`
 - `project-context.md`
 
+## Review Follow-ups
+
+The reviewer passed the story with these findings (2026-12-20); each was checked against the code before changing it, and each held.
+
+- [x] **[Medium] A stale cached preview stayed shown, and downloadable, after its refetch failed.** TanStack Query v5 keeps `data` when a refetch fails (`isError` true, `isFetching` false), so going back to a cached variant that now answers 422 showed the error, the old mods and an enabled Download; during a refetch the extras stayed clickable against the old answer. `ExportModpackDialog.tsx` now uses the preview only while its latest read succeeded (`data` is undefined when `preview.isError`), Download also requires `!preview.isError`, and the extras fieldset (and both checkboxes) is disabled while the preview is fetching. Tests: a cached preview whose read again answers 422 (error shown; no summary, mods or extras; Download disabled) and a cached preview read again (summary still shown, extras, checkboxes and Download disabled until the answer, then enabled). Both fail against the old dialog.
+- [x] **[Low] `fileNameFromContentDisposition` had no parameter boundaries and no sanitizing.** Each of its three patterns now starts with `(?:^|;)\s*`, so `x-filename=` is not read as `filename=`. New `web/src/lib/file-name.ts` `safeFileName` replaces `/`, `\` and control characters (C0, DEL, C1) with `_`, trims leading and trailing dots and spaces, and gives null when nothing is left; the parser applies it (an empty UTF-8 name falls back to the plain one, an empty plain one to the caller's name), and `saveFile` applies it again before setting `link.download` (`download` if empty). It lives in its own module because the dialog and hook tests mock `@/lib/save-file` whole. Tests: `file-name.test.ts` (5), `client.test.ts` (3 added: boundaries, sanitizing, fallbacks), `save-file.test.ts` (1 added).
+- [x] **[Low] Saving `public_host` left the cached export previews.** `queryKeys.mods.modpackPreviews` (`['mods', '@modpack-preview']`, next to `modpackPreview(variant)`) and `useUpdateApiSetting`'s `onSettled` resets those queries when `public_host` is saved (`resetQueries`: the cached answers go, an open preview is read again), on error too, like the jobs invalidation (a not-applied save still changed the value). Tests in `use-api-settings.test.tsx`: both variants dropped and `@compare` kept after saving `public_host`; nothing dropped after saving another setting.
+- [x] **[Nit] `web/e2e/README.md`'s `@worlds` row** lists `modpack-export.spec.ts` beside `worlds.spec.ts`.
+- [x] **[Nit] Accessibility.** The bookmark hint and the config files hint now describe their checkboxes (`aria-describedby`, the config one only while a hint shows), and each config file's size describes its checkbox, whose accessible name stays the key (`aria-label`), so the unit tests and the E2E's `getByRole('checkbox', { name: <key>, exact: true })` work unchanged. Tests: `toHaveAccessibleDescription` on the bookmark checkbox, a config file's checkbox (`2.0 KiB`) and the Monitor's config checkbox.
+- [x] **[Nit, optional] The E2E's ADR-1 check left some edge rules to the API's tests.** All were cheap, so the E2E now checks them too: settings key segments at most 255 characters, no hidden character (RiftLauncher's own `[\p{Cf}\p{Default_Ignorable_Code_Point}]`, with the `u` flag), no Windows device name, no trailing dot or space (of the file name, before `.json`), DEL among the forbidden characters, no two keys equal but for case, the text within 8 MiB, and the bookmark host against RiftLauncher's `HOST_NAME_PATTERN` or its IPv6 pattern with at least two colons (it replaced a stricter label pattern of the spec's own).
+
 ## Dev Agent Record
 
 ### Agent Model Used
@@ -110,6 +121,8 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 **`just test-e2e-ci` (full, 2026-12-20, finished about 4:58 PM ET, on `vss-34-5-e2e` built from the merged branch):** exit 0. Untagged 440 passed, `@worlds` 7 passed (worlds.spec's 5 and this spec's 2), API E2E 4 passed, `@moddb` 27 passed. The image was removed afterwards.
 
+**Review follow-ups (2026-12-20, about 5:12 PM ET):** see "Review Follow-ups". The new dialog tests were run against the old dialog first: both stale-preview tests and the three accessible-description assertions failed, as they should. `just check`: exit 0; API 6492 passed, web 5291 passed (201 files), every script test passed (`test-e2e-ci.sh` 77/77), ruff, Prettier and pyright clean. `just semgrep`: 0 findings (280 rules, 347 files), no `nosemgrep`. No act(...) warnings in the touched test files (`ExportModpackDialog.test.tsx`, `use-api-settings.test.tsx`, `client.test.ts`, `mods.test.ts`, `use-mods.test.tsx`, `src/lib`). `just test-e2e-ci` with `E2E_IMAGE=vss-34-5-fix-e2e` (built from the branch, removed afterwards): exit 0; untagged 440 passed, `@worlds` 7 passed (with this spec's 2 and its added edge-rule checks), API E2E 4 passed, `@moddb` 27 passed.
+
 ### Completion Notes List
 
 - **AC1:** "Export modpack…" on the Installed tab for every role (`InstalledTab.tsx`) opens `ExportModpackDialog.tsx`, which reads `GET /mods/modpack/preview-export` first (`useModpackExportPreview`) and again when the variant changes; shows the pack's name and game version, the mods included, the mods left out with why (by source) and, for the server variant, the client-side ones; downloads through `apiFetchFile` (the web's first file download) and saves under the `Content-Disposition` name (`filename*` preferred), then closes with a toast; every refusal (409, 422s, 403) shows its message in the dialog (the hook silences the global toast). With no game version it says a game server must be installed and offers no download. Tests: `ExportModpackDialog.test.tsx` (24), `InstalledTab.test.tsx` (2 added), hooks, client and API functions.
@@ -122,18 +135,20 @@ Claude Opus 5.5 (claude-opus-5-5).
 ### File List
 
 - `web/src/api/types.ts` (modified: modpack export types)
-- `web/src/api/client.ts`, `web/src/api/client.test.ts` (modified: `apiFetchFile`, `fileNameFromContentDisposition`)
+- `web/src/api/client.ts`, `web/src/api/client.test.ts` (modified: `apiFetchFile`, `fileNameFromContentDisposition`; review: parameter boundaries, safe names)
 - `web/src/api/mods.ts`, `web/src/api/mods.test.ts` (modified: preview, query, download)
-- `web/src/api/query-keys.ts` (modified: `mods.modpackPreview`)
+- `web/src/api/query-keys.ts` (modified: `mods.modpackPreview`; review: `mods.modpackPreviews`)
 - `web/src/hooks/use-mods.ts`, `web/src/hooks/use-mods.test.tsx` (modified: `useModpackExportPreview`, `useExportModpack`)
-- `web/src/lib/save-file.ts`, `web/src/lib/save-file.test.ts` (new)
-- `web/src/features/mods/ExportModpackDialog.tsx`, `web/src/features/mods/ExportModpackDialog.test.tsx` (new)
+- `web/src/lib/save-file.ts`, `web/src/lib/save-file.test.ts` (new; review: saves under `safeFileName`)
+- `web/src/lib/file-name.ts`, `web/src/lib/file-name.test.ts` (new, review: `safeFileName`)
+- `web/src/features/mods/ExportModpackDialog.tsx`, `web/src/features/mods/ExportModpackDialog.test.tsx` (new; review: no stale preview, extras wait for the preview, `aria-describedby`)
 - `web/src/features/mods/InstalledTab.tsx`, `web/src/features/mods/InstalledTab.test.tsx` (modified: "Export modpack…")
 - `web/src/api/config.ts`, `web/src/api/config.test.ts` (modified: `public_host` default)
 - `web/src/features/settings/ApiSettingsPanel.tsx`, `web/src/features/settings/ApiSettingsPanel.test.tsx` (modified: "Public address")
-- `web/src/hooks/use-api-settings.test.tsx` (modified: fixtures gain `publicHost`)
-- `web/e2e/modpack-export.spec.ts` (new)
-- `web/e2e/README.md` (modified: the spec, the counts)
+- `web/src/hooks/use-api-settings.ts` (modified, review: saving `public_host` resets the export previews)
+- `web/src/hooks/use-api-settings.test.tsx` (modified: fixtures gain `publicHost`; review: the previews reset)
+- `web/e2e/modpack-export.spec.ts` (new; review: the ADR-1 edge rules)
+- `web/e2e/README.md` (modified: the spec, the counts; review: the spec in the `@worlds` row)
 - `scripts/tests/test-e2e-ci.sh` (modified: the spec names the container and is `@worlds`)
 - `api/tests/test_api_settings.py` (modified: the web defaults check accepts `''` and lists `public_host`)
 - `_bmad-output/implementation-artifacts/34-5-the-web-exports-a-modpack.md` (new: this story)
