@@ -9630,9 +9630,9 @@ As an administrator, I want to set a world's height when I create or reset it, s
 **Acceptance criteria:**
 
 1. **Given** `POST /worlds` with `blank` or `mods` and `map_size_y`, **then** the new world's config has it where ADR-1 decision 2 says; left out, the primary's height is kept; `copy` with it answers 422 (FR425).
-2. **Given** `POST /worlds/{id}/reset` with `map_size_y`, **then** the config has it through the config history, unless Story 33.0 found that a reset cannot take it, in which case the field is refused with the reason (ADR-1 decisions 5 and 6).
-3. **Given** a height that is not a positive multiple of 32 or is outside the bounds Story 33.0 found, **then** 422 `WORLD_OPTION_INVALID` naming `map_size_y` (FR426).
-4. **Given** `GET /world-options`, with or without `?world`, **then** it answers that world's current height (ADR-1 decision 4).
+2. **Given** `POST /worlds/{id}/reset` with `map_size_y`, **then** the config has it in both `MapSizeY` keys through the config history, and the new save takes it (Story 33.0 found that a reset takes a new height cleanly; ADR-1 decisions 5 and 6).
+3. **Given** a height that is not a multiple of 32 or is outside 32 to 16384 (the bounds Story 33.0 found), **then** 422 `WORLD_OPTION_INVALID` naming `map_size_y` (FR426).
+4. **Given** `GET /world-options`, with or without `?world`, **then** it answers that world's current height from its config, a missing `WorldConfig.MapSizeY` read as null (ADR-1 decision 4).
 5. **Given** a world created with height 448, **then** the game starts it and reports a world height of 448 (Docker check, recorded in the story).
 6. `just check` green.
 
@@ -9655,8 +9655,8 @@ As an administrator, I want the New world and Reset dialogs to take a height and
 
 **Acceptance criteria:**
 
-1. **Given** the New world dialog with Blank or Mods from…, or the Reset dialog, **then** World generation has a World height input prefilled from the API, stepping by 32 (FR425; ADR-5 decision 1).
-2. **Given** a height other than 256, **then** the game's warning shows, and "Recommended by <mod>" when a recommendation set it (FR426; ADR-5 decision 2).
+1. **Given** the New world dialog with Blank or Mods from…, or the Reset dialog, **then** World generation has a World height input prefilled from the API, stepping by 32 from 32 to 16384 (FR425; ADR-5 decision 1).
+2. **Given** a height the game warns about (below 256 or above 384 for a survival play style, above 1024 for Creative Building), **then** the game's own warning shows, and "Recommended by <mod>" when a recommendation set it; above 2048 a warning says the game's own client offers no more and starting may take very long (FR426; ADR-5 decision 2).
 3. **Given** Mods from… a world with Terra Prety, or a reset of one, **then** "Recommended by Terra Prety" shows its height and options in words with a link to its page, and Apply fills the fields, which stay editable; nothing is filled without Apply (FR428; ADR-5 decision 3).
 4. **Given** conflicting recommendations, **then** each value shows with its mod under a warning and Apply is per mod; ignored options show in muted text (FR429, FR430).
 5. **Given** a Monitor key, **then** the recommendations show and nothing can be applied (ADR-5 decision 6).
@@ -9668,11 +9668,11 @@ As an administrator, I want to install Stratum instead of vanilla Vintage Story,
 
 **Acceptance criteria:**
 
-1. **Given** `POST /server/install` with `build: "stratum"` and a Stratum version or alias, **then** the linux-x64 asset is downloaded and checked against the release's sha256 digest, prepared in staging with `--stratum-prepare-only`, checked, and swapped in as ADR-3 decisions 3 and 4 say; without `build`, the install is vanilla as today (FR431, FR432).
+1. **Given** `POST /server/install` with `build: "stratum"` and a Stratum version or alias, **then** the linux-x64 asset is downloaded and checked against the release's sha256 digest, prepared in staging with `--stratum-prepare-only`, checked, its `.vanilla-cache/` and empty `Data/` removed, and swapped in as ADR-3 decisions 3 and 4 say; without `build`, the install is vanilla as today (FR431, FR432).
 2. **Given** a missing or wrong digest, a prepare that exits non-zero or times out, or missing files after prepare, **then** the install fails with `CHECKSUM_MISMATCH` or `INSTALLATION_FAILED` and the installed server is untouched.
 3. **Given** a Stratum install, **then** `current_version` holds the base game version and `server_build.json` and `.vsmanager-build` record the build, and an install interrupted at any step is recovered at API start as today (ADR-3 decision 5).
 4. **Given** Stratum installed, **then** start runs `StratumServer --stratum-skip-bootstrap --stratum-no-banner --dataPath <world>`, and stop, restart, console, readiness and player tracking work as with vanilla (ADR-3 decision 6; the lines Story 33.0 found).
-5. **Given** a switch from Stratum to vanilla or back, **then** it is an install with `force`, and every world, mod and config is kept (FR434; ADR-3 decision 8).
+5. **Given** a switch from Stratum to vanilla or back, **then** it is an install with `force`, and every world, mod and config is kept; on a switch to Stratum each world's leftover `serverroles.json` is renamed to `serverroles.json.bak`, so Stratum takes the roles from `serverconfig.json` (FR434; ADR-3 decision 8).
 6. Unit tests use a fake `StratumServer` and a zip built in the test; the E2E question is settled as ADR-3 decision 9 says.
 7. **Given** the dev stack, **then** a Stratum install starts the primary world, and `/stratum` answers in the console (Docker check, recorded in the story).
 8. `just check` green.
@@ -9698,7 +9698,7 @@ As an administrator, I want to pick Vintage Story or Stratum when I install, and
 
 1. **Given** the Version page's install dialog, **then** it offers Vintage Story or Stratum with a description of Stratum and a link to its site, and the version list follows the choice (FR431; ADR-5 decision 4).
 2. **Given** Stratum installed, **then** the Version page and the dashboard's server card read "Stratum <version> (Vintage Story <base>)", and update notices follow ADR-4 decision 3 (FR433, FR434; ADR-5 decision 5).
-3. **Given** a switch between builds, **then** the dialog says that worlds, mods and configs are kept, and warns first if Story 33.0 found a save cannot move back (FR434).
+3. **Given** a switch between builds, **then** the dialog says that worlds, mods and configs are kept; no move-back warning is shown, since Story 33.0 found that saves move both ways (FR434).
 4. **Given** a Monitor key, **then** the build shows and nothing can be installed (ADR-5 decision 6).
-5. The README gains world height, recommended settings (with the operator file) and Stratum.
+5. The README gains world height (with a warning that changing `MapSizeY` on a world that keeps its save does nothing until a reset), recommended settings (with the operator file) and Stratum (each world's own `stratum*.json`; roles in `serverroles.json` under Stratum; Stratum's update check and anonymous stats reporting, on by default, and how to turn them off).
 6. `just check` green; E2E for the build choice in the install dialog in the CI set, with the version lists from fixtures.

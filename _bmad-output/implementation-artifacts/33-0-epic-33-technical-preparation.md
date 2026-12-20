@@ -42,7 +42,7 @@ so that **the stories build on facts**.
 - [x] Task 5: Saves between vanilla and Stratum (AC 3, part 3)
   - [x] 5.1: Start a vanilla-made save on Stratum, then the same save (now written by Stratum) on vanilla again. Record the outcome (loads, warnings, errors, data lost).
 - [ ] Task 6: Decisions, ADRs and validation (AC 4)
-  - [ ] 6.1: Compare each finding with the maintainer's decisions (stop if one is contradicted or a later story is made infeasible) and the planner's decisions (sprint change proposal section 5, ADRs). Update `architecture/epic-33-world-height-and-stratum.md` and later stories' acceptance criteria in `epics.md` where a finding changes them; list each change here.
+  - [x] 6.1: Compare each finding with the maintainer's decisions (stop if one is contradicted or a later story is made infeasible) and the planner's decisions (sprint change proposal section 5, ADRs). Update `architecture/epic-33-world-height-and-stratum.md` and later stories' acceptance criteria in `epics.md` where a finding changes them; list each change here.
   - [ ] 6.2: Remove every container, image and volume this story made; `just check` green; Dev Agent Record and File List; move the story to review.
 
 ## Dev Notes
@@ -240,6 +240,43 @@ So readiness, the console, entity spawning, the player commands and player track
 - m1 on Stratum again: Stratum loads the roles from `serverroles.json` (262144) and writes them over `serverconfig.json` at its next config save; after this run `serverroles.json` still said 262144, so the vanilla-side change is not used and will be overwritten.
 - The other way round is safe: Stratum writes its roles into `serverconfig.json` on every config save, so vanilla starts with the roles Stratum last used (m1 and s1 after their vanilla runs: 4 roles, `DefaultRoleCode` `suplayer`).
 - Fix for Story 33.4 (ADR-3 decision 8): on a switch to Stratum, the install renames each world's leftover `serverroles.json` to `serverroles.json.bak` (replacing an older one), so Stratum rebuilds it from `serverconfig.json`, which holds the roles vanilla last used. The 33.6 switch dialog needs no warning for it then. The README tells file-manager users that, under Stratum, roles are edited in `serverroles.json`.
+
+### Task 6: decisions, ADR and acceptance criteria changes (AC 4)
+
+**Stop conditions: none hit.** No finding contradicts a maintainer decision: the reset question is answered (a reset takes a new height cleanly, so the reset dialog offers it), and the scope, the shipped recommendations with an operator file, and the conflict warning are untouched. No later story becomes infeasible.
+
+**Surprises, raised for the maintainer** (in this story and the coordinator's report; this story has no channel to the maintainer of its own):
+
+1. **Stratum reports anonymous stats and checks GitHub for updates, both on by default** (`stratum.json` `ServerStats.Enabled`, to `https://my.stratumvs.dev/stratum-stats.php` every 30 minutes with a per-world `ServerId`; `UpdateChecker.Enabled`, `api.github.com` at start and every 12 hours). The plan leaves `stratum.json` alone, so a manager-run Stratum server reports by default. Open: should the manager turn the stats reporting off (for example in each world's `stratum.json` before Stratum's first start), or only document it (Story 33.6's README, as now planned)?
+2. **Stratum moves the roles into `serverroles.json`**, which wins over `serverconfig.json`; roles changed under vanilla are lost on the next switch to Stratum unless the install sets the leftover file aside (now ADR-3 decision 8 and Story 33.4 AC 5).
+3. **The game accepts heights that break it.** It refuses nothing: 300 or 1000 give worldgen errors, 0 a world with no terrain, and above 16384 it silently uses 16384. The API's bounds (32 to 16384, multiples of 32) keep all of these out.
+4. **The client warns only below 256 or above 384** (survival) and above 1024 (creative), not at every height but 256 as ADR-5 assumed; 448 is warned about, 320 and 384 are not.
+
+**Planner decisions changed** (`architecture/epic-33-world-height-and-stratum.md`, each change marked "Story 33.0"; Facts updated too):
+
+| Decision | Change | Why |
+|---|---|---|
+| ADR-1 decision 2 | Kept (both keys); the fallback removed; a missing `WorldConfig.MapSizeY` reads as null | Both keys are read, `WorldConfig.MapSizeY` winning when not null (Task 1); Stratum drops null keys (Task 4) |
+| ADR-1 decision 3 | Bounds: multiples of 32 from 32 to 16384 | Task 1, runs h4 to h10 |
+| ADR-1 decision 5 | Answered: the reset offers height; a kept save ignores `MapSizeY` | Task 2 |
+| ADR-3 decision 4 | Delete `.vanilla-cache/` and the empty `Data/` after a good prepare (345 MB left) | Task 3 |
+| ADR-3 decision 6 | "a start never reaches the network" corrected: it needs none, but the game tries the blocked-mods list, Stratum's update check and stats; the stats question opened for the maintainer | Task 3 |
+| ADR-3 decision 7 | Answered; world creation and copying do not carry Stratum's files | Tasks 3 and 4 |
+| ADR-3 decision 8 | No move-back warning; on a switch to Stratum, rename each world's `serverroles.json` to `.bak` | Task 5 |
+| ADR-3 decision 9 | Notes that a real prepare also needs the vanilla hosts the E2E set blocks | Task 3 |
+| ADR-3 decision 10 (new) | Readers of `serverconfig.json` treat a missing key as null, since Stratum rewrites the file without null keys | Task 4 |
+| ADR-5 decision 1 | Bounds 32 to 16384 | ADR-1 decision 3 |
+| ADR-5 decision 2 | The game's warnings at the game's thresholds, plus one above 2048 | Task 1 |
+| Deferred | Copying a world's Stratum settings into new worlds | Task 4 |
+
+**Acceptance criteria corrected in `epics.md`:**
+
+- Story 33.1 AC 2: the reset takes `map_size_y` into both keys (the "unless a reset cannot take it" branch removed); AC 3: bounds 32 to 16384; AC 4: a missing `WorldConfig.MapSizeY` reads as null.
+- Story 33.3 AC 1: the input runs from 32 to 16384; AC 2: the warning follows the game's thresholds, plus one above 2048.
+- Story 33.4 AC 1: `.vanilla-cache/` and `Data/` removed after prepare; AC 5: `serverroles.json` renamed on a switch to Stratum.
+- Story 33.6 AC 3: no move-back warning (saves move both ways); AC 5: the README also covers the kept-save height warning, each world's Stratum files, roles in `serverroles.json`, and Stratum's update check and stats reporting.
+
+Unchanged: Story 33.2 (recommendations; Terra Prety's 448 is inside the bounds, and its `landformScale` `"3"` and `upheavelCommonness` `"0"` are values the catalogue lists, Stratum's included), Story 33.5 (the base version and catalogue hold under Stratum). The sprint change proposal is left as the record of the plan; the ADR is where the decisions now stand.
 
 ## Dev Agent Record
 
