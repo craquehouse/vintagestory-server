@@ -80,7 +80,18 @@ class TestVersions:
 
     @pytest.mark.parametrize(
         "version",
-        ["1.22.7", "v1.22.7-stratum.3", "1.22.7-stratum", "1.22-stratum.3", "stable", ""],
+        [
+            "1.22.7",
+            "v1.22.7-stratum.3",
+            "1.22.7-stratum",
+            "1.22-stratum.3",
+            "stable",
+            "",
+            "1.22.7-stratum.3\n",
+            "1.22.7-stratum.3 ",
+            " 1.22.7-stratum.3",
+            "1.22.7-stratum.3-indev.1\n",
+        ],
     )
     def test_other_versions(self, version: str) -> None:
         assert not is_stratum_version(version)
@@ -148,6 +159,26 @@ class TestParse:
             "1.22.6-stratum.9",
         ]
 
+    def test_times_with_and_without_a_zone_sort_together(self) -> None:
+        releases = parse_releases(
+            [
+                github_release("v1.22.7-stratum.1", published_at="2026-11-01T00:00:00"),
+                github_release("v1.22.7-stratum.2", published_at="2026-11-10T12:00:00+05:00"),
+                github_release("v1.22.7-stratum.3", published_at="2026-11-21T00:00:00Z"),
+                github_release("v1.22.6-stratum.9", published_at="not a time"),
+            ]
+        )
+
+        assert [r.version for r in releases] == [
+            "1.22.7-stratum.3",
+            "1.22.7-stratum.2",
+            "1.22.7-stratum.1",
+            "1.22.6-stratum.9",
+        ]
+        assert releases[1].published_at == datetime(2026, 11, 10, 7, 0, tzinfo=UTC)
+        assert releases[2].published_at == datetime(2026, 11, 1, tzinfo=UTC)
+        assert releases[3].published_at is None
+
     def test_assets_of_a_mod_release_are_read_as_before(self) -> None:
         assets = parse_assets(
             [
@@ -182,11 +213,12 @@ class TestResolve:
 
         assert await resolve_stratum_release(client, "1.22.7-stratum.99") is None
 
+    @pytest.mark.parametrize("version", ["1.22.7", "1.22.7-stratum.3\n"])
     @respx.mock
     async def test_a_version_that_is_not_stratums_asks_nothing(
-        self, client: httpx.AsyncClient
+        self, client: httpx.AsyncClient, version: str
     ) -> None:
-        assert await resolve_stratum_release(client, "1.22.7") is None
+        assert await resolve_stratum_release(client, version) is None
         assert len(respx.calls) == 0
 
     @respx.mock

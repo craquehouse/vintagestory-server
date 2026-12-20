@@ -5,8 +5,10 @@ that prepares as Stratum does, served by respx. No test reaches GitHub or the vi
 hosts.
 """
 
+import errno
 import json
-from collections.abc import AsyncGenerator
+import os
+from collections.abc import AsyncGenerator, Callable
 from pathlib import Path
 
 import httpx
@@ -21,8 +23,10 @@ from vintagestory_api.services.install_recovery import (
     BUILD_RECORD,
     VERSION_MARKER,
     InstalledBuild,
+    recover_interrupted_install,
     write_version_marker,
 )
+from vintagestory_api.services.mod_releases import ReleaseAsset
 from vintagestory_api.services.server import ServerService
 from vintagestory_api.services.stratum_releases import STRATUM_RELEASES_API
 
@@ -120,7 +124,18 @@ class TestInstall:
         seen: list[InstallationStage | None] = []
         import vintagestory_api.services.server as server_module
 
+        real_download = server_module.download_asset
         real_prepare, real_unpack = server_module.prepare, server_module.unpack
+
+        async def download_asset(
+            client: httpx.AsyncClient,
+            asset: ReleaseAsset,
+            dest_dir: Path,
+            timeout: httpx.Timeout,
+            on_progress: Callable[[int], None],
+        ) -> tuple[Path, str]:
+            seen.append(service.get_install_progress().stage)
+            return await real_download(client, asset, dest_dir, timeout, on_progress)
 
         async def prepare(server_dir: Path, base_version: str, timeout: float) -> None:
             seen.append(service.get_install_progress().stage)
@@ -130,12 +145,17 @@ class TestInstall:
             seen.append(service._install_stage)
             real_unpack(zip_path, server_dir)
 
+        monkeypatch.setattr(server_module, "download_asset", download_asset)
         monkeypatch.setattr(server_module, "prepare", prepare)
         monkeypatch.setattr(server_module, "unpack", unpack)
 
         await service.install_server(STRATUM_VERSION, build=ServerBuild.STRATUM)
 
-        assert seen == [InstallationStage.EXTRACTING, InstallationStage.PREPARING]
+        assert seen == [
+            InstallationStage.DOWNLOADING,
+            InstallationStage.EXTRACTING,
+            InstallationStage.PREPARING,
+        ]
 
     @respx.mock
     async def test_a_data_folder_with_files_is_kept(
@@ -278,10 +298,16 @@ class TestFailuresLeaveTheInstalledServer:
 
     @respx.mock
     async def test_a_prepare_that_times_out_is_killed(
-        self, settings: Settings, service: ServerService, monkeypatch: pytest.MonkeyPatch
+        self,
+        settings: Settings,
+        service: ServerService,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
     ) -> None:
         monkeypatch.setattr("vintagestory_api.services.server.STRATUM_PREPARE_TIMEOUT_SECONDS", 0.5)
-        serve_release(build_zip(launcher_script("touch .started\nexec sleep 30")))
+        # Outside the staging folder, which the failure deletes; `exec` keeps the PID
+        pid_file = tmp_path / "prepare.pid"
+        serve_release(build_zip(launcher_script(f"echo $$ > '{pid_file}'\nexec sleep 30")))
 
         progress = await service.install_server(
             STRATUM_VERSION, build=ServerBuild.STRATUM, force=True
@@ -290,6 +316,9 @@ class TestFailuresLeaveTheInstalledServer:
         assert progress.error_code == ErrorCode.INSTALLATION_FAILED
         assert progress.error is not None and "took longer than" in progress.error
         assert_vanilla_untouched(settings, service)
+        pid = int(pid_file.read_text())
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)
 
     @pytest.mark.parametrize(
         "zip_bytes",
@@ -327,6 +356,45 @@ class TestFailuresLeaveTheInstalledServer:
 
         assert progress.error_code == ErrorCode.INSTALLATION_FAILED
         assert progress.error is not None and "HTTP 502" in progress.error
+        assert_vanilla_untouched(settings, service)
+
+    @respx.mock
+    async def test_a_version_that_cannot_be_put_back_on_record(
+        self, settings: Settings, service: ServerService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The build record fails after the version was written, vanilla is moved back, and
+        the old version cannot be written again: the staging folder is kept, and the next
+        start puts vanilla's version and build back on record from its markers."""
+        serve_release()
+        version_file = settings.vsmanager_dir / "current_version"
+        real_rename = os.rename
+        writes: list[Path] = []
+
+        def refuse_second_version_write(source: Path, target: Path) -> None:
+            if Path(target) == version_file:
+                writes.append(Path(target))
+                if len(writes) > 1:
+                    raise OSError(errno.EIO, "Input/output error")
+            real_rename(source, target)
+
+        def disk_full(*_args: object) -> None:
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "rename", refuse_second_version_write)
+            patch.setattr("vintagestory_api.services.server.save_installed_build", disk_full)
+            progress = await service.install_server(
+                STRATUM_VERSION, build=ServerBuild.STRATUM, force=True
+            )
+
+        assert progress.error_code == ErrorCode.INSTALLATION_FAILED
+        assert progress.error is not None and "Restart the manager" in progress.error
+        assert (settings.server_dir / "VintagestoryLib.dll").read_text() == "vanilla 1.22.6"
+        assert len(staging_left(settings)) == 1
+        assert service.get_installed_version() == BASE_VERSION
+
+        recover_interrupted_install(settings)
+
         assert_vanilla_untouched(settings, service)
 
 
