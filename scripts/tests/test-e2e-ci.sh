@@ -258,4 +258,27 @@ assert_eq "the browser cache key comes from the playwright step" "true" \
 secrets=$(grep -n 'secrets\.' "$ci" || true)
 assert_eq "ci.yml reads no secret" "" "$secrets"
 
+# A pull request that only changes docs skips E2E; anything else, or no paths, runs it
+needed="$ROOT/scripts/e2e-needed.sh"
+e2e_needed() { printf '%s' "$1" | "$needed"; }
+assert_eq "docs and planning only: E2E skipped" "false" \
+    "$(e2e_needed $'README.md\n_bmad-output/planning-artifacts/prd.md\nagentdocs/x.md\n.beads/issues.jsonl\n')"
+assert_eq "a nested markdown file is docs" "false" "$(e2e_needed $'web/e2e/README.md\n')"
+assert_eq "the .claude folder and LICENSE are docs" "false" "$(e2e_needed $'.claude/skills/a/SKILL.md\nLICENSE\n')"
+assert_eq "one code file among docs: E2E runs" "true" "$(e2e_needed $'README.md\napi/src/vintagestory_api/main.py\n')"
+assert_eq "a workflow change runs E2E" "true" "$(e2e_needed $'.github/workflows/ci.yml\n')"
+assert_eq "a markdown-like name that is not .md runs E2E" "true" "$(e2e_needed $'docs.mdx\n')"
+assert_eq "no paths: E2E runs" "true" "$(e2e_needed '')"
+assert_eq "blank lines only: E2E runs" "true" "$(e2e_needed $'\n\n')"
+assert_eq "a last path without a newline is read" "true" "$(e2e_needed $'README.md\nDockerfile')"
+
+# The e2e job takes the decision from the changes job, and runs if that job did not succeed
+assert_eq "the e2e job needs the changes job" "changes" "$(yq '.jobs.e2e.needs' "$ci")"
+e2e_if=$(yq '.jobs.e2e.if' "$ci")
+for part in "!cancelled()" "needs.changes.result != 'success'" "needs.changes.outputs.e2e == 'true'"; do
+    if [[ $e2e_if == *"$part"* ]]; then pass; else fail "the e2e job's if has: $part"; fi
+done
+assert_eq "the changes job runs scripts/e2e-needed.sh" "1" \
+    "$(yq '[.jobs.changes.steps[] | select(.run | test("scripts/e2e-needed.sh"))] | length' "$ci")"
+
 finish

@@ -74,10 +74,41 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  e2e:
-    name: E2E tests
+  changes:
+    name: Changed files
     # The release commit only changes version numbers; the tag's release workflow builds it
     if: "${{ !startsWith(github.event.head_commit.message, 'chore(release): ') }}"
+    runs-on: ubuntu-latest
+    outputs:
+      e2e: ${{ steps.e2e.outputs.needed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The diff needs the pull request's base commit, which a depth-1 checkout lacks
+          fetch-depth: 0
+      # A pull request that only changes docs skips E2E (scripts/e2e-needed.sh); main and
+      # manual runs always run it. Assignments, so a failing git diff fails the step
+      - id: e2e
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            files="$(git diff --name-only "$BASE_SHA" HEAD)"
+            needed="$(printf '%s\n' "$files" | ./scripts/e2e-needed.sh)"
+          else
+            needed=true
+          fi
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+
+  e2e:
+    name: E2E tests
+    needs: changes
+    # Skipped (which a required check counts as passed) only when the changes job says the
+    # change is docs only; if that job failed, E2E runs anyway. The release commit only
+    # changes version numbers; the tag's release workflow builds it
+    if: >-
+      ${{ !cancelled() && !startsWith(github.event.head_commit.message, 'chore(release): ')
+      && (needs.changes.result != 'success' || needs.changes.outputs.e2e == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
