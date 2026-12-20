@@ -39,10 +39,12 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from vintagestory_api.config import Settings
 from vintagestory_api.models.errors import ErrorCode
 from vintagestory_api.models.modpack import (
+    MAX_GAME_VERSION_LENGTH,
     MAX_MOD_ID_LENGTH,
     MAX_MOD_VERSION_LENGTH,
     MAX_MODPACK_BYTES,
     MAX_MODPACK_ENTRIES,
+    MAX_PACK_NAME_LENGTH,
     MAX_SERVER_NAME_LENGTH,
     NEVER_LAUNCHED,
     ModpackManifest,
@@ -54,6 +56,7 @@ from vintagestory_api.models.modpack import (
     check_server_port,
     check_setting_key,
     find_case_collision,
+    js_length,
     js_trim,
     normalize_server_name,
 )
@@ -224,6 +227,27 @@ def _pack_mod(state: ModState, name: str | None, index: int) -> ModpackMod:
 def pack_name(world_name: str, variant: ModpackVariant) -> str:
     """The world's display name, plus ` (Server)` for the server variant (ADR-2 decision 2)."""
     return world_name + SERVER_VARIANT_SUFFIX if variant == "server" else world_name
+
+
+def check_pack_identity(name: str, game_version: str | None) -> None:
+    """The pack's name and game version checked by the rule functions `ModpackManifest`
+    runs on them, so the preview refuses what the export would (a world name past 256
+    UTF-16 code units once ` (Server)` is added, a game version past 128). A game version
+    of None (no game server installed) is not checked: the export answers 409 for it.
+
+    Raises:
+        ModpackInvalidError: either breaks RiftLauncher's rules; the message names it.
+    """
+    checks = [(name, "modpack name", MAX_PACK_NAME_LENGTH, "name")]
+    if game_version is not None:
+        checks.append(
+            (game_version, "modpack game version", MAX_GAME_VERSION_LENGTH, "gameVersion")
+        )
+    for value, what, max_length, field in checks:
+        try:
+            check_required_string(value, what, max_length)
+        except ModpackRuleError as e:
+            raise ModpackInvalidError(f"{e.message} ({field})", field=field) from None
 
 
 def installed_game_version(service: ModService) -> str:
@@ -528,17 +552,24 @@ def bookmark_id(host: str, port: int) -> str:
 
 
 def bookmark_name(server_name: str) -> str:
-    """`ServerName` as a bookmark's name: trimmed (JavaScript's `trim`), cut to the 64
-    UTF-16 code units RiftLauncher allows without splitting a surrogate pair, trimmed
-    again, then checked as RiftLauncher checks it (`normalize_server_name`).
+    """`ServerName` as a bookmark's name: trimmed (JavaScript's `trim`), and when longer
+    than the 64 UTF-16 code units RiftLauncher allows, cut to them without splitting a
+    surrogate pair (as `clamp_modpack_mod_name` cuts a mod's name); then checked and
+    trimmed again as RiftLauncher checks it (`normalize_server_name`, `checkServerBookmark`
+    in `rift:src/domain/servers/bookmarks.ts:76-79`), so the name written is exactly the
+    one RiftLauncher keeps.
 
     Raises:
-        ModpackRuleError: the name is empty or holds a control character.
+        ModpackRuleError: the name is empty or holds a control character, a row
+            RiftLauncher's reader would drop.
     """
-    units = js_trim(server_name).encode("utf-16-le", "surrogatepass")[: MAX_SERVER_NAME_LENGTH * 2]
-    if len(units) >= 2 and 0xD800 <= int.from_bytes(units[-2:], "little") <= 0xDBFF:
-        units = units[:-2]
-    return normalize_server_name(units.decode("utf-16-le", "surrogatepass"))
+    trimmed = js_trim(server_name)
+    if js_length(trimmed) > MAX_SERVER_NAME_LENGTH:
+        units = trimmed.encode("utf-16-le", "surrogatepass")[: MAX_SERVER_NAME_LENGTH * 2]
+        if 0xD800 <= int.from_bytes(units[-2:], "little") <= 0xDBFF:
+            units = units[:-2]
+        trimmed = units.decode("utf-16-le", "surrogatepass")
+    return normalize_server_name(trimmed)
 
 
 def _server_name_and_port(settings: Settings) -> tuple[object, object]:
@@ -688,7 +719,8 @@ def export_modpack(
 
     Raises:
         GameNotInstalledError: no game server is installed (no game version).
-        ModpackInvalidError: a mod's ID or version breaks RiftLauncher's rules.
+        ModpackInvalidError: a mod's ID or version, the pack's name or the game version
+            breaks RiftLauncher's rules.
         ModpackBookmarkUnavailableError: `bookmark` with no usable public host, name or port.
         ModpackConfigError: a named config file cannot be included.
         ModpackTooLargeError: more than 2000 entries or 8 MiB.
@@ -702,8 +734,9 @@ def export_modpack(
         raise ModpackTooLargeError(
             f"A modpack holds at most {MAX_MODPACK_ENTRIES} mods, servers and settings files"
         )
-    settings_entries = read_configs(mod_config_dir(settings), keys)
     name = pack_name(active_world(settings).name, variant)
+    check_pack_identity(name, game_version)
+    settings_entries = read_configs(mod_config_dir(settings), keys)
     try:
         manifest = ModpackManifest(
             name=name,
@@ -713,7 +746,7 @@ def export_modpack(
             settings=settings_entries,
         )
     except ValidationError as e:
-        # Each part was checked above; what is left is the name or the game version
+        # Each part was checked above, so this is not expected; refuse rather than fail
         first = e.errors()[0]
         raise ModpackInvalidError(
             f"{first['msg']} ({'.'.join(str(part) for part in first['loc'])})"
@@ -772,15 +805,23 @@ def preview_export(
     variant: ModpackVariant = "all",
     can_include_configs: bool,
 ) -> ModpackExportPreview:
-    """What `export_modpack` would export for `variant`, and the extras it can add."""
+    """What `export_modpack` would export for `variant`, and the extras it can add.
+
+    Raises:
+        ModpackInvalidError: what `export_modpack` refuses as such: a mod's ID or
+            version, the pack's name or the installed game version breaks RiftLauncher's
+            rules.
+    """
     selection = select_mods(service, variant)
     name = pack_name(active_world(settings).name, variant)
+    game_version = service.game_version() or None
+    check_pack_identity(name, game_version)
     listing = list_configs(mod_config_dir(settings))
     return ModpackExportPreview(
         variant=variant,
         name=name,
         file_name=file_stem(name) + ".json",
-        game_version=service.game_version() or None,
+        game_version=game_version,
         mods=selection.included,
         left_out=selection.left_out,
         client_only=selection.client_only,

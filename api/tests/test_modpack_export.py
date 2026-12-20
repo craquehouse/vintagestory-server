@@ -164,6 +164,30 @@ class TestBookmarkName:
         with pytest.raises(ModpackRuleError):
             bookmark_name(" \t ")
 
+    @pytest.mark.parametrize(
+        "name",
+        ["Craque\ud83d", "x" * 63 + "\ud83d", "\ud83d", "Craque\udc00house"],
+    )
+    def test_a_name_within_64_units_is_kept_whole(self, name: str) -> None:
+        # RiftLauncher's checkServerBookmark keeps a lone surrogate (not \p{Cc}) and cuts
+        # nothing: only a name past 64 units is cut, so only then is a half pair dropped
+        assert bookmark_name(name) == name
+
+    def test_a_lone_high_surrogate_at_the_cut_is_dropped(self) -> None:
+        assert bookmark_name("x" * 63 + "\ud83d" + "tail") == "x" * 63
+
+    @pytest.mark.parametrize("control", ["\x00", "\x07", "\x1b", "\x7f", "\x85", "\x9f"])
+    def test_a_control_character_is_refused_not_dropped_by_riftlauncher(self, control: str) -> None:
+        # checkServerBookmark drops a row whose trimmed name matches \p{Cc} (Cc is
+        # U+0000-U+001F and U+007F-U+009F); refusing it means no pack holds such a row
+        with pytest.raises(ModpackRuleError) as exc_info:
+            bookmark_name(f"Craque{control}house")
+
+        assert exc_info.value.reason == "control-character"
+
+    def test_a_control_character_past_the_cut_is_cut_away(self) -> None:
+        assert bookmark_name("x" * 64 + "\x07") == "x" * 64
+
 
 # --- The config files (AC 4)
 
