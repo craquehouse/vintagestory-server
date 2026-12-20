@@ -704,6 +704,28 @@ class TestSettings:
         assert files(service) == []
         assert not mod_config.exists()
 
+    def test_a_key_in_a_recovery_backup_folder_refuses_before_any_mod_changes(
+        self, client: TestClient, service: ModService, moddb: ModDb, mod_config: Path
+    ) -> None:
+        moddb.serve("new", "1.0.0")
+        backup = mod_config / ".modpack-backup-20261220T220230Z"
+        backup.mkdir(parents=True)
+        (backup / "carryon.json").write_text("kept")
+        key = ".modpack-backup-20261220T220230Z/carryon.json"
+        document = pack(
+            ("new", "1.0.0"), settings={key: ModpackSetting.for_text("{}").model_dump()}
+        )
+        data = preview(client, document)
+        assert data["settings"][0]["status"] == "blocked"
+
+        response = do_import(client, document, data["fingerprint"], chosen(data), [key])
+
+        assert response.status_code == 422
+        assert response.json()["detail"]["code"] == "MODPACK_SETTING_PATH"
+        assert response.json()["detail"]["field"] == f'settings["{key}"]'
+        assert files(service) == []
+        assert (backup / "carryon.json").read_text() == "kept"
+
     def test_a_path_leaving_mod_config_refuses_before_any_mod_changes(
         self,
         client: TestClient,

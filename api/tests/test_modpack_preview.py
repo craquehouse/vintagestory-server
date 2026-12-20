@@ -749,6 +749,39 @@ class TestSettings:
             "ModConfig/a.json is a symlink",
         )
 
+    @pytest.mark.parametrize("against_empty", [False, True])
+    def test_a_file_in_a_recovery_backup_folder_is_blocked(
+        self, mod_config: Path, against_empty: bool
+    ) -> None:
+        """Story 34.3 review: an import never writes into `.modpack-backup-*`."""
+        backup = mod_config / ".modpack-backup-20261220T220230Z"
+        backup.mkdir()
+        (backup / "a.json").write_text("kept")
+        manifest = ModpackManifest(
+            name="P",
+            game_version="1.22.7",
+            mods=[],
+            settings={
+                ".modpack-backup-20261220T220230Z/a.json": ModpackSetting.for_text("{}"),
+                "sub/.modpack-backup-x/b.json": ModpackSetting.for_text("{}"),
+            },
+        )
+
+        result = settings_of(manifest, None if against_empty else mod_config)
+
+        blocked = result[".modpack-backup-20261220T220230Z/a.json"]
+        assert (blocked["status"], blocked["choosable"], blocked["disk"]) == (
+            "blocked",
+            False,
+            None,
+        )
+        assert blocked["blocked_reason"] == (
+            ".modpack-backup-20261220T220230Z is a recovery backup folder "
+            "(.modpack-backup-<timestamp>), which an import never writes into"
+        )
+        # Only ModConfig's own backup folders: one deeper down is an ordinary folder
+        assert result["sub/.modpack-backup-x/b.json"]["choosable"] is True
+
     def test_a_dangling_symlink_is_blocked(self, mod_config: Path, tmp_path: Path) -> None:
         (mod_config / "a.json").symlink_to(tmp_path / "missing.json")
 

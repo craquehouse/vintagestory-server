@@ -77,6 +77,21 @@ def _field(key: str) -> str:
     return f'settings["{key}"]'
 
 
+def backup_key_reason(key: str) -> str | None:
+    """Why the settings key `key` is never written: it is inside a recovery backup folder
+    (`ModConfig/.modpack-backup-*`, compared ignoring case as a case-insensitive file
+    system would), so an import could overwrite the copies kept there (Story 34.3
+    review); None for any other key. The preview blocks such a file and the import
+    refuses it."""
+    first = key.split("/", 1)[0]
+    if first.casefold().startswith(BACKUP_PREFIX):
+        return (
+            f"{first} is a recovery backup folder ({BACKUP_PREFIX}<timestamp>), which an "
+            "import never writes into"
+        )
+    return None
+
+
 # --- Before anything changes
 
 
@@ -87,14 +102,15 @@ def check_settings(
 
     The keys must be in `settings` (the caller refuses others). Each key is checked again
     with RiftLauncher's key rules (relative, `/`-separated, no `.`, `..` or empty segment,
-    a `.json` file), its digest against its text, and its path under `mod_config` as the
+    a `.json` file) and refused inside a recovery backup folder (`backup_key_reason`),
+    its digest against its text, and its path under `mod_config` as the
     preview reads it (`safe_open`: no symlink or non-folder on the way, no symlink, folder
     or other non-file in the file's place). Changes nothing.
 
     Raises:
         ModpackSettingMismatchError: A digest is not that of its text's UTF-8 bytes.
-        ModpackSettingPathError: A key would leave `ModConfig`, or cannot be written
-            safely.
+        ModpackSettingPathError: A key would leave `ModConfig`, is inside a recovery
+            backup folder, or cannot be written safely.
     """
     chosen: list[tuple[str, ModpackSetting]] = []
     for key in sorted(keys):
@@ -106,6 +122,11 @@ def check_settings(
                 f"The settings key {key!r} is not a path inside ModConfig: {error.message}",
                 field=_field(key),
             ) from error
+        reason = backup_key_reason(key)
+        if reason is not None:
+            raise ModpackSettingPathError(
+                f"The settings file {key} cannot be written: {reason}", field=_field(key)
+            )
         if not setting.digest_matches():
             raise ModpackSettingMismatchError(
                 f"The sha256 of the settings file {key} is not the digest of its text",

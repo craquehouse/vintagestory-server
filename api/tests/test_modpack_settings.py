@@ -80,6 +80,29 @@ class TestCheck:
 
         assert caught.value.code == "MODPACK_SETTING_PATH"
 
+    @pytest.mark.parametrize(
+        "key",
+        [
+            ".modpack-backup-20261220T220230Z/carryon.json",
+            ".MODPACK-BACKUP-20261220T220230Z/carryon.json",
+            ".modpack-backup-x.json",
+        ],
+    )
+    def test_a_key_in_a_recovery_backup_folder_is_refused(self, mod_config: Path, key: str) -> None:
+        """Story 34.3 review: an import could otherwise overwrite the copies kept there."""
+        with pytest.raises(ModpackSettingPathError) as caught:
+            check_settings(mod_config, {key: setting("{}")}, [key])
+
+        assert caught.value.code == "MODPACK_SETTING_PATH"
+        assert caught.value.field == f'settings["{key}"]'
+        assert "recovery backup folder" in str(caught.value)
+        assert list(mod_config.iterdir()) == []
+
+    def test_a_folder_deeper_down_named_as_a_backup_is_fine(self, mod_config: Path) -> None:
+        key = "sub/.modpack-backup-x/a.json"
+
+        assert [k for k, _ in check_settings(mod_config, {key: setting("{}")}, [key])] == [key]
+
     def test_a_symlinked_mod_config_is_refused(self, tmp_path: Path) -> None:
         outside = tmp_path / "outside"
         outside.mkdir()

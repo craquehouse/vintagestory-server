@@ -66,6 +66,7 @@ from vintagestory_api.services.mod_copy import (
 from vintagestory_api.services.mod_release_selection import has_file, select_install_release
 from vintagestory_api.services.mod_releases import is_newer
 from vintagestory_api.services.modpack_format import ModpackTooLargeError
+from vintagestory_api.services.modpack_settings import backup_key_reason
 from vintagestory_api.services.mods import ModService
 from vintagestory_api.services.safe_open import SafeOpenError, open_file_under
 from vintagestory_api.services.world_service import require_registry
@@ -501,8 +502,9 @@ def preview_setting(
     pack_sha256 = hashlib.sha256(pack_bytes).hexdigest()
     digest_matches = setting.digest_matches()
     disk: ModpackDiskFile | None = None
-    blocked: str | None = None
-    if mod_config is not None:
+    # Never into a recovery backup folder, against any world (Story 34.3 review)
+    blocked: str | None = backup_key_reason(key)
+    if blocked is None and mod_config is not None:
         try:
             disk = _read_disk_file(mod_config, key.split("/"), pack_sha256, budget)
         except _Blocked as error:
