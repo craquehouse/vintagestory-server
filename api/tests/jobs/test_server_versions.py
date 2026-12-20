@@ -24,6 +24,7 @@ import httpx
 import pytest
 
 from vintagestory_api.models.server import VersionInfo
+from vintagestory_api.services.install_errors import DownloadServerError
 from vintagestory_api.services.versions_cache import reset_versions_cache
 
 if TYPE_CHECKING:
@@ -36,6 +37,17 @@ def reset_cache():
     reset_versions_cache()
     yield
     reset_versions_cache()
+
+
+def make_service() -> MagicMock:
+    """A server service whose read of Stratum's releases fails, as offline (Story 33.5).
+
+    The job also reads Stratum's list through `list_stratum_releases`, which a bare
+    MagicMock cannot await.
+    """
+    service = MagicMock()
+    service.list_stratum_releases = AsyncMock(side_effect=DownloadServerError("offline"))
+    return service
 
 
 def make_version_info(
@@ -85,7 +97,7 @@ class TestServerVersionsExecution:
         from vintagestory_api.jobs.server_versions import check_server_versions
 
         with patch("vintagestory_api.jobs.server_versions.get_server_service") as mock_get_service:
-            mock_service = MagicMock()
+            mock_service = make_service()
             mock_service.get_available_versions = AsyncMock(return_value={})
             mock_get_service.return_value = mock_service
 
@@ -103,7 +115,7 @@ class TestServerVersionsExecution:
         from vintagestory_api.jobs.server_versions import check_server_versions
 
         with patch("vintagestory_api.jobs.server_versions.get_server_service") as mock_get_service:
-            mock_service = MagicMock()
+            mock_service = make_service()
             mock_service.get_available_versions = AsyncMock(return_value={})
             mock_get_service.return_value = mock_service
 
@@ -119,7 +131,7 @@ class TestServerVersionsExecution:
         from vintagestory_api.jobs.server_versions import check_server_versions
 
         with patch("vintagestory_api.jobs.server_versions.get_server_service") as mock_get_service:
-            mock_service = MagicMock()
+            mock_service = make_service()
             mock_service.get_available_versions = AsyncMock(return_value={})
             mock_get_service.return_value = mock_service
 
@@ -151,7 +163,7 @@ class TestServerVersionsExecution:
             return unstable_versions
 
         with patch("vintagestory_api.jobs.server_versions.get_server_service") as mock_get_service:
-            mock_service = MagicMock()
+            mock_service = make_service()
             mock_service.get_available_versions = mock_get_versions
             mock_get_service.return_value = mock_service
 
@@ -185,7 +197,7 @@ class TestServerVersionsNewVersionDetection:
         }
 
         with patch("vintagestory_api.jobs.server_versions.get_server_service") as mock_get_service:
-            mock_service = MagicMock()
+            mock_service = make_service()
             mock_service.get_available_versions = AsyncMock(
                 side_effect=[
                     stable_versions,  # stable call
@@ -219,7 +231,7 @@ class TestServerVersionsNewVersionDetection:
         }
 
         with patch("vintagestory_api.jobs.server_versions.get_server_service") as mock_get_service:
-            mock_service = MagicMock()
+            mock_service = make_service()
             mock_service.get_available_versions = AsyncMock(
                 side_effect=[
                     {},  # stable call
@@ -253,7 +265,7 @@ class TestServerVersionsNewVersionDetection:
         }
 
         with patch("vintagestory_api.jobs.server_versions.get_server_service") as mock_get_service:
-            mock_service = MagicMock()
+            mock_service = make_service()
             mock_service.get_available_versions = AsyncMock(
                 side_effect=[
                     stable_versions,
@@ -289,7 +301,7 @@ class TestServerVersionsErrorHandling:
             return unstable_versions
 
         with patch("vintagestory_api.jobs.server_versions.get_server_service") as mock_get_service:
-            mock_service = MagicMock()
+            mock_service = make_service()
             mock_service.get_available_versions = mock_get_versions
             mock_get_service.return_value = mock_service
 
@@ -319,7 +331,7 @@ class TestServerVersionsErrorHandling:
             return stable_versions
 
         with patch("vintagestory_api.jobs.server_versions.get_server_service") as mock_get_service:
-            mock_service = MagicMock()
+            mock_service = make_service()
             mock_service.get_available_versions = mock_get_versions
             mock_get_service.return_value = mock_service
 
@@ -354,7 +366,7 @@ class TestServerVersionsErrorHandling:
             return unstable_versions
 
         with patch("vintagestory_api.jobs.server_versions.get_server_service") as mock_get_service:
-            mock_service = MagicMock()
+            mock_service = make_service()
             mock_service.get_available_versions = mock_get_versions
             mock_get_service.return_value = mock_service
 
@@ -388,7 +400,7 @@ class TestServerVersionsErrorHandling:
             return stable_versions
 
         with patch("vintagestory_api.jobs.server_versions.get_server_service") as mock_get_service:
-            mock_service = MagicMock()
+            mock_service = make_service()
             mock_service.get_available_versions = mock_get_versions
             mock_get_service.return_value = mock_service
 
@@ -453,7 +465,7 @@ class TestServerVersionsWithNoLatestVersion:
         }
 
         with patch("vintagestory_api.jobs.server_versions.get_server_service") as mock_get_service:
-            mock_service = MagicMock()
+            mock_service = make_service()
             mock_service.get_available_versions = AsyncMock(
                 side_effect=[
                     stable_versions,
@@ -482,7 +494,7 @@ class TestServerVersionsWithNoLatestVersion:
         from vintagestory_api.jobs.server_versions import check_server_versions
 
         with patch("vintagestory_api.jobs.server_versions.get_server_service") as mock_get_service:
-            mock_service = MagicMock()
+            mock_service = make_service()
             mock_service.get_available_versions = AsyncMock(return_value={})
             mock_get_service.return_value = mock_service
 
