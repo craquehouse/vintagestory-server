@@ -3,6 +3,7 @@
 Served from the version cache; GitHub's answers come from respx. No test reaches GitHub.
 """
 
+import asyncio
 from collections.abc import AsyncGenerator, Generator
 from pathlib import Path
 from typing import Any, Protocol
@@ -54,6 +55,23 @@ def client(service: ServerService, monkeypatch: pytest.MonkeyPatch) -> Generator
     monkeypatch.setattr("vintagestory_api.routers.versions.get_server_service", lambda: service)
     app.dependency_overrides[get_settings] = lambda: service.settings
     yield TestClient(app)
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+async def async_client(
+    service: ServerService, monkeypatch: pytest.MonkeyPatch
+) -> AsyncGenerator[httpx.AsyncClient]:
+    """A client whose requests run concurrently in the test's event loop."""
+    from vintagestory_api.main import app
+    from vintagestory_api.middleware.auth import get_settings
+
+    monkeypatch.setattr("vintagestory_api.routers.versions.get_server_service", lambda: service)
+    app.dependency_overrides[get_settings] = lambda: service.settings
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        yield client
     app.dependency_overrides.clear()
 
 
@@ -189,6 +207,49 @@ class TestAnEmptyCache:
 
         assert versions(answer) == LISTED
         assert route.call_count == 2
+
+    @respx.mock
+    @pytest.mark.parametrize(("answer", "status"), [(200, 200), (403, 503), (500, 503)])
+    async def test_requests_at_once_share_one_read(
+        self,
+        async_client: httpx.AsyncClient,
+        monkeypatch: pytest.MonkeyPatch,
+        answer: int,
+        status: int,
+    ) -> None:
+        may_answer = asyncio.Event()
+
+        async def github(_request: httpx.Request) -> httpx.Response:
+            await may_answer.wait()
+            if answer == 200:
+                return httpx.Response(200, json=GITHUB_LIST)
+            return httpx.Response(answer)
+
+        route = respx.get(LIST_URL).mock(side_effect=github)
+        callers = 0
+
+        async def refresh(service: ServerService) -> bool:
+            # GitHub answers only once the second request is inside the refresh
+            nonlocal callers
+            callers += 1
+            if callers == 2:
+                may_answer.set()
+            return await refresh_stratum_versions(service)
+
+        monkeypatch.setattr("vintagestory_api.routers.versions.refresh_stratum_versions", refresh)
+
+        first, second = await asyncio.gather(
+            async_client.get(URL, params={"build": "stratum"}, headers=ADMIN),
+            async_client.get(URL, params={"build": "stratum"}, headers=ADMIN),
+        )
+
+        assert (first.status_code, second.status_code) == (status, status)
+        assert route.call_count == 1
+        if status == 200:
+            assert versions(first) == versions(second) == LISTED
+        else:
+            assert first.json() == second.json()
+            assert first.json()["detail"]["code"] == "EXTERNAL_API_ERROR"
 
     async def test_a_kept_list_is_served_while_github_fails(
         self, service: ServerService, client: TestClient
