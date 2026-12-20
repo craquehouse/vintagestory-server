@@ -82,7 +82,7 @@ const NON_DETAIL_KEYS: ReadonlySet<unknown> = new Set([
  * For changes to which mods are installed: an entry can hold several mod IDs, and the API
  * judges the compatibility of the installed one (Epic 16 ADR-2).
  */
-function invalidateModDetails(queryClient: QueryClient): void {
+export function invalidateModDetails(queryClient: QueryClient): void {
   queryClient.invalidateQueries({
     queryKey: queryKeys.mods.all,
     predicate: ({ queryKey }) => queryKey.length === 2 && !NON_DETAIL_KEYS.has(queryKey[1]),

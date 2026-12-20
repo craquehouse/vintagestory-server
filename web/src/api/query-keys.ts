@@ -40,6 +40,14 @@ export const queryKeys = {
     updateStatus: ['mods', '@updates'] as const,
     // Story 24.6: Admin only; under 'mods', so a mods invalidation refreshes it
     unusedFiles: ['mods', '@unused-files'] as const,
+    // Story 34.6: a picked modpack previewed against the active world or an empty one; `pick`
+    // counts the files picked, since the file itself cannot be a key. Four long, so the
+    // detail invalidation and invalidateInstalledMods (exact) leave it alone
+    modpackImportPreview: (against: string, pick: number) =>
+      ['mods', '@modpack-import', against, pick] as const,
+    modpackImportPreviews: ['mods', '@modpack-import'] as const,
+    // Every comparison with another world (`compare` below), for a change to the active list
+    comparisons: ['mods', '@compare'] as const,
     // Story 32.6: the active world's mods compared with another world's. Three long, so the
     // detail invalidation and invalidateInstalledMods (exact) leave it alone
     compare: (from: string) => ['mods', '@compare', from] as const,

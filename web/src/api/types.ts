@@ -1189,10 +1189,10 @@ export interface WorldCreatedData extends WorldsData {
  */
 export interface CreateWorldRequest {
   name: string;
-  startFrom: 'blank' | 'mods' | 'copy';
+  startFrom: 'blank' | 'mods' | 'copy' | 'modpack';
   /** mods and copy: the world to take the mods from or to copy */
   source?: string;
-  /** blank and mods */
+  /** blank, mods and modpack */
   seed?: string;
   /** mods only; the API defaults it to true */
   copyModConfig?: boolean;
@@ -1204,6 +1204,15 @@ export interface CreateWorldRequest {
   worldOptions?: WorldOptionValues;
   /** blank and mods (Story 33.1): the height, a multiple of 32 from 32 to 16384 */
   mapSizeY?: number;
+  /**
+   * modpack (Story 34.4): `JSON.parse` of the modpack file, sent as it is; `seed`,
+   * `playStyle`, `worldOptions` and `mapSizeY` as for blank, never `copyPlayersFrom`
+   */
+  modpack?: Record<string, unknown>;
+  /** modpack: the chosen mods of a preview against an empty world */
+  mods?: ModpackChosenMod[];
+  /** modpack: the chosen settings keys */
+  settings?: string[];
 }
 
 /** Story 31.2: why a switch was refused (`WORLD_SWITCH_BLOCKED`, `details.reason`). */
@@ -1388,4 +1397,196 @@ export interface WorldgenRecommendationsData {
   recommendations: WorldgenRecommendation[];
   conflicts: RecommendationConflict[];
   overrideError: string | null;
+}
+
+// ===== Modpack Import Types (Story 34.6, on Stories 34.2 to 34.4's API; Epic 34 ADR-3, ADR-4) =====
+
+/** What a modpack is previewed against: the active world, or an empty one (a new world). */
+export type ModpackPreviewTarget = 'active' | 'empty';
+
+/**
+ * What importing a pack's mod would do (Story 34.2): `added` (not installed), `version`
+ * (installed at another version), `enabled` (installed at the pack's version, disabled),
+ * `same` (nothing to do), `removed` (installed, not in the pack).
+ */
+export type ModpackModChange = 'added' | 'version' | 'enabled' | 'same' | 'removed';
+
+/** `available`, `unavailable` (a substitute may be offered), `not-on-moddb`, `lookup-failed`. */
+export type ModpackModdbStatus = 'available' | 'unavailable' | 'not-on-moddb' | 'lookup-failed';
+
+/** The release offered when the pack's version is not published. */
+export interface ModpackSubstitute {
+  version: string;
+  compatibility: CompatibilityStatus;
+  direction: 'upgrade' | 'downgrade' | null;
+}
+
+/** The mod database's answer for an `added` or `version` row. */
+export interface ModpackModdbLookup {
+  status: ModpackModdbStatus;
+  name: string | null;
+  assetId: number | null;
+  modId: string | null;
+  /** The pack's release against the installed game version, when available */
+  compatibility: CompatibilityStatus | null;
+  substitute: ModpackSubstitute | null;
+  message: string | null;
+}
+
+/** One mod of the preview: a pack mod, or an installed mod the pack does not list. */
+export interface ModpackPreviewMod {
+  /** The pack's spelling; the world's for `removed` */
+  modid: string;
+  name: string;
+  change: ModpackModChange;
+  /** Null for `removed` */
+  packVersion: string | null;
+  /** The installed copy; null for `added` */
+  installed: ModCopySide | null;
+  /** `version` only: upgrade, downgrade, or null when the versions cannot be ordered */
+  direction: 'upgrade' | 'downgrade' | null;
+  /** `added` and `version` only */
+  moddb: ModpackModdbLookup | null;
+  /** Whether the import can make this change */
+  choosable: boolean;
+  /** The starting choice (Epic 34 ADR-3 decision 3) */
+  chosen: boolean;
+  /** Why it cannot be chosen */
+  blockedReason: string | null;
+}
+
+/** A later entry of a mod ID the pack lists twice: the first is used. */
+export interface ModpackDuplicateMod {
+  index: number;
+  modid: string;
+  version: string;
+}
+
+/** The file on disk a pack's settings file would overwrite. */
+export interface ModpackDiskFile {
+  sha256: string;
+  size: number;
+  /** Its text: for an Admin key only, a UTF-8 file of at most 2 MiB */
+  text: string | null;
+  textOmitted: 'monitor' | 'same' | 'too-large' | 'not-utf8' | null;
+}
+
+/** One of the pack's mod settings files (a ModConfig file). */
+export interface ModpackPreviewSetting {
+  /** The path under ModConfig, with `/` separators */
+  key: string;
+  status: 'new' | 'differs' | 'same' | 'blocked';
+  sha256: string;
+  /** False: the import refuses it */
+  digestMatches: boolean;
+  /** The pack text's UTF-8 bytes */
+  size: number;
+  /** Null for new, blocked or empty */
+  disk: ModpackDiskFile | null;
+  choosable: boolean;
+  chosen: boolean;
+  blockedReason: string | null;
+}
+
+/** A server bookmark of the pack: shown only. */
+export interface ModpackServer {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  lastLaunched: number;
+}
+
+/** What RiftLauncher's reader dropped from the pack (Epic 34 ADR-1 decision 2). */
+export interface ModpackReadReport {
+  /** The pack's `servers` is not a list, so none was read */
+  serversIgnored: boolean;
+  droppedServers: { index: number; id: string | null; reason: string; message: string }[];
+  droppedServerCount: number;
+  /** Rows not read because 50 were already kept */
+  serversPastLimit: number;
+  /** Why the whole settings block was dropped, or null */
+  settingsRefused: { reason: string; key: string | null; message: string } | null;
+}
+
+/** POST /mods/modpack/preview (Story 34.2; any role). */
+export interface ModpackPreviewData {
+  against: ModpackPreviewTarget;
+  /** The active world's id; null against an empty world */
+  world: string | null;
+  pack: {
+    name: string;
+    gameVersion: string;
+    modCount: number;
+    serverCount: number;
+    settingCount: number;
+  };
+  gameVersion: {
+    pack: string;
+    installed: string | null;
+    comparison: 'same' | 'older' | 'newer' | 'unknown';
+  };
+  /** Sorted by mod ID ignoring case, the import's order */
+  mods: ModpackPreviewMod[];
+  duplicateMods: ModpackDuplicateMod[];
+  /** Sorted by key; all start unchosen */
+  settings: ModpackPreviewSetting[];
+  servers: ModpackServer[];
+  dropped: ModpackReadReport;
+  /** What an import into the active world sends, so nothing changes if the list changed */
+  fingerprint: string;
+}
+
+/** A chosen mod: `version` only when the preview offered a substitute. */
+export interface ModpackChosenMod {
+  modid: string;
+  version?: string;
+}
+
+/**
+ * POST /mods/modpack/import (Story 34.3; Admin). `pack` is `JSON.parse` of the file, sent as
+ * it is (its keys are the file's, not the API's).
+ */
+export interface ModpackImportRequest {
+  pack: Record<string, unknown>;
+  fingerprint: string;
+  mods: ModpackChosenMod[];
+  settings: string[];
+}
+
+/** A change an import made, or the one it stopped at. */
+export interface ModpackImportStep {
+  modid: string;
+  change: ModpackModChange;
+  /** The release installed; null for enabling and removing */
+  version: string | null;
+}
+
+/**
+ * A mod a release the import installed or changed declares in its modinfo.json and the
+ * world does not have enabled (information only; nothing is resolved).
+ */
+export interface ModpackMissingDependency {
+  modid: string;
+  /** As declared; '' or '*' is any version */
+  version: string;
+  requiredBy: string;
+  status: 'missing' | 'disabled';
+}
+
+/** The answer of POST /mods/modpack/import once changes started (Story 34.3). */
+export interface ModpackImportResultData {
+  done: ModpackImportStep[];
+  failed: (ModpackImportStep & { code: string; message: string }) | null;
+  notTried: ModpackImportStep[];
+  settings: {
+    written: string[];
+    unchanged: string[];
+    failed: { key: string; message: string } | null;
+    notTried: string[];
+    /** Where overwritten files were copied first, e.g. ModConfig/.modpack-backup-…; null if none */
+    backupFolder: string | null;
+  };
+  pendingRestart: boolean;
+  missingDependencies: ModpackMissingDependency[];
 }
