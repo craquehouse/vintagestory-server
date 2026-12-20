@@ -166,6 +166,7 @@ function BookmarkOption({
   isAdmin: boolean;
   onChange: (checked: boolean) => void;
 }) {
+  const hintId = `${id}-hint`;
   let hint: ReactNode;
   if (bookmark.available && bookmark.host !== null) {
     hint = `Adds “${bookmark.name ?? ''}” at ${joinAddress(bookmark.host, bookmark.port)} to the players' server list.`;
@@ -197,12 +198,14 @@ function BookmarkOption({
           className="mt-0.5 h-4 w-4 shrink-0"
           checked={checked && bookmark.available}
           disabled={disabled || !bookmark.available}
+          aria-describedby={hintId}
           onChange={(e) => onChange(e.target.checked)}
           data-testid="export-modpack-bookmark"
         />
         <span className="min-w-0 break-words">Add this server as a bookmark</span>
       </label>
       <p
+        id={hintId}
         className="break-words pl-6 text-muted-foreground"
         data-testid="export-modpack-bookmark-hint"
       >
@@ -229,6 +232,7 @@ function ConfigFilesOption({
   onIncludedChange: (included: boolean) => void;
   onChosenChange: (key: string, chosen: boolean) => void;
 }) {
+  const hintId = `${id}-hint`;
   const hasFiles = data.configFiles.length > 0;
   const canInclude = data.canIncludeConfigs && (hasFiles || data.configFilesSkipped.length > 0);
   let hint: string | null = null;
@@ -249,6 +253,7 @@ function ConfigFilesOption({
           className="mt-0.5 h-4 w-4 shrink-0"
           checked={isIncluded && canInclude}
           disabled={disabled || !canInclude}
+          aria-describedby={hint ? hintId : undefined}
           onChange={(e) => onIncludedChange(e.target.checked)}
           data-testid="export-modpack-configs"
         />
@@ -256,6 +261,7 @@ function ConfigFilesOption({
       </label>
       {hint && (
         <p
+          id={hintId}
           className="break-words pl-6 text-muted-foreground"
           data-testid="export-modpack-configs-hint"
         >
@@ -266,20 +272,21 @@ function ConfigFilesOption({
         <div className="min-w-0 space-y-2 pl-6" data-testid="export-modpack-config-files">
           {hasFiles ? (
             <ul className="max-h-48 space-y-1 overflow-y-auto">
-              {data.configFiles.map((file) => (
+              {data.configFiles.map((file, index) => (
                 <li key={file.key}>
                   <label className="flex min-w-0 cursor-pointer items-start gap-2">
                     <input
                       type="checkbox"
                       className="mt-0.5 h-4 w-4 shrink-0"
                       aria-label={file.key}
+                      aria-describedby={`${id}-size-${index}`}
                       checked={chosen.has(file.key)}
                       disabled={disabled}
                       onChange={(e) => onChosenChange(file.key, e.target.checked)}
                       data-testid={`export-modpack-config-${file.key}`}
                     />
                     <span className="min-w-0 break-all font-mono text-xs">{file.key}</span>
-                    <span className="shrink-0 text-muted-foreground">
+                    <span id={`${id}-size-${index}`} className="shrink-0 text-muted-foreground">
                       {formatFileSize(file.size)}
                     </span>
                   </label>
@@ -340,7 +347,11 @@ function ExportModpackContent({ onDone }: { onDone: () => void }) {
   const [isBookmarked, setIsBookmarked] = useState(false);
   const [isConfigsIncluded, setIsConfigsIncluded] = useState(false);
   const [chosenConfigs, setChosenConfigs] = useState<ReadonlySet<string>>(new Set());
-  const data = preview.data?.data;
+  // The latest answer only: after a failed (re)read the cached one is no longer current,
+  // so it is neither shown nor downloaded (TanStack Query keeps it in `data`)
+  const data = preview.isError ? undefined : preview.data?.data;
+  // While the preview (re)loads, the extras wait for the answer they depend on
+  const isExtrasDisabled = exportModpack.isPending || preview.isFetching;
 
   const chooseConfig = (key: string, isChosen: boolean) => {
     setExportError(null);
@@ -367,9 +378,11 @@ function ExportModpackContent({ onDone }: { onDone: () => void }) {
     setExportError(null);
   };
 
-  // The file is the one shown: nothing is downloaded while the preview (re)loads
+  // The file is the one shown: nothing is downloaded while the preview (re)loads or after
+  // it failed
   const canDownload =
     data !== undefined &&
+    !preview.isError &&
     data.gameVersion !== null &&
     !preview.isFetching &&
     !exportModpack.isPending;
@@ -490,7 +503,7 @@ function ExportModpackContent({ onDone }: { onDone: () => void }) {
       {data && (
         <fieldset
           className="min-w-0 space-y-3"
-          disabled={exportModpack.isPending}
+          disabled={isExtrasDisabled}
           data-testid="export-modpack-extras"
         >
           <legend className="text-sm font-medium">Also add</legend>
@@ -498,7 +511,7 @@ function ExportModpackContent({ onDone }: { onDone: () => void }) {
             id={ids.bookmark}
             bookmark={data.bookmark}
             checked={isBookmarked}
-            disabled={exportModpack.isPending}
+            disabled={isExtrasDisabled}
             isAdmin={isAdmin}
             onChange={(checked) => {
               setExportError(null);
@@ -510,7 +523,7 @@ function ExportModpackContent({ onDone }: { onDone: () => void }) {
             data={data}
             isIncluded={isConfigsIncluded}
             chosen={chosenConfigs}
-            disabled={exportModpack.isPending}
+            disabled={isExtrasDisabled}
             onIncludedChange={(included) => {
               setExportError(null);
               setIsConfigsIncluded(included);

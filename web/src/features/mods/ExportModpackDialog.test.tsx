@@ -219,6 +219,78 @@ describe('ExportModpackDialog (Story 34.5)', () => {
       expect(screen.getByTestId('export-modpack-download')).toBeDisabled();
     });
 
+    it('drops a cached preview whose read again fails: no stale mods, no download', async () => {
+      const user = userEvent.setup();
+      let allReads = 0;
+      stubApi({
+        preview: (variant) => {
+          if (variant === 'server') return ok(preview(variant));
+          allReads += 1;
+          return allReads === 1
+            ? ok(preview(variant))
+            : refusal(422, 'MODPACK_INVALID', 'The mod ID of x is too long');
+        },
+      });
+      renderDialog();
+      await previewShown();
+      await user.click(screen.getByTestId('export-modpack-variant-server'));
+      await waitFor(() =>
+        expect(screen.getByTestId('export-modpack-summary')).toHaveTextContent('(Server)')
+      );
+
+      // Back to the cached variant, whose read again now answers 422
+      await user.click(screen.getByTestId('export-modpack-variant-all'));
+
+      expect(await screen.findByTestId('export-modpack-preview-error')).toHaveTextContent(
+        'The mod ID of x is too long'
+      );
+      expect(allReads).toBe(2);
+      expect(screen.queryByTestId('export-modpack-summary')).toBeNull();
+      expect(screen.queryByTestId('export-modpack-mods')).toBeNull();
+      expect(screen.queryByTestId('export-modpack-extras')).toBeNull();
+      expect(screen.getByTestId('export-modpack-download')).toBeDisabled();
+    });
+
+    it('disables the extras and the download while a cached preview is read again', async () => {
+      const user = userEvent.setup();
+      let allReads = 0;
+      let answerRead: (answer: unknown) => void = () => {};
+      stubApi({
+        preview: (variant) => {
+          if (variant === 'server') return ok(preview(variant));
+          allReads += 1;
+          return allReads === 1
+            ? ok(preview(variant))
+            : new Promise((resolve) => {
+                answerRead = resolve;
+              });
+        },
+      });
+      renderDialog();
+      await previewShown();
+      expect(screen.getByTestId('export-modpack-extras')).toBeEnabled();
+      await user.click(screen.getByTestId('export-modpack-variant-server'));
+      await waitFor(() =>
+        expect(screen.getByTestId('export-modpack-summary')).toHaveTextContent('(Server)')
+      );
+
+      await user.click(screen.getByTestId('export-modpack-variant-all'));
+
+      // The cached answer shows while it is read again, but nothing can be chosen from it
+      await screen.findByTestId('export-modpack-loading');
+      expect(screen.getByTestId('export-modpack-summary')).toHaveTextContent(/^Craquehouse for/);
+      expect(screen.getByTestId('export-modpack-extras')).toBeDisabled();
+      expect(screen.getByTestId('export-modpack-bookmark')).toBeDisabled();
+      expect(screen.getByTestId('export-modpack-configs')).toBeDisabled();
+      expect(screen.getByTestId('export-modpack-download')).toBeDisabled();
+
+      answerRead(ok(preview('all')));
+
+      await previewShown();
+      expect(screen.getByTestId('export-modpack-extras')).toBeEnabled();
+      expect(screen.getByTestId('export-modpack-download')).toBeEnabled();
+    });
+
     it('says a game server must be installed and offers no download without a game version', async () => {
       stubApi({ preview: (variant) => ok(preview(variant, { game_version: null })) });
       renderDialog();
@@ -308,6 +380,12 @@ describe('ExportModpackDialog (Story 34.5)', () => {
       expect(screen.getByTestId('export-modpack-settings-link')).toHaveAttribute(
         'href',
         '/config?tab=api-settings'
+      );
+      // The hint describes the checkbox to a screen reader
+      expect(
+        screen.getByRole('checkbox', { name: 'Add this server as a bookmark' })
+      ).toHaveAccessibleDescription(
+        "Set the server's public address in VSManager settings first: it is what players type to join."
       );
     });
 
@@ -412,6 +490,10 @@ describe('ExportModpackDialog (Story 34.5)', () => {
 
       const files = screen.getByTestId('export-modpack-config-files');
       expect(within(files).getByRole('checkbox', { name: 'carryon.json' })).not.toBeChecked();
+      // Named by its key alone, with its size as the description
+      expect(
+        within(files).getByRole('checkbox', { name: 'sub/dir/other.json' })
+      ).toHaveAccessibleDescription('2.0 KiB');
       expect(files).toHaveTextContent('sub/dir/other.json');
       expect(files).toHaveTextContent('2.0 KiB');
       expect(screen.getByTestId('export-modpack-configs-skipped')).toHaveTextContent(
@@ -520,6 +602,11 @@ describe('ExportModpackDialog (Story 34.5)', () => {
       await previewShown();
       expect(screen.getByTestId('export-modpack-configs')).toBeDisabled();
       expect(screen.getByTestId('export-modpack-configs-hint')).toHaveTextContent(
+        'Only an Admin can include mod config files: they can hold passwords or keys.'
+      );
+      expect(
+        screen.getByRole('checkbox', { name: 'Include mod config files…' })
+      ).toHaveAccessibleDescription(
         'Only an Admin can include mod config files: they can hold passwords or keys.'
       );
       expect(screen.queryByTestId('export-modpack-config-files')).toBeNull();
