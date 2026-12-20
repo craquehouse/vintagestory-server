@@ -10,6 +10,10 @@
  * - Loading skeleton and empty states
  *
  * VSS-lvp [UI-033]: Replace card view with table view
+ *
+ * Story 33.6: also Stratum's releases (`build="stratum"`): the third column is the base
+ * game version instead of the size, the link goes to the GitHub release, and the order is
+ * the API's (newest first by base game version, then publication date).
  */
 
 import { useState, useMemo } from 'react';
@@ -37,14 +41,13 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { compareVersions } from '@/lib/version-compare';
+import { compareStratumVersions, stratumReleaseUrl } from '@/lib/server-build';
 import { parseFilesize } from '@/lib/numeric-utils';
 import { ariaSort } from '@/lib/table-aria-sort';
 import { OPENS_IN_NEW_TAB } from '@/lib/new-tab';
-import type { VersionInfo, VersionChannel } from '@/api/types';
+import type { StratumVersionInfo, VersionInfo, VersionChannel } from '@/api/types';
 
-interface VersionTableProps {
-  /** Array of versions to display */
-  versions: VersionInfo[];
+interface CommonVersionTableProps {
   /** Whether the data is currently loading */
   isLoading?: boolean;
   /** Currently installed version string for highlighting */
@@ -52,6 +55,15 @@ interface VersionTableProps {
   /** Click handler for version selection; omit for no Actions column (a read-only table) */
   onVersionSelect?: (version: string) => void;
 }
+
+/** Vintage Story's versions, or (Story 33.6) Stratum's releases in the API's order. */
+type VersionTableProps = CommonVersionTableProps &
+  (
+    | { build?: 'vanilla'; versions: VersionInfo[] }
+    | { build: 'stratum'; versions: StratumVersionInfo[] }
+  );
+
+type TableBuild = 'vanilla' | 'stratum';
 
 /**
  * Number of skeleton rows to show during loading state.
@@ -86,12 +98,25 @@ function compareFilesizes(a: string, b: string): number {
 }
 
 /**
- * Extended version info with computed isNewer flag for table rows.
+ * One row: a Vintage Story version or a Stratum release, with computed flags.
  */
-interface VersionRowData extends VersionInfo {
+interface VersionRowData {
+  version: string;
+  channel: VersionChannel;
+  isLatest: boolean;
+  /** The file size (Vintage Story) or the base game version (Stratum) */
+  detail: string;
+  /** Place in the API's list (newest first); Stratum's rows sort by it */
+  order: number;
   isNewer: boolean;
   isInstalled: boolean;
 }
+
+/** The third column for each build: its header and test ID. */
+const DETAIL_COLUMN: Record<TableBuild, { header: string; testId: string }> = {
+  vanilla: { header: 'Size', testId: 'size' },
+  stratum: { header: 'Base game', testId: 'base' },
+};
 
 const features = tableFeatures({
   rowSortingFeature,
@@ -145,7 +170,8 @@ function SortIndicator({ direction }: { direction: 'asc' | 'desc' | false }) {
 /**
  * Create columns with access to onVersionSelect callback.
  */
-function createColumns(onVersionSelect?: (version: string) => void) {
+function createColumns(build: TableBuild, onVersionSelect?: (version: string) => void) {
+  const detail = DETAIL_COLUMN[build];
   return columnHelper.columns([
     columnHelper.accessor('version', {
       header: 'Version',
@@ -160,14 +186,22 @@ function createColumns(onVersionSelect?: (version: string) => void) {
             >
               {version}
               <a
-                href={`https://wiki.vintagestory.at/${version}`}
+                href={
+                  build === 'stratum'
+                    ? stratumReleaseUrl(version)
+                    : `https://wiki.vintagestory.at/${version}`
+                }
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-muted-foreground hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring rounded"
                 onClick={(e) => e.stopPropagation()}
                 data-testid={`version-table-changelog-${version}`}
-                title="View changelog"
-                aria-label={`View changelog for version ${version} ${OPENS_IN_NEW_TAB}`}
+                title={build === 'stratum' ? 'View release notes' : 'View changelog'}
+                aria-label={
+                  build === 'stratum'
+                    ? `View release notes for Stratum ${version} ${OPENS_IN_NEW_TAB}`
+                    : `View changelog for version ${version} ${OPENS_IN_NEW_TAB}`
+                }
               >
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
               </a>
@@ -183,7 +217,11 @@ function createColumns(onVersionSelect?: (version: string) => void) {
           </div>
         );
       },
-      sortFn: (rowA, rowB) => compareVersions(rowA.original.version, rowB.original.version),
+      // Stratum: the API's order, since neither the date nor the tag alone says which is newer
+      sortFn: (rowA, rowB) =>
+        build === 'stratum'
+          ? Math.sign(rowB.original.order - rowA.original.order)
+          : compareVersions(rowA.original.version, rowB.original.version),
     }),
     columnHelper.accessor('channel', {
       header: 'Channel',
@@ -199,17 +237,21 @@ function createColumns(onVersionSelect?: (version: string) => void) {
         className: 'hidden sm:table-cell',
       },
     }),
-    columnHelper.accessor('filesize', {
-      header: 'Size',
+    columnHelper.accessor('detail', {
+      id: build === 'stratum' ? 'baseVersion' : 'filesize',
+      header: detail.header,
       cell: (info) => (
         <span
           className="text-muted-foreground"
-          data-testid={`version-table-size-${info.row.original.version}`}
+          data-testid={`version-table-${detail.testId}-${info.row.original.version}`}
         >
-          {info.getValue()}
+          {build === 'stratum' ? `Vintage Story ${info.getValue()}` : info.getValue()}
         </span>
       ),
-      sortFn: (rowA, rowB) => compareFilesizes(rowA.original.filesize, rowB.original.filesize),
+      sortFn: (rowA, rowB) =>
+        build === 'stratum'
+          ? compareVersions(rowA.original.detail, rowB.original.detail)
+          : compareFilesizes(rowA.original.detail, rowB.original.detail),
       meta: {
         className: 'hidden sm:table-cell',
       },
@@ -263,14 +305,14 @@ function createColumns(onVersionSelect?: (version: string) => void) {
 /**
  * Skeleton row component for loading state.
  */
-function VersionTableSkeleton({ hasActions }: { hasActions: boolean }) {
+function VersionTableSkeleton({ hasActions, build }: { hasActions: boolean; build: TableBuild }) {
   return (
     <Table data-testid="version-table-loading">
       <TableHeader>
         <TableRow>
           <TableHead>Version</TableHead>
           <TableHead className="hidden sm:table-cell">Channel</TableHead>
-          <TableHead className="hidden sm:table-cell">Size</TableHead>
+          <TableHead className="hidden sm:table-cell">{DETAIL_COLUMN[build].header}</TableHead>
           <TableHead className="hidden sm:table-cell">Status</TableHead>
           {hasActions && <TableHead>Actions</TableHead>}
         </TableRow>
@@ -313,28 +355,41 @@ function VersionTableSkeleton({ hasActions }: { hasActions: boolean }) {
  *   onVersionSelect={handleVersionSelect}
  * />
  */
-export function VersionTable({
-  versions,
-  isLoading = false,
-  installedVersion,
-  onVersionSelect,
-}: VersionTableProps) {
+export function VersionTable(props: VersionTableProps) {
+  const { isLoading = false, installedVersion, onVersionSelect } = props;
+  const build: TableBuild = props.build ?? 'vanilla';
   // Default sort: version descending (newest first)
   const [sorting, setSorting] = useState<SortingState>([{ id: 'version', desc: true }]);
 
   // Memoize columns to prevent unnecessary re-renders
-  const columns = useMemo(() => createColumns(onVersionSelect), [onVersionSelect]);
+  const columns = useMemo(() => createColumns(build, onVersionSelect), [build, onVersionSelect]);
 
   // Compute isNewer and isInstalled for each row with proper version comparison
-  const rowData = useMemo<VersionRowData[]>(
-    () =>
-      versions.map((version) => ({
-        ...version,
-        isNewer: installedVersion ? compareVersions(version.version, installedVersion) > 0 : false,
-        isInstalled: installedVersion === version.version,
-      })),
-    [versions, installedVersion]
-  );
+  const rowData = useMemo<VersionRowData[]>(() => {
+    if (props.build === 'stratum') {
+      const order = props.versions.map((release) => release.version);
+      return props.versions.map((release, index) => ({
+        version: release.version,
+        channel: release.channel,
+        isLatest: release.isLatest,
+        detail: release.baseVersion,
+        order: index,
+        isNewer: installedVersion
+          ? compareStratumVersions(release.version, installedVersion, order) > 0
+          : false,
+        isInstalled: installedVersion === release.version,
+      }));
+    }
+    return props.versions.map((version, index) => ({
+      version: version.version,
+      channel: version.channel,
+      isLatest: version.isLatest,
+      detail: version.filesize,
+      order: index,
+      isNewer: installedVersion ? compareVersions(version.version, installedVersion) > 0 : false,
+      isInstalled: installedVersion === version.version,
+    }));
+  }, [props.build, props.versions, installedVersion]);
 
   const table = useTable({
     features,
@@ -345,10 +400,10 @@ export function VersionTable({
   });
 
   if (isLoading) {
-    return <VersionTableSkeleton hasActions={onVersionSelect !== undefined} />;
+    return <VersionTableSkeleton hasActions={onVersionSelect !== undefined} build={build} />;
   }
 
-  if (versions.length === 0) {
+  if (rowData.length === 0) {
     return (
       <div className="text-center py-8 text-muted-foreground" data-testid="version-table-empty">
         No versions found for this channel.

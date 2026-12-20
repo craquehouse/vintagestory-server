@@ -20,6 +20,8 @@
  * Story 33.6: the installed build shows ("Stratum 1.22.7-stratum.3 (Vintage Story 1.22.7)"),
  * and the update offer is the status's `updateVersion` (Epic 33 ADR-4 decision 3): with
  * Stratum installed, a newer Vintage Story is shown as information, not as an update.
+ * The version list offers Vintage Story or Stratum, starting at the installed build, and
+ * the install dialog starts at the build and version picked there.
  */
 
 import { useState, type ReactNode } from 'react';
@@ -35,13 +37,14 @@ import { VersionTable } from '@/components/VersionTable';
 import { InstallVersionDialog } from '@/components/InstallVersionDialog';
 import { UninstallConfirmDialog } from '@/components/UninstallConfirmDialog';
 import { QuickInstallButton } from '@/components/QuickInstallButton';
+import { ServerBuildChoice } from '@/components/ServerBuildChoice';
 import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { useServerStatus, useInstallStatus, useUninstallServer } from '@/hooks/use-server-status';
-import { useVersions } from '@/hooks/use-versions';
+import { useStratumVersions, useVersions } from '@/hooks/use-versions';
 import { adminOnlyNote } from '@/lib/admin-only-note';
 import { isServerInstalled } from '@/lib/server-utils';
 import { buildVersionLabel, installedBuildLabel } from '@/lib/server-build';
-import type { ServerBuild, ServerState, VersionInfo } from '@/api/types';
+import type { ServerBuild, ServerState, StratumVersionInfo, VersionInfo } from '@/api/types';
 
 /**
  * Version/Installation page for the Game Server section.
@@ -71,26 +74,45 @@ export function VersionPage() {
 
   // Channel filter state for version list
   const [channel, setChannel] = useState<ChannelFilterValue>(undefined);
+  // Story 33.6: the build the list shows; until one is chosen, the installed build
+  const [chosenBuild, setChosenBuild] = useState<ServerBuild | null>(null);
+  const listBuild: ServerBuild = chosenBuild ?? installedBuild ?? 'vanilla';
 
   // Fetch versions for both installed AND not_installed states
   // Only disable when actively installing to avoid UI flickering
+  const vanillaVersions = useVersions({
+    channel,
+    enabled: !isInstalling && listBuild === 'vanilla',
+  });
+  const stratumVersions = useStratumVersions({
+    channel,
+    enabled: !isInstalling && listBuild === 'stratum',
+  });
+  const listQuery = listBuild === 'stratum' ? stratumVersions : vanillaVersions;
   const {
     data: versionsResponse,
     isLoading: isLoadingVersions,
     isFetching: isFetchingVersions,
     error: versionsError,
     refetch: refetchVersions,
-  } = useVersions({
-    channel,
-    enabled: !isInstalling,
-  });
-  const versions = versionsResponse?.data?.versions ?? [];
+  } = listQuery;
+  const versions = vanillaVersions.data?.data?.versions ?? [];
+  const stratumReleases = stratumVersions.data?.data?.versions ?? [];
+  // "Installed" and "newer" only in the installed build's list, by that build's own version
+  const listInstalledVersion =
+    serverStatus && (installedBuild ?? 'vanilla') === listBuild
+      ? listBuild === 'stratum'
+        ? (serverStatus.buildVersion ?? null)
+        : installedVersion
+      : null;
 
   // The install/update button offers the latest stable version whatever the list shows
   const stableVersions = useVersions({ channel: 'stable', enabled: isAdmin && !isInstalling });
 
   // Dialog state for install/upgrade confirmation
-  const [selectedVersion, setSelectedVersion] = useState<VersionInfo | null>(null);
+  const [selectedVersion, setSelectedVersion] = useState<VersionInfo | StratumVersionInfo | null>(
+    null
+  );
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   // The progress view replaces the dialog; left open, it would come back after the
   // installation and offer to reinstall the new version
@@ -124,7 +146,10 @@ export function VersionPage() {
   }
 
   function handleVersionClick(version: string): void {
-    const versionInfo = versions.find((v) => v.version === version);
+    const versionInfo =
+      listBuild === 'stratum'
+        ? stratumReleases.find((v) => v.version === version)
+        : versions.find((v) => v.version === version);
     if (versionInfo) {
       setSelectedVersion(versionInfo);
       setIsDialogOpen(true);
@@ -232,7 +257,13 @@ export function VersionPage() {
       {/* Available Versions Section */}
       <div className={isInstalled ? 'mt-8' : undefined} data-testid="available-versions-section">
         <h2 className="text-xl font-semibold mb-4">Available Versions</h2>
-        <div className="mb-4">
+        <div className="mb-4 flex flex-wrap items-start gap-x-6 gap-y-3">
+          <ServerBuildChoice
+            value={listBuild}
+            onChange={setChosenBuild}
+            testIdPrefix="version-list-build"
+            className="max-w-xl"
+          />
           <ChannelFilter value={channel} onChange={setChannel} />
         </div>
         {versionsError && !versionsResponse ? (
@@ -243,9 +274,12 @@ export function VersionPage() {
           />
         ) : (
           <VersionTable
-            versions={versions}
+            key={listBuild}
+            {...(listBuild === 'stratum'
+              ? { build: 'stratum' as const, versions: stratumReleases }
+              : { build: 'vanilla' as const, versions })}
             isLoading={isLoadingVersions}
-            installedVersion={installedVersion}
+            installedVersion={listInstalledVersion}
             onVersionSelect={isAdmin ? handleVersionClick : undefined}
           />
         )}
@@ -254,8 +288,11 @@ export function VersionPage() {
       {/* Install/Upgrade Dialog */}
       {selectedVersion && (
         <InstallVersionDialog
+          key={`${'baseVersion' in selectedVersion ? 'stratum' : 'vanilla'}:${selectedVersion.version}`}
           version={selectedVersion}
           installedVersion={installedVersion}
+          installedBuild={installedBuild}
+          installedBuildVersion={serverStatus?.buildVersion ?? null}
           serverState={serverState}
           open={isDialogOpen}
           onOpenChange={setIsDialogOpen}

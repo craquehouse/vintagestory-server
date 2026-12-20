@@ -1747,7 +1747,7 @@ describe('VersionPage', () => {
       await user.click(screen.getByTestId('confirm-button'));
 
       expect(await screen.findByTestId('install-progress')).toBeInTheDocument();
-      expect(installBodies).toEqual([{ version: '1.21.6', force: true }]);
+      expect(installBodies).toEqual([{ version: '1.21.6', force: true, build: 'vanilla' }]);
       expect(toast.success).toHaveBeenCalledWith('Upgrading to version 1.21.6', expect.any(Object));
 
       status = { data: { ...mockInstalledStatus.data, version: '1.21.6' } };
@@ -1958,6 +1958,164 @@ describe('VersionPage', () => {
 
       expect(await screen.findByTestId('version-table-row-1.22.0-pre.1')).toBeInTheDocument();
       expect(screen.getByTestId('quick-install-button')).toHaveTextContent('Update to 1.21.6');
+    });
+  });
+
+  // Story 33.6 (Epic 33 ADR-5 decisions 4 to 6)
+  describe('the build of the version list (Story 33.6)', () => {
+    let stratumFails: boolean;
+    let requested: string[];
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    function stub(status: object) {
+      stratumFails = false;
+      requested = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation(async (url: string) => {
+          requested.push(url);
+          const answer = (body: unknown) => ({ ok: true, json: () => Promise.resolve(body) });
+          if (url.includes('build=stratum')) {
+            if (stratumFails) {
+              return {
+                ok: false,
+                status: 503,
+                statusText: 'Service Unavailable',
+                json: () =>
+                  Promise.resolve({
+                    detail: { code: 'EXTERNAL_API_ERROR', message: 'GitHub could not be read' },
+                  }),
+              };
+            }
+            const channel = new URL(url).searchParams.get('channel');
+            const versions = mockStratumVersionsList.data.versions.filter(
+              (v) => channel === null || v.channel === channel
+            );
+            return answer({
+              ...mockStratumVersionsList,
+              data: { ...mockStratumVersionsList.data, versions },
+            });
+          }
+          if (url.includes('/versions')) return answer(mockVersionsList);
+          if (url.endsWith('/install/status')) return answer(mockInstallProgress);
+          return answer(status);
+        })
+      );
+    }
+
+    const stratumInstalled = {
+      ...mockInstalledStatus,
+      data: {
+        ...mockInstalledStatus.data,
+        version: '1.21.5',
+        build: 'stratum',
+        build_version: '1.22.7-stratum.3',
+        update_version: null,
+      },
+    };
+
+    it('shows Vintage Story first when it is installed, and Stratum on a change', async () => {
+      const user = userEvent.setup();
+      stub(mockInstalledStatus);
+      render(<VersionPage />, { wrapper: createWrapper(createTestQueryClient()) });
+
+      expect(await screen.findByTestId('version-table-row-1.21.6')).toBeInTheDocument();
+      expect(screen.getByTestId('version-list-build-vanilla')).toBeChecked();
+      expect(screen.getByTestId('version-list-build-stratum-link')).toHaveAttribute(
+        'href',
+        'https://stratumvs.dev'
+      );
+
+      await user.click(screen.getByTestId('version-list-build-stratum'));
+
+      expect(await screen.findByTestId('version-table-row-1.22.7-stratum.3')).toBeInTheDocument();
+      expect(screen.queryByTestId('version-table-row-1.21.6')).not.toBeInTheDocument();
+      expect(screen.getByTestId('version-table-base-1.22.7-stratum.3')).toHaveTextContent(
+        'Vintage Story 1.22.7'
+      );
+
+      await user.click(screen.getByRole('tab', { name: 'Stable' }));
+
+      await waitFor(() =>
+        expect(
+          screen.queryByTestId('version-table-row-1.22.7-stratum.4-indev.1')
+        ).not.toBeInTheDocument()
+      );
+      expect(requested).toContain(
+        'http://localhost:8080/api/v1alpha1/versions?build=stratum&channel=stable'
+      );
+    });
+
+    it("starts at Stratum when it is installed, and marks only Stratum's release installed", async () => {
+      const user = userEvent.setup();
+      stub(stratumInstalled);
+      render(<VersionPage />, { wrapper: createWrapper(createTestQueryClient()) });
+
+      expect(
+        await screen.findByTestId('version-table-installed-1.22.7-stratum.3')
+      ).toBeInTheDocument();
+      expect(screen.getByTestId('version-list-build-stratum')).toBeChecked();
+
+      await user.click(screen.getByTestId('version-list-build-vanilla'));
+
+      // Vintage Story 1.21.5 is Stratum's base here, not an installed Vintage Story
+      expect(await screen.findByTestId('version-table-row-1.21.5')).toBeInTheDocument();
+      expect(screen.queryByTestId('version-table-installed-1.21.5')).not.toBeInTheDocument();
+    });
+
+    it("shows why Stratum's list could not be loaded, with a retry", async () => {
+      const user = userEvent.setup();
+      stub(mockInstalledStatus);
+      stratumFails = true;
+      render(<VersionPage />, { wrapper: createWrapper(createTestQueryClient()) });
+
+      await user.click(await screen.findByTestId('version-list-build-stratum'));
+
+      expect(await screen.findByTestId('versions-error')).toHaveTextContent(
+        'GitHub could not be read'
+      );
+
+      stratumFails = false;
+      await user.click(screen.getByTestId('versions-retry-button'));
+
+      expect(await screen.findByTestId('version-table-row-1.22.7-stratum.3')).toBeInTheDocument();
+    });
+
+    it('opens the install dialog at Stratum for a Stratum release', async () => {
+      const user = userEvent.setup();
+      stub(mockInstalledStatus);
+      render(<VersionPage />, { wrapper: createWrapper(createTestQueryClient()) });
+
+      await user.click(await screen.findByTestId('version-list-build-stratum'));
+      await user.click(await screen.findByTestId('version-table-select-1.22.7-stratum.3'));
+
+      expect(screen.getByTestId('install-build-stratum')).toBeChecked();
+      expect(screen.getByTestId('dialog-title')).toHaveTextContent('Switch to Stratum');
+      expect(screen.getByTestId('switch-notice')).toHaveTextContent(
+        'Worlds, mods and configs are kept.'
+      );
+    });
+
+    it('lets a Monitor browse either list, with no Select (ADR-5 decision 6)', async () => {
+      const user = userEvent.setup();
+      stub(stratumInstalled);
+      const queryClient = seedRole(createTestQueryClient(), 'monitor');
+      render(<VersionPage />, { wrapper: createWrapper(queryClient) });
+
+      expect(await screen.findByTestId('version-table-row-1.22.7-stratum.3')).toBeInTheDocument();
+      expect(screen.getByTestId('installed-version')).toHaveTextContent(
+        'Stratum 1.22.7-stratum.3 (Vintage Story 1.21.5)'
+      );
+      expect(screen.queryByTestId('version-table-select-1.22.7-stratum.3')).not.toBeInTheDocument();
+
+      await user.click(screen.getByTestId('version-list-build-vanilla'));
+
+      expect(await screen.findByTestId('version-table-row-1.21.6')).toBeInTheDocument();
+      expect(screen.queryByTestId('version-table-select-1.21.6')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('install-version-dialog')).not.toBeInTheDocument();
     });
   });
 

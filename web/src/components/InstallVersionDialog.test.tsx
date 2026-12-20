@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -10,7 +10,8 @@ import {
   type InstallVersionDialogProps,
 } from './InstallVersionDialog';
 import * as useServerStatus from '@/hooks/use-server-status';
-import type { InstallStatus, VersionInfo } from '@/api/types';
+import { ApiError } from '@/api/errors';
+import type { InstallStatus, StratumVersionInfo, VersionInfo } from '@/api/types';
 
 // Mock sonner toast
 vi.mock('sonner', () => ({
@@ -210,13 +211,118 @@ describe('getActionType', () => {
   });
 });
 
+// Story 33.6: the version lists the dialog reads, in the API's shape (snake_case)
+const VANILLA_LIST = {
+  status: 'ok',
+  data: {
+    build: 'vanilla',
+    versions: [
+      {
+        version: '1.21.6',
+        filename: 'vs_server_linux-x64_1.21.6.tar.gz',
+        filesize: '40.2 MB',
+        md5: 'abc123',
+        cdn_url: 'https://cdn.example.com/file',
+        local_url: 'https://local.example.com/file',
+        is_latest: true,
+        channel: 'stable',
+      },
+      {
+        version: '1.20.0',
+        filename: 'vs_server_linux-x64_1.20.0.tar.gz',
+        filesize: '39.0 MB',
+        md5: 'def456',
+        cdn_url: 'https://cdn.example.com/file',
+        local_url: 'https://local.example.com/file',
+        is_latest: false,
+        channel: 'stable',
+      },
+    ],
+    total: 2,
+    cached: false,
+    cached_at: null,
+  },
+};
+
+const STRATUM_LIST = {
+  status: 'ok',
+  data: {
+    build: 'stratum',
+    versions: [
+      {
+        version: '1.22.7-stratum.4-indev.1',
+        base_version: '1.22.7',
+        prerelease: true,
+        published_at: '2026-12-19T10:00:00Z',
+        channel: 'unstable',
+        is_latest: true,
+      },
+      {
+        version: '1.22.7-stratum.3',
+        base_version: '1.22.7',
+        prerelease: false,
+        published_at: '2026-12-18T10:00:00Z',
+        channel: 'stable',
+        is_latest: true,
+      },
+      {
+        version: '1.21.5-stratum.1',
+        base_version: '1.21.5',
+        prerelease: false,
+        published_at: '2026-10-01T10:00:00Z',
+        channel: 'stable',
+        is_latest: false,
+      },
+    ],
+    total: 3,
+    cached: true,
+    cached_at: '2026-12-20T10:00:00Z',
+  },
+};
+
+/** Answers the dialog's version list requests; `stratumFails` makes Stratum's a 503. */
+function stubVersionLists({ stratumFails = false } = {}) {
+  const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+    if (url.includes('build=stratum')) {
+      if (stratumFails) {
+        return {
+          ok: false,
+          status: 503,
+          statusText: 'Service Unavailable',
+          json: () =>
+            Promise.resolve({
+              detail: { code: 'EXTERNAL_API_ERROR', message: 'GitHub could not be read' },
+            }),
+        };
+      }
+      return { ok: true, json: () => Promise.resolve(STRATUM_LIST) };
+    }
+    return { ok: true, json: () => Promise.resolve(VANILLA_LIST) };
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
 describe('InstallVersionDialog', () => {
   const mockMutate = vi.fn();
   const mockOnOpenChange = vi.fn();
   const mockOnSuccess = vi.fn();
 
+  beforeAll(() => {
+    // jsdom lacks what the Radix select uses to open
+    Element.prototype.hasPointerCapture ??= () => false;
+    Element.prototype.releasePointerCapture ??= () => {};
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
+    import.meta.env.VITE_API_KEY = 'test-api-key';
+    import.meta.env.VITE_API_BASE_URL = 'http://localhost:8080';
+    stubVersionLists();
     vi.mocked(useServerStatus.useInstallServer).mockReturnValue({
       mutate: mockMutate,
       isPending: false,
@@ -514,7 +620,7 @@ describe('InstallVersionDialog', () => {
       // Story 13.4: Now passes an object with version and force flag
       // force=false for fresh install (installedVersion is null in default props)
       expect(mockMutate).toHaveBeenCalledWith(
-        { version: '1.21.6', force: false },
+        { version: '1.21.6', force: false, build: 'vanilla' },
         expect.objectContaining({
           onSuccess: expect.any(Function),
           onError: expect.any(Function),
@@ -539,7 +645,7 @@ describe('InstallVersionDialog', () => {
       await user.click(screen.getByTestId('confirm-button'));
 
       expect(mockMutate).toHaveBeenCalledWith(
-        { version: '1.21.6', force: true },
+        { version: '1.21.6', force: true, build: 'vanilla' },
         expect.objectContaining({
           onSuccess: expect.any(Function),
           onError: expect.any(Function),
@@ -564,7 +670,7 @@ describe('InstallVersionDialog', () => {
       await user.click(screen.getByTestId('confirm-button'));
 
       expect(mockMutate).toHaveBeenCalledWith(
-        { version: '1.21.6', force: true },
+        { version: '1.21.6', force: true, build: 'vanilla' },
         expect.objectContaining({
           onSuccess: expect.any(Function),
           onError: expect.any(Function),
@@ -916,6 +1022,238 @@ describe('InstallVersionDialog', () => {
       );
 
       expect(mockOnOpenChange).not.toHaveBeenCalled();
+    });
+  });
+
+  // Story 33.6 (Epic 33 ADR-5 decision 4, FR431, FR434)
+  describe('the server build', () => {
+    const stratumRelease: StratumVersionInfo = {
+      version: '1.22.7-stratum.3',
+      baseVersion: '1.22.7',
+      prerelease: false,
+      publishedAt: '2026-12-18T10:00:00Z',
+      channel: 'stable',
+      isLatest: true,
+    };
+
+    async function chooseVersion(user: ReturnType<typeof userEvent.setup>, version: string) {
+      screen.getByRole('combobox', { name: 'Version' }).focus();
+      await user.keyboard('{Enter}');
+      await user.click(await screen.findByTestId(`install-version-option-${version}`));
+    }
+
+    async function optionTexts(user: ReturnType<typeof userEvent.setup>): Promise<string[]> {
+      screen.getByRole('combobox', { name: 'Version' }).focus();
+      await user.keyboard('{Enter}');
+      const options = await screen.findAllByRole('option');
+      const texts = options.map((option) => option.textContent ?? '');
+      await user.keyboard('{Escape}');
+      return texts;
+    }
+
+    it('offers Vintage Story or Stratum, describes Stratum and links its site', () => {
+      render(<InstallVersionDialog {...getDefaultProps()} />, { wrapper: createWrapper() });
+
+      expect(screen.getByTestId('install-build-vanilla')).toBeChecked();
+      expect(screen.getByTestId('install-build-stratum')).not.toBeChecked();
+      expect(screen.getByTestId('install-build-stratum-description')).toHaveTextContent(
+        'A server-side fork of Vintage Story'
+      );
+      expect(screen.getByTestId('install-build-stratum-link')).toHaveAttribute(
+        'href',
+        'https://stratumvs.dev'
+      );
+    });
+
+    it('lists the chosen build and follows a change of build', async () => {
+      const user = userEvent.setup();
+      render(<InstallVersionDialog {...getDefaultProps()} />, { wrapper: createWrapper() });
+
+      await waitFor(async () =>
+        expect(await optionTexts(user)).toEqual(['1.21.6 (stable, latest)', '1.20.0 (stable)'])
+      );
+
+      await user.click(screen.getByTestId('install-build-stratum'));
+
+      // The latest stable release is offered first
+      await waitFor(() =>
+        expect(screen.getByTestId('target-version')).toHaveTextContent('Stratum 1.22.7-stratum.3')
+      );
+      expect(await optionTexts(user)).toEqual([
+        '1.22.7-stratum.4-indev.1 (Vintage Story 1.22.7, unstable, latest)',
+        '1.22.7-stratum.3 (Vintage Story 1.22.7, stable, latest)',
+        '1.21.5-stratum.1 (Vintage Story 1.21.5, stable)',
+      ]);
+      expect(screen.getByTestId('version-details')).toHaveTextContent(
+        'Base game: Vintage Story 1.22.7'
+      );
+      expect(screen.getByTestId('version-details')).toHaveTextContent('Released: 2026-12-18');
+
+      await user.click(screen.getByTestId('install-build-vanilla'));
+
+      expect(screen.getByTestId('target-version')).toHaveTextContent('1.21.6');
+      expect(screen.getByTestId('version-details')).toHaveTextContent('File Size: 40.2 MB');
+    });
+
+    it('installs the exact Stratum version chosen, with the build', async () => {
+      const user = userEvent.setup();
+      render(<InstallVersionDialog {...getDefaultProps()} />, { wrapper: createWrapper() });
+
+      await user.click(screen.getByTestId('install-build-stratum'));
+      await chooseVersion(user, '1.22.7-stratum.4-indev.1');
+      await user.click(screen.getByTestId('confirm-button'));
+
+      expect(mockMutate).toHaveBeenCalledWith(
+        { version: '1.22.7-stratum.4-indev.1', force: false, build: 'stratum' },
+        expect.any(Object)
+      );
+    });
+
+    it('starts at Stratum when a Stratum release was picked', async () => {
+      render(<InstallVersionDialog {...getDefaultProps({ version: stratumRelease })} />, {
+        wrapper: createWrapper(),
+      });
+
+      expect(screen.getByTestId('install-build-stratum')).toBeChecked();
+      expect(screen.getByTestId('target-version')).toHaveTextContent('Stratum 1.22.7-stratum.3');
+    });
+
+    it('says a switch to Stratum keeps worlds, mods and configs, with no move-back warning', async () => {
+      const user = userEvent.setup();
+      render(
+        <InstallVersionDialog
+          {...getDefaultProps({ installedVersion: '1.21.6', serverState: 'installed' })}
+        />,
+        { wrapper: createWrapper() }
+      );
+
+      await user.click(screen.getByTestId('install-build-stratum'));
+
+      await waitFor(() =>
+        expect(screen.getByTestId('dialog-title')).toHaveTextContent('Switch to Stratum')
+      );
+      const notice = screen.getByTestId('switch-notice');
+      expect(notice).toHaveTextContent('Worlds, mods and configs are kept.');
+      expect(notice).toHaveTextContent('Saves move between Vintage Story and Stratum both ways.');
+      expect(screen.getByTestId('switch-notice-roles')).toHaveTextContent(
+        'serverroles.json is set aside as serverroles.json.bak'
+      );
+      expect(screen.queryByText(/cannot move back|can not move back/i)).not.toBeInTheDocument();
+      expect(screen.getByTestId('current-version')).toHaveTextContent('1.21.6');
+      expect(screen.getByTestId('new-version')).toHaveTextContent('Stratum 1.22.7-stratum.3');
+      // 1.22.7 is newer than the installed 1.21.6: no downgrade warning
+      expect(screen.queryByTestId('downgrade-warning')).not.toBeInTheDocument();
+
+      await user.click(screen.getByTestId('confirm-button'));
+
+      expect(mockMutate).toHaveBeenCalledWith(
+        { version: '1.22.7-stratum.3', force: true, build: 'stratum' },
+        expect.any(Object)
+      );
+    });
+
+    it('says a switch back to Vintage Story keeps everything, without the roles line', () => {
+      render(
+        <InstallVersionDialog
+          {...getDefaultProps({
+            installedVersion: '1.22.7',
+            installedBuild: 'stratum',
+            installedBuildVersion: '1.22.7-stratum.3',
+            serverState: 'installed',
+            version: { ...mockVersion, version: '1.22.7' },
+          })}
+        />,
+        { wrapper: createWrapper() }
+      );
+
+      expect(screen.getByTestId('dialog-title')).toHaveTextContent('Switch to Vintage Story');
+      expect(screen.getByTestId('current-version')).toHaveTextContent(
+        'Stratum 1.22.7-stratum.3 (Vintage Story 1.22.7)'
+      );
+      expect(screen.getByTestId('switch-notice')).toHaveTextContent(
+        'Worlds, mods and configs are kept.'
+      );
+      expect(screen.queryByTestId('switch-notice-roles')).not.toBeInTheDocument();
+      expect(screen.getByTestId('confirm-button')).toHaveTextContent('Switch');
+    });
+
+    it('asks for confirmation when a switch lowers the game version', async () => {
+      const user = userEvent.setup();
+      render(
+        <InstallVersionDialog
+          {...getDefaultProps({ installedVersion: '1.21.6', serverState: 'installed' })}
+        />,
+        { wrapper: createWrapper() }
+      );
+
+      await user.click(screen.getByTestId('install-build-stratum'));
+      await waitFor(() => expect(screen.getByTestId('switch-notice')).toBeInTheDocument());
+      await chooseVersion(user, '1.21.5-stratum.1');
+
+      const warning = screen.getByTestId('downgrade-warning');
+      expect(warning).toHaveTextContent('Warning: Older Game Version');
+      expect(warning).toHaveTextContent(
+        'runs Vintage Story 1.21.5, older than the installed 1.21.6'
+      );
+      expect(screen.getByTestId('confirm-button')).toBeDisabled();
+
+      await user.click(screen.getByTestId('downgrade-checkbox'));
+
+      expect(screen.getByTestId('confirm-button')).toBeEnabled();
+    });
+
+    it.each([
+      ['1.22.7-stratum.4-indev.1', 'Upgrade Server Version'],
+      ['1.22.7-stratum.3', 'Reinstall Server Version'],
+      ['1.21.5-stratum.1', 'Downgrade Server Version'],
+    ])('within Stratum, %s over 1.22.7-stratum.3 is titled %s', async (version, title) => {
+      const user = userEvent.setup();
+      render(
+        <InstallVersionDialog
+          {...getDefaultProps({
+            version: stratumRelease,
+            installedVersion: '1.22.7',
+            installedBuild: 'stratum',
+            installedBuildVersion: '1.22.7-stratum.3',
+            serverState: 'installed',
+          })}
+        />,
+        { wrapper: createWrapper() }
+      );
+
+      await chooseVersion(user, version);
+
+      expect(screen.getByTestId('dialog-title')).toHaveTextContent(title);
+      expect(screen.queryByTestId('switch-notice')).not.toBeInTheDocument();
+    });
+
+    it("shows why Stratum's list could not be loaded", async () => {
+      const user = userEvent.setup();
+      stubVersionLists({ stratumFails: true });
+      render(<InstallVersionDialog {...getDefaultProps()} />, { wrapper: createWrapper() });
+
+      await user.click(screen.getByTestId('install-build-stratum'));
+
+      expect(await screen.findByTestId('install-versions-error')).toHaveTextContent(
+        'Could not load the Stratum versions: GitHub could not be read'
+      );
+      expect(screen.getByTestId('confirm-button')).toBeDisabled();
+    });
+
+    it('turns a stale 409 into words to act on', async () => {
+      const user = userEvent.setup();
+      render(<InstallVersionDialog {...getDefaultProps()} />, { wrapper: createWrapper() });
+
+      await user.click(screen.getByTestId('confirm-button'));
+      const options = mockMutate.mock.calls[0][1] as { onError: (error: Error) => void };
+      options.onError(
+        new ApiError('SERVER_ALREADY_INSTALLED', 'Server version 1.22.7 is already installed', 409)
+      );
+
+      expect(toast.error).toHaveBeenCalledWith('Installation failed', {
+        description:
+          'A server is already installed. Refresh the page to see it, then choose again.',
+      });
     });
   });
 });
