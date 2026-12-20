@@ -383,5 +383,8 @@ class TestHeight:
         assert (world.data_dir / "Saves" / "default.vcdbs").exists()
         assert (world.data_dir / "serverconfig.json").read_bytes() == before
 
-    async def test_a_height_that_is_not_an_integer_is_422(self, api: httpx.AsyncClient) -> None:
-        await _reset(api, "test", {"confirm": "test", "map_size_y": "448"}, 422)
+    @pytest.mark.parametrize("height", ["448", 448.5, True])
+    async def test_a_height_that_is_not_an_integer_is_422(
+        self, api: httpx.AsyncClient, height: object
+    ) -> None:
+        await _reset(api, "test", {"confirm": "test", "map_size_y": height}, 422)
