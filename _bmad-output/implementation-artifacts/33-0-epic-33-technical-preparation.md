@@ -1,6 +1,6 @@
 # Story 33.0: Epic 33 Technical Preparation
 
-Status: review
+Status: done
 
 <!-- Preparation story (Epic 33 ADR-1 decision 5, ADR-3 decision 7). Ships nothing a user sees: no application code changes. Findings are recorded here; ADRs and later stories' acceptance criteria are corrected where a finding changes them. Beads: VSS-i9jx (height), VSS-qr73 (Stratum), read only. Branch story/33-0-epic-33-technical-preparation, from plan/epic-33. -->
 
