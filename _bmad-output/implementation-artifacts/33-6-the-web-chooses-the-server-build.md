@@ -129,7 +129,7 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 ### Review fixes
 
-An independent review (2026-12-20) found one medium and six low findings; all seven are fixed on the branch, each with its tests, and `buildOfVersion` relying on the Stratum tag pattern stays as accepted.
+An independent review (2026-12-20) found one medium and six low findings; all seven are fixed on the branch, each with its tests, and `buildOfVersion` relying on the Stratum tag pattern stays as accepted. A follow-up found while fixing them, the table's cells remounting, is fixed too.
 
 - **The CI E2E containers reached GitHub (medium).** Since Story 33.5 the start-up version job reads Stratum's releases from `api.github.com`, which `BLOCKED_HOSTS` in `scripts/e2e-ci.sh` did not list. It now lists `api.github.com` and `github.com` (GitHub release mods and Stratum downloads); `scripts/tests/test-e2e-ci.sh` asserts the new list and `web/e2e/README.md` names GitHub. A blocked GitHub logs `stratum_releases_unreachable`, which the moddb log check does not match, and no E2E test reaches GitHub (`server-build-choice.spec.ts` uses fixtures). Commit `5fcf7ab4`.
 - **The vanilla update rule's edge cases (low).** `TestVanillaUpdates.test_update` gained the cases the removed web tests covered: `1.21.9` over `1.21.10` (numeric), and `unknown`, `beta` and `""` installed (no offer). They passed without an API change. Commit `90df224f`.
@@ -137,9 +137,12 @@ An independent review (2026-12-20) found one medium and six low findings; all se
 - **The install dialog before a version exists (low).** While the chosen build's list loads or has failed, the dialog said "Reinstall Server Version" (same build) or showed the switch notice (other build). It is now titled "Change Server Version" with a server installed, and the switch notice waits for a target version. Test: `InstallVersionDialog.test.tsx`, with Vintage Story and with Stratum installed, while loading and after the failure (fails without the fix). Commit `a74888a3`.
 - **`ServerInstallCard` named no build (low).** It installs with `{ version, build: 'vanilla' }`, so every web caller names the build, as "Requests carry the build" says; its two request-body tests expect `force: false` and `build`. Commit `bbb1dd06`.
 - **README precision (low).** "World height": any other whole number answers `422 WORLD_OPTION_INVALID` naming `map_size_y`, and a value that is not a whole number gets FastAPI's standard 422 (`StrictInt`, Story 33.1). "Recommended world settings": a height that is not a multiple of 32 from 32 to 16384 is `ignored` (`check_map_size_y`, Story 33.2), and one that is not a whole number leaves the entry out. Commit `2e187889`.
-- **The stable versions query (low, optional).** It served only the install button for an uninstalled server (an update comes from `updateVersion`), so it now runs only once the status says nothing is installed (`installedVersion === null`, the button's own rule). Test: `VersionPage.test.tsx`, no `channel=stable` request with a server installed. The not-installed dialog test now waits for the install button before clicking Select: the stable list now arrives after the table, and any page re-render remounts the table's cells (its columns are rebuilt from a new `onVersionSelect` each render). That remount predates this story and is left as a follow-up. Commit `196e7e35`.
+- **The stable versions query (low, optional).** It served only the install button for an uninstalled server (an update comes from `updateVersion`), so it now runs only once the status says nothing is installed (`installedVersion === null`, the button's own rule). Test: `VersionPage.test.tsx`, no `channel=stable` request with a server installed. Commit `196e7e35`.
+- **The table's cells remounted on every page re-render (follow-up to the stable versions fix).** The Version page built a new `onVersionSelect` handler each render, and `VersionTable` builds its columns from it, so a status poll (or the stable list arriving) remounted every cell and could replace a Select button under a click; the not-installed dialog test had worked around it by waiting for the install button. The handler is now a `useCallback` on the list's build and versions, with shared empty lists while nothing has loaded, and `VersionTable`'s handler prop says to keep it stable. Tests: `VersionPage.test.tsx`, a Select button keeps its element across a status poll that changes the update offer (fails without the fix, as does the not-installed dialog test, now a plain click again); `VersionTable.test.tsx`, cells keep their elements across a re-render with the same props (fails without the columns' `useMemo`). Commit `0dc51c83`.
 
 **Checks after the fixes (2026-12-20):** `just check` (1:01 to 1:03 PM ET, at `196e7e35`): exit 0; API 5745 passed, web 5024 passed (195 files), every script test passed (`test-e2e-ci.sh` 61/61), ruff, Prettier and pyright clean. `just test-e2e-ci` (1:04 to 1:06 PM ET, at `196e7e35`): exit 0; first pass 440 untagged, 4 `@worlds` and 4 API E2E tests passed; second pass 27 `@moddb` passed on the recordings. No `vintagestory-manager-e2e*` container existed before the run, and the script removed its own.
+
+**Checks after the follow-up (2026-12-20):** `just check` (1:10 to 1:12 PM ET, at `0dc51c83`): exit 0; API 5745 passed, web 5026 passed (195 files), every script test passed (`test-e2e-ci.sh` 61/61), ruff, Prettier and pyright clean. The E2E suite was not run again; the change is to the web's render behaviour only, covered by the unit tests above.
 
 ### File List
 
@@ -164,14 +167,14 @@ An independent review (2026-12-20) found one medium and six low findings; all se
 - `web/src/components/ServerBuildChoice.tsx` (new)
 - `web/src/components/ServerInstallCard.test.tsx` (review fixes)
 - `web/src/components/ServerInstallCard.tsx` (review fixes)
-- `web/src/components/VersionTable.test.tsx`
-- `web/src/components/VersionTable.tsx`
+- `web/src/components/VersionTable.test.tsx` (review fixes)
+- `web/src/components/VersionTable.tsx` (review fixes)
 - `web/src/features/dashboard/Dashboard.test.tsx`
 - `web/src/features/dashboard/Dashboard.tsx`
 - `web/src/features/dashboard/ServerStatusCard.test.tsx`
 - `web/src/features/dashboard/ServerStatusCard.tsx`
-- `web/src/features/game-server/VersionPage.test.tsx`
-- `web/src/features/game-server/VersionPage.tsx`
+- `web/src/features/game-server/VersionPage.test.tsx` (review fixes)
+- `web/src/features/game-server/VersionPage.tsx` (review fixes)
 - `web/src/features/key-roles.test.tsx`
 - `web/src/hooks/use-versions.test.tsx`
 - `web/src/hooks/use-versions.ts`
