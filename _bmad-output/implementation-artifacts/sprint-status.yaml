@@ -313,9 +313,9 @@ development_status:
   32-4-the-api-copies-a-mod-list-onto-the-active-world: done
   32-5-the-web-sets-world-options-and-resets-worlds: done
   32-6-the-web-copies-a-mod-list-onto-the-active-world: done
-  epic-33: backlog
+  epic-33: in-progress
   epic-33-retrospective: optional
-  33-0-epic-33-technical-preparation: backlog
+  33-0-epic-33-technical-preparation: in-progress
   33-1-the-api-sets-a-worlds-height: backlog
   33-2-the-api-serves-worldgen-mods-recommended-settings: backlog
   33-3-the-web-sets-height-and-applies-recommendations: backlog
