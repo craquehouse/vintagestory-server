@@ -1,6 +1,6 @@
 # Story 34.2: The API Reads and Previews a Modpack
 
-Status: in-progress
+Status: review
 
 <!-- Implements Epic 34 ADR-1 decision 2, ADR-3 decisions 1 to 4 and ADR-4 decision 2. FR439, FR443. Closes VSS-g4uy (AC 6). Branch story/34-2-the-api-reads-and-previews-a-modpack, from b9ee1f70 (Story 34.1 part A), not from plan/epic-34: see Dev Notes. API only; Story 34.6 adds the web's import dialog. -->
 
@@ -45,8 +45,8 @@ so that **I import only what I mean to**.
   - [x] The body is the pack, at most 8 MiB (refused by `Content-Length` first, then counted while reading), as `POST /mods/upload` takes its body; `?against=active|empty`; Admin and Monitor; stateless.
   - [x] 422 `MODPACK_INVALID` / `MODPACK_TOO_LARGE` with the field named; 502 `WORLDS_INVALID` as `GET /mods/compare`.
   - [x] Tests: roles, refusals, drops reported with mods still previewed, `against=empty`, and every RiftLauncher fixture (packs and the v1.7.0-beta.16 exports) through the route, read as RiftLauncher reads it.
-- [ ] Task 6: Validation and documentation (AC 7)
-  - [ ] `just check` and `just semgrep` green; the preview response shape and fingerprint in Dev Notes; ADR changes recorded; Dev Agent Record and File List; story to review.
+- [x] Task 6: Validation and documentation (AC 7)
+  - [x] `just check` and `just semgrep` green; the preview response shape and fingerprint in Dev Notes; ADR changes recorded; Dev Agent Record and File List; story to review.
 
 ## Dev Notes
 
@@ -59,10 +59,69 @@ so that **I import only what I mean to**.
 ### What to reuse
 
 - Reading: `read_modpack(raw)` → `ModpackReadResult(manifest, report)`; errors `ModpackInvalidError` / `ModpackTooLargeError` with `.code`, `.message`, `.field`, `.detail()`.
-- Comparing: `services/mod_copy.py` (`mod_key`, `index_active`, `active_mods`, `ModCopySide`, `_entry_fields` for the fingerprint). `compare()` itself takes another world's `SourceMod`s (files with sizes), so the pack's comparison is its own function on the same helpers.
+- Comparing: `services/mod_copy.py` (`mod_key`, `index_active`, `active_mods`, `ModCopySide`, `_entry_fields` for the fingerprint; made public as `copy_side` and `entry_fields`). `compare()` itself takes another world's `SourceMod`s (files with sizes), so the pack's comparison is its own function on the same helpers.
 - Release choice: `select_install_release` (`services/mod_release_selection.py`), `check_compatibility` (`services/mod_api.py`), `is_newer` (`services/mod_releases.py`), `compare_game_versions` (`services/mod_compatibility.py`).
 - Body: `POST /mods/upload` (`routers/mods.py`) refuses by `Content-Length`, then counts while reading `request.stream()`.
 - `ModConfig` safety: `mod_config_copy._symlinked_folder` and its rule that nothing is read or written through a symlink.
+
+### The preview's answer (for Stories 34.3, 34.4 and 34.6)
+
+`POST /mods/modpack/preview?against=active|empty` (Admin or Monitor). Body: the pack file's bytes, at most 8 MiB, any content type. Models: `models/modpack_preview.py`; built by `services/modpack_preview.py` `preview_modpack`. Success is `{"status": "ok", "data": <ModpackPreview>}`, snake_case:
+
+```jsonc
+{
+  "against": "active",                 // or "empty" (ADR-4 decision 2)
+  "world": "main",                     // the active world's id; null against "empty"
+  "pack": {"name": "Friends", "game_version": "1.21.6", "mod_count": 7, "server_count": 1, "setting_count": 2},
+  "game_version": {"pack": "1.21.6", "installed": "1.22.7", "comparison": "older"},  // same|older|newer|unknown
+  "mods": [                            // pack mods and removals, sorted by mod ID ignoring case (the import's order)
+    {
+      "modid": "carryon",              // the pack's spelling; the world's for "removed"
+      "name": "Carry On",              // mod database name > installed modinfo name > pack name > mod ID
+      "change": "version",             // added | version | enabled | same | removed
+      "pack_version": "1.8.0",         // null for "removed"
+      "installed": {"filename": "carryon_1.9.0.zip", "version": "1.9.0", "enabled": true,
+                    "source": "moddb", "source_url": null, "asset_id": 12},   // null for "added"
+      "direction": "downgrade",        // "version" only: upgrade | downgrade | null (cannot be ordered)
+      "moddb": {                       // "added" and "version" only, else null
+        "status": "unavailable",       // available | unavailable | not-on-moddb | lookup-failed
+        "name": "Carry On", "asset_id": 12, "mod_id": "carryon",
+        "compatibility": null,         // the pack's release vs the installed game version, when available
+        "substitute": {"version": "1.9.2", "compatibility": "compatible", "direction": "upgrade"},
+        "message": "The mod database does not publish version 1.8.0 of 'carryon'"
+      },
+      "choosable": true,               // the import can make this change
+      "chosen": true,                  // starting choice (ADR-3 decision 3)
+      "blocked_reason": null           // why not choosable
+    }
+  ],
+  "duplicate_mods": [{"index": 4, "modid": "CarryOn", "version": "2.0.0"}],  // later entries of a mod ID listed twice
+  "settings": [                        // sorted by key; all start unchosen
+    {
+      "key": "carryon/config.json",
+      "status": "differs",             // new | differs | same | blocked
+      "sha256": "<the pack's digest>",
+      "digest_matches": true,          // false: the import refuses it (MODPACK_SETTING_MISMATCH)
+      "size": 120,                     // the pack text's UTF-8 bytes
+      "disk": {"sha256": "...", "size": 98, "text": "{...}", "text_omitted": null},  // null for new/blocked/empty
+      "choosable": true, "chosen": false, "blocked_reason": null
+    }
+  ],
+  "servers": [{"id": "s1", "name": "Home", "host": "play.example.org", "port": 42420, "last_launched": -1}],
+  "dropped": {"servers_ignored": false, "dropped_servers": [{"index": 1, "id": "bad", "reason": "invalid-port", "message": "..."}],
+              "dropped_server_count": 1, "servers_past_limit": 0,
+              "settings_refused": null},  // or {"reason": "bad-key"|"bad-value"|"too-many", "key": "...", "message": "..."}
+  "fingerprint": "<64 hex>"
+}
+```
+
+**Starting choice and `choosable`:** `added` and `version` are choosable (and chosen) when `moddb.status` is `available`, or `unavailable` with a `substitute` (the import then installs `substitute.version`); `not-on-moddb`, `lookup-failed`, `unavailable` without a substitute, and a `version` change of a mod installed from an upload or a link are not choosable. `enabled` is choosable and chosen (no lookup). `removed` is choosable and unchosen. `same` is neither. Settings are choosable unless `blocked` or `digest_matches` is false, and never start chosen.
+
+**`disk.text`:** only for an Admin key, a UTF-8 file of at most 2 MiB (`CONFIG_FILE_MAX_BYTES`), all texts of one preview together at most 8 MiB; otherwise null with `text_omitted` `monitor`, `too-large` or `not-utf8`. The pack's side of a diff is the pack's own text, which the web already holds.
+
+**Fingerprint** (`preview_fingerprint`): sha256 (hex) of `json.dumps({"against", "world", "pack", "active_mods"}, sort_keys=True, separators=(",", ":"))` where `pack` is `canonical_pack_json(manifest)` (the manifest as read, with RiftLauncher's normalization and drops, `model_dump(mode="json", by_alias=True)`, sorted keys, compact, ASCII), `world` the active world's id, and `active_mods` the sorted `mod_copy.entry_fields` of every active mod entry (file, mod ID, version, enabled, source, source URL, asset ID; not `installed_at`), as Epic 32's fingerprint covers the active world. `against=empty` has `world: null` and no mods. Story 34.3 recomputes it from the pack it is sent and the world's list then, and answers 409 `MODS_CHANGED` when it differs. It does not cover the `ModConfig` files or the mod database's answers.
+
+**Errors:** 422 `{"detail": {"code": "MODPACK_INVALID", "message": "...", "field": "mods[0].version"}}` (`field` when one caused it), 422 `MODPACK_TOO_LARGE` (over 8 MiB by `Content-Length` or as read, or more than 2000 mods; `field: "mods"` for the latter), 502 `WORLDS_INVALID` (`against=active` only), 401 without a key.
 
 ### Security
 
@@ -89,7 +148,42 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 ### Debug Log References
 
+**RiftLauncher commit checked:** `0938cdb701ac14b9630621cd29e04dc5ebe2f0b0` (`0938cdb7`, the `v1.7.0-beta.16` tag), as Story 34.1 part A recorded; its `src/domain/mods/importModpack.ts` was read again here (cloned into the session scratchpad, nothing installed or run) for how RiftLauncher's import plans skip, install, reinstall-enabled and downgrade, and its substitute rule (`pickRelease`: exact version, else the newest release tagged for the installed series, else the newest).
+
+**Checks (2026-12-20, about 4:35 PM ET, at the Task 5 commit plus the Task 6 documents):** `just check` exit 0: API 6493 passed (161 added by this story: 13 in `test_mod_lookup_cache.py`, 77 in `test_modpack_preview.py`, 71 in `test_modpack_preview_router.py`, parametrized cases counted), web 5229 passed, every script test passed, ruff, Prettier and pyright clean (0 errors). `just semgrep`: 0 findings (280 rules, 345 files); no `nosemgrep` added. No Docker or E2E check: the ACs ask for none, and `project-context.md` asks for no API-level E2E; Story 34.6 plans the import E2E.
+
+**Mutation checks:** with any one of the three `fresh=True` call sites reverted to a cached lookup, `test_mod_lookup_cache.py` fails.
+
+### Implementation decisions
+
+- **34.2 is based on 34.1 part A, commit b9ee1f70, to share the ADR-1 model.** No change to part A's modules (`models/modpack.py`, `services/modpack_format.py`).
+- **Cache (AC 6, VSS-g4uy).** `ModApiClient.get_mod(slug, *, fresh=False)` keeps each answer, a "not found" included, for `BROWSE_CACHE_TTL` (5 minutes), at most `MOD_CACHE_MAX_ENTRIES` (1000, oldest evicted); failures are not kept; each caller gets a deep copy. Fresh callers: `resolve_install` (every install, the modpack import's to come included), `ModService._prepare_version_change` (version change, update, update all) and `ModUpdateService._check_one` (the manual "Check for updates" and the scheduled check, which share it). Their fresh answer refreshes the cache. Cached: `lookup_mod` (`GET /mods/lookup/{slug}`, the Installed tab) and the preview.
+- **Reuse of Epic 32.** The pack comparison is its own function (`compare_pack`): `mod_copy.compare` takes another world's files (`SourceMod` with sizes and times). It reuses `mod_key`, `index_active`, `active_mods`, `ModCopySide` and the fingerprint's entry fields; `_side` and `_entry_fields` were made public (`copy_side`, `entry_fields`) for it, with no behaviour change.
+- **Upgrade or downgrade.** The mod database's release order when it lists both versions (as `change_version`'s "older" reason and `evaluate_update` order releases), else `is_newer` (the repo's version comparison), else null. RiftLauncher compares version numbers; list order is the manager's rule (Epic 14 ADR-1).
+- **Substitute.** The newest release of the mod ID with a file whose compatibility is `compatible`, else `not_verified` (same major.minor, untagged, or no server installed), as the update check prefers; none when every release is incompatible. RiftLauncher falls back further to the newest release whatever its tags; the manager does not offer an incompatible release silently, and the entry is then not choosable with the reason.
+- **Lookups** run at most 8 at once, through the cache, only for `added` and `version` (RiftLauncher also looks up nothing for a copy it would skip). A failed lookup is `lookup-failed` for that mod (RiftLauncher's `lookup-failed`), never a failed preview.
+- **Everything local is read before the first await** (world list, `ModConfig`, fingerprint), so the fingerprint describes what the preview shows.
+- **Body.** Read into memory (at most 8 MiB, refused by `Content-Length` first, then counted), not into a working file as uploads are: the preview keeps nothing. 422 for too large, as the ADR says, where uploads answer 413.
+- **`field` in the 422 detail** besides `code` and `message`, as other mods routes add keys (`MOD_ALREADY_INSTALLED`).
+- **Dependencies (ADR-3 decision 9): not in the preview.** The mod database API publishes no dependencies (they are only in each release's `modinfo.json` inside the archive; `models/moddb.py` normalizes no such field), so listing them would mean downloading every archive.
+
+### ADR changes (Stop-and-report rule: planner decisions only)
+
+In `architecture/epic-34-riftlauncher-modpacks.md`, each marked "Story 34.2"; none touches a maintainer decision (the starting choice of decision 3 is as the maintainer decided):
+
+1. **ADR-3 decision 2, details it left open:** `lookup-failed`; `not-on-moddb` also for an entry whose releases are another mod ID; the substitute rule; a mod ID listed twice keeps its first entry and the rest are reported; a version change of an uploaded or linked mod cannot be chosen (`change_version` refuses it); settings also `same` and `blocked`, and a digest mismatch cannot be chosen (decision 6 refuses it); the disk text goes to Admin keys only, because the config files API redacts `ModConfig` secrets for Monitor.
+2. **ADR-3 decision 9:** the preview does not list dependencies, for the reason above; Story 34.3 may report them from the archives it downloads.
+
 ### Completion Notes List
+
+- **AC 1 (refused and dropped, FR443):** `test_modpack_preview_router.py::TestRefusals` (not JSON, a bad field named in `field`, more than 2000 mods, a body over 8 MiB, a declared length over 8 MiB refused before reading, exactly 8 MiB read, `WORLDS_INVALID`) and `TestDrops` (bad server rows dropped with index and reason, a bad settings block dropped with its key, the mods still previewed).
+- **AC 2 (the preview, FR439):** `TestThePreview::test_previews_each_change_against_the_active_world` (every change kind, directions, lookups, choices, game version, fingerprint, servers, dropped), `test_answers_any_role`, `test_needs_a_key`, `test_the_fingerprint_is_stable_and_follows_the_world`, `test_keeps_nothing`, `test_servers_are_shown`, `test_a_mod_listed_twice_is_reported`; `TestSettings` (route) and `test_modpack_preview.py::TestCompare`, `TestFingerprint`, `TestGameVersion`, `TestSettings` (each status, symlinked file, folder and `ModConfig`, a folder or file in the wrong place, non-UTF-8, size limits, Monitor gets no text).
+- **AC 3 (mod database and starting choice):** `test_modpack_preview.py::TestJudgeLookup` (available, unavailable with the newest compatible substitute, same major.minor, no file, nothing compatible, no game version, substitute direction, not on the mod database, another mod's entry, mod ID case), `TestVersionDirection`, `TestLookupRows` (only additions and version changes asked, one failure fails one mod, an unlookupable mod ID, the cache), `TestPreviewMod` (every choice rule); through the route in `test_previews_each_change_against_the_active_world` and `test_an_unreachable_mod_database_fails_only_the_lookups`.
+- **AC 4 (`against=empty`):** `TestAgainstEmpty` (every mod added and every setting new with an installed world around it, no world, a different fingerprint, `against` validated, works without the worlds registry).
+- **AC 5 (RiftLauncher's packs):** `TestRiftLauncherPacks::test_each_pack_from_riftlaunchers_tests` (all 45 fixtures from RiftLauncher's tests and generated edges: accepted ones with the same mods, servers, settings and settings refusal as RiftLauncher's recorded reading; refused ones with its code) and `test_each_pack_riftlaunchers_export_wrote` (the two packs v1.7.0-beta.16's export code wrote); `test_the_fixtures_cover_accepted_refused_and_dropped_packs`. Commit checked: `0938cdb7`.
+- **AC 6 (cache, VSS-g4uy):** `test_mod_lookup_cache.py::TestTheCache` (a second lookup sends no request, 5 minutes as the browse list, expiry, `fresh` refreshes, "not found" cached, failures not, copies, eviction, clearing) and `TestWhoAsksAfresh` (the lookup route cached; an install, a version change and "Check for updates" each see a release published after the cached lookup).
+- **AC 7:** `just check` green (above).
+- Four existing tests replace `get_mod` with a stand-in; their stand-ins now accept `fresh` (`test_mod_operation_lock.py`, `test_mod_operation_lock_router.py`, `test_mod_updates.py`, `test_mod_upload.py`).
 
 ### File List
 
@@ -104,3 +198,5 @@ Claude Opus 5.5 (claude-opus-5-5).
 - `api/tests/test_modpack_preview.py` (new, Tasks 2 to 4)
 - `api/src/vintagestory_api/routers/mods.py` (modified, Task 5: `POST /mods/modpack/preview`)
 - `api/tests/test_modpack_preview_router.py` (new, Task 5)
+- `_bmad-output/planning-artifacts/architecture/epic-34-riftlauncher-modpacks.md` (modified, Task 6: ADR changes above)
+- `_bmad-output/implementation-artifacts/34-2-the-api-reads-and-previews-a-modpack.md` (new)
