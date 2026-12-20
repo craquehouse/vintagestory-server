@@ -220,6 +220,12 @@ async def _get_json(client: httpx.AsyncClient, url: str) -> object:
     try:
         return cast(object, response.json())
     except ValueError as e:
+        logger.warning(
+            "stratum_releases_invalid_json",
+            status_code=response.status_code,
+            content_type=response.headers.get("content-type"),
+            error_type=type(e).__name__,
+        )
         raise DownloadServerError(
             "GitHub's answer about the Stratum releases could not be read. Try again later."
         ) from e

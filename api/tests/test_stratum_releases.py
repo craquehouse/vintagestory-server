@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 import pytest
 import respx
+import structlog.testing
 
 from vintagestory_api.services.install_errors import DownloadServerError
 from vintagestory_api.services.mod_releases import parse_assets
@@ -332,6 +333,28 @@ class TestResolve:
 
         with pytest.raises(DownloadServerError, match=words):
             await resolve_stratum_release(client, "stable")
+
+    @respx.mock
+    async def test_an_answer_that_is_not_json_is_logged(self, client: httpx.AsyncClient) -> None:
+        # The event and its fields only: nothing of the answer's body
+        respx.get(RELEASES_LIST_URL).mock(
+            return_value=httpx.Response(
+                200, text="<html>body</html>", headers={"content-type": "text/html"}
+            )
+        )
+
+        with structlog.testing.capture_logs() as logs, pytest.raises(DownloadServerError):
+            await list_stratum_releases(client)
+
+        assert logs == [
+            {
+                "event": "stratum_releases_invalid_json",
+                "log_level": "warning",
+                "status_code": 200,
+                "content_type": "text/html",
+                "error_type": "JSONDecodeError",
+            }
+        ]
 
     @pytest.mark.parametrize("error", [httpx.ConnectError("down"), httpx.ReadTimeout("slow")])
     @respx.mock
