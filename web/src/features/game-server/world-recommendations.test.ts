@@ -2,6 +2,7 @@
  * Story 33.3: worldgen recommendations in words, and what Apply fills (Epic 33 ADR-5
  * decision 3). Review: what leaving the source world undoes, and the closed section's note.
  * Third review: a play style chosen after Apply forgets the options it set.
+ * Fourth review: only a play style or its defaults does, never a change of one option.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -19,6 +20,7 @@ import {
   generationFields,
   shownValues,
   styleDefaults,
+  type GenerationChange,
 } from './world-generation';
 import { NO_HEIGHT_CHOICE, typeHeight } from './world-height';
 import {
@@ -300,27 +302,55 @@ describe('a play style chosen after Apply', () => {
   function change(
     fields: AppliedFields,
     applied: AppliedRecommendations | null,
-    next: AppliedFields['generation']
+    next: AppliedFields['generation'],
+    made: GenerationChange
   ) {
     return {
       fields: { ...fields, generation: next },
-      applied: restartsOptions(fields.generation, next) ? forgetAppliedOptions(applied) : applied,
+      applied: restartsOptions(made) ? forgetAppliedOptions(applied) : applied,
     };
   }
 
-  it('starts the options again on another play style or its defaults, not on one option', () => {
-    const changed = changeOption(data, choosePlayStyle('exploration'), 'daysPerMonth', '3');
-    expect(restartsOptions(changed, choosePlayStyle('surviveandbuild'))).toBe(true);
-    expect(restartsOptions(NO_CHOICE, choosePlayStyle('exploration'))).toBe(true);
-    const defaults = styleDefaults(data, changed);
-    if (defaults === null) throw new Error('expected the defaults');
-    expect(restartsOptions(changed, defaults)).toBe(true);
-    expect(
-      restartsOptions(changed, changeOption(data, changed, 'temporalStorms', 'sometimes'))
-    ).toBe(false);
-    expect(restartsOptions(NO_CHOICE, changeOption(data, NO_CHOICE, 'daysPerMonth', '3'))).toBe(
-      false
+  it('starts the options again on a play style or its defaults, not on one option', () => {
+    expect(restartsOptions('play-style')).toBe(true);
+    expect(restartsOptions('defaults')).toBe(true);
+    expect(restartsOptions('option')).toBe(false);
+  });
+
+  // Fourth review: an option edit that left no change was taken for the defaults
+  it('keeps the applied options when an option edit leaves no change', () => {
+    const start = { generation: NO_CHOICE, height: NO_HEIGHT_CHOICE };
+    const twelveDays = stormlessMod({
+      worldOptions: { daysPerMonth: '12', temporalStorms: 'off' },
+    });
+    // The Admin's 3 days, then Apply: the mod's 12 is the start, so only the storms change
+    let fields: AppliedFields = {
+      ...start,
+      generation: changeOption(data, NO_CHOICE, 'daysPerMonth', '3'),
+    };
+    let applied: AppliedRecommendations | null = recordApply(
+      data,
+      null,
+      fields,
+      'source',
+      twelveDays
     );
+    fields = applyRecommendation(data, fields.generation, fields.height, twelveDays);
+    expect(fields.generation.changed).toEqual({ temporalStorms: 'off' });
+    // Storms back to the start: no change is left, but no play style started them again
+    ({ fields, applied } = change(
+      fields,
+      applied,
+      changeOption(data, fields.generation, 'temporalStorms', 'sometimes'),
+      'option'
+    ));
+    expect(fields.generation.changed).toEqual({});
+    if (applied === null) throw new Error('expected a record');
+    expect(applied.options).toEqual({ daysPerMonth: '12', temporalStorms: 'off' });
+
+    const undone = undoRecommendations(data, fields, applied);
+    expect(generationFields(undone.generation)).toEqual({ worldOptions: { daysPerMonth: '3' } });
+    expect(undone.height).toEqual(NO_HEIGHT_CHOICE);
   });
 
   it('forgets the applied options and keeps the height and the source', () => {
@@ -340,14 +370,20 @@ describe('a play style chosen after Apply', () => {
       threeDays
     );
     let fields = applyRecommendation(data, start.generation, start.height, threeDays);
-    ({ fields, applied } = change(fields, applied, choosePlayStyle('surviveandbuild')));
-    ({ fields, applied } = change(fields, applied, choosePlayStyle('exploration')));
+    ({ fields, applied } = change(
+      fields,
+      applied,
+      choosePlayStyle('surviveandbuild'),
+      'play-style'
+    ));
+    ({ fields, applied } = change(fields, applied, choosePlayStyle('exploration'), 'play-style'));
     expect(shownValues(data, fields.generation).daysPerMonth).toBe('9');
     // The Admin sets the value Apply had set, themselves
     ({ fields, applied } = change(
       fields,
       applied,
-      changeOption(data, fields.generation, 'daysPerMonth', '3')
+      changeOption(data, fields.generation, 'daysPerMonth', '3'),
+      'option'
     ));
     if (applied === null) throw new Error('expected a record');
 
@@ -371,11 +407,12 @@ describe('a play style chosen after Apply', () => {
     let fields = applyRecommendation(data, start.generation, start.height, threeDays);
     const defaults = styleDefaults(data, fields.generation);
     if (defaults === null) throw new Error('expected the defaults');
-    ({ fields, applied } = change(fields, applied, defaults));
+    ({ fields, applied } = change(fields, applied, defaults, 'defaults'));
     ({ fields, applied } = change(
       fields,
       applied,
-      changeOption(data, fields.generation, 'daysPerMonth', '12')
+      changeOption(data, fields.generation, 'daysPerMonth', '12'),
+      'option'
     ));
     // Applied again: the options' baseline is the Admin's 12, not the 9 before the first
     applied = recordApply(data, applied, fields, 'source', threeDays);

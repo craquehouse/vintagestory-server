@@ -21,6 +21,7 @@ import {
   changeOption,
   hasWorldOptions,
   shownValues,
+  type GenerationChange,
   type GenerationChoice,
 } from './world-generation';
 import type { HeightChoice } from './world-height';
@@ -183,14 +184,13 @@ export function recordApply(
 
 /**
  * Whether a change of the play style and options started the options again from a play
- * style's own values: another play style chosen, or "Use the play style's defaults" (each
- * drops every change). A change of one option keeps the play style and the other changes;
- * one that puts the last change back to its start looks the same as the defaults and is
- * taken as them, which leaves the same fields.
+ * style's own values: a play style chosen, or "Use the play style's defaults" (each drops
+ * every change). A change of one option never does, even one that leaves no change at all
+ * (Story 33.3 fourth review): the section says which it was (`GenerationChange`), so the
+ * choice itself is not read for it.
  */
-export function restartsOptions(previous: GenerationChoice, next: GenerationChoice): boolean {
-  if (next.playStyle !== previous.playStyle) return true;
-  return Object.keys(next.changed).length === 0 && Object.keys(previous.changed).length > 0;
+export function restartsOptions(change: GenerationChange): boolean {
+  return change !== 'option';
 }
 
 /**

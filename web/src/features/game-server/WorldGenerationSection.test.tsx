@@ -1,5 +1,6 @@
 /**
  * Story 32.5: the "World generation" section (Epic 32 ADR-5 decisions 1 and 2).
+ * Story 33.3 fourth review: each change says what made it.
  */
 
 import { describe, it, expect, vi } from 'vitest';
@@ -9,7 +10,12 @@ import userEvent from '@testing-library/user-event';
 import type { WorldOptionsData } from '@/api/types';
 import { unavailableWorldOptions, worldOptionsData } from '../../../tests/world-options';
 import { WorldGenerationSection } from './WorldGenerationSection';
-import { NO_CHOICE, generationFields, type GenerationChoice } from './world-generation';
+import {
+  NO_CHOICE,
+  generationFields,
+  type GenerationChange,
+  type GenerationChoice,
+} from './world-generation';
 import { NO_HEIGHT_CHOICE, heightField, type HeightChoice } from './world-height';
 
 const NOTE = 'Starts from the primary.';
@@ -22,6 +28,7 @@ function renderSection(
 ) {
   let latest: GenerationChoice = NO_CHOICE;
   let latestHeight: HeightChoice = startHeight;
+  const changes: GenerationChange[] = [];
   function Harness() {
     const [choice, setChoice] = useState<GenerationChoice>(NO_CHOICE);
     const [height, setHeight] = useState<HeightChoice>(startHeight);
@@ -31,7 +38,10 @@ function renderSection(
       <WorldGenerationSection
         data={data}
         choice={choice}
-        onChange={setChoice}
+        onChange={(next, change) => {
+          changes.push(change);
+          setChoice(next);
+        }}
         height={height}
         onHeightChange={setHeight}
         note={NOTE}
@@ -44,6 +54,7 @@ function renderSection(
     fields: () => generationFields(latest),
     height: () => heightField(data, latestHeight),
     heightChoice: () => latestHeight,
+    changes,
   };
 }
 
@@ -139,6 +150,21 @@ describe('WorldGenerationSection', () => {
     await user.click(defaults);
     expect(screen.getByRole('switch', { name: 'Gravity' })).toBeChecked();
     expect(fields()).toEqual({ playStyle: 'surviveandbuild' });
+  });
+
+  // Story 33.3 fourth review: the New world dialog forgets applied options only on a restart
+  it('says what made each change: a play style, its defaults, or one option', async () => {
+    const user = userEvent.setup();
+    const { fields, changes } = renderSection();
+    await user.click(toggle());
+    await pick(user, 'Play style', 'world-generation-play-style-exploration');
+    await pick(user, 'Days per month', 'world-option-daysPerMonth-3');
+    await user.click(screen.getByRole('button', { name: "Use the play style's defaults" }));
+    await pick(user, 'Temporal storms', 'world-option-temporalStorms-sometimes');
+    // Back to the start: an option change that leaves no change is still one option
+    await pick(user, 'Temporal storms', 'world-option-temporalStorms-off');
+    expect(fields()).toEqual({ playStyle: 'exploration' });
+    expect(changes).toEqual(['play-style', 'option', 'defaults', 'option', 'option']);
   });
 
   it('shows a play style and a value the game does not offer as the config has them', async () => {

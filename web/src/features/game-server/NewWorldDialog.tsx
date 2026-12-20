@@ -27,6 +27,8 @@
  * back at once and the options once they are known (`leaveSource`).
  * Third review: a play style chosen (or its defaults used) forgets the options Apply set
  * (`forgetAppliedOptions`), so a value the Admin sets after it is never undone.
+ * Fourth review: the section says when a play style or its defaults made the change; a
+ * change of one option never forgets them, even one that leaves no change.
  */
 
 import { useId, useState, type FormEvent } from 'react';
@@ -71,6 +73,7 @@ import {
   NO_CHOICE,
   generationFields,
   hasWorldOptions,
+  type GenerationChange,
   type GenerationChoice,
 } from './world-generation';
 import {
@@ -191,9 +194,10 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
     setHeight(next.height);
   };
 
-  // Story 33.3 third review: a play style replaces the applied options, so they are forgotten
-  const changeGeneration = (next: GenerationChoice) => {
-    if (restartsOptions(generation, next)) setApplied(forgetAppliedOptions(applied));
+  // Story 33.3 third review: a play style replaces the applied options, so they are forgotten.
+  // Fourth review: only when the section says a play style or its defaults made the change
+  const changeGeneration = (next: GenerationChoice, change: GenerationChange) => {
+    if (restartsOptions(change)) setApplied(forgetAppliedOptions(applied));
     setGeneration(next);
   };
 

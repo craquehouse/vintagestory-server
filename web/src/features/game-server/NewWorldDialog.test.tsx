@@ -910,6 +910,40 @@ describe('NewWorldDialog', () => {
       });
     });
 
+    // Fourth review: an option edit that leaves no change was taken for the defaults
+    it('still undoes the applied options after an edit puts the last change back', async () => {
+      optionsAnswer = () => optionsOk();
+      const twelveDays = stormlessMod({
+        worldOptions: { daysPerMonth: '12', temporalStorms: 'off' },
+      });
+      recsAnswer = () => recsOk(recommendationsData([twelveDays]));
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Edited');
+      await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      await pick(user, 'Days per month', 'world-option-daysPerMonth-3');
+      await user.click(await screen.findByRole('button', { name: "Apply Stormless's settings" }));
+      expect(screen.getByRole('combobox', { name: 'Days per month' })).toHaveTextContent('12 days');
+      // Storms back to the start: the choice holds no change now, but no play style restarted
+      await pick(user, 'Temporal storms', 'world-option-temporalStorms-sometimes');
+
+      await user.click(screen.getByRole('radio', { name: 'Blank' }));
+      expect(screen.getByRole('combobox', { name: 'Days per month' })).toHaveTextContent('3 days');
+      expect(screen.getByRole('combobox', { name: 'Temporal storms' })).toHaveTextContent(
+        'Every few days'
+      );
+      expect(heightInput()).toHaveValue(256);
+      await user.click(createButton());
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toEqual({
+        name: 'Edited',
+        start_from: 'blank',
+        world_options: { daysPerMonth: '3' },
+      });
+    });
+
     // Second review: a world switch resets the world options while the source changes
     it('undoes the options once the world options are read again after a world switch', async () => {
       optionsAnswer = () => optionsOk();

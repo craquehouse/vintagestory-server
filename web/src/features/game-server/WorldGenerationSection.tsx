@@ -23,6 +23,9 @@
  * the warnings and "Recommended by" a polite status; the fixed help text is outside both.
  * Under the closed toggle, the dialogs can also say that the recommendations could not be
  * read or that the operator's file is broken (`closedNote`), recommendations or not.
+ *
+ * Story 33.3 fourth review: `onChange` also says what changed the choice (a play style, its
+ * defaults, or one option), so the New world dialog knows when the options start again.
  */
 
 import { useId, useState, type ReactNode } from 'react';
@@ -48,6 +51,7 @@ import {
   shownPlayStyle,
   shownValues,
   styleDefaults,
+  type GenerationChange,
   type GenerationChoice,
 } from './world-generation';
 import {
@@ -68,7 +72,8 @@ const NO_PLAY_STYLE = '@none';
 interface WorldGenerationSectionProps {
   data: WorldOptionsData;
   choice: GenerationChoice;
-  onChange: (choice: GenerationChoice) => void;
+  /** The new choice, and what made it (Story 33.3 fourth review) */
+  onChange: (choice: GenerationChoice, change: GenerationChange) => void;
   /** Story 33.3: the height chosen, beside the play style and options */
   height: HeightChoice;
   onHeightChange: (height: HeightChoice) => void;
@@ -253,7 +258,7 @@ export function WorldGenerationSection({
                 </label>
                 <Select
                   value={styleValue}
-                  onValueChange={(code) => onChange(choosePlayStyle(code))}
+                  onValueChange={(code) => onChange(choosePlayStyle(code), 'play-style')}
                   disabled={disabled}
                 >
                   <SelectTrigger
@@ -295,7 +300,7 @@ export function WorldGenerationSection({
                 className="h-auto min-h-11 whitespace-normal"
                 disabled={disabled || defaults === null || atDefaults}
                 onClick={() => {
-                  if (defaults) onChange(defaults);
+                  if (defaults) onChange(defaults, 'defaults');
                 }}
                 data-testid="world-generation-defaults"
               >
@@ -315,7 +320,9 @@ export function WorldGenerationSection({
                     option={option}
                     value={values[option.code]}
                     disabled={disabled}
-                    onChange={(value) => onChange(changeOption(data, choice, option.code, value))}
+                    onChange={(value) =>
+                      onChange(changeOption(data, choice, option.code, value), 'option')
+                    }
                   />
                 ))}
               </fieldset>
