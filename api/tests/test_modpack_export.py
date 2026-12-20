@@ -482,6 +482,7 @@ class TestListConfigs:
         (mod_config / ".Modpack-Backup-20261221T080000Z").mkdir()
         (mod_config / "sub" / ".modpack-backup-x").mkdir(parents=True)
         (mod_config / "sub" / ".modpack-backup-x" / "b.json").write_text("{}")
+        (mod_config / ".modpack-backup-notes.json").write_text("{}")
         (mod_config / "carryon.json").write_text("{}")
         real_open = os.open
         opened: list[Any] = []
@@ -499,9 +500,15 @@ class TestListConfigs:
         assert [s.path for s in listing.skipped] == [
             ".modpack-backup-20261220T220230Z",
             ".Modpack-Backup-20261221T080000Z",
+            ".modpack-backup-notes.json",
         ]
         assert all("recovery backup folder" in s.reason for s in listing.skipped)
         assert backup.name not in opened
+        # The listing offers nothing read_config refuses
+        for skipped in listing.skipped[2:]:
+            with pytest.raises(ModpackConfigError) as exc_info:
+                read_config(mod_config, skipped.path)
+            assert exc_info.value.reason == skipped.reason
 
     def test_no_mod_config_folder(self, settings: Settings) -> None:
         listing = list_configs(mod_config_dir(settings))

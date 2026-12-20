@@ -325,6 +325,12 @@ BACKUP_FOLDER_REASON = (
     "whose copies an import of the pack would refuse"
 )
 """Story 34.4: a key whose first segment is `.modpack-backup-*` (any case)."""
+BACKUP_NAME_REASON = (
+    "is named as a recovery backup folder (.modpack-backup-<timestamp>), so an import of "
+    "the pack would refuse it"
+)
+"""Story 34.4: a file directly in `ModConfig` named `.modpack-backup-*`: an import refuses
+its key as it refuses the backup folders' (`modpack_settings.backup_key_reason`)."""
 
 
 def _unreadable(error: OSError) -> _ConfigRefused:
@@ -435,7 +441,7 @@ def read_config(mod_config: Path, key: str) -> ModpackSetting:
     except ModpackRuleError as e:
         raise ModpackConfigError(key, e.message) from None
     if is_backup_folder(key.split("/", 1)[0]):
-        raise ModpackConfigError(key, BACKUP_FOLDER_REASON)
+        raise ModpackConfigError(key, BACKUP_FOLDER_REASON if "/" in key else BACKUP_NAME_REASON)
     try:
         with _open_mod_config(mod_config) as folder_fd:
             data = _config_bytes(folder_fd, key.split("/"))
@@ -529,6 +535,9 @@ def list_configs(mod_config: Path) -> ConfigListing:
                         check_setting_key(key)
                     except ModpackRuleError as e:
                         skipped.append(SkippedConfigFile(path=key, reason=e.message))
+                        continue
+                    if folder == "." and is_backup_folder(name):
+                        skipped.append(SkippedConfigFile(path=key, reason=BACKUP_NAME_REASON))
                         continue
                     try:
                         size = _size_at(dir_fd, name)
