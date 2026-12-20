@@ -121,7 +121,7 @@ The maintainer named the scope in conversation on 2026-12-20: setting a world's 
 **Status:** Accepted (planner); decisions 1 and 2 updated by Story 33.0
 
 1. **Height field.** The New world dialog's World generation section (Blank and Mods from…) and the Reset dialog gain a "World height" number input, prefilled from `GET /world-options`, stepping by 32, with the bounds from ADR-1 decision 3 (32 to 16384).
-2. **Warning.** Where the game's client warns, the game's own warning text shows (Story 33.0), and the web adds a warning at each end of the client's range (128 to 2048), since the API accepts 32 to 16384. The client tells play styles apart by code alone: `creativebuilding` takes the creative rules, and every other code (`surviveandbuild`, `exploration`, `wildernesssurvival`, `homosapiens`, and any a mod adds) the survival rules. The heights that warn (steps of 32):
+2. **Warning.** Where the game's client warns, the game's own warning text shows (Story 33.0), and the web adds a warning at each end of the client's widest range (128 to 2048; its slider stops at 512 outside `creativebuilding`, where 416 to 2048 already show the game's large-height warning), since the API accepts 32 to 16384. The client tells play styles apart by code alone: `creativebuilding` takes the creative rules, and every other code (`surviveandbuild`, `exploration`, `wildernesssurvival`, `homosapiens`, and any a mod adds) the survival rules. The heights that warn (steps of 32):
 
    | Play style | Heights | Warning |
    |---|---|---|
