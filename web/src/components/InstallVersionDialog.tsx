@@ -319,10 +319,14 @@ export function InstallVersionDialog({
         ? 'reinstall'
         : 'switch'
       : 'install';
-  const { title, buttonText, startedText, buttonVariant } = getActionDisplay(actionType, build);
+  const display = getActionDisplay(actionType, build);
+  const { buttonText, startedText, buttonVariant } = display;
+  // Until the chosen build's list gives a version (loading, failed or empty), the dialog
+  // does not yet know what it will do: no "Reinstall" title and no switch notice
+  const title = target === null && installedVersion ? 'Change Server Version' : display.title;
 
   const isActive = isServerActive(serverState);
-  const isSwitch = actionType === 'switch';
+  const isSwitch = actionType === 'switch' && target !== null;
   // A switch to an older game version goes down in the game version too
   const isBaseDowngrade =
     isSwitch &&

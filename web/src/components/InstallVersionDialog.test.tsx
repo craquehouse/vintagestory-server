@@ -1240,6 +1240,38 @@ describe('InstallVersionDialog', () => {
       expect(screen.getByTestId('confirm-button')).toBeDisabled();
     });
 
+    it.each([
+      ['Vintage Story', { installedVersion: '1.21.6' }],
+      [
+        'Stratum',
+        {
+          installedVersion: '1.22.7',
+          installedBuild: 'stratum' as const,
+          installedBuildVersion: '1.22.7-stratum.3',
+        },
+      ],
+    ])(
+      'with %s installed and no Stratum version to choose, claims neither a reinstall nor a switch',
+      async (_installed, installed) => {
+        const user = userEvent.setup();
+        stubVersionLists({ stratumFails: true });
+        render(
+          <InstallVersionDialog {...getDefaultProps({ ...installed, serverState: 'installed' })} />,
+          { wrapper: createWrapper() }
+        );
+
+        await user.click(screen.getByTestId('install-build-stratum'));
+
+        // While the list loads, and after it failed
+        expect(screen.getByTestId('dialog-title')).toHaveTextContent('Change Server Version');
+        expect(screen.queryByTestId('switch-notice')).not.toBeInTheDocument();
+        expect(await screen.findByTestId('install-versions-error')).toBeInTheDocument();
+        expect(screen.getByTestId('dialog-title')).toHaveTextContent('Change Server Version');
+        expect(screen.queryByTestId('switch-notice')).not.toBeInTheDocument();
+        expect(screen.getByTestId('confirm-button')).toBeDisabled();
+      }
+    );
+
     it('turns a stale 409 into words to act on', async () => {
       const user = userEvent.setup();
       render(<InstallVersionDialog {...getDefaultProps()} />, { wrapper: createWrapper() });
