@@ -440,11 +440,14 @@ def _blocked(error: SafeOpenError) -> _Blocked:
 
 
 def _read_disk_file(
-    mod_config: Path, segments: Sequence[str], budget: _TextBudget
+    mod_config: Path, segments: Sequence[str], pack_sha256: str, budget: _TextBudget
 ) -> ModpackDiskFile | None:
     """The file at `segments` under `mod_config` (None when it or a folder on the way is
     missing), opened from the world folder one segment at a time without following a
     symlink (`safe_open.open_file_under`), and never waiting on a FIFO.
+
+    A file whose bytes are the pack's text (`pack_sha256`) gives no text and spends none
+    of the budget: the web diffs only the files that differ.
 
     Raises:
         _Blocked: A symlink, a folder or another non-file at the path or on the way, or
@@ -476,6 +479,8 @@ def _read_disk_file(
     omitted: DiskTextOmitted | None = None
     if not budget.show:
         omitted = "monitor"
+    elif sha256 == pack_sha256:
+        omitted = "same"
     elif not keep:
         omitted = "too-large"
     else:
@@ -499,7 +504,7 @@ def preview_setting(
     blocked: str | None = None
     if mod_config is not None:
         try:
-            disk = _read_disk_file(mod_config, key.split("/"), budget)
+            disk = _read_disk_file(mod_config, key.split("/"), pack_sha256, budget)
         except _Blocked as error:
             blocked = str(error)
     if blocked is not None:
@@ -528,7 +533,8 @@ def preview_settings(
     """Every pack settings file, sorted by key, against `mod_config` (the active world's
     `ModConfig`; None against an empty world). `show_text` gives the disk files' text for
     the diff (an Admin key only; never a Monitor's, whose config file reads are
-    redacted), each up to DISK_TEXT_MAX_BYTES and all up to DISK_TEXT_TOTAL_MAX_BYTES."""
+    redacted), each up to DISK_TEXT_MAX_BYTES and all up to DISK_TEXT_TOTAL_MAX_BYTES;
+    a `same` file gives none and spends none of that budget."""
     budget = _TextBudget(left=DISK_TEXT_TOTAL_MAX_BYTES, show=show_text)
     return [
         preview_setting(key, manifest.settings[key], mod_config, budget)

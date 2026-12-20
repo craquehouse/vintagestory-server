@@ -54,9 +54,11 @@ SettingStatus = Literal["new", "differs", "same", "blocked"]
   file's place, an unreadable file); `blocked_reason` says why; it cannot be chosen
 """
 
-DiskTextOmitted = Literal["monitor", "too-large", "not-utf8"]
+DiskTextOmitted = Literal["monitor", "same", "too-large", "not-utf8"]
 """Why `disk.text` is null: a Monitor key (the config files API redacts secrets for
-Monitor, so the preview gives none), past the size limits, or not UTF-8 text."""
+Monitor, so the preview gives none), the file's bytes are the pack's text (`same`: the
+web holds that text, and only differing files are diffed), past the size limits, or not
+UTF-8 text."""
 
 
 class ModpackSubstitute(BaseModel):

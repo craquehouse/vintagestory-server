@@ -691,6 +691,36 @@ class TestSettings:
         assert result["b.json"]["disk"]["text_omitted"] == "too-large"
         assert result["b.json"]["disk"]["sha256"] == hashlib.sha256(b"12345").hexdigest()
 
+    def test_a_same_file_gives_no_text_and_spends_none_of_the_budget(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(preview_module, "DISK_TEXT_TOTAL_MAX_BYTES", 6)
+        for name in ("a", "b", "c"):
+            (mod_config / f"{name}.json").write_text("123")
+
+        result = settings_of(
+            with_settings(**{"a.json": "123", "b.json": "{}", "c.json": "{}"}), mod_config
+        )
+
+        assert result["a.json"]["status"] == "same"
+        assert result["a.json"]["disk"] == {
+            "sha256": hashlib.sha256(b"123").hexdigest(),
+            "size": 3,
+            "text": None,
+            "text_omitted": "same",
+        }
+        # Both differing files still get their text
+        assert [result[f"{n}.json"]["disk"]["text"] for n in "bc"] == ["123", "123"]
+
+    def test_a_monitor_key_is_told_monitor_for_a_same_file(self, mod_config: Path) -> None:
+        (mod_config / "a.json").write_text("{}")
+
+        disk = settings_of(with_settings(**{"a.json": "{}"}), mod_config, show_text=False)[
+            "a.json"
+        ]["disk"]
+
+        assert (disk["text"], disk["text_omitted"]) == (None, "monitor")
+
     def test_the_texts_together_stay_within_the_limit(
         self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
