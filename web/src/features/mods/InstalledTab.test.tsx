@@ -1204,6 +1204,25 @@ describe('InstalledTab', () => {
   });
 });
 
+/** An export preview with nothing in it (Story 34.5). */
+const MODPACK_PREVIEW = {
+  status: 'ok',
+  data: {
+    variant: 'all',
+    name: 'Primary',
+    file_name: 'Primary.json',
+    game_version: '1.22.7',
+    mods: [],
+    left_out: [],
+    client_only: [],
+    config_files: [],
+    config_files_skipped: [],
+    config_files_truncated: false,
+    can_include_configs: false,
+    bookmark: { available: false, host: null, name: null, port: null, reason: 'no host' },
+  },
+};
+
 describe('InstalledTab: Copy from world (Story 32.6)', () => {
   const originalFetch = globalThis.fetch;
 
@@ -1221,6 +1240,9 @@ describe('InstalledTab: Copy from world (Story 32.6)', () => {
   function stubWorlds(worlds: World[]) {
     globalThis.fetch = vi.fn().mockImplementation((url: string) => {
       if (url.includes('/worlds')) return Promise.resolve(worldsResponse(worlds));
+      if (url.includes('/mods/modpack/preview-export')) {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(MODPACK_PREVIEW) });
+      }
       if (url.includes('/mods/unused-files')) {
         return Promise.resolve({
           ok: true,
@@ -1259,6 +1281,21 @@ describe('InstalledTab: Copy from world (Story 32.6)', () => {
     fireEvent.click(button);
     expect(await screen.findByTestId('copy-mods-dialog')).toBeInTheDocument();
   });
+
+  // Story 34.5 (Epic 34 ADR-5 decisions 1 and 5): every role exports, with one world too
+  it.each(['admin', 'monitor'] as const)(
+    'offers "Export modpack…" to %s, which opens the dialog',
+    async (role) => {
+      stubWorlds([twoWorlds()[0]]);
+      renderAs(role);
+      const button = await screen.findByTestId('mods-export-modpack');
+      expect(button).toHaveTextContent('Export modpack…');
+      expect(button).toHaveClass('max-lg:h-11');
+      fireEvent.click(button);
+      const dialog = await screen.findByTestId('export-modpack-dialog');
+      expect(await within(dialog).findByTestId('export-modpack-no-mods')).toBeInTheDocument();
+    }
+  );
 
   it('is "Compare with world…" for a Monitor (ADR-5 decision 6)', async () => {
     stubWorlds(twoWorlds());

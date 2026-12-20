@@ -26,10 +26,10 @@ so that **I can share the server's mods without touching the API**.
   - [x] `web/src/api/query-keys.ts`: `mods.modpackPreview(variant)`, three long under `mods` like `compare`.
   - [x] `web/src/hooks/use-mods.ts`: `useModpackExportPreview(variant)` (any role; read when the dialog opens and on a variant change, never refetched behind the user's back) and `useExportModpack()` (a mutation that downloads and saves the file through an object URL; `onError: () => {}` because the dialog, its only caller, shows every error itself).
   - [x] Tests: client file fetch (blob, headers, error codes, 403), file name parsing (ASCII, `filename*`, missing), query string building, hooks.
-- [ ] Task 2: The Export modpack dialog: variant, mods, download, refusals + tests (AC: 1)
-  - [ ] `web/src/features/mods/ExportModpackDialog.tsx`, mounted content only while open (as `CopyModsDialog`): variant radios; loading, error and empty states; game version null says a game server must be installed and disables Download; the mods included (name, mod ID, version) and the mods left out, each with its reason (source `upload`, `url`, `folder`; `client_only` as client-side only for the server variant); Download; a refusal's message inline (`role="alert"`); success toast with the file name.
-  - [ ] "Export modpack…" button on `InstalledTab.tsx` for every role.
-  - [ ] Tests: role visibility, variant change re-reads, lists, download call and file name, refusal messages, no game version.
+- [x] Task 2: The Export modpack dialog: variant, mods, download, refusals + tests (AC: 1)
+  - [x] `web/src/features/mods/ExportModpackDialog.tsx`, mounted content only while open (as `CopyModsDialog`): variant radios; loading, error and empty states; game version null says a game server must be installed and disables Download; the mods included (name, mod ID, version) and the mods left out, each with its reason (source `upload`, `url`, `folder`; `client_only` as client-side only for the server variant); Download; a refusal's message inline (`role="alert"`); success toast with the file name.
+  - [x] "Export modpack…" button on `InstalledTab.tsx` for every role.
+  - [x] Tests: role visibility, variant change re-reads, lists, download call and file name, refusal messages, no game version.
 - [ ] Task 3: Bookmark and config file options + tests (AC: 1, 2, 3)
   - [ ] Bookmark checkbox: shows the row it adds (name, host:port) when available; disabled with a hint and a link to Settings (`/settings?tab=api-settings`) while `bookmark.host` is null (Admin; Monitor is told that an Admin sets it); disabled with the API's `reason` for another cause.
   - [ ] "Include mod config files…": Admin only (`canIncludeConfigs`); a checkbox that reveals the `configFiles` list to tick, each with its size; skipped files with their reasons and the truncation note; the warning that config files can hold passwords or keys when any file is ticked; Monitor sees that only an Admin can include them.
@@ -106,3 +106,5 @@ Based on Story 34.1 at `14434cbe` (head of `story/34-1-the-api-exports-a-modpack
 - `web/src/api/query-keys.ts` (modified: `mods.modpackPreview`)
 - `web/src/hooks/use-mods.ts`, `web/src/hooks/use-mods.test.tsx` (modified: `useModpackExportPreview`, `useExportModpack`)
 - `web/src/lib/save-file.ts`, `web/src/lib/save-file.test.ts` (new)
+- `web/src/features/mods/ExportModpackDialog.tsx`, `web/src/features/mods/ExportModpackDialog.test.tsx` (new)
+- `web/src/features/mods/InstalledTab.tsx`, `web/src/features/mods/InstalledTab.test.tsx` (modified: "Export modpack…")
