@@ -1238,6 +1238,11 @@ export interface WorldValues {
   worldType: string | null;
   /** Keyed as the game writes them */
   worldConfiguration: Record<string, unknown> | null;
+  /**
+   * The height the world's next new save takes: `WorldConfig.MapSizeY` when set, else the
+   * top-level `MapSizeY`; null when neither is (Story 33.1).
+   */
+  mapSizeY: number | null;
 }
 
 /**

@@ -201,6 +201,7 @@ class TestTheAnswer:
             "play_style_lang_code": "surviveandbuild-bands",
             "world_type": "standard",
             "world_configuration": {"worldClimate": "patchy", "aModsOption": 3},
+            "map_size_y": None,
         }
 
     def test_the_primary_not_the_active_world(
@@ -257,6 +258,7 @@ class TestTheAnswer:
             "play_style_lang_code": None,
             "world_type": None,
             "world_configuration": None,
+            "map_size_y": None,
         }
 
     def test_a_json5_config_is_read(
@@ -320,6 +322,7 @@ class TestAWorldsOwnValues:
             "play_style_lang_code": "wildernesssurvival",
             "world_type": "standard",
             "world_configuration": {"worldClimate": "patchy"},
+            "map_size_y": None,
         }
         # The primary's stay as they are, and so does the catalogue
         assert admin["primary"]["world_id"] == "main"
@@ -344,6 +347,7 @@ class TestAWorldsOwnValues:
             "play_style_lang_code": None,
             "world_type": None,
             "world_configuration": None,
+            "map_size_y": None,
         }
 
     def test_an_unreadable_config_gives_nulls(
@@ -454,3 +458,64 @@ class TestAfterAnInstall:
 
         assert second["game_version"] == "1.22.8"
         assert len(second["play_styles"]) == 4
+
+
+class TestHeight:
+    """Story 33.1 AC 4: each world's current height, read as the game decides it (Epic 33
+    ADR-1 decision 4; Story 33.0: a non-null `WorldConfig.MapSizeY` wins)."""
+
+    def _write(self, settings: Settings, world_id: str, config: dict[str, Any]) -> None:
+        data = world_for(settings, world_id).data_dir
+        data.mkdir(parents=True, exist_ok=True)
+        (data / "serverconfig.json").write_text(json.dumps(config))
+
+    @pytest.mark.parametrize(
+        ("config", "height"),
+        [
+            ({"MapSizeY": 256, "WorldConfig": {"MapSizeY": None}}, 256),
+            ({"MapSizeY": 256, "WorldConfig": {"MapSizeY": 448}}, 448),
+            # Stratum leaves null keys out (Epic 33 ADR-3 decision 10)
+            ({"MapSizeY": 384, "WorldConfig": {"Seed": "1"}}, 384),
+            ({"MapSizeY": 384}, 384),
+            ({"WorldConfig": {"MapSizeY": 512}}, 512),
+            ({"MapSizeY": None, "WorldConfig": {"MapSizeY": None}}, None),
+            ({"WorldConfig": {}}, None),
+            # Not integers: read as missing
+            ({"MapSizeY": 256, "WorldConfig": {"MapSizeY": "448"}}, 256),
+            ({"MapSizeY": True, "WorldConfig": {"MapSizeY": None}}, None),
+            ({"MapSizeY": 256.5, "WorldConfig": {"MapSizeY": True}}, None),
+        ],
+    )
+    def test_the_primarys_height(
+        self,
+        api: TestClient,
+        settings: Settings,
+        admin_headers: dict[str, str],
+        config: dict[str, Any],
+        height: int | None,
+    ) -> None:
+        self._write(settings, "main", config)
+
+        assert _get(api, admin_headers)["primary"]["map_size_y"] == height
+
+    def test_a_missing_config_is_null(
+        self, api: TestClient, settings: Settings, admin_headers: dict[str, str]
+    ) -> None:
+        assert _get(api, admin_headers)["primary"]["map_size_y"] is None
+
+    def test_a_worlds_own_height(
+        self,
+        api: TestClient,
+        settings: Settings,
+        admin_headers: dict[str, str],
+        monitor_headers: dict[str, str],
+    ) -> None:
+        self._write(settings, "main", {"MapSizeY": 256, "WorldConfig": {"MapSizeY": None}})
+        self._write(settings, "test", {"MapSizeY": 448, "WorldConfig": {"MapSizeY": 448}})
+
+        for headers in (admin_headers, monitor_headers):
+            response = api.get(URL, params={"world": "test"}, headers=headers)
+            assert response.status_code == 200, response.text
+            data = response.json()["data"]
+            assert data["world"]["map_size_y"] == 448
+            assert data["primary"]["map_size_y"] == 256
