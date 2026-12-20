@@ -1,6 +1,6 @@
 # Story 33.6: The Web Chooses the Server Build
 
-Status: review
+Status: done
 
 <!-- Implements Epic 33 ADR-5 decisions 4 to 6, with ADR-3 (install, switching, serverroles.json, stats) and ADR-4 decision 3 (updates). FR431, FR433, FR434. Branch story/33-6-the-web-chooses-the-server-build, from story/33-5-stratum-versions-updates-and-compatibility (8820c28e; Story 33.5 is in review, its fix commits are merged in, never rebased). Web and README only; the API shapes come from Stories 33.4 and 33.5. The height track (Stories 33.1 to 33.3) is on other branches: the README documents it from those stories' files, without merging them. Open maintainer question, not decided here: whether the manager turns off Stratum's anonymous stats reporting; the README says it is on by default and how an operator turns it off. -->
 
