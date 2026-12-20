@@ -1,6 +1,6 @@
 # Story 34.2: The API Reads and Previews a Modpack
 
-Status: review
+Status: done
 
 <!-- Implements Epic 34 ADR-1 decision 2, ADR-3 decisions 1 to 4 and ADR-4 decision 2. FR439, FR443. Closes VSS-g4uy (AC 6). Branch story/34-2-the-api-reads-and-previews-a-modpack, from b9ee1f70 (Story 34.1 part A), not from plan/epic-34: see Dev Notes. API only; Story 34.6 adds the web's import dialog. -->
 
@@ -220,6 +220,17 @@ The reviewer passed the story with nits; each finding was checked against the co
 7. **[Low] A URL-shaped mod ID was looked up.** `lookup_rows` answers `not-on-moddb` without a request when `validate_slug` refuses the pack's mod ID (a link, or a name with spaces, which `extract_slug` would strip). Test: `TestLookupRows::test_a_mod_id_that_is_not_a_slug_sends_no_request` (3 cases, no request made).
 8. **[Nit] Two `deepcopy`s per cache miss.** The cache keeps the fetched value; `get_mod` copies once on the way out, for a hit or a miss, so no caller holds the cached object (`test_changing_an_answer_does_not_change_the_cache` and the concurrent-copies test still pass).
 9. **[Nit] Re-stat after a failed open.** Fell out of 2: the kind comes from the errno (`ELOOP`, `EISDIR`, `ENXIO`). On Linux a symlink opened with `O_DIRECTORY | O_NOFOLLOW` answers `ENOTDIR`, the same as a file, so that one case is told apart by an `lstat` relative to the open parent fd (`os.stat(name, dir_fd=..., follow_symlinks=False)`), which cannot be redirected by a swapped folder above it; it only chooses the message, the open is refused either way.
+
+### Second review (2026-12-20, `adba4c76..062563ae`): PASS WITH NITS
+
+All nine findings confirmed fixed, and `safe_open.py` confirmed fit for Story 34.3's writes. Remaining, none blocking:
+
+- [ ] (Low) `test_a_chunk_past_the_limit_is_refused_before_it_is_kept` does not observe `read_body`'s buffer, so it would also pass on the old code; the code itself checks before extending.
+- [ ] (Nit) `within_seconds` in `test_safe_open.py` resets `ITIMER_REAL` on exit, cancelling `pytest-timeout`'s signal timer for the rest of the test; restore the previous timer.
+- [ ] (Nit) `open_folder_under`'s `finally` stops closing descriptors if one `os.close` raises.
+- Notes for Story 34.3, handed to its review: `O_CREAT | O_EXCL` on a symlink answers `EEXIST`, not `ELOOP`; `os.replace` with `dir_fd` replaces a symlink at the destination instead of failing, so check the destination with `os.stat(name, dir_fd=fd, follow_symlinks=False)` first.
+
+These are carried to the epic's consolidation of the safe `ModConfig` helpers (with Story 34.1's export helper) when the tracks join.
 
 ### File List
 
