@@ -17,14 +17,25 @@ WORKING_SUFFIX = ".vsm-tmp"
 """The working copy's suffix, as the mod file operations use (mod_file_recovery)."""
 
 
-class ModConfigCopyError(Exception):
+class ModSettingsWriteError(Exception):
+    """Mod settings files could not all be written; `copied` were written before it.
+
+    What `ModService.apply_changes` reports as a settings failure (Story 34.3): a copy of
+    another world's `ModConfig` (Story 32.4) or a modpack's chosen settings files.
+    """
+
+    def __init__(self, copied: int, message: str) -> None:
+        super().__init__(message)
+        self.copied = copied
+
+
+class ModConfigCopyError(ModSettingsWriteError):
     """A mod settings file could not be copied; the files before it were."""
 
     def __init__(self, copied: int, path: Path, error: OSError) -> None:
         super().__init__(
-            f"Could not copy the mod settings file {path.name}: {error.strerror or error}"
+            copied, f"Could not copy the mod settings file {path.name}: {error.strerror or error}"
         )
-        self.copied = copied
 
 
 def _symlinked_folder(target: Path, into: Path) -> Path | None:

@@ -449,7 +449,7 @@ def copy_onto_active(
         raise WorldBusyError(
             "A world is being created from the active world; try again when it is done"
         )
-    if other_operation_running or service.busy_mod_ids:
+    if other_operation_running or service.operation_running:
         raise ModsBusyError()
     comparison = compare_with(settings, from_world, service)
     if comparison.fingerprint != expected_fingerprint:
