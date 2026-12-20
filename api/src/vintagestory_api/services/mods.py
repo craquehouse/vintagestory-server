@@ -1057,7 +1057,7 @@ class ModService:
     @property
     def operation_running(self) -> bool:
         """Whether any mod's lock is held, or every mod's (a modpack import)."""
-        return bool(self._busy) or self._every_mod_held
+        return bool(self.busy_mod_ids) or self._every_mod_held
 
     def game_version(self) -> str | None:
         """The game version compatibility is checked against (installed server by default)."""
