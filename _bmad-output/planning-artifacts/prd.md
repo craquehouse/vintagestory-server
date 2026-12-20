@@ -14,6 +14,8 @@ documentCounts:
 lastUpdated: '2026-12-20'
 updates:
   - date: '2026-12-20'
+    description: 'Added FR435-FR444 for Epic 34 (RiftLauncher Modpacks), scope named by the maintainer in conversation (VSS-xw1f)'
+  - date: '2026-12-20'
     description: 'Added FR425-FR434 for Epic 33 (World Height and Stratum), scope named by the maintainer in conversation (VSS-i9jx, VSS-qr73)'
   - date: '2026-12-18'
     description: 'Added FR415-FR424 for Epic 32 (Making and Remaking Worlds), scope named by the maintainer in conversation (VSS-ic59, VSS-hnt1, VSS-wshu)'
@@ -1162,3 +1164,18 @@ These complete FR25 and FR26.
 - FR432: A Stratum install is downloaded, checked against its published digest and fully prepared before it replaces the installed server, and starting the game needs no network
 - FR433: The status and version pages show the build and its version with the base game version; mod compatibility and world options use the base game version
 - FR434: A newer release of the installed build is reported as an update; switching between Vintage Story and Stratum keeps every world, mod and config, and the Admin is told first if a save cannot move back
+
+### Epic 34: RiftLauncher Modpacks
+
+#### Export and Import RiftLauncher Modpacks (Matt, 2026-12-20)
+
+- FR435: Any role can export the active world's mods as a RiftLauncher modpack file, choosing all enabled mods or the server-side ones only
+- FR436: An exported modpack is always one RiftLauncher reads, and lists only mods an importer can download from the mod database; mods left out are named before the download
+- FR437: An export can add this server as a bookmark, using a public address set in the manager's settings
+- FR438: An export can add chosen mod config files, with a warning that they may hold secrets
+- FR439: Any role can preview a RiftLauncher modpack against the active world: mods to add, change version or enable, mods the pack does not list, versions not published, mods not on the mod database, settings that differ, and a game version mismatch
+- FR440: An Admin can import the chosen parts of a previewed modpack into the active world; additions, version changes and enabling start chosen, removals and settings start unchosen; nothing changes if the world's mods changed since the preview
+- FR441: An import writes chosen settings only inside the world's ModConfig folder, after checking each file's digest, and keeps a copy of each file it overwrites
+- FR442: An Admin can create a new world from a RiftLauncher modpack, with chosen mods and settings and the usual world generation choices; a failed download leaves nothing behind
+- FR443: A modpack RiftLauncher would refuse is refused with the reason; bookmarks or settings RiftLauncher would drop are dropped and reported, and the mods still import
+- FR444: An import stops at the first failure and says what was done, what failed and what was not tried; a restart is required only while the game runs
