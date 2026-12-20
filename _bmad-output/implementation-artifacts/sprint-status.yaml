@@ -319,7 +319,7 @@ development_status:
   33-1-the-api-sets-a-worlds-height: backlog
   33-2-the-api-serves-worldgen-mods-recommended-settings: backlog
   33-3-the-web-sets-height-and-applies-recommendations: backlog
-  33-4-the-api-installs-and-starts-stratum: backlog
+  33-4-the-api-installs-and-starts-stratum: in-progress
   33-5-stratum-versions-updates-and-compatibility: backlog
   33-6-the-web-chooses-the-server-build: backlog
 # RETRO ACTION ITEMS
