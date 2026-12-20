@@ -26,10 +26,12 @@ logger = structlog.get_logger()
 STRATUM_RELEASES_API = "https://api.github.com/repos/StratumServer/Stratum/releases"
 
 STRATUM_VERSION_PATTERN = re.compile(
-    r"(?P<base>\d+\.\d+\.\d+)-stratum\.\d+(?:\.\d+)?(?:-indev\.\d+)?"
+    r"(?P<base>\d+\.\d+\.\d+)-stratum\.(?P<rev>\d+)(?:\.(?P<sub>\d+))?"
+    r"(?:-indev\.(?P<indev>\d+))?"
 )
 """A Stratum version: the release tag without its `v`, e.g. `1.22.7-stratum.3`. Match it
-with `fullmatch`, so that nothing, not even a newline, may follow."""
+with `fullmatch`, so that nothing, not even a newline, may follow. Groups: `base` (the base
+game version), `rev`, `sub` and `indev` (None when absent)."""
 
 STRATUM_ASSET_SUFFIX = "-linux-x64.zip"
 """The only asset installed: the image is amd64 (ADR-3 decision 3)."""

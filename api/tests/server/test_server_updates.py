@@ -73,9 +73,13 @@ class TestStratumUpdates:
             ("1.22.6-stratum.9", LISTED, "1.22.7-stratum.3"),
             ("1.22.8-stratum.1", LISTED, None),
             ("1.22.7-stratum.3.1", LISTED, None),
+            ("1.22.7-stratum.2.1", LISTED, "1.22.7-stratum.3"),
+            # An unlisted version that is not a Stratum version is never compared
+            ("1.22.7-stratum.1\n", LISTED, None),
             # ... where `-indev.` means the unstable channel
             ("1.22.7-stratum.1-indev.1", LISTED[1:], "1.22.7-stratum.3-indev.1"),
             ("1.22.7-stratum.4-indev.1", LISTED, None),
+            ("1.22.7-stratum.3-indev.2", LISTED[1:], None),
             # Nothing listed
             ("1.22.7-stratum.2", [], None),
         ],

@@ -17,6 +17,7 @@ from vintagestory_api.services.stratum_releases import (
     RELEASES_LIST_URL,
     RELEASES_PAGE_SIZE,
     STRATUM_RELEASES_API,
+    STRATUM_VERSION_PATTERN,
     is_stratum_version,
     list_stratum_releases,
     parse_release,
@@ -80,6 +81,22 @@ class TestVersions:
     def test_stratum_versions(self, version: str, base: str) -> None:
         assert is_stratum_version(version)
         assert stratum_base_version(version) == base
+
+    @pytest.mark.parametrize(
+        ("version", "parts"),
+        [
+            ("1.22.7-stratum.3", ("1.22.7", "3", None, None)),
+            ("1.22.7-stratum.3.1", ("1.22.7", "3", "1", None)),
+            ("1.22.7-stratum.4-indev.2", ("1.22.7", "4", None, "2")),
+            ("1.23.0-stratum.1.2-indev.1", ("1.23.0", "1", "2", "1")),
+        ],
+    )
+    def test_the_pattern_names_the_parts(self, version: str, parts: tuple[str | None, ...]) -> None:
+        # Story 33.5: update detection reads Stratum's numbers from the same pattern
+        match = STRATUM_VERSION_PATTERN.fullmatch(version)
+
+        assert match is not None
+        assert match.group("base", "rev", "sub", "indev") == parts
 
     @pytest.mark.parametrize(
         "version",

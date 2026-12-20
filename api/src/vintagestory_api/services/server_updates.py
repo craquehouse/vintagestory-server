@@ -14,19 +14,13 @@ Read by `GET /server/status` from what the `server_versions_check` job cached:
   caught up yet.
 """
 
-import re
 from dataclasses import dataclass
 
 from vintagestory_api.models.server import ServerBuild
 from vintagestory_api.models.versions import StratumVersionInfo
 from vintagestory_api.services.install_recovery import InstalledBuild
 from vintagestory_api.services.mod_compatibility import compare_game_versions
-from vintagestory_api.services.stratum_releases import base_version_key
-
-_STRATUM_PARTS = re.compile(
-    r"^(?P<base>\d+\.\d+\.\d+)-stratum\.(?P<rev>\d+)(?:\.(?P<sub>\d+))?"
-    r"(?:-indev\.(?P<indev>\d+))?$"
-)
+from vintagestory_api.services.stratum_releases import STRATUM_VERSION_PATTERN, base_version_key
 
 type _StratumKey = tuple[tuple[int, ...], int, int, int, int]
 
@@ -105,7 +99,7 @@ def _stratum_update(
 
 def _stratum_key(version: str) -> _StratumKey | None:
     """Base game version, rev, sub-rev, then a release above its indev builds."""
-    match = _STRATUM_PARTS.match(version)
+    match = STRATUM_VERSION_PATTERN.fullmatch(version)
     if match is None:
         return None
     indev = match.group("indev")
