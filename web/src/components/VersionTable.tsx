@@ -60,7 +60,16 @@ interface CommonVersionTableProps {
 type VersionTableProps = CommonVersionTableProps &
   (
     | { build?: 'vanilla'; versions: VersionInfo[] }
-    | { build: 'stratum'; versions: StratumVersionInfo[] }
+    | {
+        build: 'stratum';
+        versions: StratumVersionInfo[];
+        /**
+         * Every release's version in the API's order (newest first), when `versions` is
+         * filtered to one channel: the "newer" highlight compares by it, as an indev build
+         * can be published after its release. Defaults to the order of `versions`.
+         */
+        releaseOrder?: readonly string[];
+      }
   );
 
 type TableBuild = 'vanilla' | 'stratum';
@@ -364,10 +373,12 @@ export function VersionTable(props: VersionTableProps) {
   // Memoize columns to prevent unnecessary re-renders
   const columns = useMemo(() => createColumns(build, onVersionSelect), [build, onVersionSelect]);
 
+  const releaseOrder = props.build === 'stratum' ? props.releaseOrder : undefined;
+
   // Compute isNewer and isInstalled for each row with proper version comparison
   const rowData = useMemo<VersionRowData[]>(() => {
     if (props.build === 'stratum') {
-      const order = props.versions.map((release) => release.version);
+      const order = releaseOrder ?? props.versions.map((release) => release.version);
       return props.versions.map((release, index) => ({
         version: release.version,
         channel: release.channel,
@@ -389,7 +400,7 @@ export function VersionTable(props: VersionTableProps) {
       isNewer: installedVersion ? compareVersions(version.version, installedVersion) > 0 : false,
       isInstalled: installedVersion === version.version,
     }));
-  }, [props.build, props.versions, installedVersion]);
+  }, [props.build, props.versions, releaseOrder, installedVersion]);
 
   const table = useTable({
     features,

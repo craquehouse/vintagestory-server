@@ -766,4 +766,40 @@ describe('VersionTable with Stratum releases (Story 33.6)', () => {
     );
     expect(screen.getByTestId('version-table-select-1.22.6-stratum.2')).toBeInTheDocument();
   });
+
+  it('compares by the whole list when the rows are one channel of it', () => {
+    // The installed indev build was published after its release: filtered to Stable, the
+    // rows no longer hold it, and only the whole list says the release is not newer
+    const stable = stratumReleases.filter((release) => release.channel === 'stable');
+    render(
+      <VersionTable
+        build="stratum"
+        versions={stable}
+        releaseOrder={stratumReleases.map((release) => release.version)}
+        installedVersion="1.22.7-stratum.3-indev.1"
+      />
+    );
+
+    expect(screen.getByTestId('version-table-row-1.22.7-stratum.3')).not.toHaveClass(
+      'bg-primary/5'
+    );
+    expect(screen.getByTestId('version-table-row-1.22.6-stratum.2')).not.toHaveClass(
+      'bg-primary/5'
+    );
+  });
+
+  it('compares by the numbers for an installed release the list does not hold', () => {
+    render(
+      <VersionTable
+        build="stratum"
+        versions={stratumReleases}
+        installedVersion="1.22.7-stratum.2"
+      />
+    );
+
+    expect(screen.getByTestId('version-table-row-1.22.7-stratum.3')).toHaveClass('bg-primary/5');
+    expect(screen.getByTestId('version-table-row-1.22.6-stratum.2')).not.toHaveClass(
+      'bg-primary/5'
+    );
+  });
 });

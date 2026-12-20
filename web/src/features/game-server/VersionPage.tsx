@@ -88,6 +88,11 @@ export function VersionPage() {
     channel,
     enabled: !isInstalling && listBuild === 'stratum',
   });
+  // Every Stratum release, whatever the channel filter: the list's "newer" highlight compares
+  // by their order. With no filter it is the same query as the list.
+  const allStratumVersions = useStratumVersions({
+    enabled: !isInstalling && listBuild === 'stratum',
+  });
   const listQuery = listBuild === 'stratum' ? stratumVersions : vanillaVersions;
   const {
     data: versionsResponse,
@@ -98,6 +103,7 @@ export function VersionPage() {
   } = listQuery;
   const versions = vanillaVersions.data?.data?.versions ?? [];
   const stratumReleases = stratumVersions.data?.data?.versions ?? [];
+  const stratumOrder = allStratumVersions.data?.data?.versions.map((release) => release.version);
   // "Installed" and "newer" only in the installed build's list, by that build's own version
   const listInstalledVersion =
     serverStatus && (installedBuild ?? 'vanilla') === listBuild
@@ -276,7 +282,7 @@ export function VersionPage() {
           <VersionTable
             key={listBuild}
             {...(listBuild === 'stratum'
-              ? { build: 'stratum' as const, versions: stratumReleases }
+              ? { build: 'stratum' as const, versions: stratumReleases, releaseOrder: stratumOrder }
               : { build: 'vanilla' as const, versions })}
             isLoading={isLoadingVersions}
             installedVersion={listInstalledVersion}

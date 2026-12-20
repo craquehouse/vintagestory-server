@@ -1965,6 +1965,7 @@ describe('VersionPage', () => {
   describe('the build of the version list (Story 33.6)', () => {
     let stratumFails: boolean;
     let requested: string[];
+    let stratumList: typeof mockStratumVersionsList;
 
     afterEach(() => {
       vi.unstubAllGlobals();
@@ -1973,6 +1974,7 @@ describe('VersionPage', () => {
     function stub(status: object) {
       stratumFails = false;
       requested = [];
+      stratumList = mockStratumVersionsList;
       vi.stubGlobal(
         'fetch',
         vi.fn().mockImplementation(async (url: string) => {
@@ -1991,13 +1993,10 @@ describe('VersionPage', () => {
               };
             }
             const channel = new URL(url).searchParams.get('channel');
-            const versions = mockStratumVersionsList.data.versions.filter(
+            const versions = stratumList.data.versions.filter(
               (v) => channel === null || v.channel === channel
             );
-            return answer({
-              ...mockStratumVersionsList,
-              data: { ...mockStratumVersionsList.data, versions },
-            });
+            return answer({ ...stratumList, data: { ...stratumList.data, versions } });
           }
           if (url.includes('/versions')) return answer(mockVersionsList);
           if (url.endsWith('/install/status')) return answer(mockInstallProgress);
@@ -2064,6 +2063,44 @@ describe('VersionPage', () => {
       // Vintage Story 1.21.5 is Stratum's base here, not an installed Vintage Story
       expect(await screen.findByTestId('version-table-row-1.21.5')).toBeInTheDocument();
       expect(screen.queryByTestId('version-table-installed-1.21.5')).not.toBeInTheDocument();
+    });
+
+    it('compares by the whole list on a channel, so a release is not newer than its later indev build', async () => {
+      const user = userEvent.setup();
+      stub({
+        ...stratumInstalled,
+        data: { ...stratumInstalled.data, build_version: '1.22.7-stratum.3-indev.1' },
+      });
+      // The indev build was published after its release, so the API lists it first
+      stratumList = {
+        ...mockStratumVersionsList,
+        data: {
+          ...mockStratumVersionsList.data,
+          versions: [
+            {
+              ...mockStratumVersionsList.data.versions[0],
+              version: '1.22.7-stratum.3-indev.1',
+            },
+            ...mockStratumVersionsList.data.versions.slice(1),
+          ],
+        },
+      };
+      render(<VersionPage />, { wrapper: createWrapper(createTestQueryClient()) });
+
+      expect(
+        await screen.findByTestId('version-table-installed-1.22.7-stratum.3-indev.1')
+      ).toBeInTheDocument();
+
+      await user.click(screen.getByRole('tab', { name: 'Stable' }));
+
+      await waitFor(() =>
+        expect(
+          screen.queryByTestId('version-table-row-1.22.7-stratum.3-indev.1')
+        ).not.toBeInTheDocument()
+      );
+      expect(screen.getByTestId('version-table-row-1.22.7-stratum.3')).not.toHaveClass(
+        'bg-primary/5'
+      );
     });
 
     it("shows why Stratum's list could not be loaded, with a retry", async () => {
