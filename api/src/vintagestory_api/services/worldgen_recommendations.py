@@ -69,11 +69,11 @@ class RecommendationEntry(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    name: str = Field(min_length=1)
+    name: str
     """The mod's display name."""
     source_url: str
     """The mod page the recommendation was read from."""
-    checked_version: str = Field(min_length=1)
+    checked_version: str
     """The mod version the recommendation was checked against: mods change their advice."""
     map_size_y: StrictInt | None = None
     """The recommended world height."""
@@ -84,13 +84,26 @@ class RecommendationEntry(BaseModel):
     note: str | None = None
     """Anything an administrator should know, in a sentence."""
 
+    @field_validator("name", "checked_version")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must not be empty or blank")
+        return value
+
     @field_validator("source_url")
     @classmethod
     def _http_url(cls, value: str) -> str:
-        # The web renders it as a link, so only a web page will do (no `javascript:`)
+        # The web renders it as a link, so only a web page will do (no `javascript:`).
+        # `urlsplit` drops tabs and line breaks without a word, so they are refused
+        # first: the URL served is the one checked.
+        if any(c.isspace() or not c.isprintable() for c in value):
+            raise ValueError("source_url must not hold whitespace or control characters")
         parts = urlsplit(value)
         if parts.scheme not in ("http", "https") or not parts.hostname:
             raise ValueError("source_url must be an http or https URL")
+        if parts.username is not None or parts.password is not None:
+            raise ValueError("source_url must not hold a user name or password")
         return value
 
     @model_validator(mode="after")
@@ -277,8 +290,8 @@ def load_operator(path: Path) -> tuple[dict[str, RecommendationEntry], str | Non
     entries: dict[str, RecommendationEntry] = {}
     problems: list[str] = []
     for modid, value in cast(dict[str, object], data).items():
-        if not modid:
-            problems.append("an entry has an empty modid")
+        if not modid.strip():
+            problems.append("an entry has an empty or blank modid")
             continue
         try:
             entries[modid] = RecommendationEntry.model_validate(value)

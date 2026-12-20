@@ -378,6 +378,7 @@ class TestTheOperatorFile:
                 "terraprety": {**OTHER, "map_size_y": "448"},
                 "nothing": {**OTHER, "map_size_y": None},
                 "": OTHER,
+                "  ": OTHER,
             },
         )
 
@@ -391,7 +392,7 @@ class TestTheOperatorFile:
         error = data["override_error"]
         assert "'terraprety'" in error and "map_size_y" in error
         assert "'nothing'" in error and "recommends" in error
-        assert "empty modid" in error
+        assert error.count("an entry has an empty or blank modid") == 2
 
 
 class TestOneWorld:
