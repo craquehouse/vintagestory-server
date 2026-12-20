@@ -12,12 +12,14 @@ import type {
   ResetWorldRequest,
   WorldCreatedData,
   WorldOptionsData,
+  WorldgenRecommendationsData,
   WorldResetData,
   WorldsData,
 } from './types';
 
 const API_PREFIX = '/api/v1alpha1/worlds';
 const WORLD_OPTIONS_PATH = '/api/v1alpha1/world-options';
+const WORLDGEN_RECOMMENDATIONS_PATH = '/api/v1alpha1/worldgen-recommendations';
 
 /**
  * Maps keyed by the game's own names (option codes such as `worldClimate`, a mod's
@@ -76,6 +78,21 @@ export async function fetchWorldOptions(worldId?: string): Promise<ApiResponse<W
       ? WORLD_OPTIONS_PATH
       : `${WORLD_OPTIONS_PATH}?world=${encodeURIComponent(worldId)}`;
   return apiClient<ApiResponse<WorldOptionsData>>(path, { opaqueKeys: GAME_KEYED });
+}
+
+/**
+ * Story 33.2: the world settings worldgen mods recommend, checked against the installed
+ * game; with `worldId`, only that world's installed mods' and where they disagree
+ * (`conflicts`). Any role; nothing is applied.
+ */
+export async function fetchWorldgenRecommendations(
+  worldId?: string
+): Promise<ApiResponse<WorldgenRecommendationsData>> {
+  const path =
+    worldId === undefined
+      ? WORLDGEN_RECOMMENDATIONS_PATH
+      : `${WORLDGEN_RECOMMENDATIONS_PATH}?world=${encodeURIComponent(worldId)}`;
+  return apiClient<ApiResponse<WorldgenRecommendationsData>>(path, { opaqueKeys: GAME_KEYED });
 }
 
 /**

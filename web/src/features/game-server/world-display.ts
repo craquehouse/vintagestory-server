@@ -81,12 +81,14 @@ export interface NewWorldForm {
   copyPlayersFrom: string;
   /** Story 32.5: the play style and options chosen (blank, mods); none when not shown */
   generation?: GenerationFields;
+  /** Story 33.3: the height, only when changed (blank, mods) */
+  mapSizeY?: number;
 }
 
 /**
  * The create request for the dialog's form: only the chosen kind's fields, since the API
  * refuses a field of another kind (with FastAPI's own 422, which has no message for
- * people). Seed, players, play style and options only when set; the name and the seed
+ * people). Seed, players, play style, options and height only when set; the name and the seed
  * trimmed.
  */
 export function createRequestFrom(form: NewWorldForm): CreateWorldRequest {
@@ -99,6 +101,7 @@ export function createRequestFrom(form: NewWorldForm): CreateWorldRequest {
   if (form.copyPlayersFrom) request.copyPlayersFrom = form.copyPlayersFrom;
   if (form.generation?.playStyle) request.playStyle = form.generation.playStyle;
   if (form.generation?.worldOptions) request.worldOptions = form.generation.worldOptions;
+  if (form.mapSizeY !== undefined) request.mapSizeY = form.mapSizeY;
   return request;
 }
 
@@ -108,18 +111,21 @@ export type SeedChoice = 'keep' | 'random' | 'typed';
 /**
  * The reset request for the Reset dialog's form: the seed left out to keep it, null for a
  * random one, the typed one trimmed; the play style and options only when chosen, and none
- * when the section was not shown (`generation` null).
+ * when the section was not shown (`generation` null); the height (Story 33.3) only when
+ * changed.
  */
 export function resetRequestFrom(form: {
   seedChoice: SeedChoice;
   seed: string;
   keepOldSave: boolean;
   generation: GenerationChoice | null;
+  mapSizeY?: number;
 }): ResetWorldRequest {
   const request: ResetWorldRequest = {
     keepOldSave: form.keepOldSave,
     ...(form.generation ? generationFields(form.generation) : {}),
   };
+  if (form.mapSizeY !== undefined) request.mapSizeY = form.mapSizeY;
   if (form.seedChoice === 'random') request.seed = null;
   if (form.seedChoice === 'typed') request.seed = form.seed.trim();
   return request;

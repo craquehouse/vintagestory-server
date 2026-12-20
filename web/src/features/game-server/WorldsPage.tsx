@@ -17,12 +17,18 @@ import { PAGE_CONTENT_WIDTH } from '@/components/layout/content-width';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/features/settings/ConfirmDialog';
-import { useUpdateWorld, useWorlds } from '@/hooks/use-worlds';
+import {
+  useUpdateWorld,
+  useWorldOptions,
+  useWorldgenRecommendations,
+  useWorlds,
+} from '@/hooks/use-worlds';
 import { adminOnlyNote } from '@/lib/admin-only-note';
 import { formatFileSize } from '@/lib/file-size';
 import { relativeTime } from '@/lib/relative-time';
 import { DeleteWorldDialog } from './DeleteWorldDialog';
 import { NewWorldDialog } from './NewWorldDialog';
+import { RecommendationsPanel } from './RecommendationsPanel';
 import { RenameWorldDialog } from './RenameWorldDialog';
 import { ResetWorldDialog } from './ResetWorldDialog';
 import { SwitchWorldDialog } from './SwitchWorldDialog';
@@ -133,7 +139,27 @@ function WorldRow({ world, worlds, actions }: WorldRowProps) {
         </span>
       </span>
       {actions && <span className="flex flex-wrap gap-2">{actions}</span>}
+      {world.state === 'ready' && <WorldRecommendations worldId={world.id} />}
     </li>
+  );
+}
+
+/**
+ * Story 33.3 (Epic 33 ADR-5 decision 6): the settings the world's worldgen mods recommend,
+ * read-only, for every role: a Monitor cannot open the dialogs where an Admin applies them.
+ * Nothing while they load, when the read fails, or when there are none.
+ */
+function WorldRecommendations({ worldId }: { worldId: string }) {
+  const data = useWorldgenRecommendations({ worldId }).data?.data;
+  // Only the game's labels for the options; cached, and shared with the dialogs
+  const options = useWorldOptions({
+    enabled: data !== undefined && data.recommendations.length > 0,
+  }).data?.data;
+  if (!data || data.recommendations.length === 0) return null;
+  return (
+    <div className="min-w-0 basis-full" data-testid={`world-recommendations-${worldId}`}>
+      <RecommendationsPanel data={data} options={options} showOverrideError={false} />
+    </div>
   );
 }
 
