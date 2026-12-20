@@ -1,6 +1,6 @@
 # Story 34.5: The Web Exports a Modpack
 
-Status: review
+Status: done
 
 <!-- Implements Epic 34 ADR-5 decisions 1, 2 and 5 (as updated by Story 34.1) and ADR-2 decision 6. FR435 to FR438. Branch story/34-5-the-web-exports-a-modpack, from story/34-1-the-api-exports-a-modpack at 14434cbe (34.1 in review). Web only, plus the E2E spec and its CI guard. -->
 
