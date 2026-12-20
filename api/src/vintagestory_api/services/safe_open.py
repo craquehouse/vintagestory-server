@@ -17,7 +17,7 @@ from __future__ import annotations
 import errno
 import os
 import stat
-from collections.abc import Generator, Sequence
+from collections.abc import Generator, Iterable, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -110,6 +110,19 @@ def _open_folder_at(parent_fd: int, name: str, shown: str, *, create: bool) -> i
         raise _folder_error(parent_fd, name, shown, error) from error
 
 
+def _close_all(fds: Iterable[int]) -> None:
+    """Close each descriptor, also after one fails to close; the first failure is
+    raised once all were tried."""
+    failure: OSError | None = None
+    for fd in fds:
+        try:
+            os.close(fd)
+        except OSError as error:
+            failure = failure or error
+    if failure is not None:
+        raise failure
+
+
 @contextmanager
 def open_folder_under(
     root: Path, segments: Sequence[str], *, create: bool = False
@@ -157,8 +170,7 @@ def open_folder_under(
             opened.append(fd)
         yield opened[-1]
     finally:
-        for fd in reversed(opened):
-            os.close(fd)
+        _close_all(reversed(opened))
 
 
 def _file_error(shown: str, error: OSError) -> SafeOpenError:

@@ -287,6 +287,34 @@ class TestRefusals:
             pass
 
 
+class TestClosing:
+    def test_a_failed_close_does_not_leave_the_others_open(
+        self, root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        real_close = os.close
+        failed: list[int] = []
+
+        def close_failing_once(fd: int) -> None:
+            real_close(fd)
+            if not failed:
+                failed.append(fd)
+                raise OSError(errno.EIO, "Input/output error")
+
+        monkeypatch.setattr(safe_open_module.os, "close", close_failing_once)
+        before = open_fds()
+
+        with (
+            pytest.raises(OSError, match="Input/output error"),
+            open_folder_under(root, ["ModConfig", "sub"]) as folder_fd,
+        ):
+            assert folder_fd is not None
+            assert open_fds() == before + 3  # world, ModConfig, sub
+
+        # The deepest folder failed to close first; its parents were still closed
+        assert len(failed) == 1
+        assert open_fds() == before
+
+
 class TestCreating:
     def test_makes_the_missing_folders_and_the_file(self, root: Path) -> None:
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
