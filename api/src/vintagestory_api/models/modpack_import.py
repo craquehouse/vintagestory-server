@@ -8,7 +8,7 @@ mods, settings}`: `pack` is the modpack file's JSON object as the preview read i
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -91,6 +91,20 @@ class ModpackSettingsOutcome(BaseModel):
     bytes, at their relative paths; null when nothing was overwritten."""
 
 
+class ModpackMissingDependency(BaseModel):
+    """A mod an imported release declares it needs that the world does not have enabled
+    (Epic 34 ADR-3 decision 9: reported, never resolved; Story 34.3 review)."""
+
+    modid: str
+    """The mod ID as the release's `modinfo.json` declares it."""
+    version: str
+    """The version it asks for, as written (`""` or `"*"`: any version)."""
+    required_by: str
+    """The imported mod that declares it, as the import's step names it."""
+    status: Literal["missing", "disabled"]
+    """`missing`: not installed after the import; `disabled`: installed but disabled."""
+
+
 class ModpackImportResult(BaseModel):
     """The answer of `POST /mods/modpack/import` once it started changing things."""
 
@@ -104,3 +118,8 @@ class ModpackImportResult(BaseModel):
     pending_restart: bool
     """Whether "Restart required" was set: only while the game runs and something
     changed."""
+    missing_dependencies: list[ModpackMissingDependency] = []
+    """Information only, never acted on: what the releases installed or changed by this
+    import declare in their `modinfo.json` `dependencies` that is neither an enabled mod
+    of the world afterwards nor the base game, sorted by mod ID then `required_by`
+    (ignoring case). Empty when nothing was installed or changed."""

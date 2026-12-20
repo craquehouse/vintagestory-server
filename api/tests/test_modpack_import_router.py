@@ -55,11 +55,16 @@ DOWNLOAD = "https://mods.vintagestory.at/download"
 T0 = datetime(2026, 12, 20, 15, 0, tzinfo=UTC)
 
 
-def zip_bytes(modid: str, version: str, *, padding: int = 0) -> bytes:
+def zip_bytes(
+    modid: str, version: str, *, padding: int = 0, dependencies: dict[str, str] | None = None
+) -> bytes:
     """A mod archive; `padding` adds that many incompressible bytes (stored, not deflated)."""
     buffer = io.BytesIO()
+    info: dict[str, Any] = {"modid": modid, "name": modid, "version": version}
+    if dependencies is not None:
+        info["dependencies"] = dependencies
     with zipfile.ZipFile(buffer, "w") as zf:
-        zf.writestr("modinfo.json", json.dumps({"modid": modid, "name": modid, "version": version}))
+        zf.writestr("modinfo.json", json.dumps(info))
         if padding:
             zf.writestr("padding.bin", os.urandom(padding), compress_type=zipfile.ZIP_STORED)
     return buffer.getvalue()
@@ -78,12 +83,19 @@ class ModDb:
         self._ids = itertools.count(5000)
 
     def serve(
-        self, modid: str, *versions: str, tags: list[str] | None = None, padding: int = 0
+        self,
+        modid: str,
+        *versions: str,
+        tags: list[str] | None = None,
+        padding: int = 0,
+        dependencies: dict[str, str] | None = None,
     ) -> None:
         releases: list[dict[str, Any]] = []
         for version in versions:
             fileid = next(self._ids)
-            self.files[fileid] = zip_bytes(modid, version, padding=padding)
+            self.files[fileid] = zip_bytes(
+                modid, version, padding=padding, dependencies=dependencies
+            )
             releases.append(
                 {
                     "modversion": version,
@@ -684,6 +696,94 @@ class TestFailures:
         assert result["settings"]["not_tried"] == ["x.json"]
         assert not (mod_config / "x.json").exists()
         assert sorted(saved(service)) == ["a_1.0.0.zip", "c_1.0.0.zip"]
+
+
+class TestMissingDependencies:
+    """ADR-3 decision 9, Story 34.3 review: what the imported releases declare and the
+    world does not have enabled is reported; nothing is resolved."""
+
+    def test_reports_what_the_imported_releases_need_and_the_world_lacks(
+        self, client: TestClient, service: ModService, moddb: ModDb
+    ) -> None:
+        install(service, "mine", "1.0.0")
+        install(service, "off", "1.0.0", enabled=False)
+        install(service, "upgrade", "1.0.0")
+        moddb.serve(
+            "carryon",
+            "2.0.0",
+            dependencies={
+                "game": "1.22.0",
+                "Survival": "",
+                "carryon": "2.0.0",
+                "CarryOnLib": "1.0.0-rc.2",
+                "mine": "*",
+                "off": "1.0.0",
+                "helper": "1.0.0",
+            },
+        )
+        moddb.serve("helper", "1.0.0")
+        moddb.serve("upgrade", "2.0.0", "1.0.0", dependencies={"carryonlib": "1.0.0"})
+        document = pack(("carryon", "2.0.0"), ("helper", "1.0.0"), ("upgrade", "2.0.0"))
+        data = preview(client, document)
+
+        response = do_import(client, document, data["fingerprint"], chosen(data))
+
+        result = response.json()["data"]
+        assert result["failed"] is None
+        assert result["missing_dependencies"] == [
+            {
+                "modid": "CarryOnLib",
+                "version": "1.0.0-rc.2",
+                "required_by": "carryon",
+                "status": "missing",
+            },
+            {
+                "modid": "carryonlib",
+                "version": "1.0.0",
+                "required_by": "upgrade",
+                "status": "missing",
+            },
+            {"modid": "off", "version": "1.0.0", "required_by": "carryon", "status": "disabled"},
+        ]
+        # Information only: nothing else was installed or enabled
+        assert files(service) == [
+            "carryon_2.0.0.zip",
+            "helper_1.0.0.zip",
+            "mine_1.0.0.zip",
+            "off_1.0.0.zip.disabled",
+            "upgrade_2.0.0.zip",
+        ]
+
+    def test_only_the_changes_made_are_reported(
+        self, client: TestClient, service: ModService, moddb: ModDb
+    ) -> None:
+        moddb.serve("aaa", "1.0.0", dependencies={"liba": "1.0.0"})
+        moddb.serve("zzz", "1.0.0", dependencies={"libz": "1.0.0"})
+        document = pack(("aaa", "1.0.0"), ("zzz", "1.0.0"))
+        data = preview(client, document)
+        # A stray file takes the name zzz's release would be copied to
+        (service.state_manager.mods_dir / "zzz_1.0.0.zip").write_bytes(b"not a mod")
+
+        response = do_import(client, document, data["fingerprint"], chosen(data))
+
+        result = response.json()["data"]
+        assert [s["modid"] for s in result["done"]] == ["aaa"]
+        assert result["failed"]["modid"] == "zzz"
+        assert [d["modid"] for d in result["missing_dependencies"]] == ["liba"]
+
+    def test_none_when_nothing_was_installed(
+        self, client: TestClient, service: ModService, moddb: ModDb
+    ) -> None:
+        moddb.serve("aaa", "1.0.0", dependencies={"liba": "1.0.0"})
+        moddb.broken.add(moddb.fileid("aaa", "1.0.0"))
+        document = pack(("aaa", "1.0.0"))
+        data = preview(client, document)
+
+        response = do_import(client, document, data["fingerprint"], chosen(data))
+
+        result = response.json()["data"]
+        assert result["failed"]["code"] == "DOWNLOAD_FAILED"
+        assert result["missing_dependencies"] == []
 
 
 class TestCacheLimit:

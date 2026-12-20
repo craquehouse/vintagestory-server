@@ -50,6 +50,7 @@ from vintagestory_api.models.modpack_import import (
     ModpackImportFailure,
     ModpackImportResult,
     ModpackImportStep,
+    ModpackMissingDependency,
     ModpackModChoice,
     ModpackSettingFailure,
     ModpackSettingsOutcome,
@@ -351,6 +352,46 @@ def _record_key(planned: _Planned) -> str:
     return planned.release.release.modidstr
 
 
+BASE_GAME_MOD_IDS: frozenset[str] = frozenset({"game", "creative", "survival"})
+"""The mods every VintageStory server loads from its own install (the Story 34.3 Docker
+check's log: `Mods, sorted by dependency: game, ..., creative, survival` with three
+installed mods), so a dependency on one is never missing. Lower case, as `mod_key`."""
+
+
+def missing_dependencies(
+    service: ModService, imported: Sequence[tuple[str, Path]]
+) -> list[ModpackMissingDependency]:
+    """What the archives `imported` (each with the step's mod ID) declare in their
+    `modinfo.json` `dependencies` that is neither an enabled mod of the world now nor the
+    base game (Epic 34 ADR-3 decision 9: information only; the mod database does not
+    publish dependencies, so only the downloaded archives tell). Mod IDs compare
+    ignoring case; versions are not compared (nothing is resolved). An archive whose
+    modinfo cannot be read declares nothing."""
+    enabled: dict[str, bool] = {}
+    for entry in service.state_manager.list_mods():
+        key = mod_key(entry.slug)
+        enabled[key] = enabled.get(key, False) or entry.enabled
+    found: dict[tuple[str, str], ModpackMissingDependency] = {}
+    for required_by, archive in imported:
+        metadata = service.state_manager.read_modinfo_or_none(archive)
+        if metadata is None:
+            continue
+        for modid, version in metadata.dependencies.items():
+            key = mod_key(modid)
+            if key in BASE_GAME_MOD_IDS or key == mod_key(metadata.modid) or enabled.get(key):
+                continue
+            found.setdefault(
+                (key, mod_key(required_by)),
+                ModpackMissingDependency(
+                    modid=modid,
+                    version=version,
+                    required_by=required_by,
+                    status="disabled" if key in enabled else "missing",
+                ),
+            )
+    return [found[k] for k in sorted(found)]
+
+
 def _settings_outcome(record: SettingsWriteRecord) -> ModpackSettingsOutcome:
     return ModpackSettingsOutcome(
         written=record.written,
@@ -505,7 +546,17 @@ async def import_modpack(
             else None,
             other_operation_running=other_operation_running(),
         )
+        # Read while the archives are still pinned in the cache
+        dependencies = missing_dependencies(
+            service,
+            [
+                (p.chosen.row.modid, p.archive)
+                for p in plan[: len(applied.copied)]
+                if p.archive is not None
+            ],
+        )
     result = _result(plan, applied, None, record, setting_keys)
+    result.missing_dependencies = dependencies
     if record_releases is not None:
         for planned in plan[: len(applied.copied)]:
             if planned.release is not None:
@@ -514,6 +565,7 @@ async def import_modpack(
         "modpack_import_complete",
         pack=manifest.name,
         done=len(result.done),
+        missing_dependencies=len(result.missing_dependencies),
         failed=result.failed is not None,
         not_tried=len(result.not_tried),
         settings_written=len(result.settings.written),

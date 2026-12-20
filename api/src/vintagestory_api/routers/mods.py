@@ -744,7 +744,9 @@ async def import_modpack_into_active_world(
 
     An error response means nothing changed. Once changes start the answer is 200: `done`,
     `failed` (with its code and message) and `not_tried` for the mods, `settings` for the
-    settings files, and `pending_restart`; the mods state matches the mods folder.
+    settings files, `pending_restart`, and `missing_dependencies` (information only: what
+    the installed or changed releases' modinfo.json declare that the world does not have
+    enabled); the mods state matches the mods folder.
 
     Raises:
         HTTPException: 400 VALIDATION_ERROR (not a JSON object with a pack, or a choice
