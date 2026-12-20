@@ -866,6 +866,32 @@ describe('fileNameFromContentDisposition', () => {
     expect(fileNameFromContentDisposition('attachment; filename="a\\"b.json"')).toBe('a"b.json');
   });
 
+  it('reads a parameter only at its start, not inside another name', () => {
+    expect(
+      fileNameFromContentDisposition('attachment; x-filename="evil.json"; filename="pack.json"')
+    ).toBe('pack.json');
+    expect(
+      fileNameFromContentDisposition(`attachment; x-filename*=UTF-8''evil.json; filename=pack.json`)
+    ).toBe('pack.json');
+    expect(fileNameFromContentDisposition('attachment; x-filename=evil.json')).toBeNull();
+  });
+
+  it('makes the name safe: no path separators, control characters or edge dots', () => {
+    expect(fileNameFromContentDisposition('attachment; filename="../../evil.json"')).toBe(
+      '_.._evil.json'
+    );
+    expect(fileNameFromContentDisposition(`attachment; filename*=UTF-8''..%2F..%5Cx%0A.json`)).toBe(
+      '_.._x_.json'
+    );
+  });
+
+  it('falls back to the plain name, or null, when the safe name is empty', () => {
+    expect(
+      fileNameFromContentDisposition(`attachment; filename="pack.json"; filename*=UTF-8''..`)
+    ).toBe('pack.json');
+    expect(fileNameFromContentDisposition('attachment; filename=" . "')).toBeNull();
+  });
+
   it('gives null without a header or a name', () => {
     expect(fileNameFromContentDisposition(null)).toBeNull();
     expect(fileNameFromContentDisposition('attachment')).toBeNull();

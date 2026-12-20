@@ -35,4 +35,10 @@ describe('saveFile (Story 34.5)', () => {
     vi.runAllTimers();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:modpack');
   });
+
+  it('saves under a safe name: no path separators, no control characters', () => {
+    saveFile(new Blob(['{}']), '../..\\evil\u0007.json');
+    saveFile(new Blob(['{}']), ' .. ');
+    expect(clicked.map((link) => link.download)).toEqual(['_.._evil_.json', 'download']);
+  });
 });
