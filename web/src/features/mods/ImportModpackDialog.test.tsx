@@ -3,24 +3,45 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+// Story 34.6 review: the real diff, watched, so a test sees how often it is computed
+vi.mock('@/lib/line-diff', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/line-diff')>();
+  return { ...actual, lineDiff: vi.fn(actual.lineDiff) };
+});
+
+import { queryKeys } from '@/api/query-keys';
+import { lineDiff } from '@/lib/line-diff';
 import { ImportModpackDialog } from './ImportModpackDialog';
 import { seedRole } from '../../../tests/role';
-import { refusal } from '../../../tests/worlds';
-import { IMPORTED, PACK, STOPPED, activePreview, ok, packFile } from '../../../tests/modpack';
+import { refusal, twoWorlds, worldsResponse } from '../../../tests/worlds';
+import {
+  IMPORTED,
+  PACK,
+  STOPPED,
+  activePreview,
+  gate,
+  heldFile,
+  ok,
+  packFile,
+} from '../../../tests/modpack';
 
 type User = ReturnType<typeof userEvent.setup>;
 
 interface Stub {
   preview?: () => unknown;
   importAnswer?: () => unknown;
+  /** Which world is active, read at each fetch of the worlds list. */
+  active?: () => 'main' | 'test';
 }
 
 function stubApi({
   preview = () => ok(activePreview()),
   importAnswer = () => ok(IMPORTED),
+  active = () => 'main',
 }: Stub = {}) {
   const previews: { url: string; body: unknown }[] = [];
   const imports: unknown[] = [];
@@ -33,6 +54,7 @@ function stubApi({
       imports.push(JSON.parse(String(init?.body)));
       return importAnswer();
     }
+    if (url.includes('/worlds')) return worldsResponse(twoWorlds(active()));
     return ok({});
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -44,12 +66,13 @@ function renderDialog(role: 'admin' | 'monitor' = 'admin') {
     new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } }),
     role
   );
+  const onOpenChange = vi.fn();
   render(
     <QueryClientProvider client={queryClient}>
-      <ImportModpackDialog open onOpenChange={vi.fn()} />
+      <ImportModpackDialog open onOpenChange={onOpenChange} />
     </QueryClientProvider>
   );
-  return { queryClient };
+  return { queryClient, onOpenChange };
 }
 
 async function pick(user: User, file: File = packFile()) {
@@ -205,6 +228,24 @@ describe('ImportModpackDialog', () => {
       );
     });
 
+    it('computes a shown diff once, not again when a box is checked', async () => {
+      stubApi();
+      const user = userEvent.setup();
+      renderDialog();
+      await pick(user);
+      const row = await screen.findByTestId('modpack-setting-alpha/config.json');
+      await user.click(within(row).getByRole('button', { name: 'Show changes' }));
+      expect(within(row).getByTestId('modpack-setting-diff')).toBeInTheDocument();
+      const computed = vi.mocked(lineDiff).mock.calls.length;
+      expect(computed).toBeGreaterThan(0);
+
+      await user.click(checkbox('Beta (beta)'));
+      await user.click(checkbox('alpha/config.json'));
+      await user.click(checkbox('All: To add'));
+      expect(checkbox('Beta (beta)')).toBeChecked();
+      expect(vi.mocked(lineDiff).mock.calls.length).toBe(computed);
+    });
+
     it.each([
       ['too-large', 'The file on disk is too large to show its changes.'],
       ['not-utf8', 'The file on disk is not UTF-8 text, so its changes cannot be shown.'],
@@ -299,6 +340,43 @@ describe('ImportModpackDialog', () => {
       await pick(user);
       await screen.findByTestId('modpack-preview');
       expect(screen.queryByTestId('modpack-file-error')).not.toBeInTheDocument();
+      expect(previews).toHaveLength(1);
+    });
+
+    it('keeps the latest file picked when an earlier one finishes reading after it', async () => {
+      const { previews } = stubApi();
+      const user = userEvent.setup();
+      renderDialog();
+      const slow = heldFile('slow.json');
+      await pick(user, slow.file);
+      await pick(user, packFile());
+      await screen.findByTestId('modpack-preview');
+      expect(screen.getByTestId('modpack-file-name')).toHaveTextContent('friends.json');
+
+      // The earlier file's read ends last: a refusal is ignored, and so is a modpack
+      await act(async () => {
+        slow.open('oops');
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(screen.queryByTestId('modpack-file-error')).not.toBeInTheDocument();
+      expect(screen.getByTestId('modpack-file-name')).toHaveTextContent('friends.json');
+      expect(screen.getByTestId('modpack-preview')).toBeInTheDocument();
+      expect(previews).toHaveLength(1);
+    });
+
+    it('ignores an earlier file’s read that ends after the next one, also when it is a modpack', async () => {
+      const { previews } = stubApi();
+      const user = userEvent.setup();
+      renderDialog();
+      const slow = heldFile('slow.json');
+      await pick(user, slow.file);
+      await pick(user, packFile());
+      await screen.findByTestId('modpack-preview');
+      await act(async () => {
+        slow.open(JSON.stringify(PACK));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(screen.getByTestId('modpack-file-name')).toHaveTextContent('friends.json');
       expect(previews).toHaveLength(1);
     });
   });
@@ -412,7 +490,9 @@ describe('ImportModpackDialog', () => {
       await user.click(checkbox('Alpha (alpha)'));
       await user.click(screen.getByTestId('modpack-import-submit'));
 
-      expect(await screen.findByTestId('modpack-import-changed')).toBeInTheDocument();
+      expect(await screen.findByTestId('modpack-import-changed')).toHaveTextContent(
+        'The world’s mods, or the releases the mod database offers, changed since the preview, so nothing was imported.'
+      );
       await waitFor(() => expect(previews).toHaveLength(2));
       await waitFor(() =>
         expect(screen.getByTestId('modpack-import-changed')).toHaveTextContent(
@@ -438,6 +518,115 @@ describe('ImportModpackDialog', () => {
       await user.click(screen.getByTestId('modpack-import-submit'));
       expect(await screen.findByTestId('modpack-import-error')).toHaveTextContent(
         'Another mod operation is running.'
+      );
+      expect(screen.queryByTestId('modpack-import-result')).not.toBeInTheDocument();
+    });
+
+    // Story 34.6 review: each mutate() starts a new mutation with no data (TanStack Query v5),
+    // so the first import's result is not shown beside the second's answer
+    it('clears the last import’s result when the next one starts and is refused', async () => {
+      let imported = 0;
+      const second = gate<unknown>();
+      stubApi({
+        importAnswer: () => {
+          imported += 1;
+          return imported === 1 ? ok(IMPORTED) : second.promise;
+        },
+      });
+      const user = userEvent.setup();
+      renderDialog();
+      await pick(user);
+      await screen.findByTestId('modpack-preview');
+      await user.click(screen.getByTestId('modpack-import-submit'));
+      expect(await screen.findByTestId('modpack-import-result')).toHaveTextContent(
+        'Changed 5 mods:'
+      );
+
+      // The import's settling previews again; then a second import
+      await waitFor(() => expect(screen.getByTestId('modpack-import-submit')).toBeEnabled());
+      await user.click(screen.getByTestId('modpack-import-submit'));
+      await waitFor(() => expect(screen.getByTestId('modpack-import-submit')).toBeDisabled());
+      expect(screen.queryByTestId('modpack-import-result')).not.toBeInTheDocument();
+
+      second.open(refusal(409, 'MODS_CHANGED', 'The mods changed.'));
+      expect(await screen.findByTestId('modpack-import-changed')).toBeInTheDocument();
+      expect(screen.queryByTestId('modpack-import-result')).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.getByTestId('modpack-import-submit')).toBeEnabled());
+    });
+
+    it('cannot be closed while an import runs, so its result is seen', async () => {
+      const answer = gate<unknown>();
+      stubApi({ importAnswer: () => answer.promise });
+      const user = userEvent.setup();
+      const { onOpenChange } = renderDialog();
+      await pick(user);
+      await screen.findByTestId('modpack-preview');
+      await user.click(screen.getByTestId('modpack-import-submit'));
+      await waitFor(() => expect(screen.getByTestId('modpack-import-submit')).toBeDisabled());
+
+      await user.keyboard('{Escape}');
+      await user.click(screen.getByRole('button', { name: 'Close' }));
+      expect(onOpenChange).not.toHaveBeenCalled();
+
+      answer.open(ok(STOPPED));
+      expect(await screen.findByTestId('modpack-import-result')).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByTestId('modpack-import-submit')).toBeEnabled());
+      await user.keyboard('{Escape}');
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+    });
+
+    it('starts again when another world becomes active, dropping the old world’s result', async () => {
+      let active: 'main' | 'test' = 'main';
+      stubApi({ active: () => active });
+      const user = userEvent.setup();
+      const { queryClient } = renderDialog();
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryData<{ data: { active: string } }>(queryKeys.worlds.all)?.data.active
+        ).toBe('main')
+      );
+      expect(screen.queryByTestId('modpack-import-restarted')).not.toBeInTheDocument();
+      await pick(user);
+      await screen.findByTestId('modpack-preview');
+      await user.click(screen.getByTestId('modpack-import-submit'));
+      expect(await screen.findByTestId('modpack-import-result')).toBeInTheDocument();
+
+      active = 'test';
+      await act(() => queryClient.invalidateQueries({ queryKey: queryKeys.worlds.all }));
+
+      expect(await screen.findByTestId('modpack-import-restarted')).toHaveTextContent(
+        'Another world became active, so this started again.'
+      );
+      expect(screen.queryByTestId('modpack-import-result')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('modpack-preview')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('modpack-file-name')).not.toBeInTheDocument();
+    });
+
+    it('lets a running import finish before it starts again for another active world', async () => {
+      let active: 'main' | 'test' = 'main';
+      const answer = gate<unknown>();
+      stubApi({ active: () => active, importAnswer: () => answer.promise });
+      const user = userEvent.setup();
+      const { queryClient } = renderDialog();
+      await pick(user);
+      await screen.findByTestId('modpack-preview');
+      await user.click(screen.getByTestId('modpack-import-submit'));
+      await waitFor(() => expect(screen.getByTestId('modpack-import-submit')).toBeDisabled());
+
+      active = 'test';
+      await act(() => queryClient.invalidateQueries({ queryKey: queryKeys.worlds.all }));
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryData<{ data: { active: string } }>(queryKeys.worlds.all)?.data.active
+        ).toBe('test')
+      );
+      // Still the same dialog while the import runs
+      expect(screen.getByTestId('modpack-preview')).toBeInTheDocument();
+      expect(screen.queryByTestId('modpack-import-restarted')).not.toBeInTheDocument();
+
+      answer.open(ok(IMPORTED));
+      expect(await screen.findByTestId('modpack-import-restarted')).toHaveTextContent(
+        'Any import that was running has finished'
       );
       expect(screen.queryByTestId('modpack-import-result')).not.toBeInTheDocument();
     });

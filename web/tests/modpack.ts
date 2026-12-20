@@ -265,3 +265,26 @@ export const ok = (data: unknown) => ({
 export function packFile(pack: unknown = PACK, name = 'friends.json') {
   return new File([JSON.stringify(pack)], name, { type: 'application/json' });
 }
+
+/**
+ * Story 34.6 review: a picked file whose text the test hands over when it chooses, so its
+ * read finishes after a later pick's.
+ */
+export function heldFile(name = 'slow.json') {
+  let open: (text: string) => void = () => {};
+  const text = new Promise<string>((resolve) => {
+    open = resolve;
+  });
+  const file = new File(['{}'], name, { type: 'application/json' });
+  Object.defineProperty(file, 'text', { value: () => text });
+  return { file, open };
+}
+
+/** A promise the test resolves: holds an answer back until the test lets it go. */
+export function gate<T>(): { promise: Promise<T>; open: (value: T) => void } {
+  let open: (value: T) => void = () => {};
+  const promise = new Promise<T>((resolve) => {
+    open = resolve;
+  });
+  return { promise, open };
+}

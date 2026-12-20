@@ -74,3 +74,17 @@ export function previewErrorText(error: Error): string {
   }
   return error.message;
 }
+
+/**
+ * Story 34.6 review: how previewing again went after a `MODS_CHANGED`, by the preview's
+ * state, so a dialog never says the pack was previewed again while it is still reading or
+ * after it failed. `next` is what to do once it was: "check the changes and import again".
+ */
+export function previewedAgainText(
+  preview: { isFetching: boolean; isError: boolean },
+  next: string
+): string {
+  if (preview.isFetching) return 'Previewing again…';
+  if (preview.isError) return 'Previewing again failed.';
+  return `It was previewed again: ${next}.`;
+}

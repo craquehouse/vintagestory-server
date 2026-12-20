@@ -13,7 +13,7 @@
  * without checkboxes.
  */
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { ModpackPreviewData, ModpackPreviewMod, ModpackPreviewSetting } from '@/api/types';
@@ -179,17 +179,30 @@ const TEXT_OMITTED: Record<string, string> = {
   'not-utf8': 'The file on disk is not UTF-8 text, so its changes cannot be shown.',
 };
 
-/** The changes the pack's text makes to the file on disk, as lines. */
-function SettingDiff({ before, after }: { before: string; after: string }) {
-  const diff = lineDiff(before, after);
-  if (diff === null) {
+/**
+ * The changes the pack's text makes to the file on disk, as lines. Story 34.6 review: the
+ * diff (up to `MAX_DIFF_CELLS` of work) is computed once per pair of texts, not at every
+ * render: checking a box re-renders the preview and every diff shown in it.
+ */
+const SettingDiff = memo(function SettingDiff({
+  before,
+  after,
+}: {
+  before: string;
+  after: string;
+}) {
+  const shown = useMemo(() => {
+    const diff = lineDiff(before, after);
+    return diff === null ? null : withContext(diff);
+  }, [before, after]);
+  if (shown === null) {
+    // The row's status already gives both sizes
     return (
       <p className="text-muted-foreground" data-testid="modpack-setting-diff-too-large">
         The files are too large to compare line by line.
       </p>
     );
   }
-  const shown = withContext(diff);
   return (
     <pre
       className="max-h-64 overflow-auto rounded-md border bg-muted/40 p-2 font-mono text-xs"
@@ -222,7 +235,7 @@ function SettingDiff({ before, after }: { before: string; after: string }) {
       })}
     </pre>
   );
-}
+});
 
 function SettingRow({
   setting,

@@ -7,10 +7,15 @@
  * checked ones and shows what it did, what failed and what was not tried (FR444).
  * `MODS_CHANGED` says the list changed and previews again. A file RiftLauncher would refuse
  * shows why (FR443). Any role previews; only an Admin imports (ADR-5 decision 5).
+ *
+ * Story 34.6 review: the dialog cannot be closed while an import runs, so its result is
+ * seen; only the latest file picked is read; and when another world becomes active it starts
+ * again, as the copy dialog does, once no import runs.
  */
 
-import { useId, useState, type ChangeEvent } from 'react';
+import { useId, useRef, useState, type ChangeEvent } from 'react';
 import { Loader2 } from 'lucide-react';
+import { useIsMutating } from '@tanstack/react-query';
 import {
   Dialog,
   DialogContent,
@@ -23,7 +28,12 @@ import { Button } from '@/components/ui/button';
 import { ApiError } from '@/api/errors';
 import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import type { ModpackImportResultData, ModpackImportStep } from '@/api/types';
-import { useImportModpack, useModpackPreview } from '@/hooks/use-modpack';
+import {
+  IMPORT_MODPACK_MUTATION_KEY,
+  useImportModpack,
+  useModpackPreview,
+} from '@/hooks/use-modpack';
+import { useWorlds } from '@/hooks/use-worlds';
 import {
   chosenCount,
   chosenRequest,
@@ -31,7 +41,12 @@ import {
   type ModpackChoice,
 } from '@/lib/modpack-choice';
 import { missingDependencyText } from '@/lib/missing-dependency';
-import { previewErrorText, readModpackFile, type PickedModpack } from '@/lib/modpack-file';
+import {
+  previewErrorText,
+  previewedAgainText,
+  readModpackFile,
+  type PickedModpack,
+} from '@/lib/modpack-file';
 import { ModpackPreview } from './ModpackPreview';
 import { ModpackFileInput } from './ModpackFileInput';
 
@@ -153,15 +168,18 @@ function SettingsResult({ settings }: { settings: ModpackImportResultData['setti
   );
 }
 
-/** What the MODS_CHANGED notice says, by what previewing again gave. */
+/**
+ * What the MODS_CHANGED notice says, by what previewing again gave. The import answers it
+ * when the world's mods changed, and when the release the mod database offers for a chosen
+ * mod is no longer the one the preview showed (Story 34.3).
+ */
 function modsChangedText(preview: { isFetching: boolean; isError: boolean }) {
-  const changed = 'The world’s mods changed since the preview, so nothing was imported.';
-  if (preview.isFetching) return `${changed} Previewing again…`;
-  if (preview.isError) return `${changed} Previewing again failed.`;
-  return `${changed} It was previewed again: check the changes and import again.`;
+  const changed =
+    'The world’s mods, or the releases the mod database offers, changed since the preview, so nothing was imported.';
+  return `${changed} ${previewedAgainText(preview, 'check the changes and import again')}`;
 }
 
-function ImportModpackContent() {
+function ImportModpackContent({ isRestarted = false }: { isRestarted?: boolean }) {
   const { isAdmin } = useIsAdmin();
   const fileId = useId();
   const [picked, setPicked] = useState<(PickedModpack & { pick: number }) | null>(null);
@@ -179,20 +197,26 @@ function ImportModpackContent() {
   }
   const [modsChanged, setModsChanged] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
+  // Story 34.6 review: the latest pick's number, so a slower read of an earlier file never
+  // replaces the file picked after it
+  const latestPick = useRef(0);
 
   const pickFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     // Cleared, so picking the same file again (after editing it) reads it again
     event.target.value = '';
     if (!file) return;
+    const pick = ++latestPick.current;
     setModsChanged(false);
     setImportError(null);
     importing.reset();
     try {
       const read = await readModpackFile(file);
+      if (pick !== latestPick.current) return;
       setFileError(null);
       setPicked((last) => ({ ...read, pick: (last?.pick ?? 0) + 1 }));
     } catch (error) {
+      if (pick !== latestPick.current) return;
       setPicked(null);
       setFileError(error instanceof Error ? error.message : String(error));
     }
@@ -236,6 +260,16 @@ function ImportModpackContent() {
           Mods are matched by mod ID; their dependencies are not added.
         </DialogDescription>
       </DialogHeader>
+      {isRestarted && (
+        <p
+          role="status"
+          className="min-w-0 text-sm break-words"
+          data-testid="modpack-import-restarted"
+        >
+          Another world became active, so this started again. Any import that was running has
+          finished; the Installed tab shows the active world&apos;s mods.
+        </p>
+      )}
 
       <ModpackFileInput
         id={fileId}
@@ -321,11 +355,32 @@ function ImportModpackContent() {
 }
 
 export function ImportModpackDialog({ open, onOpenChange }: ImportModpackDialogProps) {
+  // Story 34.6 review: a preview and an import's result are about the active world. When
+  // another world becomes active while the dialog is open, it starts again with no file
+  // picked and no result, as the copy dialog does: the first answer of the worlds list is
+  // not a change, and a running import is let finish first. While it runs the dialog cannot
+  // be closed, so its result (what failed, the backup folder, the restart) is not dropped.
+  const { data: worldsResponse } = useWorlds();
+  const activeId = worldsResponse?.data?.active ?? '';
+  const isImporting = useIsMutating({ mutationKey: IMPORT_MODPACK_MUTATION_KEY }) > 0;
+  const [shownFor, setShownFor] = useState(activeId);
+  const [generation, setGeneration] = useState(0);
+  // Each opening starts without the notice
+  if (!open && generation !== 0) setGeneration(0);
+  if (activeId !== shownFor && !isImporting) {
+    setShownFor(activeId);
+    if (shownFor !== '') setGeneration((g) => g + 1);
+  }
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next || !isImporting) onOpenChange(next);
+      }}
+    >
       <DialogContent className="min-w-0" data-testid="modpack-import-dialog">
         {/* Mounted only while open, so each opening starts with no file picked */}
-        {open && <ImportModpackContent />}
+        {open && <ImportModpackContent key={generation} isRestarted={generation > 0} />}
       </DialogContent>
     </Dialog>
   );

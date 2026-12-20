@@ -1,7 +1,12 @@
 /** Story 34.6: reading a picked modpack file. */
 
 import { describe, it, expect } from 'vitest';
-import { ModpackFileError, packSettingText, readModpackFile } from './modpack-file';
+import {
+  ModpackFileError,
+  packSettingText,
+  previewedAgainText,
+  readModpackFile,
+} from './modpack-file';
 
 describe('readModpackFile', () => {
   it('reads one JSON object', async () => {
@@ -57,4 +62,26 @@ describe('packSettingText', () => {
       expect(packSettingText(odd, 'a.json')).toBeNull();
     }
   );
+});
+
+describe('previewedAgainText', () => {
+  const next = 'check the changes and import again';
+
+  it('says it is previewing again while the preview reads', () => {
+    expect(previewedAgainText({ isFetching: true, isError: false }, next)).toBe(
+      'Previewing again…'
+    );
+  });
+
+  it('says previewing again failed after a failure', () => {
+    expect(previewedAgainText({ isFetching: false, isError: true }, next)).toBe(
+      'Previewing again failed.'
+    );
+  });
+
+  it('says what to do once the preview answered again', () => {
+    expect(previewedAgainText({ isFetching: false, isError: false }, next)).toBe(
+      'It was previewed again: check the changes and import again.'
+    );
+  });
 });
