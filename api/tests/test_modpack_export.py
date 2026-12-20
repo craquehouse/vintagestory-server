@@ -5,9 +5,11 @@ Story 34.1 part B, Task 4 (Epic 34 ADR-2 decision 4, maintainer; FR437, FR438).
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
+import shutil
 import uuid
 from pathlib import Path
 from typing import Any, NoReturn
@@ -473,6 +475,54 @@ class TestListConfigs:
         with pytest.raises(ModpackConfigError) as exc_info:
             read_config(folder, "a.json")
         assert exc_info.value.reason == listing.skipped[0].reason
+
+    def test_a_mod_config_folder_removed_as_it_is_listed_lists_nothing(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Story 34.1 review: the folder is not checked by path before it is opened, so
+        # removing it in between is no FileNotFoundError (a 500), only an empty listing
+        (mod_config / "a.json").write_text("{}")
+        real_open = os.open
+
+        def removing_open(file: Any, flags: int, *args: Any, **kwargs: Any) -> int:
+            if file == mod_config.name and mod_config.exists():
+                shutil.rmtree(mod_config)
+            return real_open(file, flags, *args, **kwargs)
+
+        monkeypatch.setattr(os, "open", removing_open)
+
+        listing = list_configs(mod_config)
+
+        assert (listing.files, listing.skipped, listing.truncated) == ([], [], False)
+
+    def test_a_mod_config_file_in_the_folders_place_lists_nothing(self, settings: Settings) -> None:
+        folder = mod_config_dir(settings)
+        folder.parent.mkdir(parents=True)
+        folder.write_text("{}")
+
+        listing = list_configs(folder)
+
+        assert (listing.files, listing.skipped, listing.truncated) == ([], [], False)
+
+    def test_an_unreadable_mod_config_folder_is_reported(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # As `chmod 000` would, also when the tests run as root
+        real_open = os.open
+
+        def refusing_open(file: Any, flags: int, *args: Any, **kwargs: Any) -> int:
+            if file == mod_config.name:
+                raise PermissionError(errno.EACCES, "Permission denied")
+            return real_open(file, flags, *args, **kwargs)
+
+        monkeypatch.setattr(os, "open", refusing_open)
+
+        listing = list_configs(mod_config)
+
+        assert listing.files == []
+        assert [(s.path, s.reason) for s in listing.skipped] == [
+            (".", "cannot be read (Permission denied)")
+        ]
 
     def test_past_the_entry_limit_it_is_truncated(
         self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
