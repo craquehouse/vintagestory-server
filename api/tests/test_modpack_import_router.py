@@ -73,6 +73,8 @@ class ModDb:
         self.files: dict[int, bytes] = {}
         self.broken: set[int] = set()
         self.down = False
+        self.asked: list[str] = []
+        """The mod IDs looked up, as sent."""
         self._ids = itertools.count(5000)
 
     def serve(
@@ -101,6 +103,7 @@ class ModDb:
         return next(r["fileid"] for r in releases if r["modversion"] == version)
 
     def lookup(self, request: httpx.Request) -> Response:
+        self.asked.append(request.url.path.rsplit("/", 1)[-1])
         if self.down:
             return Response(503)
         # Matched ignoring case, so a pack may spell a mod ID as it likes
@@ -428,9 +431,52 @@ class TestImport:
         assert record is not None
         assert [r.modversion for r in record.releases] == ["1.1.0", "1.0.0"]
 
+    def test_a_version_changes_update_record_keeps_the_installed_spelling(
+        self,
+        client: TestClient,
+        service: ModService,
+        update_service: ModUpdateService,
+        moddb: ModDb,
+    ) -> None:
+        """Story 34.3 review: the store compares mod IDs exactly, and a version change
+        keeps the installed entry's spelling, so its record is stored under it."""
+        install(service, "CarryOn", "1.0.0")
+        moddb.serve("carryon", "2.0.0", "1.0.0")
+        document = pack(("carryon", "2.0.0"))
+        data = preview(client, document)
+
+        response = do_import(client, document, data["fingerprint"], chosen(data))
+
+        assert response.json()["data"]["done"] == [
+            {"modid": "carryon", "change": "version", "version": "2.0.0"}
+        ]
+        assert [m.slug for m in service.state_manager.list_mods()] == ["CarryOn"]
+        record = update_service.store.get("CarryOn")
+        assert record is not None
+        assert [r.modversion for r in record.releases] == ["2.0.0", "1.0.0"]
+        assert update_service.store.get("carryon") is None
+
 
 class TestRefusals:
     """AC 1 and 2: refused before anything changes."""
+
+    def test_a_mod_id_that_is_not_a_slug_is_never_looked_up(
+        self, client: TestClient, service: ModService, moddb: ModDb
+    ) -> None:
+        """Story 34.3 review: as the preview, a link is `not-on-moddb` without a request
+        (the client would take its last segment and ask about `carryon`)."""
+        moddb.serve("carryon", "1.0.0")
+        link = "https://mods.vintagestory.at/carryon"
+        document = pack((link, "1.0.0"))
+        data = preview(client, document)
+        assert data["mods"][0]["moddb"]["status"] == "not-on-moddb"
+
+        response = do_import(client, document, data["fingerprint"], [{"modid": link}])
+
+        assert response.status_code == 400
+        assert response.json()["detail"]["code"] == "VALIDATION_ERROR"
+        assert moddb.asked == []
+        assert files(service) == []
 
     @pytest.mark.parametrize(
         ("choice", "reason"),

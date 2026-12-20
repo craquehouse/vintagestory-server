@@ -38,7 +38,7 @@ from pydantic import ValidationError
 from vintagestory_api.config import Settings
 from vintagestory_api.models.errors import ErrorCode
 from vintagestory_api.models.mod_updates import StoredRelease
-from vintagestory_api.models.moddb import ReleaseDict
+from vintagestory_api.models.moddb import ModDict, ReleaseDict
 from vintagestory_api.models.modpack import (
     MAX_MODPACK_BYTES,
     ModpackManifest,
@@ -59,6 +59,7 @@ from vintagestory_api.services.mod_api import (
     DownloadError,
     ExternalApiError,
     ModReleaseNotDownloadableError,
+    validate_slug,
 )
 from vintagestory_api.services.mod_copy import MOD_CONFIG_DIRNAME, active_mods, mod_key
 from vintagestory_api.services.mod_release_selection import select_install_release
@@ -266,14 +267,18 @@ async def _look_up(
     async def one(item: _Chosen) -> tuple[str, _Release]:
         row, choice = item.row, item.choice
         assert row.pack_mod is not None
-        async with limit:
-            try:
-                # Fresh, as an install looks up (VSS-g4uy): this is what is installed
-                mod = await service.api_client.get_mod(row.pack_mod.modid, fresh=True)
-            except ExternalApiError as error:
-                raise ModpackLookupError(
-                    f"The mod database did not answer for {row.modid!r}: {error}"
-                ) from error
+        mod: ModDict | None = None
+        # As the preview's `lookup_rows`: a mod ID that is not a valid slug (a link, a
+        # dot, a space) is `not-on-moddb` without a request (Story 34.3 review)
+        if validate_slug(row.pack_mod.modid):
+            async with limit:
+                try:
+                    # Fresh, as an install looks up (VSS-g4uy): this is what is installed
+                    mod = await service.api_client.get_mod(row.pack_mod.modid, fresh=True)
+                except ExternalApiError as error:
+                    raise ModpackLookupError(
+                        f"The mod database did not answer for {row.modid!r}: {error}"
+                    ) from error
         judged = judge_lookup(row, mod, game_version)
         previewed = preview_mod(row, judged)
         lookup = judged.lookup
@@ -332,6 +337,18 @@ def _copy_step(planned: _Planned, now: datetime) -> ModCopyStep:
         source_url=None,
     )
     return ModCopyStep(row.modid, row.change, entry, planned.archive, from_download=True)
+
+
+def _record_key(planned: _Planned) -> str:
+    """The mod ID an update record is stored under (`ModUpdateStore` compares it exactly):
+    the installed entry's spelling for a version change, which keeps it (as
+    `ModService.change_version` records it), the release's for an addition, whose new
+    entry takes it (Story 34.3 review)."""
+    row = planned.chosen.row
+    assert planned.release is not None
+    if row.change == "version" and row.active is not None:
+        return row.active.entry.slug
+    return planned.release.release.modidstr
 
 
 def _settings_outcome(record: SettingsWriteRecord) -> ModpackSettingsOutcome:
@@ -492,7 +509,7 @@ async def import_modpack(
     if record_releases is not None:
         for planned in plan[: len(applied.copied)]:
             if planned.release is not None:
-                record_releases(planned.release.release.modidstr, planned.release.releases)
+                record_releases(_record_key(planned), planned.release.releases)
     logger.info(
         "modpack_import_complete",
         pack=manifest.name,
