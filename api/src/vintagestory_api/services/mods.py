@@ -1785,8 +1785,13 @@ class ModService:
             if not (self._state_manager.mods_dir / state.filename).is_file():
                 raise ModFileMissingError(slug, state.filename, operation="change the version of")
 
-            prepared = await self._prepare_version_change(slug, version, confirm=confirm)
-            filename = self._apply_version_change(state, prepared)
+            # The download stays pinned in the cache until it is swapped in: its own
+            # eviction pass could otherwise delete it first (Story 34.4, after 34.3's pins)
+            with self._cache_eviction.pinned() as pins:
+                prepared = await self._prepare_version_change(
+                    slug, version, confirm=confirm, pins=pins
+                )
+                filename = self._apply_version_change(state, prepared)
             if record_releases is not None:
                 record_releases(slug, prepared.releases)
 
@@ -1938,11 +1943,12 @@ class ModService:
         logger.warning("mod_version_change_rolled_back", slug=old_state.slug)
 
     async def _prepare_version_change(
-        self, slug: str, version: str, *, confirm: bool
+        self, slug: str, version: str, *, confirm: bool, pins: CachePins | None = None
     ) -> PreparedVersionChange:
         """Resolve, confirm and fetch the release a version change targets (ADR-1, ADR-2).
 
-        Confirmation reasons are checked before anything is downloaded.
+        Confirmation reasons are checked before anything is downloaded. `pins` keeps the
+        archive from cache eviction until the caller has swapped it in.
 
         Raises:
             ModNotFoundError: The mod is not installed.
@@ -1988,7 +1994,7 @@ class ModService:
         if reasons and not confirm:
             raise ModConfirmationRequiredError(slug, version, reasons, compatibility)
 
-        archive = await self._acquire_release_archive(slug, target)
+        archive = await self._acquire_release_archive(slug, target, pins=pins)
         return PreparedVersionChange(
             target=target, archive=archive, compatibility=compatibility, releases=releases
         )
@@ -2013,19 +2019,22 @@ class ModService:
         """
         if release.fileid <= 0:
             raise ModReleaseNotDownloadableError(slug, release.modversion)
-        if pins is not None:
-            try:
-                pins.add(self.api_client.cache_path(release.fileid, release.filename))
-            except ValueError as e:
-                raise ModValidationError(slug, str(e)) from e
-        return await self._acquire_release_archive(slug, release)
+        return await self._acquire_release_archive(slug, release, pins=pins)
 
-    async def _acquire_release_archive(self, slug: str, target: StoredRelease) -> Path:
-        """Return a validated archive for the release: a valid cached copy, or a download."""
+    async def _acquire_release_archive(
+        self, slug: str, target: StoredRelease, *, pins: CachePins | None = None
+    ) -> Path:
+        """Return a validated archive for the release: a valid cached copy, or a download.
+
+        With `pins`, the archive is pinned before it is looked for or downloaded, so no
+        eviction pass (its own download's included) deletes it until the pins are released.
+        """
         try:
             cached = self.api_client.cache_path(target.fileid, target.filename)
         except ValueError as e:
             raise ModValidationError(slug, str(e)) from e
+        if pins is not None:
+            pins.add(cached)
 
         if cached.exists():
             if self._archive_matches(cached, slug, target.modversion):
@@ -2123,8 +2132,14 @@ class ModService:
         self._refuse_if_busy(resolved.mod_id)
         self._refuse_if_installed(resolved.mod_id)
 
-        # 5. Hold the install mod ID until the install returns
-        with self._hold(resolved.mod_id):
+        # 5. Hold the install mod ID until the install returns; the download stays pinned
+        # in the cache until it is placed, since its own eviction pass could otherwise
+        # delete it first (Story 34.4, after Story 34.3's pins)
+        with self._hold(resolved.mod_id), self._cache_eviction.pinned() as pins:
+            try:
+                pins.add(api_client.cache_path(resolved.file_id, resolved.release["filename"]))
+            except ValueError:
+                pass  # An unusable file name: the download refuses it with DownloadError
             download_result = await api_client.download_resolved(resolved)
             # 6. Check the archive's own mod ID before anything is placed. No await
             # from here to the state save, so it is checked, not held.
