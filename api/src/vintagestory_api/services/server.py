@@ -72,9 +72,14 @@ from vintagestory_api.services.player_history import (
 from vintagestory_api.services.player_lists import PLAYERDATA_DIRNAME
 from vintagestory_api.services.players import PlayerTracker
 from vintagestory_api.services.stratum_install import (
+    START_ARGUMENTS as STRATUM_START_ARGUMENTS,
+)
+from vintagestory_api.services.stratum_install import (
+    STRATUM_LAUNCHER,
     STRATUM_PREPARE_TIMEOUT_SECONDS,
     download_asset,
     prepare,
+    set_aside_server_roles,
     tidy,
     unpack,
     verify_digest,
@@ -1552,6 +1557,17 @@ class ServerService:
             elif staging_dir is not None:
                 discard_failed_staging(staging_dir)
 
+    def _set_aside_roles_on_switch(self) -> None:
+        """On a switch to Stratum from vanilla or from nothing installed, set each world's
+        `serverroles.json` aside, so Stratum takes the roles from `serverconfig.json`
+        (Epic 33 ADR-3 decision 8). Stratum to Stratum keeps them: there they are the roles
+        edited under Stratum. Runs under the lifecycle lock, right before the swap.
+        """
+        installed = self.get_installed_build()
+        if installed is not None and installed.is_stratum:
+            return
+        set_aside_server_roles(self._settings)
+
     async def _install_stratum_locked(self, version: str, *, force: bool) -> InstallProgress:
         """Install Stratum (Story 33.4, Epic 33 ADR-3 decisions 2 to 5); `_install_lock` held.
 
@@ -1638,7 +1654,11 @@ class ServerService:
             self.setup_post_install()
 
             refused = await self._put_staged_in_place(
-                staging_dir, staged_server_dir, release.base_version, build
+                staging_dir,
+                staged_server_dir,
+                release.base_version,
+                build,
+                before_swap=self._set_aside_roles_on_switch,
             )
             if refused is not None:
                 return refused
@@ -1849,12 +1869,7 @@ class ServerService:
         # just the relative portion: "serverdata" for main, "worlds/<id>" for another world
         world = active_world(self._settings)
         serverdata_relative = world.data_dir.relative_to(self._settings.data_dir)
-        command = [
-            "dotnet",
-            str(self._settings.server_dir / "VintagestoryServer.dll"),
-            "--dataPath",
-            str(serverdata_relative),
-        ]
+        command = self._game_command(serverdata_relative)
 
         logger.info(
             "starting_server",
@@ -1930,6 +1945,22 @@ class ServerService:
             self._server_state = ServerState.INSTALLED
             logger.error("server_start_failed", error=str(e))
             raise RuntimeError(ErrorCode.SERVER_START_FAILED) from e
+
+    def _game_command(self, data_path: Path) -> list[str]:
+        """The command that runs the installed build on the world at `data_path`.
+
+        Vanilla runs `VintagestoryServer.dll` on `dotnet`; Stratum its own launcher, which
+        never downloads or rewrites the install at a start (Epic 33 ADR-3 decision 6).
+        """
+        server_dir = self._settings.server_dir
+        if read_installed_build(self._settings).is_stratum:
+            return [
+                str(server_dir / STRATUM_LAUNCHER),
+                *STRATUM_START_ARGUMENTS,
+                "--dataPath",
+                str(data_path),
+            ]
+        return ["dotnet", str(server_dir / "VintagestoryServer.dll"), "--dataPath", str(data_path)]
 
     async def stop_server(self, timeout: float = 10.0) -> LifecycleResponse:
         """Stop the game server gracefully, force kill after timeout.

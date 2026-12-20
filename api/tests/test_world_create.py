@@ -345,6 +345,34 @@ class TestCopy:
         }
         assert config["ModPaths"] == ["Mods", str(settings.data_dir / "worlds/copy/Mods")]
 
+    async def test_stratums_world_files_are_not_copied(
+        self, api: httpx.AsyncClient, settings: Settings
+    ) -> None:
+        """Epic 33 ADR-3 decision 7: a copy gets Stratum's defaults, and its own stats
+        `ServerId`, on its first start (Story 33.4)."""
+        source = world_for(settings, "main").data_dir
+        for name in (
+            "stratum.json",
+            "stratum-commands.json",
+            "stratum-performance.json",
+            "serverroles.json",
+        ):
+            (source / name).write_text("{}")
+        (source / "serverroles.json.bak").write_text("{}")
+
+        await _create(api, {"name": "Copy", "start_from": "copy", "source": "main"})
+        await wait_for_creation()
+
+        data = sorted(p.name for p in world_for(settings, "copy").data_dir.iterdir())
+        assert data == [
+            "ModConfig",
+            "Mods",
+            "Playerdata",
+            "Saves",
+            "serverconfig.json",
+            "serverroles.json.bak",
+        ]
+
     async def test_links_are_copied_as_links(
         self, api: httpx.AsyncClient, settings: Settings, tmp_path: Path
     ) -> None:

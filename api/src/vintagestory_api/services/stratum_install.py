@@ -20,10 +20,12 @@ from pathlib import Path, PurePosixPath
 import httpx
 import structlog
 
+from vintagestory_api.config import Settings
 from vintagestory_api.services.install_errors import StratumChecksumError, StratumInstallError
 from vintagestory_api.services.install_recovery import REQUIRED_SERVER_FILES
 from vintagestory_api.services.mod_releases import ReleaseAsset
 from vintagestory_api.services.stratum_releases import GITHUB_HEADERS
+from vintagestory_api.services.worlds import MAIN_WORLD_ID, WORLDS_DIRNAME, world_for
 
 logger = structlog.get_logger()
 
@@ -261,3 +263,46 @@ def tidy(server_dir: Path) -> None:
             data.rmdir()
         except OSError:
             logger.warning("stratum_data_folder_kept", reason="not_empty")
+
+
+def world_data_dirs(settings: Settings) -> list[Path]:
+    """Every world's data folder on disk: `serverdata`, then each folder in `worlds/`.
+
+    Read from the disk rather than the registry, so a world is not missed while
+    `worlds.json` cannot be used; folders being created (`.incoming-*`) are left out.
+    """
+    folders = [world_for(settings, MAIN_WORLD_ID).data_dir]
+    worlds = settings.data_dir / WORLDS_DIRNAME
+    if worlds.is_dir():
+        folders += sorted(
+            entry
+            for entry in worlds.iterdir()
+            if entry.is_dir() and not entry.is_symlink() and not entry.name.startswith(".")
+        )
+    return folders
+
+
+def set_aside_server_roles(settings: Settings) -> list[Path]:
+    """Rename each world's `serverroles.json` to `serverroles.json.bak` (ADR-3 decision 8).
+
+    For a switch from vanilla to Stratum only: Stratum's `serverroles.json` wins over the
+    roles in `serverconfig.json`, so one left from an earlier Stratum install would undo
+    roles changed under vanilla since. Without it Stratum rebuilds the file from
+    `serverconfig.json`. An older `.bak` is replaced.
+
+    Returns:
+        The files renamed, as their new paths.
+
+    Raises:
+        OSError: A rename failed; those before it are done, which vanilla does not mind.
+    """
+    renamed: list[Path] = []
+    for folder in world_data_dirs(settings):
+        roles = folder / SERVER_ROLES_FILE
+        if not roles.is_file() or roles.is_symlink():
+            continue
+        backup = folder / SERVER_ROLES_BACKUP
+        roles.replace(backup)
+        renamed.append(backup)
+        logger.info("server_roles_set_aside", world_folder=folder.name)
+    return renamed
