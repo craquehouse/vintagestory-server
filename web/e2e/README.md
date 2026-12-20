@@ -110,6 +110,10 @@ nothing about any instance is in them.
 - Refresh the recordings when a live run (`just test-e2e-web`) fails on data, and before a
   release that changes how the manager handles mod database answers. A refresh is a
   normal pull request; read the field report in it.
+- One answer is made, not recorded (Story 34.6): `download-carryon-1.14.3.zip`, the download
+  of Carry On's release 113014, is a small zip whose `modinfo.json` names carryon 1.14.3, so a
+  test can install a pack's mod without the repository holding a real mod. Its manifest entry
+  has the trim `made`; the recorder skips it, and `--only` refuses it.
 
 ## Tests that change the throwaway stack
 
@@ -137,6 +141,26 @@ untagged and runs with the others; since they install into the active world in p
 copies only its own mod and chooses again if another spec's change answers `MODS_CHANGED`.
 Afterwards, also after a failure, it removes its mod and deletes its worlds. Like the
 new-directory spec, it runs only when `E2E_CONTAINER` is `vintagestory-manager-e2e`.
+
+`modpack-import.spec.ts` (Story 34.6, `@worlds`) creates a blank world named `E2E import …`,
+fills it with `docker exec` (three mod archives with their `mods.json` entries as mod database
+mods, a `ModConfig` file), switches to it, disables one mod through the API and imports a pack
+from the Installed tab: it enables, deletes and writes what it ticked, and reads the files
+and the backup folder back with `docker exec`. The pack's mod the world does not have needs
+the mod database, which this container cannot reach, so it is shown as one that can't be
+chosen. A Monitor key previews a pack and is told why a bad one is refused. After each test,
+also after a failure, it makes the primary active and deletes its worlds. It runs only when
+`E2E_CONTAINER` is `vintagestory-manager-e2e`, and `scripts/tests/test-e2e-ci.sh` checks that
+the spec names that container and is `@worlds`.
+
+`modpack-new-world.spec.ts` (Story 34.6, `@moddb`) creates a world from a pack listing Carry On
+1.14.3 in the New world dialog and checks, by comparing the active world with it, that the mod
+and the pack's `ModConfig` file are there. In the replay run the download of that release is
+answered by `download-carryon-1.14.3.zip`, a small archive made for the test (its
+`modinfo.json` names carryon 1.14.3), not a recording: its manifest entry has the trim `made`
+and `content_type` `application/zip`, and `just record-moddb` never fetches or rewrites it. It
+never switches the active world, so it runs with the other `@moddb` tests; it creates a world,
+so it runs only in the replay run (`E2E_MODDB_REPLAY=1`) and deletes its world afterwards.
 
 `player-records.spec.ts` (Story 30.3) writes private notes through the real API, each on a
 made-up player with a UID of the test's own, and removes them afterwards. It touches no other
