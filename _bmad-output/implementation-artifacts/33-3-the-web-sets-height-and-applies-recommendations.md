@@ -1,6 +1,6 @@
 # Story 33.3: The Web Sets Height and Applies Recommendations
 
-Status: in-progress
+Status: review
 
 <!-- Implements Epic 33 ADR-5 decisions 1 to 3 and 6 (decisions 1 and 2 updated by Story 33.0), with ADR-1 decision 3's bounds and ADR-2's route. FR425, FR426, FR428 to FR430. Branch story/33-3-the-web-sets-height-and-applies-recommendations, from story/33-2-the-api-serves-worldgen-mods-recommended-settings (7ce98e7d; Story 33.2 in review, its later fixes are merged in, never rebased). Web only, plus E2E. -->
 
@@ -43,8 +43,8 @@ so that **I set up a modded world in one go**.
   - [x] `worlds.spec.ts` (`@worlds`, run by `just test-e2e-ci`): a blank world created through the API gets a small `terraprety` mod archive in its `Mods/` (`docker exec`, as `copy-mod-list.spec.ts` plants one); the New world dialog with Mods from… that world shows "Recommended by Terra Prety" (height 448; with no game installed its options are listed as not applied), nothing is filled before Apply, Apply sets the height to 448 with the game's large-height warning and "Recommended by Terra Prety", Create; the new world's config has `MapSizeY` and `WorldConfig.MapSizeY` 448. The existing reset test now sees the World generation section with only the height.
   - [x] `layout-widths.spec.ts`: the world dialogs' stub answers `/worldgen-recommendations` too (with a conflict), so the width check covers the panel. `web/e2e/README.md` counts and descriptions.
   - [x] Run with `just test-e2e-ci web/e2e/worlds.spec.ts` (after checking no `vintagestory-manager-e2e*` container exists).
-- [ ] Task 6: Validation (AC 6)
-  - [ ] `just check` green (record counts); `just test-e2e-ci` (the whole CI set) recorded; Dev Agent Record and File List; move the story to review.
+- [x] Task 6: Validation (AC 6)
+  - [x] `just check` green (record counts); `just test-e2e-ci` (the whole CI set) recorded; Dev Agent Record and File List; move the story to review.
 
 ## Dev Notes
 
@@ -115,11 +115,24 @@ so that **I set up a modded world in one go**.
 
 ### Agent Model Used
 
+Claude Opus 5.5 (`claude-opus-5-5`), as the implementation worker delegated by the Epic 33 coordinator.
+
 ### Debug Log References
 
-- **E2E for Task 5** (2026-12-20, about 12:30 PM ET): `just test-e2e-ci e2e/worlds.spec.ts e2e/layout-widths.spec.ts` (no `vintagestory-manager-e2e*` container existed before): exit 0. Untagged 308 passed (`layout-widths.spec.ts` in both projects, the world dialogs with the stubbed recommendations among them), `@worlds` 5 passed (the new recommendation test and the reset test with the height-only section), API E2E 4 passed, the `@moddb` run found no test in these specs. The script removed its containers and network; it rebuilt its own `vintagestory-server:e2e` tag.
+- **E2E for Task 5** (2026-12-20, about 12:15 PM ET): `just test-e2e-ci e2e/worlds.spec.ts e2e/layout-widths.spec.ts` (no `vintagestory-manager-e2e*` container existed before): exit 0. Untagged 308 passed (`layout-widths.spec.ts` in both projects, the world dialogs with the stubbed recommendations among them), `@worlds` 5 passed (the new recommendation test and the reset test with the height-only section), API E2E 4 passed, the `@moddb` run found no test in these specs. The script removed its containers and network; it rebuilt its own `vintagestory-server:e2e` tag.
+- **`just check`** (Task 6, 2026-12-20, about 12:20 PM ET, at `c806f5cc`): exit 0. API 5627 passed; web 196 files, 5128 tests passed; ruff, Prettier, pyright and tsc clean; script tests passed (`test-e2e-ci.sh` 61/61, `test-semgrep.sh` 47/47 and the others).
+- **`just test-e2e-ci`** (Task 6, the whole CI set, same commit, about 12:21 to 12:23 PM ET; no `vintagestory-manager-e2e*` container existed before): exit 0. First pass: 438 untagged passed (both projects), 5 `@worlds` passed, API E2E 4 passed; second pass: 27 `@moddb` passed. The script removed its containers and network and kept its own `vintagestory-server:e2e` tag (shared with other worktrees' runs). No other Docker resource was made.
 
 ### Completion Notes List
+
+- AC 1 (Task 2): `WorldGenerationSection` has a "World height" number input (`min` 32, `max` 16384, `step` 32) first, in the New world dialog for Blank and Mods from… (prefilled from the primary's `mapSizeY`) and the Reset dialog (from the world's own, `?world=`); `map_size_y: null` starts at 256. Sent only when changed. A height the API would refuse (300, 16416, empty) shows as a problem and blocks Create/Reset; a hand-edited non-standard height is shown as it is and opens the section. Tests: `world-height.test.ts`, `WorldGenerationSection.test.tsx`, `NewWorldDialog.test.tsx`, `ResetWorldDialog.test.tsx`, `world-display.test.ts`.
+- AC 2 (Tasks 1 and 2): `heightWarnings` follows ADR-5 decision 2's table: `creativebuilding` by code alone, every other code and none the survival rules; the game's own `en.json` texts with the height filled in, plus the web's two warnings below 128 and above 2048. "Recommended by <mod>" shows under the field when Apply set the height, until the field is edited. Tests: every row of the table at its edges for four play styles, a mod's and none (`world-height.test.ts`); the warnings in the section after typing and after a play style change.
+- AC 3 (Task 3): `RecommendationsPanel` at the top of the section: "Recommended by Terra Prety", its settings in words ("Height 448", the game's labels when its options are known), its note, a link to its page (`target="_blank"`, `rel="noopener noreferrer"`; plain text unless http/https), and Apply, which fills the height (and the options when the game knows them); the fields stay editable and nothing is filled without Apply. Mods from… asks with the source world, Reset with the world being reset, Blank and Copy of… ask nothing. While the section is closed, the toggle is followed by "Recommended settings from <mods>". Tests: `RecommendationsPanel.test.tsx`, `world-recommendations.test.ts`, the dialogs' "recommended settings" tests; E2E in `worlds.spec.ts`.
+- AC 4 (Task 3): conflicts show under a warning, each setting with every value and its mod, nothing chosen, Apply per mod; ignored settings show in muted text ("Not applied: <setting>: <reason>"); a broken operator file is reported in the dialogs. Tests: `RecommendationsPanel.test.tsx`, `NewWorldDialog.test.tsx` (applying one mod then the other).
+- AC 5 (Task 4): the dialogs are Admin-only, so the Worlds page shows each ready world's recommendations under its row, read-only (no Apply), for every role. Tests: `WorldsPage.test.tsx` (a Monitor sees them and still no button and no write), `key-roles.test.tsx`; the E2E checks the row for an Admin.
+- AC 6 (Tasks 5 and 6): `just check` green; the E2E "applies a worldgen mod's recommended height in the New world dialog" (`@worlds`, in the CI set) plants a `terraprety` archive in a blank world, applies Terra Prety's 448 in Mods from… and checks both `MapSizeY` keys of the new world; `just test-e2e-ci` green (above).
+- No ADR-5 decision changed. Choices within it, recorded here: the game's warning texts are shown without their closing "Continue?" (the game asks it in a confirmation; the web asks nothing and the API accepts the height); the World generation section now shows whenever `GET /world-options` answered, with only the height (and recommendations) when the game's options are unknown, which changes Story 32.5's AC 2 behaviour (the section was hidden then) because the height needs no game (Story 33.1); a Monitor sees recommendations on the Worlds page rows (ADR-5 decision 6 does not say where; the dialogs are Admin-only), where the operator file's error is not repeated on every row.
+- No suppressions were added; no bead was touched.
 
 ### File List
 
