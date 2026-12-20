@@ -10,6 +10,10 @@
  * generation" section, the play style and the game's options prefilled from the primary,
  * when the installed game's options are known; only what is chosen there is sent. Copy of…
  * keeps the source's, so it has none.
+ *
+ * Story 33.3 (Epic 33 ADR-5 decision 1): the section also has the World height, from the
+ * primary's, sent only when changed; the section is shown whenever the world options
+ * answered, since the height needs no game. A height the API would refuse blocks Create.
  */
 
 import { useId, useState, type FormEvent } from 'react';
@@ -45,13 +49,20 @@ import {
   hasWorldOptions,
   type GenerationChoice,
 } from './world-generation';
+import {
+  NO_HEIGHT_CHOICE,
+  heightField,
+  heightProblem,
+  shownHeightText,
+  type HeightChoice,
+} from './world-height';
 
 /**
  * What the section starts from and writes, in the New world dialog. A chosen play style also
  * resets the game's other options to its own (Epic 32 ADR-2 decision 4), so the note says so.
  */
 export const NEW_WORLD_GENERATION_NOTE =
-  "Starts from the primary world's settings. Only what you change here is written to the new world's config, except that choosing a play style, or its defaults, also sets the game's other options to that play style's. The game uses them when it makes the world at its first start.";
+  "Starts from the primary world's settings. Only what you change here, the height included, is written to the new world's config, except that choosing a play style, or its defaults, also sets the game's other options to that play style's. The game uses them when it makes the world at its first start.";
 
 /** The "None" item: a value no world id can have (ids are `[a-z0-9-]`). */
 const NO_WORLD = '@none';
@@ -93,6 +104,7 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
   const [copyModConfig, setCopyModConfig] = useState(true);
   const [copyPlayersFrom, setCopyPlayersFrom] = useState('');
   const [generation, setGeneration] = useState<GenerationChoice>(NO_CHOICE);
+  const [height, setHeight] = useState<HeightChoice>(NO_HEIGHT_CHOICE);
   const [error, setError] = useState<string | null>(null);
 
   const ready = worlds.filter((w) => w.state === 'ready');
@@ -114,9 +126,14 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
   const shownNameProblem = nameProblem && (nameTouched || name !== '') ? nameProblem : null;
   const trimmedName = name.trim();
   const busy = create.isPending;
-  const canCreate = nameProblem === null && (startFrom === 'blank' || source !== '');
-  // Story 32.5: only when the game's options are known; a copy keeps the source's
-  const showGeneration = startFrom !== 'copy' && hasWorldOptions(worldOptions);
+  // Story 33.3: shown whenever the world options answered (the height needs no game); the
+  // play style and options only when the game's are known. A copy keeps the source's
+  const showGeneration = startFrom !== 'copy' && worldOptions !== undefined;
+  const showOptions = showGeneration && hasWorldOptions(worldOptions);
+  const heightBlocked =
+    showGeneration && heightProblem(shownHeightText(worldOptions, height)) !== null;
+  const canCreate =
+    nameProblem === null && (startFrom === 'blank' || source !== '') && !heightBlocked;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -129,7 +146,8 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
       seed,
       copyModConfig,
       copyPlayersFrom,
-      generation: showGeneration ? generationFields(generation) : undefined,
+      generation: showOptions ? generationFields(generation) : undefined,
+      mapSizeY: showGeneration ? heightField(worldOptions, height) : undefined,
     });
     create.mutate(body, {
       onSuccess: () => {
@@ -328,6 +346,8 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
               data={worldOptions}
               choice={generation}
               onChange={setGeneration}
+              height={height}
+              onHeightChange={setHeight}
               note={NEW_WORLD_GENERATION_NOTE}
               disabled={busy}
             />

@@ -81,6 +81,7 @@ async function settled(queryClient: QueryClient) {
 }
 const nameField = () => screen.getByLabelText('Name');
 const createButton = () => screen.getByTestId('new-world-create');
+const heightInput = () => screen.getByRole('spinbutton', { name: 'World height' });
 
 /** Opens a select from the keyboard: under jsdom a click does not open one inside a dialog. */
 async function openSelect(user: ReturnType<typeof userEvent.setup>, field: string) {
@@ -403,7 +404,7 @@ describe('NewWorldDialog', () => {
       const note = screen.getByTestId('world-generation-note');
       expect(note).toHaveTextContent(NEW_WORLD_GENERATION_NOTE);
       expect(note).toHaveTextContent(
-        "Starts from the primary world's settings. Only what you change here is written to the new world's config, except that choosing a play style, or its defaults, also sets the game's other options to that play style's."
+        "Starts from the primary world's settings. Only what you change here, the height included, is written to the new world's config, except that choosing a play style, or its defaults, also sets the game's other options to that play style's."
       );
     });
 
@@ -458,20 +459,33 @@ describe('NewWorldDialog', () => {
       expect(posts[0]).toEqual({ name: 'Spring', start_from: 'copy', source: 'main' });
     });
 
-    it.each([
-      ['not available', () => optionsOk(unavailableWorldOptions())],
-      ['not readable', () => refusal(500, 'INTERNAL_ERROR', 'Broken')],
-    ])('is not shown when the options are %s, and a seed still works', async (_, answer) => {
-      optionsAnswer = answer;
+    it('is not shown when the options cannot be read, and a seed still works', async () => {
+      optionsAnswer = () => refusal(500, 'INTERNAL_ERROR', 'Broken');
       const user = userEvent.setup();
-      renderDialog();
+      const { queryClient } = renderDialog();
       await user.type(nameField(), 'Spring');
       await user.type(screen.getByLabelText('Seed'), '42');
+      await settled(queryClient);
       await user.click(createButton());
 
       await waitFor(() => expect(posts).toHaveLength(1));
       expect(posts[0]).toEqual({ name: 'Spring', start_from: 'blank', seed: '42' });
       expect(section()).not.toBeInTheDocument();
+    });
+
+    // Story 33.3: the height needs no game
+    it('offers only the height when the options are not available, and a seed still works', async () => {
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Spring');
+      await user.type(screen.getByLabelText('Seed'), '42');
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      expect(heightInput()).toHaveValue(256);
+      expect(screen.queryByRole('combobox', { name: 'Play style' })).not.toBeInTheDocument();
+      await user.click(createButton());
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toEqual({ name: 'Spring', start_from: 'blank', seed: '42' });
     });
 
     it('shows WORLD_OPTION_INVALID in the dialog', async () => {
@@ -491,6 +505,113 @@ describe('NewWorldDialog', () => {
         "The game offers no option 'gone'"
       );
       expect(screen.getByRole('switch', { name: 'Gravity' })).not.toBeChecked();
+    });
+  });
+
+  // Story 33.3 (Epic 33 ADR-5 decisions 1 and 2)
+  describe('World height', () => {
+    async function openSection(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+    }
+
+    async function setHeight(user: ReturnType<typeof userEvent.setup>, text: string) {
+      await user.clear(heightInput());
+      await user.type(heightInput(), text);
+    }
+
+    it("starts from the primary's height and sends none unchanged", async () => {
+      optionsAnswer = () => optionsOk();
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Spring');
+      await openSection(user);
+      expect(heightInput()).toHaveValue(256);
+      await user.click(createButton());
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toEqual({ name: 'Spring', start_from: 'blank' });
+    });
+
+    it.each([
+      ['Blank', { name: 'Spring', start_from: 'blank', map_size_y: 448 }],
+      [
+        'Mods from…',
+        {
+          name: 'Spring',
+          start_from: 'mods',
+          source: 'main',
+          copy_mod_config: true,
+          map_size_y: 448,
+        },
+      ],
+    ])('creates a %s world with a changed height, warning as the game does', async (kind, body) => {
+      optionsAnswer = () => optionsOk();
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Spring');
+      await user.click(screen.getByRole('radio', { name: kind }));
+      await openSection(user);
+      await setHeight(user, '448');
+      expect(screen.getByTestId('world-height-warning')).toHaveTextContent(
+        "The recommended world height for survival is 256 blocks, you've selected 448."
+      );
+      await user.click(createButton());
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toEqual(body);
+    });
+
+    it('sends a height without the game installed', async () => {
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Spring');
+      await openSection(user);
+      await setHeight(user, '512');
+      await user.click(createButton());
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toEqual({ name: 'Spring', start_from: 'blank', map_size_y: 512 });
+    });
+
+    it('blocks Create on a height the API would refuse, until it is fixed', async () => {
+      optionsAnswer = () => optionsOk();
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Spring');
+      await openSection(user);
+      await setHeight(user, '300');
+      expect(createButton()).toBeDisabled();
+      expect(screen.getByTestId('world-height-problem')).toBeInTheDocument();
+      await setHeight(user, '320');
+      expect(createButton()).toBeEnabled();
+    });
+
+    it("shows a primary's non-standard height as it is, open, and blocks Create", async () => {
+      const base = worldOptionsData();
+      optionsAnswer = () =>
+        optionsOk(worldOptionsData({ primary: { ...base.primary, mapSizeY: 300 } }));
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Spring');
+      expect(await screen.findByRole('spinbutton', { name: 'World height' })).toHaveValue(300);
+      expect(createButton()).toBeDisabled();
+      // A copy keeps its source's config: the primary's height does not block it
+      await user.click(screen.getByRole('radio', { name: 'Copy of…' }));
+      expect(createButton()).toBeEnabled();
+    });
+
+    it('sends no height chosen before switching to Copy of…', async () => {
+      optionsAnswer = () => optionsOk();
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Spring');
+      await openSection(user);
+      await setHeight(user, '448');
+      await user.click(screen.getByRole('radio', { name: 'Copy of…' }));
+      await user.click(createButton());
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toEqual({ name: 'Spring', start_from: 'copy', source: 'main' });
     });
   });
 

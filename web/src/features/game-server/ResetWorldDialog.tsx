@@ -7,6 +7,10 @@
  * the old save in BackupSaves" (checked), and enables Reset only once the world's name is
  * typed exactly. The request sends the world's id as `confirm`, and only the seed, play
  * style and options chosen. A refusal stays in the dialog with the API's reason.
+ *
+ * Story 33.3 (Epic 33 ADR-5 decision 1, ADR-1 decision 5): the section also has the World
+ * height, from this world's own, sent only when changed (a reset starts a new save, which
+ * takes it); shown whenever the world options answered, since the height needs no game.
  */
 
 import { useId, useState, type FormEvent } from 'react';
@@ -30,6 +34,13 @@ import { isServerActive } from '@/lib/server-utils';
 import { WorldGenerationSection } from './WorldGenerationSection';
 import { resetRequestFrom, type SeedChoice } from './world-display';
 import { NO_CHOICE, hasWorldOptions, type GenerationChoice } from './world-generation';
+import {
+  NO_HEIGHT_CHOICE,
+  heightField,
+  heightProblem,
+  shownHeightText,
+  type HeightChoice,
+} from './world-height';
 
 const SEED_CHOICES: { value: SeedChoice; label: string }[] = [
   { value: 'keep', label: 'Keep the seed' },
@@ -42,7 +53,7 @@ const SEED_CHOICES: { value: SeedChoice; label: string }[] = [
  * options to its own (Epic 32 ADR-2 decision 4), so the note says so.
  */
 export const RESET_GENERATION_NOTE =
-  "Starts from this world's settings. Only what you change here is written to its config, except that choosing a play style, or its defaults, also sets the game's other options to that play style's. The game uses them when it makes the new save.";
+  "Starts from this world's settings. Only what you change here, the height included, is written to its config, except that choosing a play style, or its defaults, also sets the game's other options to that play style's. The game uses them when it makes the new save.";
 
 interface ResetWorldDialogProps {
   world: World;
@@ -57,15 +68,20 @@ export function ResetWorldDialog({ world, onClose }: ResetWorldDialogProps) {
   const [seedChoice, setSeedChoice] = useState<SeedChoice>('keep');
   const [seed, setSeed] = useState('');
   const [generation, setGeneration] = useState<GenerationChoice>(NO_CHOICE);
+  const [height, setHeight] = useState<HeightChoice>(NO_HEIGHT_CHOICE);
   const [keepOldSave, setKeepOldSave] = useState(true);
   const [typed, setTyped] = useState('');
   const [error, setError] = useState<string | null>(null);
   const ids = { seed: useId(), keep: useId(), confirm: useId(), running: useId() };
 
   const busy = reset.isPending;
-  const showGeneration = hasWorldOptions(worldOptions);
+  // Story 33.3: whenever the options answered; the play style and options when known
+  const showGeneration = worldOptions !== undefined;
+  const showOptions = hasWorldOptions(worldOptions);
+  const heightBlocked =
+    showGeneration && heightProblem(shownHeightText(worldOptions, height)) !== null;
   const seedMissing = seedChoice === 'typed' && seed.trim() === '';
-  const canReset = typed === world.name && !seedMissing;
+  const canReset = typed === world.name && !seedMissing && !heightBlocked;
   // The API refuses the active world while its game runs; say so before it is asked
   const gameRuns = world.active && isServerActive(serverState);
 
@@ -77,7 +93,8 @@ export function ResetWorldDialog({ world, onClose }: ResetWorldDialogProps) {
       seedChoice,
       seed,
       keepOldSave,
-      generation: showGeneration ? generation : null,
+      generation: showOptions ? generation : null,
+      mapSizeY: showGeneration ? heightField(worldOptions, height) : undefined,
     });
     reset.mutate(
       { id: world.id, request, active: world.active },
@@ -183,6 +200,8 @@ export function ResetWorldDialog({ world, onClose }: ResetWorldDialogProps) {
               data={worldOptions}
               choice={generation}
               onChange={setGeneration}
+              height={height}
+              onHeightChange={setHeight}
               note={RESET_GENERATION_NOTE}
               disabled={busy}
             />

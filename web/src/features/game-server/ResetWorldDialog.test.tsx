@@ -77,6 +77,7 @@ async function settled(queryClient: QueryClient) {
 }
 const [MAIN, TEST] = twoWorlds();
 const submit = () => screen.getByTestId('reset-world-submit');
+const heightInput = () => screen.getByRole('spinbutton', { name: 'World height' });
 const confirmField = (name: string) => screen.getByLabelText(`Type ${name} to confirm`);
 
 async function confirmAndReset(user: ReturnType<typeof userEvent.setup>, name: string) {
@@ -190,10 +191,81 @@ describe('ResetWorldDialog', () => {
     }
   );
 
-  it('has no World generation section when the options are not available', async () => {
+  // Story 33.3: the height needs no game
+  it('offers only the height when the options are not available, and sends it changed', async () => {
+    const user = userEvent.setup();
     renderDialog(TEST);
-    await waitFor(() => expect(screen.getByRole('radio', { name: 'Keep the seed' })).toBeVisible());
+    await user.click(await screen.findByRole('button', { name: 'World generation' }));
+    expect(screen.queryByRole('combobox', { name: 'Play style' })).not.toBeInTheDocument();
+    await user.clear(heightInput());
+    await user.type(heightInput(), '448');
+    await confirmAndReset(user, 'Test world');
+
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body).toEqual({ confirm: 'test', keep_old_save: true, map_size_y: 448 });
+  });
+
+  it('has no World generation section when the options cannot be read', async () => {
+    optionsAnswer = () => refusal(500, 'INTERNAL_ERROR', 'Broken');
+    const { queryClient } = renderDialog(TEST);
+    await settled(queryClient);
     expect(screen.queryByRole('button', { name: 'World generation' })).not.toBeInTheDocument();
+  });
+
+  // Story 33.3 (Epic 33 ADR-5 decision 1, ADR-1 decision 5)
+  describe('World height', () => {
+    const tall = () => {
+      const base = worldOptionsData();
+      return worldOptionsData({
+        world: { ...base.primary, worldId: 'test', mapSizeY: 448 },
+      });
+    };
+
+    it("starts from this world's own height, not the primary's, and sends none unchanged", async () => {
+      optionsAnswer = () => optionsOk(tall());
+      const user = userEvent.setup();
+      renderDialog(TEST);
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      expect(heightInput()).toHaveValue(448);
+      expect(screen.getByTestId('world-height-warning')).toHaveTextContent("you've selected 448.");
+      await confirmAndReset(user, 'Test world');
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0].body).toEqual({ confirm: 'test', keep_old_save: true });
+    });
+
+    it('sends a changed height with the seed and options', async () => {
+      optionsAnswer = () => optionsOk(tall());
+      const user = userEvent.setup();
+      renderDialog(TEST);
+      await user.click(screen.getByRole('radio', { name: 'New random seed' }));
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      await user.clear(heightInput());
+      await user.type(heightInput(), '256');
+      await user.click(screen.getByRole('switch', { name: 'Gravity' }));
+      await confirmAndReset(user, 'Test world');
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0].body).toEqual({
+        confirm: 'test',
+        keep_old_save: true,
+        seed: null,
+        world_options: { allowFallingBlocks: false },
+        map_size_y: 256,
+      });
+    });
+
+    it('blocks Reset on a height the API would refuse', async () => {
+      optionsAnswer = () => optionsOk(tall());
+      const user = userEvent.setup();
+      renderDialog(TEST);
+      await user.type(confirmField('Test world'), 'Test world');
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      await user.clear(heightInput());
+      await user.type(heightInput(), '1000');
+      expect(submit()).toBeDisabled();
+      expect(screen.getByTestId('world-height-problem')).toHaveTextContent('multiple of 32');
+    });
   });
 
   it('sends the play style and options chosen in World generation', async () => {
