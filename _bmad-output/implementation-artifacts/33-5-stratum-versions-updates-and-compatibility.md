@@ -1,6 +1,6 @@
 # Story 33.5: Stratum Versions, Updates and Compatibility
 
-Status: review
+Status: done
 
 <!-- Implements Epic 33 ADR-4 (decisions 1 to 4). FR433, FR434. Branch story/33-5-stratum-versions-updates-and-compatibility, from story/33-4-the-api-installs-and-starts-stratum (94a0af88; Story 33.4 is in review, its fix commits are merged in, never rebased). API only, plus the web's API types; Story 33.6 shows all of it (ADR-5 decisions 4 and 5). -->
 
