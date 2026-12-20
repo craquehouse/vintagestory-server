@@ -258,7 +258,7 @@ class TestVersionChangeHoldsTheLock:
         service = make_service(tmp_path)
         started, release = asyncio.Event(), asyncio.Event()
 
-        async def held_lookup(slug: str) -> None:
+        async def held_lookup(slug: str, *, fresh: bool = False) -> None:
             started.set()
             await release.wait()
 

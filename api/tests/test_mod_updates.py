@@ -408,7 +408,7 @@ class TestModUpdateCheck:
         started = asyncio.Event()
         release_lookup = asyncio.Event()
 
-        async def slow_get_mod(slug: str) -> None:
+        async def slow_get_mod(slug: str, *, fresh: bool = False) -> None:
             started.set()
             await release_lookup.wait()
 

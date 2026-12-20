@@ -1869,7 +1869,8 @@ class ModService:
         if state is None:
             raise ModNotFoundError(slug)
 
-        mod = await self.api_client.get_mod(slug)
+        # Fresh: a version change sees the releases published now (VSS-g4uy)
+        mod = await self.api_client.get_mod(slug, fresh=True)
         if mod is None:
             raise ApiModNotFoundError(slug)
         # Normalized by get_mod (Epic 17 ADR-1): a list of release objects

@@ -62,7 +62,7 @@ class Gate:
         monkeypatch.setattr(service.api_client, "get_mod", self.get_mod)
         monkeypatch.setattr(service.api_client, "download_release_file", self.download)
 
-    async def get_mod(self, slug: str) -> ModDict | None:
+    async def get_mod(self, slug: str, *, fresh: bool = False) -> ModDict | None:
         return carryon() if slug == "carryon" else None
 
     async def download(self, slug: str, fileid: int, filename: str) -> Path:

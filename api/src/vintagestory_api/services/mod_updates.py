@@ -656,7 +656,8 @@ class ModUpdateService:
     async def _check_one(self, slug: str) -> bool:
         """Refresh one mod. Returns False if the lookup failed."""
         try:
-            data = await self._mod_source.api_client.get_mod(slug)
+            # Fresh: a check, manual or scheduled, sees the releases published now (VSS-g4uy)
+            data = await self._mod_source.api_client.get_mod(slug, fresh=True)
             record = _record_from_payload(data)
         except (ExternalApiError, ValueError, TypeError, KeyError, AttributeError) as e:
             # ExternalApiError: get_mod() could not get a usable entry (API unavailable, a

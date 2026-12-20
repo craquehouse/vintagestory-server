@@ -22,10 +22,10 @@ so that **I import only what I mean to**.
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: Cache mod lookups for 5 minutes, fresh for update checks and installs + tests (AC 6)
-  - [ ] `ModApiClient.get_mod(slug, *, fresh=False)`: answers from an in-memory cache for `BROWSE_CACHE_TTL` (5 minutes), a "not found" answer included; failures are not cached; the cache is bounded. `fresh=True` asks the mod database and stores the answer.
-  - [ ] Fresh callers: `resolve_install` (install), `ModService._prepare_version_change` (version change, update, update all), `ModUpdateService._check_one` (manual and scheduled "Check for updates"). Cached callers: `GET /mods/lookup/{slug}` and the modpack preview.
-  - [ ] Tests: a second lookup within 5 minutes sends no request; after 5 minutes it does; `fresh=True` sends one and refreshes the cache; a failure is not cached; install, version change and an update check each send a request although the mod is cached.
+- [x] Task 1: Cache mod lookups for 5 minutes, fresh for update checks and installs + tests (AC 6)
+  - [x] `ModApiClient.get_mod(slug, *, fresh=False)`: answers from an in-memory cache for `BROWSE_CACHE_TTL` (5 minutes), a "not found" answer included; failures are not cached; the cache is bounded. `fresh=True` asks the mod database and stores the answer.
+  - [x] Fresh callers: `resolve_install` (install), `ModService._prepare_version_change` (version change, update, update all), `ModUpdateService._check_one` (manual and scheduled "Check for updates"). Cached callers: `GET /mods/lookup/{slug}` and the modpack preview.
+  - [x] Tests: a second lookup within 5 minutes sends no request; after 5 minutes it does; `fresh=True` sends one and refreshes the cache; a failure is not cached; install, version change and an update check each send a request although the mod is cached.
 - [ ] Task 2: Compare a pack's mods with a world's, and the fingerprint + tests (AC 2, 4)
   - [ ] `models/modpack_preview.py`: the preview answer's models (shape in Dev Notes).
   - [ ] `services/modpack_preview.py`: each pack mod against the active world's list by mod ID ignoring case (`added`, `version`, `enabled`, `same`), each active mod the pack does not list `removed`, sorted by mod key; a mod ID the pack lists twice keeps its first entry and the others are reported; against an empty list everything is `added`. Reuses `mod_copy` (`mod_key`, `index_active`, `active_mods`, the side model and the entry fields of its fingerprint).
@@ -92,3 +92,9 @@ Claude Opus 5.5 (claude-opus-5-5).
 ### Completion Notes List
 
 ### File List
+
+- `api/src/vintagestory_api/services/mod_api.py` (modified, Task 1)
+- `api/src/vintagestory_api/services/mods.py` (modified, Task 1)
+- `api/src/vintagestory_api/services/mod_updates.py` (modified, Task 1)
+- `api/tests/test_mod_lookup_cache.py` (new, Task 1)
+- `api/tests/test_mod_operation_lock.py`, `api/tests/test_mod_operation_lock_router.py`, `api/tests/test_mod_updates.py`, `api/tests/test_mod_upload.py` (modified, Task 1: their `get_mod` stand-ins accept `fresh`)
