@@ -1,6 +1,6 @@
 # Story 34.5: The Web Exports a Modpack
 
-Status: in-progress
+Status: review
 
 <!-- Implements Epic 34 ADR-5 decisions 1, 2 and 5 (as updated by Story 34.1) and ADR-2 decision 6. FR435 to FR438. Branch story/34-5-the-web-exports-a-modpack, from story/34-1-the-api-exports-a-modpack at 14434cbe (34.1 in review). Web only, plus the E2E spec and its CI guard. -->
 
@@ -43,10 +43,10 @@ so that **I can share the server's mods without touching the API**.
   - [x] `web/e2e/modpack-export.spec.ts`: in the throwaway container only (`E2E_CONTAINER`), tagged `@worlds` because it switches the active world (runs alone, one worker): creates a blank world, writes into it a mod database mod (its archive plus its `mods.json` entry with source `moddb`), a hand-added mod and a `ModConfig` file, records a game version (`current_version`), switches to it, sets `public_host`; exports from the dialog twice (plain; server variant with the bookmark and the config file), parses each download and checks the ADR-1 rules; a Monitor test sees the dialog without the config option. Restores `public_host`, the game version file and the active world, and deletes its world, also after a failure.
   - [x] `scripts/tests/test-e2e-ci.sh`: the spec names the script's container.
   - [x] `web/e2e/README.md`: the spec, the counts.
-- [ ] Task 6: Validate and move to review (AC: 4)
-  - [ ] `just check`, `just test-e2e-ci`, `just semgrep`; no act(...) warnings in the touched test files (`env -u AI_AGENT -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT just test-web <file>`).
-  - [ ] Merge `story/34-1-the-api-exports-a-modpack` if it moved past `14434cbe`; re-run `just check`.
-  - [ ] Dev Agent Record, File List; `just sprint set 34-5-the-web-exports-a-modpack review`.
+- [x] Task 6: Validate and move to review (AC: 4)
+  - [x] `just check`, `just test-e2e-ci`, `just semgrep`; no act(...) warnings in the touched test files (`env -u AI_AGENT -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT just test-web <file>`).
+  - [x] Merge `story/34-1-the-api-exports-a-modpack` if it moved past `14434cbe`; re-run `just check`.
+  - [x] Dev Agent Record, File List; `just sprint set 34-5-the-web-exports-a-modpack review`.
 
 ## Dev Notes
 
@@ -94,9 +94,30 @@ Based on Story 34.1 at `14434cbe` (head of `story/34-1-the-api-exports-a-modpack
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5).
+
 ### Debug Log References
 
+**Branch base and merge:** created from `14434cbe`. Story 34.1's branch moved to `cef8c51f` (its review follow-ups: the preview refuses what the export refuses, ModConfig read through folder descriptors, short bookmark names kept whole); merged with `git merge` (commit `e01a039a`), no conflicts. The dialog needed no change: it shows any preview error's message and lists skipped paths as given.
+
+**`just check` (2026-12-20, about 4:50 PM ET, after the merge):** first run failed 11 API tests: `TestWebDefaults` in `api/tests/test_api_settings.py` parses the web's `API_SETTING_DEFAULTS` and allowed only booleans, integers and `[]`. The test now also accepts `''` and lists `public_host` (commit "check the web's empty public_host default"). Second run: exit 0. API 6492 passed, web 5278 passed (200 files), every script test passed (`test-e2e-ci.sh` 77/77), ruff, Prettier and pyright clean.
+
+**`just semgrep`:** 0 findings (280 rules, 346 files); no `nosemgrep`.
+
+**act(...) warnings:** none in the touched test files (`env -u AI_AGENT -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT just test-web` on each). Warnings already present elsewhere (BrowseTab, ScheduledRestartsSetting's EchoParent) are Story 34.6 AC7's (`VSS-cm1p`).
+
+**E2E:** `scripts/e2e-ci.sh` builds and tags `vintagestory-server:e2e`, and an image of that name already existed that this session did not build, so the runs used an image of this session's own, `vss-34-5-e2e`, through `E2E_IMAGE` (removed at the end). The first export runs found two things: the bookmark hint linked to `/settings`, which is no route (the VSManager settings page is `/config`), fixed in the dialog; and a blank world's `ServerName` is the fixture's plus ` - <world name>`, so the spec reads the bookmark's expected name and port from the new world's `serverconfig.json`. `just test-e2e-ci e2e/modpack-export.spec.ts` then passed (2 passed).
+
+**`just test-e2e-ci` (full, 2026-12-20, finished about 4:58 PM ET, on `vss-34-5-e2e` built from the merged branch):** exit 0. Untagged 440 passed, `@worlds` 7 passed (worlds.spec's 5 and this spec's 2), API E2E 4 passed, `@moddb` 27 passed. The image was removed afterwards.
+
 ### Completion Notes List
+
+- **AC1:** "Export modpack…" on the Installed tab for every role (`InstalledTab.tsx`) opens `ExportModpackDialog.tsx`, which reads `GET /mods/modpack/preview-export` first (`useModpackExportPreview`) and again when the variant changes; shows the pack's name and game version, the mods included, the mods left out with why (by source) and, for the server variant, the client-side ones; downloads through `apiFetchFile` (the web's first file download) and saves under the `Content-Disposition` name (`filename*` preferred), then closes with a toast; every refusal (409, 422s, 403) shows its message in the dialog (the hook silences the global toast). With no game version it says a game server must be installed and offers no download. Tests: `ExportModpackDialog.test.tsx` (24), `InstalledTab.test.tsx` (2 added), hooks, client and API functions.
+- **AC2:** while `bookmark.host` is null, the bookmark checkbox is disabled; an Admin's hint links to VSManager settings' API Settings tab (`/config?tab=api-settings`), a Monitor's says an Admin sets it (a Monitor has no API Settings tab to go to). Another cause (the server config) shows the API's reason. "Public address" is in the Server Behavior group of the API Settings tab, with the note; a 400 shows the API's message under the field (SettingField) and in a toast. Tests: dialog, `ApiSettingsPanel.test.tsx` (5 added); E2E goes from the hint's link to the field, sees the refusal of an address with a port, and saves one without.
+- **AC3:** "Include mod config files…" reveals the preview's files to tick (with sizes, the files skipped with reasons, the truncation note); once one is ticked the dialog warns that config files can hold passwords or keys. For a Monitor (`can_include_configs` false) the option is disabled with the reason (the coordinator allowed hidden or disabled with a reason; the reason tells a Monitor why).
+- **AC4:** `web/e2e/modpack-export.spec.ts`, `@worlds` (it switches the active world and records a game version, which every other spec reads, so it runs alone in the first container's `@worlds` run). It fills a new world with two mod database mods (archives, `mods.json` entries with source `moddb`, cached `modinfo.json`; one client-side only), a hand-added mod (rescan) and a `ModConfig` file, writes `current_version` (no game server in CI), and exports twice as Admin (all mods with nothing else; server-side with the bookmark and the config file) and once as Monitor. Each file is parsed and checked: no BOM, at most 8 MiB, written as `JSON.stringify(pack, undefined, 2)` with keys in RiftLauncher's order, required strings non-empty with no NUL within their UTF-16 limits, mods' fields and types, the bookmark row (id, trimmed name within 64 with no control character, host pattern, port 1 to 65535, `lastLaunched: -1`), settings keys and `sha256` equal to the text's digest, at most 2000 entries, and `servers`/`settings` absent unless chosen. `scripts/tests/test-e2e-ci.sh` checks that the spec names the container and is `@worlds`.
+- **Commit types:** the dialog and the setting are `feat`; the client and hooks commit is `refactor` (no user-visible change alone, as 34.1's model commits); the route fix the E2E found is `chore(story-34.5/ad-hoc)`, since the wrong link was never released.
+- **No ADR change:** the story follows ADR-5 as updated by Story 34.1.
 
 ### File List
 
@@ -114,3 +135,5 @@ Based on Story 34.1 at `14434cbe` (head of `story/34-1-the-api-exports-a-modpack
 - `web/e2e/modpack-export.spec.ts` (new)
 - `web/e2e/README.md` (modified: the spec, the counts)
 - `scripts/tests/test-e2e-ci.sh` (modified: the spec names the container and is `@worlds`)
+- `api/tests/test_api_settings.py` (modified: the web defaults check accepts `''` and lists `public_host`)
+- `_bmad-output/implementation-artifacts/34-5-the-web-exports-a-modpack.md` (new: this story)
