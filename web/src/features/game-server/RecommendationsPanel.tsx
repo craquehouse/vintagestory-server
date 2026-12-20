@@ -32,6 +32,8 @@ interface RecommendationsPanelProps {
   /** Fills the dialog's fields with one mod's settings; absent, nothing can be applied */
   onApply?: (recommendation: WorldgenRecommendation) => void;
   disabled?: boolean;
+  /** Whether to report a broken operator file; the Worlds page's rows leave it to the dialogs */
+  showOverrideError?: boolean;
 }
 
 export function RecommendationsPanel({
@@ -39,8 +41,10 @@ export function RecommendationsPanel({
   options,
   onApply,
   disabled = false,
+  showOverrideError = true,
 }: RecommendationsPanelProps) {
-  if (data.recommendations.length === 0 && !data.overrideError) return null;
+  const overrideError = showOverrideError ? data.overrideError : null;
+  if (data.recommendations.length === 0 && !overrideError) return null;
 
   return (
     <div className="min-w-0 space-y-3" data-testid="worldgen-recommendations">
@@ -83,13 +87,13 @@ export function RecommendationsPanel({
         />
       ))}
 
-      {data.overrideError && (
+      {overrideError && (
         <p
           className="text-sm wrap-anywhere text-muted-foreground"
           data-testid="recommendations-override-error"
         >
           The operator&apos;s recommendations file has a problem, so some of its entries are not
-          used: {data.overrideError}
+          used: {overrideError}
         </p>
       )}
     </div>
