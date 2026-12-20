@@ -5,6 +5,7 @@ Story 17.6: Settings behave as saved (interval bound, ApiSettingNotAppliedError)
 Story 22.3: Scheduled restarts (scheduled_restart_times, Epic 22 ADR-5)
 Story 22.4: Backup cleanup limit (Epic 22 ADR-9 decision 1, as amended 2026-11-19)
 Story 22.6: validator messages without Pydantic's "Value error, " prefix
+Story 34.1: the public host exported in modpack bookmarks (Epic 34 ADR-2 decision 4)
 
 This service provides read and update operations for API operational settings
 stored in api-settings.json. Unlike game settings, these are direct file
@@ -24,6 +25,7 @@ import structlog
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from vintagestory_api.config import Settings
+from vintagestory_api.models.modpack import ModpackRuleError, js_trim, normalize_server_host
 
 logger = structlog.get_logger()
 
@@ -144,6 +146,34 @@ class ApiSettings(BaseModel):
         max_length=2048,
         description="Webhook for mod update alerts (Story 14.6). Secret: never logged or read back",
     )
+
+    public_host: str = Field(
+        default="",
+        max_length=255,
+        description=(
+            "The address players type to join, without a port: a host name, an IPv4 or an "
+            "IPv6 address (Story 34.1). Used only for the server bookmark of an exported "
+            "modpack; empty (the default) means no bookmark can be exported"
+        ),
+    )
+
+    @field_validator("public_host", mode="before")
+    @classmethod
+    def _validate_public_host(cls, value: object) -> object:
+        # Stored as RiftLauncher stores a bookmark's host (trimmed, IPv6 brackets removed),
+        # so an exported bookmark always passes RiftLauncher's reader (Epic 34 ADR-2).
+        if value is None:
+            return ""
+        if not isinstance(value, str):
+            return value  # the str field refuses it
+        if js_trim(value) == "":
+            return ""
+        try:
+            return normalize_server_host(value)
+        except ModpackRuleError:
+            raise ValueError(
+                "must be a host name, an IPv4 or an IPv6 address, without a port"
+            ) from None
 
     @field_validator("mod_update_webhook_url")
     @classmethod
