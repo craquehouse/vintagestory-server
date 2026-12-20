@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import zipfile
 from collections.abc import Generator
 from datetime import UTC, datetime
@@ -26,6 +27,7 @@ from vintagestory_api.services.world_registry import (
     WorldsRegistry,
     new_registry,
 )
+from vintagestory_api.services.worldgen_recommendations import OPERATOR_MAX_BYTES
 from vintagestory_api.services.worlds import set_registry, world_for
 
 URL = "/api/v1alpha1/worldgen-recommendations"
@@ -297,6 +299,74 @@ class TestTheOperatorFile:
         assert [r["modid"] for r in data["recommendations"]] == ["terraprety"]
         assert data["recommendations"][0]["origin"] == "shipped"
         assert "worldgen_recommendations_override_invalid" in capsys.readouterr().out
+
+    def _assert_refused(self, data: dict[str, Any], problem: str) -> None:
+        assert (
+            data["override_error"] == f"worldgen-recommendations.json {problem}, so it is not read"
+        )
+        assert [r["modid"] for r in data["recommendations"]] == ["terraprety"]
+        assert data["recommendations"][0]["origin"] == "shipped"
+
+    def test_a_symlink_is_not_read_through(
+        self,
+        api: TestClient,
+        settings: Settings,
+        monitor_headers: dict[str, str],
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        target = tmp_path / "elsewhere.json"
+        target.write_text(json.dumps({"otherworldgen": OTHER}))
+        settings.vsmanager_dir.mkdir(parents=True, exist_ok=True)
+        (settings.vsmanager_dir / "worldgen-recommendations.json").symlink_to(target)
+
+        data = _get(api, monitor_headers)
+
+        self._assert_refused(data, "is a symlink")
+        assert "worldgen_recommendations_override_invalid" in capsys.readouterr().out
+
+    def test_a_dangling_symlink_is_refused_too(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str], tmp_path: Path
+    ) -> None:
+        settings.vsmanager_dir.mkdir(parents=True, exist_ok=True)
+        (settings.vsmanager_dir / "worldgen-recommendations.json").symlink_to(tmp_path / "gone")
+
+        self._assert_refused(_get(api, monitor_headers), "is a symlink")
+
+    def test_a_fifo_is_not_opened(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        # Opening a FIFO for reading would wait for a writer, holding a worker thread
+        settings.vsmanager_dir.mkdir(parents=True, exist_ok=True)
+        os.mkfifo(settings.vsmanager_dir / "worldgen-recommendations.json")
+
+        self._assert_refused(_get(api, monitor_headers), "is not a regular file")
+
+    def test_a_folder_is_refused(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        (settings.vsmanager_dir / "worldgen-recommendations.json").mkdir(parents=True)
+
+        self._assert_refused(_get(api, monitor_headers), "is not a regular file")
+
+    def test_a_file_over_1_mib_is_refused(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        content = json.dumps({"otherworldgen": OTHER})
+        _operator_file(settings, content + " " * (OPERATOR_MAX_BYTES + 1 - len(content)))
+
+        self._assert_refused(_get(api, monitor_headers), "is larger than 1 MiB")
+
+    def test_a_file_of_exactly_1_mib_is_read(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        content = json.dumps({"otherworldgen": OTHER})
+        _operator_file(settings, content + " " * (OPERATOR_MAX_BYTES - len(content)))
+
+        data = _get(api, monitor_headers)
+
+        assert data["override_error"] is None
+        assert _by_modid(data)["otherworldgen"]["origin"] == "operator"
 
     def test_a_bad_entry_is_left_out_and_named_and_the_good_ones_served(
         self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]

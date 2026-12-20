@@ -11,6 +11,8 @@ Nothing here is applied: create and reset take only what a request sends (decisi
 from __future__ import annotations
 
 import json
+import os
+import stat
 from collections.abc import Mapping
 from functools import cache
 from pathlib import Path
@@ -48,6 +50,9 @@ SHIPPED_PATH = Path(__file__).parent.parent / "templates" / "worldgen-recommenda
 
 OPERATOR_FILENAME = "worldgen-recommendations.json"
 """The operator's own file, in the manager's state folder (`/data/vsmanager/`)."""
+
+OPERATOR_MAX_BYTES = 1 << 20
+"""The operator's file is read on every request: a larger one is refused, not read."""
 
 type OptionValue = str | bool
 """A world option's value as the game writes it: a dropdown's as a string, a bool's as a
@@ -212,17 +217,55 @@ def _first_error(error: ValidationError) -> str:
     return f"{where}: {first['msg']}" if where else first["msg"]
 
 
+class _FileRefusedError(Exception):
+    """The operator's file is not one the manager reads; the message says why."""
+
+
+def _read_operator(path: Path) -> str:
+    """The operator's file's text, when it is a regular file of at most
+    `OPERATOR_MAX_BYTES`. A symlink is never read through, as no other path of the
+    manager's state is (`mod_copy`), and a FIFO or device is never opened for reading.
+
+    Raises:
+        FileNotFoundError: There is no file.
+        _FileRefusedError: It is a symlink, not a regular file, or too large.
+        OSError: It cannot be read.
+        UnicodeDecodeError: It is not UTF-8.
+    """
+    info = path.lstat()
+    if stat.S_ISLNK(info.st_mode):
+        raise _FileRefusedError("is a symlink")
+    if not stat.S_ISREG(info.st_mode):
+        raise _FileRefusedError("is not a regular file")
+    too_large = f"is larger than {OPERATOR_MAX_BYTES >> 20} MiB"
+    if info.st_size > OPERATOR_MAX_BYTES:
+        raise _FileRefusedError(too_large)
+    # The file may change between the check and the read: no following a symlink put
+    # there since, no waiting on a FIFO, and no more than the limit read
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            raise _FileRefusedError("is not a regular file")
+        data = f.read(OPERATOR_MAX_BYTES + 1)
+    if len(data) > OPERATOR_MAX_BYTES:
+        raise _FileRefusedError(too_large)
+    return data.decode("utf-8-sig")
+
+
 def load_operator(path: Path) -> tuple[dict[str, RecommendationEntry], str | None]:
     """The operator's entries that fit the schema, and what is wrong with the file.
 
-    A missing file is no error. A file that cannot be read or is not a JSON object gives
-    no entries. An entry that does not fit is left out and named, and the others are
-    still used: one bad entry hides nothing else (ADR-2 decision 3).
+    A missing file is no error. A file that is a symlink, not a regular file, larger
+    than `OPERATOR_MAX_BYTES`, cannot be read or is not a JSON object gives no entries.
+    An entry that does not fit is left out and named, and the others are still used:
+    one bad entry hides nothing else (ADR-2 decision 3).
     """
     try:
-        text = path.read_text(encoding="utf-8-sig")
+        text = _read_operator(path)
     except FileNotFoundError:
         return {}, None
+    except _FileRefusedError as e:
+        return {}, _report(f"{OPERATOR_FILENAME} {e}, so it is not read")
     except (OSError, UnicodeDecodeError) as e:
         return {}, _report(f"{OPERATOR_FILENAME} cannot be read ({type(e).__name__})")
     try:
