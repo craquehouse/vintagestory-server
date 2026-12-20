@@ -14,12 +14,15 @@
  * Story 33.3 (Epic 33 ADR-5 decision 1): the section also has the World height, from the
  * primary's, sent only when changed; the section is shown whenever the world options
  * answered, since the height needs no game. A height the API would refuse blocks Create.
+ * Mods from… also shows the settings the source world's worldgen mods recommend
+ * (ADR-5 decision 3, ADR-2 decision 6); Apply fills the fields, nothing is filled without
+ * it. A blank world has no mods, so it has none.
  */
 
 import { useId, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
-import type { World } from '@/api/types';
+import type { World, WorldgenRecommendation } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -39,10 +42,12 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { useServerStatus } from '@/hooks/use-server-status';
-import { useCreateWorld, useWorldOptions } from '@/hooks/use-worlds';
+import { useCreateWorld, useWorldOptions, useWorldgenRecommendations } from '@/hooks/use-worlds';
 import { isServerActive } from '@/lib/server-utils';
 import { createRequestFrom, worldNameProblem, type NewWorldForm } from './world-display';
+import { RecommendationsPanel } from './RecommendationsPanel';
 import { WorldGenerationSection } from './WorldGenerationSection';
+import { applyRecommendation } from './world-recommendations';
 import {
   NO_CHOICE,
   generationFields,
@@ -134,6 +139,18 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
     showGeneration && heightProblem(shownHeightText(worldOptions, height)) !== null;
   const canCreate =
     nameProblem === null && (startFrom === 'blank' || source !== '') && !heightBlocked;
+  // Story 33.3: the source world's mods' recommendations, for Mods from… only
+  const recommendations = useWorldgenRecommendations({
+    worldId: startFrom === 'mods' ? source : undefined,
+    enabled: open && showGeneration,
+  }).data?.data;
+
+  const apply = (recommendation: WorldgenRecommendation) => {
+    if (!worldOptions) return;
+    const applied = applyRecommendation(worldOptions, generation, height, recommendation);
+    setGeneration(applied.generation);
+    setHeight(applied.height);
+  };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -349,6 +366,20 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
               height={height}
               onHeightChange={setHeight}
               note={NEW_WORLD_GENERATION_NOTE}
+              recommendations={
+                startFrom === 'mods' &&
+                recommendations && (
+                  <RecommendationsPanel
+                    data={recommendations}
+                    options={worldOptions}
+                    onApply={apply}
+                    disabled={busy}
+                  />
+                )
+              }
+              recommendedBy={
+                startFrom === 'mods' ? recommendations?.recommendations.map((r) => r.name) : []
+              }
               disabled={busy}
             />
           )}

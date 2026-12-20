@@ -15,6 +15,13 @@ import {
   unavailableWorldOptions,
   worldOptionsData,
 } from '../../../tests/world-options';
+import {
+  heightConflict,
+  rawRecommendations,
+  recommendationsData,
+  stormlessMod,
+  terraPrety,
+} from '../../../tests/worldgen-recommendations';
 import { NEW_WORLD_GENERATION_NOTE, NewWorldDialog } from './NewWorldDialog';
 
 vi.mock('sonner', () => ({
@@ -26,6 +33,15 @@ let posts: unknown[];
 let createAnswer: () => unknown;
 /** Story 32.5: the world options answer (unavailable unless a test says otherwise) */
 let optionsAnswer: () => unknown;
+/** Story 33.3: the recommendations answer (none unless a test says otherwise), and the asks */
+let recsAnswer: () => unknown;
+let recsUrls: string[];
+
+const recsOk = (data = recommendationsData([])) => ({
+  ok: true,
+  status: 200,
+  json: () => Promise.resolve({ status: 'ok', data: rawRecommendations(data) }),
+});
 
 const optionsOk = (data = worldOptionsData()) => ({
   ok: true,
@@ -44,6 +60,10 @@ function renderDialog(worlds: World[] = WORLDS) {
   vi.stubGlobal(
     'fetch',
     vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url.includes('/worldgen-recommendations')) {
+        recsUrls.push(url);
+        return Promise.resolve(recsAnswer());
+      }
       if (url.endsWith('/worlds') && init?.method === 'POST') {
         posts.push(JSON.parse(String(init.body)));
         return Promise.resolve(createAnswer());
@@ -102,6 +122,8 @@ describe('NewWorldDialog', () => {
     state = 'installed';
     posts = [];
     optionsAnswer = () => optionsOk(unavailableWorldOptions());
+    recsAnswer = () => recsOk();
+    recsUrls = [];
     createAnswer = () =>
       worldsResponse([...twoWorlds(), world({ id: 'new', name: 'New', state: 'creating' })], {
         world_id: 'new',
@@ -612,6 +634,133 @@ describe('NewWorldDialog', () => {
 
       await waitFor(() => expect(posts).toHaveLength(1));
       expect(posts[0]).toEqual({ name: 'Spring', start_from: 'copy', source: 'main' });
+    });
+  });
+
+  // Story 33.3 (Epic 33 ADR-5 decision 3, ADR-2 decision 6)
+  describe('recommended settings', () => {
+    const toggle = () => screen.getByRole('button', { name: 'World generation' });
+
+    it('asks with the source world for Mods from…, and not for Blank or Copy of…', async () => {
+      const user = userEvent.setup();
+      const { queryClient } = renderDialog();
+      await settled(queryClient);
+      expect(recsUrls).toEqual([]);
+      await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+      await waitFor(() =>
+        expect(recsUrls).toEqual(['/api/v1alpha1/worldgen-recommendations?world=main'])
+      );
+      await pick(user, 'Source world', 'new-world-source-third');
+      await waitFor(() =>
+        expect(recsUrls).toContain('/api/v1alpha1/worldgen-recommendations?world=third')
+      );
+      await user.click(screen.getByRole('radio', { name: 'Copy of…' }));
+      await user.click(screen.getByRole('radio', { name: 'Blank' }));
+      await settled(queryClient);
+      expect(recsUrls).toHaveLength(2);
+    });
+
+    it('shows Terra Prety, fills nothing without Apply, and Apply fills the editable height', async () => {
+      recsAnswer = () => recsOk(recommendationsData([terraPrety()]));
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Tall');
+      await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+      expect(await screen.findByTestId('world-generation-recommended-hint')).toHaveTextContent(
+        'Recommended settings from Terra Prety'
+      );
+      await user.click(toggle());
+      const card = screen.getByTestId('recommendation-terraprety');
+      expect(card).toHaveTextContent('Recommended by Terra Prety');
+      expect(card).toHaveTextContent('Height 448');
+      expect(within(card).getByRole('link')).toHaveAttribute(
+        'href',
+        'https://mods.vintagestory.at/terraprety'
+      );
+      expect(screen.getByTestId('recommendation-ignored')).toHaveTextContent('Not applied');
+      // Nothing is filled until Apply
+      expect(heightInput()).toHaveValue(256);
+
+      await user.click(screen.getByRole('button', { name: "Apply Terra Prety's settings" }));
+      expect(heightInput()).toHaveValue(448);
+      expect(screen.getByTestId('world-height-warning')).toHaveTextContent("you've selected 448.");
+      expect(screen.getByTestId('world-height-recommended-by')).toHaveTextContent(
+        'Recommended by Terra Prety'
+      );
+      expect(heightInput()).toBeEnabled();
+      await user.click(createButton());
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toEqual({
+        name: 'Tall',
+        start_from: 'mods',
+        source: 'main',
+        copy_mod_config: true,
+        map_size_y: 448,
+      });
+    });
+
+    it('sends no recommendation that was not applied', async () => {
+      recsAnswer = () => recsOk(recommendationsData([terraPrety()]));
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Plain');
+      await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+      await screen.findByTestId('world-generation-recommended-hint');
+      await user.click(createButton());
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).not.toHaveProperty('map_size_y');
+    });
+
+    it('applies the options too when the game knows them, and they stay editable', async () => {
+      optionsAnswer = () => optionsOk();
+      recsAnswer = () => recsOk(recommendationsData([stormlessMod()]));
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Calm');
+      await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      await user.click(await screen.findByRole('button', { name: "Apply Stormless's settings" }));
+      expect(heightInput()).toHaveValue(384);
+      expect(screen.getByRole('combobox', { name: 'Temporal storms' })).toHaveTextContent('Off');
+      // Edited after Apply
+      await pick(user, 'Days per month', 'world-option-daysPerMonth-9');
+      await user.click(createButton());
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toEqual({
+        name: 'Calm',
+        start_from: 'mods',
+        source: 'main',
+        copy_mod_config: true,
+        world_options: { daysPerMonth: '9', temporalStorms: 'off' },
+        map_size_y: 384,
+      });
+    });
+
+    it('shows conflicts under a warning and applies the mod chosen', async () => {
+      recsAnswer = () =>
+        recsOk(
+          recommendationsData([terraPrety(), stormlessMod()], { conflicts: [heightConflict()] })
+        );
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Either');
+      await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      expect(await screen.findByTestId('recommendation-conflict')).toHaveTextContent(
+        'Height: 448 (Terra Prety), 384 (Stormless)'
+      );
+      expect(heightInput()).toHaveValue(256);
+      await user.click(screen.getByRole('button', { name: "Apply Stormless's settings" }));
+      expect(heightInput()).toHaveValue(384);
+      await user.click(screen.getByRole('button', { name: "Apply Terra Prety's settings" }));
+      expect(heightInput()).toHaveValue(448);
+      // Typing over it drops "Recommended by"
+      await user.clear(heightInput());
+      await user.type(heightInput(), '480');
+      expect(screen.queryByTestId('world-height-recommended-by')).not.toBeInTheDocument();
     });
   });
 

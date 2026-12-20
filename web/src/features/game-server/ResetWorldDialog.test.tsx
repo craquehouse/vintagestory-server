@@ -15,6 +15,11 @@ import {
   unavailableWorldOptions,
   worldOptionsData,
 } from '../../../tests/world-options';
+import {
+  rawRecommendations,
+  recommendationsData,
+  terraPrety,
+} from '../../../tests/worldgen-recommendations';
 import { RESET_GENERATION_NOTE, ResetWorldDialog } from './ResetWorldDialog';
 
 vi.mock('sonner', () => ({
@@ -26,6 +31,14 @@ let optionsUrls: string[];
 let resetAnswer: () => unknown;
 let optionsAnswer: () => unknown;
 let state: ServerState;
+let recsAnswer: () => unknown;
+let recsUrls: string[];
+
+const recsOk = (data = recommendationsData([])) => ({
+  ok: true,
+  status: 200,
+  json: () => Promise.resolve({ status: 'ok', data: rawRecommendations(data) }),
+});
 
 const optionsOk = (data = worldOptionsData()) => ({
   ok: true,
@@ -37,6 +50,10 @@ function renderDialog(target: World) {
   vi.stubGlobal(
     'fetch',
     vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url.includes('/worldgen-recommendations')) {
+        recsUrls.push(url);
+        return Promise.resolve(recsAnswer());
+      }
       if (url.endsWith('/reset') && init?.method === 'POST') {
         posts.push({ url, body: JSON.parse(String(init.body)) });
         return Promise.resolve(resetAnswer());
@@ -94,6 +111,8 @@ describe('ResetWorldDialog', () => {
     optionsUrls = [];
     state = 'installed';
     optionsAnswer = () => optionsOk(unavailableWorldOptions());
+    recsAnswer = () => recsOk();
+    recsUrls = [];
     resetAnswer = () =>
       worldsResponse(twoWorlds(), {
         world_id: 'test',
@@ -253,6 +272,25 @@ describe('ResetWorldDialog', () => {
         world_options: { allowFallingBlocks: false },
         map_size_y: 256,
       });
+    });
+
+    // Story 33.3 (ADR-5 decision 3, ADR-2 decision 6): asked with the world being reset
+    it("shows the world's own recommendations and applies one only on Apply", async () => {
+      recsAnswer = () => recsOk(recommendationsData([terraPrety()], { world: 'test' }));
+      const user = userEvent.setup();
+      renderDialog(TEST);
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      expect(await screen.findByTestId('recommendation-terraprety')).toHaveTextContent(
+        'Recommended by Terra Prety'
+      );
+      expect(recsUrls).toEqual(['/api/v1alpha1/worldgen-recommendations?world=test']);
+      expect(heightInput()).toHaveValue(256);
+      await user.click(screen.getByRole('button', { name: "Apply Terra Prety's settings" }));
+      expect(heightInput()).toHaveValue(448);
+      await confirmAndReset(user, 'Test world');
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0].body).toEqual({ confirm: 'test', keep_old_save: true, map_size_y: 448 });
     });
 
     it('blocks Reset on a height the API would refuse', async () => {

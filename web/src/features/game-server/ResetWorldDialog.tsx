@@ -11,12 +11,14 @@
  * Story 33.3 (Epic 33 ADR-5 decision 1, ADR-1 decision 5): the section also has the World
  * height, from this world's own, sent only when changed (a reset starts a new save, which
  * takes it); shown whenever the world options answered, since the height needs no game.
+ * It also shows the settings this world's worldgen mods recommend (ADR-5 decision 3);
+ * Apply fills the fields, nothing is filled without it.
  */
 
 import { useId, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
-import type { World } from '@/api/types';
+import type { World, WorldgenRecommendation } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -29,9 +31,11 @@ import {
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { useServerStatus } from '@/hooks/use-server-status';
-import { useResetWorld, useWorldOptions } from '@/hooks/use-worlds';
+import { useResetWorld, useWorldOptions, useWorldgenRecommendations } from '@/hooks/use-worlds';
 import { isServerActive } from '@/lib/server-utils';
+import { RecommendationsPanel } from './RecommendationsPanel';
 import { WorldGenerationSection } from './WorldGenerationSection';
+import { applyRecommendation } from './world-recommendations';
 import { resetRequestFrom, type SeedChoice } from './world-display';
 import { NO_CHOICE, hasWorldOptions, type GenerationChoice } from './world-generation';
 import {
@@ -80,6 +84,17 @@ export function ResetWorldDialog({ world, onClose }: ResetWorldDialogProps) {
   const showOptions = hasWorldOptions(worldOptions);
   const heightBlocked =
     showGeneration && heightProblem(shownHeightText(worldOptions, height)) !== null;
+  // Story 33.3: the recommendations of the world being reset's own mods
+  const recommendations = useWorldgenRecommendations({
+    worldId: world.id,
+    enabled: showGeneration,
+  }).data?.data;
+  const apply = (recommendation: WorldgenRecommendation) => {
+    if (!worldOptions) return;
+    const applied = applyRecommendation(worldOptions, generation, height, recommendation);
+    setGeneration(applied.generation);
+    setHeight(applied.height);
+  };
   const seedMissing = seedChoice === 'typed' && seed.trim() === '';
   const canReset = typed === world.name && !seedMissing && !heightBlocked;
   // The API refuses the active world while its game runs; say so before it is asked
@@ -203,6 +218,17 @@ export function ResetWorldDialog({ world, onClose }: ResetWorldDialogProps) {
               height={height}
               onHeightChange={setHeight}
               note={RESET_GENERATION_NOTE}
+              recommendations={
+                recommendations && (
+                  <RecommendationsPanel
+                    data={recommendations}
+                    options={worldOptions}
+                    onApply={apply}
+                    disabled={busy}
+                  />
+                )
+              }
+              recommendedBy={recommendations?.recommendations.map((r) => r.name)}
               disabled={busy}
             />
           )}

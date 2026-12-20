@@ -14,10 +14,12 @@
  * outside the game client's range (`world-height.ts`). The height needs no game, so the
  * dialogs render the section whenever the world options answered; the play style and the
  * options only when the game's options are known. A height the API would refuse is shown
- * as a problem, and the section starts open when the world's own height is one.
+ * as a problem, and the section starts open when the world's own height is one. The
+ * dialogs put the recommendations panel at its top; while closed, the mods that recommend
+ * settings are named under the toggle, so a closed section hides none.
  */
 
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
 import type { WorldOption, WorldOptionsData, WorldOptionValue } from '@/api/types';
 import { Button } from '@/components/ui/button';
@@ -66,6 +68,10 @@ interface WorldGenerationSectionProps {
   onHeightChange: (height: HeightChoice) => void;
   /** What the section starts from and what it writes; said at the top when open */
   note: string;
+  /** Story 33.3: the recommendations panel, at the top when open */
+  recommendations?: ReactNode;
+  /** The mods that recommend settings, named under the toggle while it is closed */
+  recommendedBy?: string[];
   disabled?: boolean;
 }
 
@@ -76,6 +82,8 @@ export function WorldGenerationSection({
   height,
   onHeightChange,
   note,
+  recommendations,
+  recommendedBy = [],
   disabled = false,
 }: WorldGenerationSectionProps) {
   const heightText = shownHeightText(data, height);
@@ -125,6 +133,14 @@ export function WorldGenerationSection({
           World generation
         </button>
       </h3>
+      {!open && recommendedBy.length > 0 && (
+        <p
+          className="px-3 pb-3 text-sm wrap-anywhere text-muted-foreground"
+          data-testid="world-generation-recommended-hint"
+        >
+          Recommended settings from {recommendedBy.join(', ')}
+        </p>
+      )}
       {!open && problem && (
         <p
           id={closedProblemId}
@@ -139,6 +155,8 @@ export function WorldGenerationSection({
           <p className="text-sm text-muted-foreground" data-testid="world-generation-note">
             {note}
           </p>
+
+          {recommendations}
 
           <div className="space-y-1">
             <label htmlFor={heightId} className="text-sm font-medium">
