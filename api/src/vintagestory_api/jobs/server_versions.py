@@ -14,6 +14,10 @@ AC 1: Job executes at configured interval (registration in __init__.py)
 AC 2: New versions are logged and made available via status API
 AC 3: API failures are logged but don't stop the job, stale cache preserved
 AC 4 (13.1): Full version lists are cached for the /versions endpoint
+
+Story 33.5 (Epic 33 ADR-4 decision 1): the job also reads Stratum's releases from GitHub
+into the cache, throttled by `refresh_stratum_versions`; a failure there keeps the last
+Stratum list and never touches the vanilla one, and the reverse.
 """
 
 from __future__ import annotations
@@ -24,6 +28,7 @@ import structlog
 from vintagestory_api.jobs.base import safe_job
 from vintagestory_api.models.server import VersionInfo
 from vintagestory_api.services.server import get_server_service
+from vintagestory_api.services.stratum_versions import refresh_stratum_versions
 from vintagestory_api.services.versions_cache import get_versions_cache
 
 logger = structlog.get_logger()
@@ -117,6 +122,13 @@ async def check_server_versions() -> None:
     if not unstable_error and unstable_versions:
         cache.set_versions("unstable", [v.model_dump() for v in unstable_versions.values()])
 
+    # Story 33.5: Stratum's releases (throttled; logs its own failures, keeps the last list)
+    stratum_read = await refresh_stratum_versions(server_service)
+    stratum_stable = next(
+        (v.version for v in cache.get_stratum_versions() if v.channel == "stable" and v.is_latest),
+        None,
+    )
+
     # Log summary
     logger.info(
         "version_check_summary",
@@ -124,4 +136,6 @@ async def check_server_versions() -> None:
         unstable=new_unstable,
         stable_error=stable_error,
         unstable_error=unstable_error,
+        stratum=stratum_stable,
+        stratum_read=stratum_read,
     )

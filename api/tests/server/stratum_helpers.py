@@ -150,3 +150,46 @@ def serve_release(
             )
         ),
     )
+
+
+def listed_release(
+    version: str,
+    published_at: str | None,
+    *,
+    prerelease: bool = False,
+    draft: bool = False,
+    linux: bool = True,
+) -> dict[str, object]:
+    """One release as GitHub lists it, for Story 33.5's version list; `linux=False` gives it
+    only a win-x64 asset, as some old Stratum releases have."""
+    platforms = ("linux-x64", "win-x64") if linux else ("win-x64",)
+    return {
+        "tag_name": f"v{version}",
+        "draft": draft,
+        "prerelease": prerelease,
+        "published_at": published_at,
+        "assets": [
+            {
+                "name": f"stratum-{version}-{platform}.zip",
+                "browser_download_url": f"https://example.invalid/{version}-{platform}.zip",
+                "digest": "sha256:00",
+            }
+            for platform in platforms
+        ],
+    }
+
+
+GITHUB_LIST = [
+    # As GitHub listed them on 2026-12-20 (a part), in GitHub's order
+    listed_release("1.22.7-stratum.3", "2026-11-21T11:13:03Z"),
+    listed_release("1.22.7-stratum.3-indev.1", "2026-11-04T09:19:33Z", prerelease=True),
+    listed_release("1.22.7-stratum.2-indev.2", "2026-10-15T14:30:20Z", prerelease=True),
+    listed_release("1.22.7-stratum.2", "2026-09-06T15:32:45Z"),
+    listed_release("1.22.3-stratum.10", "2026-06-28T00:40:33Z"),
+    listed_release("1.22.1-stratum.1", "2026-06-29T00:54:32Z", prerelease=True),
+    listed_release("1.22.3-stratum.5", "2026-06-05T15:43:55Z", linux=False),
+    listed_release("1.21.6-stratum.1", "2026-05-01T00:00:00Z"),
+    listed_release("1.22.8-stratum.1-indev.1", None, prerelease=True, draft=True),
+]
+"""Stratum's releases as GitHub lists them, newest published first, plus an unsupported base
+(1.21.6) and a draft, for Story 33.5."""

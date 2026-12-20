@@ -88,6 +88,7 @@ from vintagestory_api.services.stratum_releases import (
     STRATUM_ALIASES,
     StratumRelease,
     is_stratum_version,
+    list_stratum_releases,
     resolve_stratum_release,
 )
 from vintagestory_api.services.worlds import active_world
@@ -817,6 +818,14 @@ class ServerService:
             DownloadServerError: GitHub gave no usable answer.
         """
         return await resolve_stratum_release(await self._get_http_client(), version)
+
+    async def list_stratum_releases(self) -> list[StratumRelease]:
+        """Stratum's releases, newest first, read from GitHub in one request (Story 33.5).
+
+        Raises:
+            DownloadServerError: GitHub gave no usable answer.
+        """
+        return await list_stratum_releases(await self._get_http_client())
 
     async def get_available_versions(self, channel: str = "stable") -> dict[str, VersionInfo]:
         """Fetch available versions from VintageStory API.

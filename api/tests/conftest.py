@@ -243,6 +243,32 @@ def no_real_disk_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("vintagestory_api.jobs.disk_cleanup.disk_cleanup", _no_op_disk_cleanup)
 
 
+async def _no_stratum_refresh(_service: object) -> bool:
+    """Stands in for reading Stratum's releases from GitHub (Story 33.5)."""
+    return False
+
+
+@pytest.fixture(autouse=True)
+def no_github_stratum_list(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the version job from asking GitHub (Story 33.5).
+
+    Every lifespan client runs `server_versions_check` once at start, and the job now reads
+    Stratum's releases from api.github.com; a test must not reach GitHub, so the job gets a
+    refresh that reads nothing. Tests of the refresh itself (which serve GitHub's answers
+    with respx) ask for the `real_stratum_refresh` fixture to keep it.
+    """
+    if "real_stratum_refresh" in request.fixturenames:
+        return
+    monkeypatch.setattr(
+        "vintagestory_api.jobs.server_versions.refresh_stratum_versions", _no_stratum_refresh
+    )
+
+
+@pytest.fixture
+def real_stratum_refresh() -> None:
+    """Ask for it to keep the real Stratum refresh in the job and the route (Story 33.5)."""
+
+
 @pytest.fixture
 def client() -> TestClient:
     """Create a test client for FastAPI app."""
