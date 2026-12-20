@@ -25,6 +25,8 @@
  * Second review: options applied under a play style chosen after an earlier Apply are
  * undone too, and while a world switch reads the world options again the height is put
  * back at once and the options once they are known (`leaveSource`).
+ * Third review: a play style chosen (or its defaults used) forgets the options Apply set
+ * (`forgetAppliedOptions`), so a value the Admin sets after it is never undone.
  */
 
 import { useId, useState, type FormEvent } from 'react';
@@ -58,9 +60,11 @@ import { WorldGenerationSection } from './WorldGenerationSection';
 import {
   applyRecommendation,
   closedRecommendationsNote,
+  forgetAppliedOptions,
   hasApplyToUndo,
   leaveSource,
   recordApply,
+  restartsOptions,
   type AppliedRecommendations,
 } from './world-recommendations';
 import {
@@ -185,6 +189,12 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
     setApplied(recordApply(worldOptions, applied, current, recommendationsSource, recommendation));
     setGeneration(next.generation);
     setHeight(next.height);
+  };
+
+  // Story 33.3 third review: a play style replaces the applied options, so they are forgotten
+  const changeGeneration = (next: GenerationChoice) => {
+    if (restartsOptions(generation, next)) setApplied(forgetAppliedOptions(applied));
+    setGeneration(next);
   };
 
   const submit = (event: FormEvent) => {
@@ -397,7 +407,7 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
             <WorldGenerationSection
               data={worldOptions}
               choice={generation}
-              onChange={setGeneration}
+              onChange={changeGeneration}
               height={height}
               onHeightChange={setHeight}
               note={NEW_WORLD_GENERATION_NOTE}

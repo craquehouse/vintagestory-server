@@ -874,6 +874,42 @@ describe('NewWorldDialog', () => {
       });
     });
 
+    // Third review: a play style round trip made the Admin's own value look applied
+    it('keeps an option the Admin set after a round trip through another play style', async () => {
+      optionsAnswer = () => optionsOk();
+      recsAnswer = () => recsOk(recommendationsData([stormlessMod()]));
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Roundtrip');
+      await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      await pick(user, 'Play style', 'world-generation-play-style-exploration');
+      await user.click(await screen.findByRole('button', { name: "Apply Stormless's settings" }));
+      expect(screen.getByRole('combobox', { name: 'Days per month' })).toHaveTextContent('3 days');
+
+      await pick(user, 'Play style', 'world-generation-play-style-surviveandbuild');
+      await pick(user, 'Play style', 'world-generation-play-style-exploration');
+      expect(screen.getByRole('combobox', { name: 'Days per month' })).toHaveTextContent('9 days');
+      // The Admin chooses the value Apply had set, themselves
+      await pick(user, 'Days per month', 'world-option-daysPerMonth-3');
+
+      await user.click(screen.getByRole('radio', { name: 'Blank' }));
+      expect(screen.getByRole('combobox', { name: 'Days per month' })).toHaveTextContent('3 days');
+      expect(screen.getByRole('combobox', { name: 'Play style' })).toHaveTextContent('Exploration');
+      // The height Apply set still goes back
+      expect(heightInput()).toHaveValue(256);
+      expect(screen.queryByTestId('world-height-recommended-by')).not.toBeInTheDocument();
+      await user.click(createButton());
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toEqual({
+        name: 'Roundtrip',
+        start_from: 'blank',
+        play_style: 'exploration',
+        world_options: { daysPerMonth: '3' },
+      });
+    });
+
     // Second review: a world switch resets the world options while the source changes
     it('undoes the options once the world options are read again after a world switch', async () => {
       optionsAnswer = () => optionsOk();

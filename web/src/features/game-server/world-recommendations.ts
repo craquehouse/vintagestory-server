@@ -150,7 +150,9 @@ export interface AppliedRecommendations {
  * they have nothing left to undo (Story 33.3 review): the options' record starts again from
  * the play style and options as they are now, and the height's baseline stays the one
  * before the first Apply. So the options applied under the play style shown are always the
- * ones `undoRecommendations` puts back.
+ * ones `undoRecommendations` puts back. The same when no option is recorded (none applied
+ * yet, or `forgetAppliedOptions` dropped them): the options' baseline is the one before
+ * this Apply, so an option the Admin set since an earlier Apply goes back to their value.
  */
 export function recordApply(
   data: WorldOptionsData,
@@ -159,22 +161,50 @@ export function recordApply(
   source: string,
   recommendation: WorldgenRecommendation
 ): AppliedRecommendations {
-  const sameStyle =
-    applied !== null && applied.before.generation.playStyle === current.generation.playStyle;
+  const keepOptions =
+    applied !== null &&
+    applied.before.generation.playStyle === current.generation.playStyle &&
+    Object.keys(applied.options).length > 0;
   const before: AppliedFields =
     applied === null
       ? current
       : {
-          generation: sameStyle ? applied.before.generation : current.generation,
+          generation: keepOptions ? applied.before.generation : current.generation,
           height: applied.before.height,
         };
-  const options: WorldOptionValues = sameStyle ? { ...applied.options } : {};
+  const options: WorldOptionValues = keepOptions ? { ...applied.options } : {};
   if (hasWorldOptions(data)) {
     for (const [code, value] of Object.entries(recommendation.worldOptions)) {
       if (findOption(data, code) !== undefined) options[code] = value;
     }
   }
   return { source, before, options };
+}
+
+/**
+ * Whether a change of the play style and options started the options again from a play
+ * style's own values: another play style chosen, or "Use the play style's defaults" (each
+ * drops every change). A change of one option keeps the play style and the other changes;
+ * one that puts the last change back to its start looks the same as the defaults and is
+ * taken as them, which leaves the same fields.
+ */
+export function restartsOptions(previous: GenerationChoice, next: GenerationChoice): boolean {
+  if (next.playStyle !== previous.playStyle) return true;
+  return Object.keys(next.changed).length === 0 && Object.keys(previous.changed).length > 0;
+}
+
+/**
+ * Forget the options Apply set, when the play style starts them again (Story 33.3 third
+ * review, `restartsOptions`): they were replaced, so they have nothing left to undo, and a
+ * value the Admin sets later must not be taken for one an Apply set (a round trip through
+ * another play style shows its options' starting values again). The height's record stays.
+ * A record kept only for its options (`leaveSource`) has nothing left.
+ */
+export function forgetAppliedOptions(
+  applied: AppliedRecommendations | null
+): AppliedRecommendations | null {
+  if (applied === null || applied.source === null) return null;
+  return { ...applied, options: {} };
 }
 
 /**

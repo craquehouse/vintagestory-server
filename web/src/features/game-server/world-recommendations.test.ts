@@ -1,6 +1,7 @@
 /**
  * Story 33.3: worldgen recommendations in words, and what Apply fills (Epic 33 ADR-5
  * decision 3). Review: what leaving the source world undoes, and the closed section's note.
+ * Third review: a play style chosen after Apply forgets the options it set.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -17,6 +18,7 @@ import {
   choosePlayStyle,
   generationFields,
   shownValues,
+  styleDefaults,
 } from './world-generation';
 import { NO_HEIGHT_CHOICE, typeHeight } from './world-height';
 import {
@@ -25,9 +27,11 @@ import {
   applyRecommendation,
   canApplyRecommendation,
   closedRecommendationsNote,
+  forgetAppliedOptions,
   hasApplyToUndo,
   leaveSource,
   recordApply,
+  restartsOptions,
   undoRecommendations,
   type AppliedFields,
   type AppliedRecommendations,
@@ -283,6 +287,104 @@ describe('undoRecommendations', () => {
       generation: NO_CHOICE,
       height: NO_HEIGHT_CHOICE,
     });
+  });
+});
+
+// Third review: a play style round trip made an Admin's own value look applied
+describe('a play style chosen after Apply', () => {
+  const data = worldOptionsData();
+  const threeDays = stormlessMod({ mapSizeY: 384, worldOptions: { daysPerMonth: '3' } });
+  const start = { generation: choosePlayStyle('exploration'), height: NO_HEIGHT_CHOICE };
+
+  /** A change of the play style and options, as the New world dialog makes it */
+  function change(
+    fields: AppliedFields,
+    applied: AppliedRecommendations | null,
+    next: AppliedFields['generation']
+  ) {
+    return {
+      fields: { ...fields, generation: next },
+      applied: restartsOptions(fields.generation, next) ? forgetAppliedOptions(applied) : applied,
+    };
+  }
+
+  it('starts the options again on another play style or its defaults, not on one option', () => {
+    const changed = changeOption(data, choosePlayStyle('exploration'), 'daysPerMonth', '3');
+    expect(restartsOptions(changed, choosePlayStyle('surviveandbuild'))).toBe(true);
+    expect(restartsOptions(NO_CHOICE, choosePlayStyle('exploration'))).toBe(true);
+    const defaults = styleDefaults(data, changed);
+    if (defaults === null) throw new Error('expected the defaults');
+    expect(restartsOptions(changed, defaults)).toBe(true);
+    expect(
+      restartsOptions(changed, changeOption(data, changed, 'temporalStorms', 'sometimes'))
+    ).toBe(false);
+    expect(restartsOptions(NO_CHOICE, changeOption(data, NO_CHOICE, 'daysPerMonth', '3'))).toBe(
+      false
+    );
+  });
+
+  it('forgets the applied options and keeps the height and the source', () => {
+    const applied = recordApply(data, null, start, 'source', threeDays);
+    expect(forgetAppliedOptions(applied)).toEqual({ ...applied, options: {} });
+    expect(forgetAppliedOptions(null)).toBeNull();
+    // A record kept only for its options has nothing left
+    expect(forgetAppliedOptions({ ...applied, source: null })).toBeNull();
+  });
+
+  it('keeps a value the Admin set after a round trip through another play style', () => {
+    let applied: AppliedRecommendations | null = recordApply(
+      data,
+      null,
+      start,
+      'source',
+      threeDays
+    );
+    let fields = applyRecommendation(data, start.generation, start.height, threeDays);
+    ({ fields, applied } = change(fields, applied, choosePlayStyle('surviveandbuild')));
+    ({ fields, applied } = change(fields, applied, choosePlayStyle('exploration')));
+    expect(shownValues(data, fields.generation).daysPerMonth).toBe('9');
+    // The Admin sets the value Apply had set, themselves
+    ({ fields, applied } = change(
+      fields,
+      applied,
+      changeOption(data, fields.generation, 'daysPerMonth', '3')
+    ));
+    if (applied === null) throw new Error('expected a record');
+
+    const undone = undoRecommendations(data, fields, applied);
+    expect(generationFields(undone.generation)).toEqual({
+      playStyle: 'exploration',
+      worldOptions: { daysPerMonth: '3' },
+    });
+    // The height Apply set still goes back
+    expect(undone.height).toEqual(NO_HEIGHT_CHOICE);
+  });
+
+  it("puts an option applied after the defaults back to the Admin's value before that Apply", () => {
+    let applied: AppliedRecommendations | null = recordApply(
+      data,
+      null,
+      start,
+      'source',
+      threeDays
+    );
+    let fields = applyRecommendation(data, start.generation, start.height, threeDays);
+    const defaults = styleDefaults(data, fields.generation);
+    if (defaults === null) throw new Error('expected the defaults');
+    ({ fields, applied } = change(fields, applied, defaults));
+    ({ fields, applied } = change(
+      fields,
+      applied,
+      changeOption(data, fields.generation, 'daysPerMonth', '12')
+    ));
+    // Applied again: the options' baseline is the Admin's 12, not the 9 before the first
+    applied = recordApply(data, applied, fields, 'source', threeDays);
+    fields = applyRecommendation(data, fields.generation, fields.height, threeDays);
+    expect(applied.before.height).toEqual(NO_HEIGHT_CHOICE);
+
+    const undone = undoRecommendations(data, fields, applied);
+    expect(shownValues(data, undone.generation).daysPerMonth).toBe('12');
+    expect(undone.height).toEqual(NO_HEIGHT_CHOICE);
   });
 });
 
