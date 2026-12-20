@@ -316,7 +316,7 @@ development_status:
   epic-33: in-progress
   epic-33-retrospective: optional
   33-0-epic-33-technical-preparation: done
-  33-1-the-api-sets-a-worlds-height: backlog
+  33-1-the-api-sets-a-worlds-height: in-progress
   33-2-the-api-serves-worldgen-mods-recommended-settings: backlog
   33-3-the-web-sets-height-and-applies-recommendations: backlog
   33-4-the-api-installs-and-starts-stratum: backlog
