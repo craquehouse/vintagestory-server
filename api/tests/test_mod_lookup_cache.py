@@ -8,6 +8,7 @@ now, and their answer refreshes the cache.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ from test_mod_version_change import (
     mod_zip_bytes,
 )
 
+from vintagestory_api.models.moddb import ModDict, normalize_mod
 from vintagestory_api.services.mod_api import ExternalApiError, ModApiClient
 from vintagestory_api.services.mod_updates import ModUpdateService, ModUpdateStore
 
@@ -158,6 +160,147 @@ class TestTheCache:
         await client.get_mod("demo")
 
         assert route.call_count == 2
+
+
+def demo(version: str) -> ModDict:
+    mod = normalize_mod({"name": "Demo", "releases": [release(version, 1)]})
+    assert mod is not None
+    return mod
+
+
+class HeldFetches:
+    """A stand-in for `_fetch_mod`: each call waits until the test answers it."""
+
+    def __init__(self) -> None:
+        self.calls: list[asyncio.Future[ModDict | None]] = []
+
+    async def __call__(self, slug: str) -> ModDict | None:
+        answer: asyncio.Future[ModDict | None] = asyncio.get_running_loop().create_future()
+        self.calls.append(answer)
+        return await answer
+
+    async def started(self, count: int) -> None:
+        while len(self.calls) < count:
+            await asyncio.sleep(0)
+
+
+@pytest.fixture
+def held(client: ModApiClient, monkeypatch: pytest.MonkeyPatch) -> HeldFetches:
+    fetches = HeldFetches()
+    monkeypatch.setattr(client, "_fetch_mod", fetches)
+    return fetches
+
+
+class TestConcurrentLookups:
+    """Review finding 3: concurrent misses share a request; a slow answer never replaces
+    a fresher one."""
+
+    @pytest.mark.asyncio
+    async def test_concurrent_misses_for_one_slug_share_one_request(
+        self, client: ModApiClient, held: HeldFetches
+    ) -> None:
+        first = asyncio.create_task(client.get_mod("demo"))
+        second = asyncio.create_task(client.get_mod("demo"))
+        await held.started(1)
+        held.calls[0].set_result(demo("1.0.0"))
+        a, b = await asyncio.gather(first, second)
+
+        assert len(held.calls) == 1
+        assert versions(a) == versions(b) == ["1.0.0"]
+        # Each caller has its own copy, and neither is the cached one
+        assert a is not b
+        assert a is not None
+        a["releases"].clear()
+        assert versions(await client.get_mod("demo")) == ["1.0.0"]
+        assert len(held.calls) == 1
+
+    @pytest.mark.asyncio
+    async def test_a_failure_reaches_every_waiter_and_is_not_kept(
+        self, client: ModApiClient, held: HeldFetches
+    ) -> None:
+        waiters = [asyncio.create_task(client.get_mod("demo")) for _ in range(2)]
+        await held.started(1)
+        held.calls[0].set_exception(ExternalApiError("down"))
+
+        results = await asyncio.gather(*waiters, return_exceptions=True)
+
+        assert all(isinstance(r, ExternalApiError) for r in results)
+        retry = asyncio.create_task(client.get_mod("demo"))
+        await held.started(2)
+        held.calls[1].set_result(demo("1.0.0"))
+        assert versions(await retry) == ["1.0.0"]
+
+    @pytest.mark.asyncio
+    async def test_one_waiter_cancelled_does_not_cancel_the_others(
+        self, client: ModApiClient, held: HeldFetches
+    ) -> None:
+        first = asyncio.create_task(client.get_mod("demo"))
+        second = asyncio.create_task(client.get_mod("demo"))
+        await held.started(1)
+        first.cancel()
+        held.calls[0].set_result(demo("1.0.0"))
+
+        assert versions(await second) == ["1.0.0"]
+        assert first.cancelled()
+
+    @pytest.mark.asyncio
+    async def test_fresh_asks_even_while_a_cached_lookup_is_running(
+        self, client: ModApiClient, held: HeldFetches
+    ) -> None:
+        cached = asyncio.create_task(client.get_mod("demo"))
+        await held.started(1)
+        fresh = asyncio.create_task(client.get_mod("demo", fresh=True))
+        await held.started(2)
+        held.calls[1].set_result(demo("1.1.0"))
+        held.calls[0].set_result(demo("1.0.0"))
+
+        assert versions(await fresh) == ["1.1.0"]
+        assert versions(await cached) == ["1.0.0"]
+        assert len(held.calls) == 2
+
+    @pytest.mark.asyncio
+    async def test_a_slow_answer_does_not_replace_a_fresher_one(
+        self, client: ModApiClient, held: HeldFetches
+    ) -> None:
+        # The cached lookup starts first and answers last, with the older releases
+        slow = asyncio.create_task(client.get_mod("demo"))
+        await held.started(1)
+        fresh = asyncio.create_task(client.get_mod("demo", fresh=True))
+        await held.started(2)
+        held.calls[1].set_result(demo("1.1.0"))
+        await fresh
+        held.calls[0].set_result(demo("1.0.0"))
+        await slow
+
+        assert versions(await client.get_mod("demo")) == ["1.1.0"]
+        assert len(held.calls) == 2
+
+    @pytest.mark.asyncio
+    async def test_a_later_answer_replaces_an_earlier_one(
+        self, client: ModApiClient, held: HeldFetches
+    ) -> None:
+        # Two fresh lookups answering in order: the second one is kept
+        first = asyncio.create_task(client.get_mod("demo", fresh=True))
+        await held.started(1)
+        second = asyncio.create_task(client.get_mod("demo", fresh=True))
+        await held.started(2)
+        held.calls[0].set_result(demo("1.0.0"))
+        held.calls[1].set_result(demo("1.1.0"))
+        await asyncio.gather(first, second)
+
+        assert versions(await client.get_mod("demo")) == ["1.1.0"]
+
+    @pytest.mark.asyncio
+    async def test_close_cancels_a_running_lookup(
+        self, client: ModApiClient, held: HeldFetches
+    ) -> None:
+        waiter = asyncio.create_task(client.get_mod("demo"))
+        await held.started(1)
+
+        await client.close()
+
+        with pytest.raises(asyncio.CancelledError):
+            await waiter
 
 
 class TestWhoAsksAfresh:
