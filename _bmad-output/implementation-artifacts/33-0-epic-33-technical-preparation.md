@@ -26,11 +26,11 @@ so that **the stories build on facts**.
   - [x] 1.2: Read the client's offer: the macOS client's `assets/game/lang/en.json` (height strings) and its world customize screen in its assemblies (the heights it offers, and the warnings it shows).
   - [x] 1.3: Start new worlds in a throwaway container from the `vss-33-0` image with: top-level only, `WorldConfig` only, both disagreeing; heights 448, a non-multiple of 32, very small and very large. Record the height each save takes (`World size = ...` log line, `/worldconfig`, the save) and what the server does outside its bounds.
   - [x] 1.4: Record the answers for ADR-1 decisions 2 and 3; flag anything that differs.
-- [ ] Task 2: A new height on a reset, and on a kept save (AC 2)
-  - [ ] 2.1: Make a world at 256, play it far enough to write chunks and player data, stop it; reset it as `world_reset.py` does (save to `BackupSaves/`, `Cache/` emptied) with `MapSizeY` 448; start it. Record the new save's height everywhere it shows.
-  - [ ] 2.2: List what a world's folder holds besides the save (`Playerdata/`, `ModConfig/`, `Logs/`, mod data folders, `Cache/`) and whether any of it records the height.
-  - [ ] 2.3: Change `MapSizeY` on a world whose save is kept and start it: refused, ignored, new chunks only, or broken. Record the evidence.
-  - [ ] 2.4: Record the answer for ADR-1 decision 5; if a reset cannot take a new height cleanly, stop and report (maintainer decision).
+- [x] Task 2: A new height on a reset, and on a kept save (AC 2)
+  - [x] 2.1: Make a world at 256, play it far enough to write chunks and player data, stop it; reset it as `world_reset.py` does (save to `BackupSaves/`, `Cache/` emptied) with `MapSizeY` 448; start it. Record the new save's height everywhere it shows.
+  - [x] 2.2: List what a world's folder holds besides the save (`Playerdata/`, `ModConfig/`, `Logs/`, mod data folders, `Cache/`) and whether any of it records the height.
+  - [x] 2.3: Change `MapSizeY` on a world whose save is kept and start it: refused, ignored, new chunks only, or broken. Record the evidence.
+  - [x] 2.4: Record the answer for ADR-1 decision 5; if a reset cannot take a new height cleanly, stop and report (maintainer decision).
 - [ ] Task 3: Stratum installs and starts in the image (AC 3, part 1)
   - [ ] 3.1: Download `stratum-1.22.7-stratum.3-linux-x64.zip`, check its sha256 against the release's digest.
   - [ ] 3.2: In a `vss-33-0` container as `vsmanager`, with no `DOTNET_ROOT`: unzip, `chmod +x`, run `StratumServer --stratum-prepare-only --stratum-no-banner`. Record the exit code, output, time, the files it writes (anything outside its folder?), and the prepared folder's size with and without `.vanilla-cache/`.
@@ -127,9 +127,41 @@ How it was found (2026-12-20, about 10:40 to 11:00 AM ET): the game's code decom
 
 **Answers for ADR-1:**
 
-- **Decision 2 holds.** Writing the same value to both keys is right: `WorldConfig.MapSizeY` wins when not null, so a reset or create that wrote only the top-level key would be overridden by an old non-null `WorldConfig.MapSizeY`. **Differs (detail):** the ADR says "If it is only one of them, write that one and set the other to `null`"; the game reads both, so both are written. Under Stratum, a null `WorldConfig.MapSizeY` key is dropped from the file when the game rewrites it (Task 4), so a reader must treat a missing key as null.
+- **Decision 2 holds.** Writing the same value to both keys is right: `WorldConfig.MapSizeY` wins when not null, so a reset or create that wrote only the top-level key would be overridden by an old non-null `WorldConfig.MapSizeY`. The game reads both, so the ADR's fallback ("if it is only one of them, write that one and set the other to `null`") does not apply. Under Stratum, a null `WorldConfig.MapSizeY` key is dropped from the file when the game rewrites it (Task 4), so a reader must treat a missing key as null.
 - **Decision 3 needs bounds:** a positive multiple of 32 is required in practice (300 and 1000 break worldgen, 0 breaks startup), which the ADR already asks; the upper bound is **16384**, above which the game silently uses 16384 while the config says otherwise. The lower bound the game accepts without error is 32. Recommended: refuse anything that is not a multiple of 32 in **32 to 16384**. Heights far above the client's 2048 are impractical (16384 did not finish loading its spawn area in four minutes); the game does not refuse them, so the web warns rather than the API refusing (FR426).
 - **ADR-5 decision 2 differs:** the game warns for survival play styles below 256 or above 384, and for Creative Building above 1024; "a height other than 256" over-warns at 320 and 384 and never mentions creative's own limit.
+
+### Task 2: a new height on a reset, and on a kept save (AC 2)
+
+**1. A reset takes the new height everywhere** (world r1, 10:51 to 10:53 AM ET):
+
+- Made at 256 (`World size = 1024000 256 1024000`, 1800 chunks written, stopped). Reset as `world_reset.py` does: `Saves/default.vcdbs` (no companions were left) moved by rename into `BackupSaves/default-reset-test.vcdbs`, `Cache/` emptied, then top-level `MapSizeY` set to 448 in `serverconfig.json` (`WorldConfig.MapSizeY` stayed null).
+- Next start: `Create new save game data. Playstyle: surviveandbuild`, `World size = 1024000 448 1024000`, `Loading 7x7x14 spawn chunks...`, `/info mapsize` answered `1024000x448x1024000`, no worldgen errors. The new save holds 3150 chunks in 225 columns, 14 per column: the whole new world is 448 high.
+- The game reads the height only when it creates the save, so once the save is gone nothing else can carry the old height into the new world, except the config keys themselves (point 2).
+
+**2. What a world's folder keeps, and whether it holds the height** (the worlds made here and the maintainer's `serverdata` and `worlds/sexatorium`, read only):
+
+| Kept | Height? |
+|---|---|
+| `serverconfig.json` | **Yes: `MapSizeY` and `WorldConfig.MapSizeY`.** A reset must write both (Task 1, decision 2), or a non-null `WorldConfig.MapSizeY` left from before brings the old height back. It also keeps the roles' `DefaultSpawn`/`ForcedSpawn` coordinates (`/player ... role ... setspawn`, `CmdPlayer.cs:314`), which a reset already carries over today with a new seed; a lower height can leave such a spawn above the new world's top. Not new with height; noted for the README. |
+| `Playerdata/playerdata.json`, `playergroups.json`, `playersbanned.json`, `playerswhitelisted.json` | No. A player's entry holds role, privileges, groups, join dates and land claim allowance (`AllowInvite`, `CustomPlayerData`, `DeniedPrivileges`, `ExtraLandClaimAllowance`, `ExtraLandClaimAreas`, `FirstJoinDate`, `LastCharacterSelectionDate`, `LastJoinDate`, `LastKnownPlayername`, `PermaPrivileges`, `PlayerGroupMemberShips`, `PlayerUID`, `RoleCode`). Positions and inventories are in the save's own `playerdata` table (`SQLiteDbConnectionv2.cs:443`), so they go with the save. No player could join these headless runs; the file's fields were read from the maintainer's real `playerdata.json`. |
+| `servermagicnumbers.json` | No (tick, chunk queue and thread settings). |
+| `ModConfig/` | Not by the game. Each mod's own settings (the dev data has `AutoMapMarkers/settings.json`, `CarryOnConfig.json`, `SmithingPlus.json`); a worldgen mod could keep something height-related there, which only that mod knows. |
+| `Cache/` | Emptied by the reset (it holds `unpack/`, mod zips unpacked). |
+| `BackupSaves/`, `Backups/` | The old save, not loaded. |
+| `Logs/`, `Macros/`, `WorldEdit/`, `Mods/` | No. |
+| Stratum's `stratum.json`, `stratum-commands.json`, `stratum-performance.json`, `serverroles.json` (Task 4) | No height setting. |
+
+**3. `MapSizeY` changed on a world whose save is kept: ignored, silently, for old and new chunks alike.**
+
+- k1 (r1's 448 save, both keys set to 256): `World size = 1024000 448 1024000`, `Loading 7x7x14 spawn chunks...`, `/info mapsize` `1024000x448x1024000`.
+- k2 (h3's 256 save, both keys set to 448): `World size = 1024000 256 1024000`, `7x7x8`, `1024000x256x1024000`.
+- No warning or error in either log, and the config keeps the value that was set, so the config and the world disagree from then on. Not refused, not broken, and not "new chunks only": the whole map is sized from the save's own `MapSizeY` (`WorldMap.Init(SaveGameData.MapSizeX, SaveGameData.MapSizeY, SaveGameData.MapSizeZ)`, `ServerMain.cs:1418`), so every chunk column, old or newly generated, has the save's height. The client disables its height slider for an existing world for the same reason.
+
+**4. Answer for ADR-1 decision 5: a reset takes a new height cleanly**, because it starts a new save; nothing kept in the folder holds the height except the two config keys the reset writes. So the reset dialog offers height, and ADR-1 decision 5's fallback ("the reset dialog does not offer it") does not apply. No stop condition. Two consequences for later stories:
+
+- The README warns that editing `MapSizeY` on a world that keeps its save does nothing until the world is reset (Story 33.6, README).
+- `GET /world-options`' current height is the config's, which is what the next new save gets; it may differ from a kept save's real height if someone edited the config by hand (the same caveat Story 32.1 recorded for options). Reading the height out of the save (a protobuf blob in SQLite) is not worth it for a prefill.
 
 ## Dev Agent Record
 
