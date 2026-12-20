@@ -1,6 +1,6 @@
 # Story 33.6: The Web Chooses the Server Build
 
-Status: in-progress
+Status: review
 
 <!-- Implements Epic 33 ADR-5 decisions 4 to 6, with ADR-3 (install, switching, serverroles.json, stats) and ADR-4 decision 3 (updates). FR431, FR433, FR434. Branch story/33-6-the-web-chooses-the-server-build, from story/33-5-stratum-versions-updates-and-compatibility (8820c28e; Story 33.5 is in review, its fix commits are merged in, never rebased). Web and README only; the API shapes come from Stories 33.4 and 33.5. The height track (Stories 33.1 to 33.3) is on other branches: the README documents it from those stories' files, without merging them. Open maintainer question, not decided here: whether the manager turns off Stratum's anonymous stats reporting; the README says it is on by default and how an operator turns it off. -->
 
@@ -47,8 +47,8 @@ so that **I always know what my players are on**.
   - [x] `web/e2e/fixtures/versions/vanilla.json` and `stratum.json`: `GET /versions` answers in the API's shape (snake_case), made up but realistic (1.22.7 stable latest, a 1.22.8-rc unstable; Stratum 1.22.7-stratum.3 stable latest, an older one, an indev prerelease).
   - [x] `web/e2e/server-build-choice.spec.ts` (untagged): served the two lists with `page.route` (the CI containers block the vintagestory hosts, and the Stratum list comes from GitHub, so the browser's requests are answered from the fixtures; no production setting is added), the server status rewritten to an installed vanilla 1.22.7, every other write refused. It selects a version, checks the dialog's choice, Stratum's description and link, switches to Stratum and sees the select list Stratum's fixture versions, sees the switch notice and no move-back warning, confirms, and checks the install request's body (`build: "stratum"`, the exact version, `force: true`) at the route, which refuses it so nothing changes on the stack. Also: switching back to Vintage Story lists the vanilla fixture again.
   - [x] Run with `just test-e2e-ci web/e2e/server-build-choice.spec.ts` (after checking `docker ps -a --filter name=vintagestory-manager-e2e` is empty); `web/e2e/README.md` counts updated if they change.
-- [ ] Task 6: Validation and record (AC 6)
-  - [ ] `just check` green; the whole `just test-e2e-ci` once; counts recorded; Dev Agent Record and File List; story to review.
+- [x] Task 6: Validation and record (AC 6)
+  - [x] `just check` green; the whole `just test-e2e-ci` once; counts recorded; Dev Agent Record and File List; story to review.
 
 ## Dev Notes
 
@@ -95,8 +95,66 @@ so that **I always know what my players are on**.
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5).
+
 ### Debug Log References
+
+**`just check` (Task 6, 2026-12-20, 12:41 to 12:43 PM ET, at `a058efe0`):** exit 0. API 5724 passed (no API change in this story), web 5018 passed (52 added by this story: 4966 at the branch point), every script test passed (`test-e2e-ci.sh` 61/61), ruff, Prettier and pyright clean (0 errors).
+
+**E2E, the new spec alone (Task 5, 2026-12-20, about 12:38 PM ET):** `just test-e2e-ci e2e/server-build-choice.spec.ts`: exit 0, `2 passed` (the `@worlds` and `@moddb` passes find no test in it and pass, as the README says); no `vintagestory-manager-e2e*` container was there before the run, and the script removed its own afterwards.
+
+**E2E, the whole CI set (Task 6):** `just test-e2e-ci` (2026-12-20, 12:45 to 12:47 PM ET, at `a058efe0`): exit 0. First pass: 440 untagged passed (the two new ones included), 4 `@worlds` passed, 4 API E2E tests passed; second pass: 27 `@moddb` passed on the recordings. A first attempt at 12:43 PM ET found another worker's `vintagestory-manager-e2e` container running and was stopped during its image build, before it touched any container; the run above started once no `vintagestory-manager-e2e*` container or `e2e-ci.sh` process was left. The script removed its own containers afterwards.
+
+### Implementation decisions
+
+- **The choice in the dialog and on the list (ADR-5 decision 4).** The install dialog has the choice (`ServerBuildChoice`: two radio buttons, a line about Stratum and a link to stratumvs.dev) and a version select that lists the chosen build's versions, all channels, and follows a change (picking that build's latest stable, else its newest). The page's "Available Versions" list has the same choice beside the channel filter, starting at the installed build, since that list is where a version is picked: without it Stratum's releases could not be browsed or marked "Installed". The dialog keeps its own state, started from the row it was opened for (remounted per row by `key`), so it works on its own; the page's choice only decides the list. No ADR decision changed.
+- **Updates come from the status.** The Version page's banner and the quick button read `updateVersion` (Story 33.5) for both builds, and the button installs that exact version with the installed build and `force`, never an alias. With Stratum, `newerGameVersion` shows as information ("Vintage Story 1.22.8 is out; Stratum has not caught up yet."), never as an update. The Story 21.5 precedence tests on the web side were replaced by tests that the page and button follow `updateVersion`; the rule itself is the API's since Story 33.5 (`TestVanillaUpdates`).
+- **Display.** `installedBuildLabel`: "Stratum 1.22.7-stratum.3 (Vintage Story 1.22.7)" on the Version page, the dashboard card and the update-failed card; Vintage Story keeps its old text ("1.22.7", "Version 1.22.7"). The header and the sidebar show no game version, so nothing changed there (checked).
+- **Retry of a failed install** reads the build from the failed version's shape (`buildOfVersion`), since `GET /server/install/status` names the version but not the build; a failed Stratum install retries as Stratum.
+- **Requests carry the build.** `installServer` sends `build` when given; every web caller now gives it (`vanilla` included), so the request bodies in tests gained `build`.
+- **Stratum in the version table.** `VersionTable` takes a discriminated `build` prop (the vanilla call and its tests unchanged): "Base game" instead of "Size", the GitHub release link, and the API's order (newest first by base, then date) instead of the vanilla version sort. "Installed" and "newer" are marked only in the installed build's list, by that build's own version (a vanilla 1.22.7 row is not "Installed" under Stratum 1.22.7-stratum.3).
+- **Action types.** A different build is a `switch` ("Switch to Stratum" / "Switch to Vintage Story", button "Switch", `force`), with the notice that worlds, mods and configs are kept and saves move both ways (no move-back warning, Story 33.0), plus the `serverroles.json` line for a switch to Stratum (ADR-3 decision 8). A switch to a lower base game version also shows the downgrade warning and its checkbox. Within Stratum, upgrade/reinstall/downgrade use `compareStratumVersions` (the API's list order, else the numbers, as `server_updates._stratum_key`).
+- **The install 409.** `SERVER_ALREADY_INSTALLED` happens only from a stale page (the web sends `force` whenever a server is installed) and its message names the base game version; the dialog shows "A server is already installed. Refresh the page to see it, then choose again." and invalidates the status. The quick button and retry keep the API's message (they only send `force: false` when the page says nothing is installed).
+- **E2E fixtures.** Both lists are files under `web/e2e/fixtures/versions/`, served with `page.route`; no production setting was added. The install request is recorded at the route and refused, so nothing changes on the stack.
+- **Small differences from the story text:** `buildVersionLabel` takes no base version (the base shows in the details and the select's labels instead); the retry and still-installed tests sit in `VersionPage.test.tsx` (there is no `InstallErrorCard` test file).
 
 ### Completion Notes List
 
+- AC 1: Task 3 (`ServerBuildChoice`, the dialog's choice and select, the page's list choice) on Task 1's hooks. Tests: `ServerBuildChoice.test.tsx` (options, description, link, change, disabled); `InstallVersionDialog.test.tsx` "the server build" (choice and link, the select follows a change both ways, exact version and build sent, starts at Stratum for a Stratum row, Stratum's list error); `VersionPage.test.tsx` "the build of the version list" (list follows the choice and the channel, Stratum's error box with retry, a Stratum row opens the dialog at Stratum); E2E `server-build-choice.spec.ts`.
+- AC 2: Task 2. Tests: `VersionPage.test.tsx` "update offer follows the status" (Stratum label and update banner, newer Vintage Story as information with no update, no update without `updateVersion`, Stratum retry), `QuickInstallButton.test.tsx` (exact version and build for each build), `ServerStatusCard.test.tsx` and `Dashboard.test.tsx` (Stratum label, vanilla unchanged), `server-build.test.ts` (labels, order).
+- AC 3: Task 3. Tests: `InstallVersionDialog.test.tsx` (switch title and notice both ways, the roles line only to Stratum, no move-back text, a lower base asks for confirmation, Stratum upgrade/reinstall/downgrade) and the E2E.
+- AC 4: Tasks 2 and 3. Tests: `VersionPage.test.tsx` (a Monitor sees the Stratum label and the update banner, browses either list, no Select, quick button, Remove or dialog); `key-roles.test.tsx` unchanged in behaviour.
+- AC 5: Task 4. README: features list and configuration note; "World height" (field, API, bounds, both keys, warnings, kept save does nothing until a reset, spawn points kept by a reset), "Recommended world settings" (route, shipped entries, the operator file with its shape, replacement by modid, limits and error reporting from Story 33.2, `ignored`, conflicts, Apply), "Stratum" (install and switch, versions and updates, each world's `stratum*.json`, roles in `serverroles.json` and the `.bak` set-aside, update check and anonymous stats on by default with what a report holds, and how to turn them off in each world's `stratum.json`). The stats question stays open for the maintainer.
+- AC 6: `just check` above; E2E above.
+
 ### File List
+
+- `README.md`
+- `_bmad-output/implementation-artifacts/33-6-the-web-chooses-the-server-build.md` (new)
+- `web/e2e/README.md` (test counts)
+- `web/e2e/fixtures/versions/stratum.json` (new)
+- `web/e2e/fixtures/versions/vanilla.json` (new)
+- `web/e2e/server-build-choice.spec.ts` (new)
+- `web/src/api/query-keys.ts`
+- `web/src/api/server.test.ts`
+- `web/src/api/server.ts`
+- `web/src/components/InstallErrorCard.tsx`
+- `web/src/components/InstallVersionDialog.test.tsx`
+- `web/src/components/InstallVersionDialog.tsx`
+- `web/src/components/QuickInstallButton.test.tsx`
+- `web/src/components/QuickInstallButton.tsx`
+- `web/src/components/ServerBuildChoice.test.tsx` (new)
+- `web/src/components/ServerBuildChoice.tsx` (new)
+- `web/src/components/VersionTable.test.tsx`
+- `web/src/components/VersionTable.tsx`
+- `web/src/features/dashboard/Dashboard.test.tsx`
+- `web/src/features/dashboard/Dashboard.tsx`
+- `web/src/features/dashboard/ServerStatusCard.test.tsx`
+- `web/src/features/dashboard/ServerStatusCard.tsx`
+- `web/src/features/game-server/VersionPage.test.tsx`
+- `web/src/features/game-server/VersionPage.tsx`
+- `web/src/features/key-roles.test.tsx`
+- `web/src/hooks/use-versions.test.tsx`
+- `web/src/hooks/use-versions.ts`
+- `web/src/lib/server-build.test.ts` (new)
+- `web/src/lib/server-build.ts` (new)
