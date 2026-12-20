@@ -13,10 +13,13 @@ from typing import Any
 import pytest
 from conftest import TEST_ADMIN_KEY, TEST_MONITOR_KEY
 from fastapi.testclient import TestClient
+from world_options_helpers import SURVIVAL, fake_assembly, option, play_style
 
 from vintagestory_api.config import Settings
 from vintagestory_api.main import app
 from vintagestory_api.middleware.auth import get_settings
+from vintagestory_api.services.install_recovery import save_installed_version
+from vintagestory_api.services.world_options import clear_cache
 from vintagestory_api.services.world_registry import (
     WorldEntry,
     WorldSource,
@@ -45,6 +48,31 @@ def _registry() -> WorldsRegistry:
     return registry.model_copy(
         update={"main_state_moved_at": T0, "worlds": [*registry.worlds, test]}
     )
+
+
+WORLDGEN = {
+    "playstyles": [play_style("surviveandbuild", 5)],
+    "worldConfigAttributes": [
+        option(
+            "landformScale",
+            "worldgen",
+            ["0.2", "0.5", "1.0", "2", "3"],
+            default="1.0",
+            onlyDuringWorldCreate=True,
+        ),
+        option("upheavelCommonness", "worldgen", ["0", "0.3", "1"], default="0.3"),
+        option("snowAccum", "worldgen", default="true"),
+    ],
+}
+"""The two options Terra Prety recommends, as game 1.22.7 lists them, and a bool."""
+
+
+def _install_game(settings: Settings) -> None:
+    mods = settings.server_dir / "Mods"
+    mods.mkdir(parents=True)
+    (mods / "VSSurvivalMod.dll").write_bytes(fake_assembly(SURVIVAL, WORLDGEN))
+    settings.vsmanager_dir.mkdir(parents=True, exist_ok=True)
+    save_installed_version(settings, "1.22.7")
 
 
 def _zip(modid: str, version: str) -> bytes:
@@ -83,10 +111,12 @@ def settings(tmp_path: Path) -> Generator[Settings]:
     settings = Settings(
         data_dir=tmp_path, api_key_admin=TEST_ADMIN_KEY, api_key_monitor=TEST_MONITOR_KEY
     )
+    clear_cache()
     set_registry(_registry())
     app.dependency_overrides[get_settings] = lambda: settings
     yield settings
     app.dependency_overrides.clear()
+    clear_cache()
 
 
 @pytest.fixture
@@ -116,10 +146,15 @@ class TestRoles:
 
 
 class TestTheWholeList:
-    def test_terra_prety_is_shipped(self, api: TestClient, monitor_headers: dict[str, str]) -> None:
+    def test_terra_prety_is_shipped(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        _install_game(settings)
+
         data = _get(api, monitor_headers)
 
         assert data["world"] is None
+        assert data["game_version"] == "1.22.7"
         assert data["override_error"] is None
         assert data["conflicts"] == []
         terra = next(r for r in data["recommendations"] if r["modid"] == "terraprety")
@@ -193,6 +228,7 @@ class TestTheOperatorFile:
     def test_an_entry_for_a_shipped_modid_replaces_it_whole(
         self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
     ) -> None:
+        _install_game(settings)
         _operator_entries(
             settings,
             {
@@ -377,3 +413,130 @@ class TestOneWorld:
 
         assert response.status_code == 409
         assert response.json()["detail"]["code"] == "MODS_SOURCE_UNREADABLE"
+
+
+class TestCheckedAgainstTheGame:
+    def test_an_unknown_option_is_ignored_and_the_others_kept(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        _install_game(settings)
+        _operator_entries(
+            settings,
+            {
+                "otherworldgen": {
+                    **OTHER,
+                    "world_options": {"noSuchOption": "1", "landformScale": "2"},
+                }
+            },
+        )
+
+        mod = _by_modid(_get(api, monitor_headers))["otherworldgen"]
+
+        assert mod["world_options"] == {"landformScale": "2"}
+        assert mod["map_size_y"] == 384
+        assert mod["ignored"] == [
+            {
+                "code": "noSuchOption",
+                "reason": "World option 'noSuchOption' is not one the installed game offers",
+            }
+        ]
+
+    def test_a_value_the_game_does_not_list_is_ignored(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        _install_game(settings)
+        _operator_entries(
+            settings,
+            {
+                "otherworldgen": {
+                    **OTHER,
+                    "world_options": {"landformScale": "4", "upheavelCommonness": "0"},
+                }
+            },
+        )
+
+        mod = _by_modid(_get(api, monitor_headers))["otherworldgen"]
+
+        assert mod["world_options"] == {"upheavelCommonness": "0"}
+        [ignored] = mod["ignored"]
+        assert ignored["code"] == "landformScale"
+        assert "'4'" in ignored["reason"] and "'3'" in ignored["reason"]
+
+    def test_a_bool_is_served_as_a_create_writes_it(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        _install_game(settings)
+        _operator_entries(
+            settings,
+            {"otherworldgen": {**OTHER, "world_options": {"snowAccum": "false"}}},
+        )
+
+        mod = _by_modid(_get(api, monitor_headers))["otherworldgen"]
+
+        assert mod["world_options"] == {"snowAccum": False}
+        assert mod["ignored"] == []
+
+    def test_a_bool_that_is_not_true_or_false_is_ignored(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        _install_game(settings)
+        _operator_entries(
+            settings,
+            {"otherworldgen": {**OTHER, "world_options": {"snowAccum": "yes"}}},
+        )
+
+        mod = _by_modid(_get(api, monitor_headers))["otherworldgen"]
+
+        assert mod["world_options"] == {}
+        assert [i["code"] for i in mod["ignored"]] == ["snowAccum"]
+
+    def test_without_a_game_every_option_is_ignored_and_the_height_kept(
+        self, api: TestClient, monitor_headers: dict[str, str]
+    ) -> None:
+        data = _get(api, monitor_headers)
+
+        assert data["game_version"] is None
+        terra = _by_modid(data)["terraprety"]
+        assert terra["map_size_y"] == 448
+        assert terra["world_options"] == {}
+        assert [i["code"] for i in terra["ignored"]] == ["landformScale", "upheavelCommonness"]
+        assert "The game is not installed" in terra["ignored"][0]["reason"]
+
+    @pytest.mark.parametrize("height", [300, 16, 16416, 0])
+    def test_a_height_the_game_cannot_take_is_ignored(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str], height: int
+    ) -> None:
+        _install_game(settings)
+        _operator_entries(
+            settings,
+            {
+                "otherworldgen": {
+                    **OTHER,
+                    "map_size_y": height,
+                    "world_options": {"landformScale": "2"},
+                }
+            },
+        )
+
+        mod = _by_modid(_get(api, monitor_headers))["otherworldgen"]
+
+        assert mod["map_size_y"] is None
+        assert mod["world_options"] == {"landformScale": "2"}
+        [ignored] = mod["ignored"]
+        assert ignored["code"] == "map_size_y"
+        assert str(height) in ignored["reason"]
+
+    def test_a_world_answer_is_checked_too(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        _install_game(settings)
+        _operator_entries(
+            settings,
+            {"terraprety": {**OTHER, "name": "Terra Prety", "world_options": {"gone": "1"}}},
+        )
+        _Mods(settings, "test").add("terraprety.zip", "terraprety", "7.11.2")
+
+        [terra] = _get(api, monitor_headers, f"{URL}?world=test")["recommendations"]
+
+        assert terra["world_options"] == {}
+        assert [i["code"] for i in terra["ignored"]] == ["gone"]

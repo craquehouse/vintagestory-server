@@ -87,8 +87,12 @@ class WorldGeneration:
     """The world's height, checked (Epic 33 ADR-1 decision 3); None keeps the config's."""
 
 
-def _option_value(option: WorldOption, value: JsonValue) -> str | bool:
-    """The value as it is written, or WorldOptionInvalidError."""
+def option_value(option: WorldOption, value: JsonValue) -> str | bool:
+    """The value as it is written, or WorldOptionInvalidError.
+
+    Also the check a worldgen mod's recommended value passes before it is served (Story
+    33.2), so a recommendation the API answers is one a create or reset accepts.
+    """
     field_name = f"world_options.{option.code}"
     if option.data_type == BOOL:
         if isinstance(value, bool):
@@ -184,7 +188,7 @@ def check_world_generation(
                 f"world_options.{code}",
                 f"World option {code!r} is not one the installed game offers",
             )
-        values[code] = _option_value(option, value)
+        values[code] = option_value(option, value)
     return WorldGeneration(
         play_style=chosen,
         world_options=values,

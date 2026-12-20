@@ -32,6 +32,13 @@ from pydantic import (
 
 from vintagestory_api.config import Settings
 from vintagestory_api.services.mod_copy import SourceMod, mod_key, read_world_mods
+from vintagestory_api.services.world_generation import (
+    MAP_SIZE_Y_FIELD,
+    WorldOptionInvalidError,
+    check_map_size_y,
+    option_value,
+)
+from vintagestory_api.services.world_options import WorldOptionsCatalogue, read_catalogue
 from vintagestory_api.services.worlds import world_for
 
 logger = structlog.get_logger()
@@ -261,16 +268,61 @@ def merge(
     return merged
 
 
-def _answer(modid: str, entry: RecommendationEntry, origin: Origin) -> Recommendation:
+def _unavailable_reason(catalogue: WorldOptionsCatalogue) -> str:
+    return (
+        "The installed game's world options are not known"
+        + (f" ({catalogue.reason})" if catalogue.reason else "")
+        + ", so no option can be set"
+    )
+
+
+def check_entry(
+    modid: str, entry: RecommendationEntry, origin: Origin, catalogue: WorldOptionsCatalogue
+) -> Recommendation:
+    """The entry as served, with what the installed game would not take left out and
+    listed under `ignored` (ADR-2 decision 3), one setting at a time, so one bad value
+    hides nothing else.
+
+    The rules are a create's: the height is checked with `check_map_size_y` (it needs no
+    game), each option with `option_value` against the catalogue, and its value served
+    as a create would write it (`"true"` as `true` for a bool). Without a catalogue every
+    option is ignored, since a create refuses options then.
+    """
+    ignored: list[IgnoredSetting] = []
+    height = entry.map_size_y
+    if height is not None:
+        try:
+            check_map_size_y(height)
+        except WorldOptionInvalidError as e:
+            ignored.append(IgnoredSetting(code=MAP_SIZE_Y_FIELD, reason=str(e)))
+            height = None
+    options = {o.code: o for o in catalogue.options()}
+    values: dict[str, OptionValue] = {}
+    for code, value in entry.world_options.items():
+        option = options.get(code)
+        if not catalogue.available:
+            ignored.append(IgnoredSetting(code=code, reason=_unavailable_reason(catalogue)))
+        elif option is None:
+            ignored.append(
+                IgnoredSetting(
+                    code=code, reason=f"World option {code!r} is not one the installed game offers"
+                )
+            )
+        else:
+            try:
+                values[code] = option_value(option, value)
+            except WorldOptionInvalidError as e:
+                ignored.append(IgnoredSetting(code=code, reason=str(e)))
     return Recommendation(
         modid=modid,
         name=entry.name,
         source_url=entry.source_url,
         checked_version=entry.checked_version,
-        map_size_y=entry.map_size_y,
-        world_options=dict(entry.world_options),
+        map_size_y=height,
+        world_options=values,
         note=entry.note,
         origin=origin,
+        ignored=ignored,
     )
 
 
@@ -293,32 +345,33 @@ def recommendations(settings: Settings, world_id: str | None = None) -> Worldgen
     name, then modid. The operator's file is read on every call, so an edit shows at once.
 
     With `world_id`, only those for the world's installed mods, enabled or not, each with
-    the mod's installed version and whether it is enabled (ADR-2 decision 4). Blocking:
-    it may open mod archives.
+    the mod's installed version and whether it is enabled (ADR-2 decision 4). Each is
+    checked against the installed game (`check_entry`). Blocking: it may parse the game's
+    assemblies and open mod archives.
 
     Raises:
         SourceModsUnreadableError: With `world_id`, the world's mod list cannot be read.
     """
     operator, override_error = load_operator(operator_path(settings))
     merged = merge(load_shipped(), operator)
+    mods = installed_mods(settings, world_id) if world_id is not None else None
+    catalogue = read_catalogue(settings)
     answered: list[Recommendation] = []
-    if world_id is None:
-        answered = [_answer(modid, entry, origin) for modid, entry, origin in merged.values()]
-    else:
-        mods = installed_mods(settings, world_id)
-        for key, (modid, entry, origin) in merged.items():
-            mod = mods.get(key)
-            if mod is None:
-                continue
+    for key, (modid, entry, origin) in merged.items():
+        if mods is None:
+            answered.append(check_entry(modid, entry, origin, catalogue))
+            continue
+        mod = mods.get(key)
+        if mod is not None:
             answered.append(
-                _answer(modid, entry, origin).model_copy(
+                check_entry(modid, entry, origin, catalogue).model_copy(
                     update={"installed_version": mod.entry.version, "enabled": mod.entry.enabled}
                 )
             )
     answered.sort(key=lambda r: (r.name.casefold(), recommendation_key(r.modid)))
     return WorldgenRecommendations(
         world=world_id,
-        game_version=None,
+        game_version=catalogue.game_version,
         recommendations=answered,
         conflicts=[],
         override_error=override_error,
