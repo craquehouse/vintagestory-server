@@ -106,10 +106,22 @@ Claude Opus 5.5 (claude-opus-5-5).
 - **Order: base, then date** (`parse_releases`, `release_order`); a change to Story 33.4's date-only order, which the `unstable` alias also uses, so the alias, the list and the update agree. The real list motivated it (Dev Notes, Facts).
 - **Update rules** in `services/server_updates.py` (pure): position in the cached list decides "newer" for a listed installed release; an unlisted one is compared by `_stratum_key` (base, rev, sub-rev, release above its indev builds, indev number). `newer_game_version` compares the cached latest stable Vintage Story with the newest base among the channel's candidates (`compare_game_versions`). Vanilla `update_version` repeats the web's Story 21.5 rule, so Story 33.6 can read one field for both builds.
 - **Status.** `get_server_status` builds one `ServerStatus` and sets the installed server's fields through `_add_installed_build` (installing over an install included); `version` stays the base game version.
-- **Tests never reach GitHub.** An autouse fixture in `tests/conftest.py` (`no_github_stratum_list`) gives the job and the route a refresh that reads nothing; the refresh's own tests ask for `real_stratum_refresh` and serve GitHub's answers with respx.
+- **Tests never reach GitHub.** An autouse fixture in `tests/conftest.py` (`no_github_stratum_list`) replaces `ServerService.list_stratum_releases` with a read that fails as offline (changed in review, below); the refresh's own tests ask for `real_stratum_refresh` and serve GitHub's answers with respx.
 - **Summary log:** `version_check_summary` gains `stratum` (newest stable) and `stratum_read` (false when throttled or failed) rather than a `stratum_error`, since a throttled skip is not an error.
 - **Web:** types only (`ServerBuild`, `StratumVersionInfo`, `StratumVersionListResponse`, `VersionListResponse.build`, the four `ServerStatus` fields); the client's generic snake-to-camel translation covers them. Two test fixtures that build a full `ServerStatus` gained the fields. No UI change.
 - **No deviation from ADR-4's decisions;** the ADR note records how decisions 1 and 3 were built.
+
+### Review fixes (2026-12-20)
+
+An independent review found one medium and four low findings; all fixed on this branch, the story stays in review.
+
+- **Concurrent refreshes share one read (medium).** With the cache empty, a request (or the start-up job) arriving while another caller read GitHub hit the throttle and answered 503 although the list was about to arrive. `refresh_stratum_versions` now keeps the read in flight as a task; a later caller waits for it (shielded, so a cancelled caller leaves it running) and gets its result. The budget is unchanged: one request per 300 s, failures counted. Tests: two concurrent refreshes both get the list (or both the failure) with one GitHub request; a cancelled first caller; two concurrent `GET /versions?build=stratum` with an empty cache answer 200 (or the same 503) with one request. ADR-4's note updated.
+- **One page for the alias and the list.** `RELEASES_PAGE_SIZE` is 100 and `RELEASES_LIST_URL` is read by both `list_stratum_releases` and the `unstable` alias (was 30 for the alias).
+- **One Stratum version pattern.** `STRATUM_VERSION_PATTERN` names `rev`, `sub` and `indev`; `server_updates` reads it with `fullmatch` instead of its own copy (which, with `$`, also accepted a trailing newline; installed versions are validated with `fullmatch`, so no reachable version changes).
+- **Not-JSON answers logged.** `_get_json` logs `stratum_releases_invalid_json` (status code, content type, error type; no body) before raising.
+- **Tests.** The conftest stub moved to the service method every reader goes through, so it no longer depends on how the job and the router import the refresh; `test_no_github_in_tests.py` checks the stub and the opt-out, and the job tests' fake services gained the awaited method. A full run with a throwaway DNS guard plugin (scratchpad, not in the repo) recorded no lookup of api.github.com. `test_server_updates` compares base versions as numbers; every `TestFromTheCache` request runs under `respx.mock`.
+- **Accepted as is:** the throttle is in memory and resets when the API restarts.
+- **`just check` (about 12:30 PM ET):** exit 0. API 5741 passed, web 4966 passed, every script test passed, ruff, Prettier and pyright clean. **`just semgrep`:** 0 findings (280 rules, 332 files); no `nosemgrep` added.
 
 ### Completion Notes List
 
@@ -130,17 +142,20 @@ Claude Opus 5.5 (claude-opus-5-5).
 - `api/src/vintagestory_api/routers/versions.py` (`?build=stratum`)
 - `api/src/vintagestory_api/services/server.py` (`list_stratum_releases`, status fields)
 - `api/src/vintagestory_api/services/server_updates.py` (new)
-- `api/src/vintagestory_api/services/stratum_releases.py` (`list_stratum_releases`, base-then-date order)
-- `api/src/vintagestory_api/services/stratum_versions.py` (new)
+- `api/src/vintagestory_api/services/stratum_releases.py` (`list_stratum_releases`, base-then-date order; review: one list page, the shared pattern, not-JSON log)
+- `api/src/vintagestory_api/services/stratum_versions.py` (new; review: concurrent callers share one read)
 - `api/src/vintagestory_api/services/versions_cache.py` (Stratum list, times)
 - `api/tests/conftest.py` (`no_github_stratum_list`, `real_stratum_refresh`)
+- `api/tests/jobs/test_server_versions.py` (fake services read Stratum's list; review)
 - `api/tests/server/stratum_helpers.py` (`listed_release`, `GITHUB_LIST`)
 - `api/tests/server/test_endpoints.py` (status keys)
 - `api/tests/server/test_install_safety.py` (status keys)
+- `api/tests/server/test_no_github_in_tests.py` (new; review)
 - `api/tests/server/test_server_updates.py` (new)
 - `api/tests/server/test_stratum_compatibility.py` (new)
 - `api/tests/server/test_stratum_versions.py` (new)
 - `api/tests/server/test_stratum_versions_endpoint.py` (new)
+- `api/tests/test_stratum_releases.py` (one list page, the pattern's parts, not-JSON log; review)
 - `web/src/api/types.ts`
 - `web/src/features/dashboard/Dashboard.test.tsx`
 - `web/src/features/game-server/SettingsPage.test.tsx`
