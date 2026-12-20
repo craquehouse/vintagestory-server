@@ -128,8 +128,16 @@ export interface AppliedFields {
  * before the first, and each option an Apply set, with the value it set (the last wins).
  */
 export interface AppliedRecommendations {
-  /** The source world whose mods' recommendations were applied */
-  source: string;
+  /**
+   * The source world whose mods' recommendations were applied; null once that world was
+   * left while the world options were being read again, with only the options left to undo
+   * (`leaveSource`)
+   */
+  source: string | null;
+  /**
+   * The fields before the first Apply. The options' baseline is the play style and options
+   * before the first Apply under the play style shown now (`recordApply`).
+   */
   before: AppliedFields;
   options: WorldOptionValues;
 }
@@ -137,6 +145,12 @@ export interface AppliedRecommendations {
 /**
  * Remember an Apply: the fields before the first Apply for this source, and the options it
  * set (only those the game lists, as `applyRecommendation` sets only those).
+ *
+ * A play style chosen since the last Apply has replaced the options applied before it, so
+ * they have nothing left to undo (Story 33.3 review): the options' record starts again from
+ * the play style and options as they are now, and the height's baseline stays the one
+ * before the first Apply. So the options applied under the play style shown are always the
+ * ones `undoRecommendations` puts back.
  */
 export function recordApply(
   data: WorldOptionsData,
@@ -145,13 +159,22 @@ export function recordApply(
   source: string,
   recommendation: WorldgenRecommendation
 ): AppliedRecommendations {
-  const options: WorldOptionValues = { ...applied?.options };
+  const sameStyle =
+    applied !== null && applied.before.generation.playStyle === current.generation.playStyle;
+  const before: AppliedFields =
+    applied === null
+      ? current
+      : {
+          generation: sameStyle ? applied.before.generation : current.generation,
+          height: applied.before.height,
+        };
+  const options: WorldOptionValues = sameStyle ? { ...applied.options } : {};
   if (hasWorldOptions(data)) {
     for (const [code, value] of Object.entries(recommendation.worldOptions)) {
       if (findOption(data, code) !== undefined) options[code] = value;
     }
   }
-  return { source, before: applied?.before ?? current, options };
+  return { source, before, options };
 }
 
 /**
@@ -162,8 +185,9 @@ export function recordApply(
  * - the height, while a recommendation still set it ("Recommended by" shows: typing over it
  *   drops that), goes back to the height before the first Apply;
  * - each option an Apply set, while it still shows the applied value and the play style is
- *   still the one it was applied under, goes back to its value before the first Apply. A
- *   play style chosen since has already replaced the applied options, so none is touched.
+ *   still the one it was applied under, goes back to its value before the first Apply under
+ *   that play style. A play style chosen since has already replaced the applied options, so
+ *   none is touched. Without the world options (being read again) no option is touched.
  *
  * Everything else the Admin chose stays.
  */
@@ -184,6 +208,40 @@ export function undoRecommendations(
     }
   }
   return { generation, height };
+}
+
+/**
+ * Whether the dialog has an Apply to undo now: the source world it came from was left, or
+ * it was left while the world options were being read again (`source` null) and they are
+ * known again.
+ */
+export function hasApplyToUndo(
+  applied: AppliedRecommendations | null,
+  source: string,
+  data: WorldOptionsData | undefined
+): applied is AppliedRecommendations {
+  if (applied === null) return false;
+  if (applied.source === null) return data !== undefined;
+  return applied.source !== source;
+}
+
+/**
+ * Leave the source world Apply's settings came from: undo them (`undoRecommendations`).
+ *
+ * A switch of the active world resets every query, so the world options can be undefined
+ * while they are read again just as the source changes (Story 33.3 review). The applied
+ * options cannot be compared with their values then: the height is put back now, and the
+ * record is kept, with no source, so the options are undone once the world options are
+ * known again. Otherwise nothing is left to undo.
+ */
+export function leaveSource(
+  data: WorldOptionsData | undefined,
+  current: AppliedFields,
+  applied: AppliedRecommendations
+): { fields: AppliedFields; applied: AppliedRecommendations | null } {
+  const fields = undoRecommendations(data, current, applied);
+  const waiting = data === undefined && Object.keys(applied.options).length > 0;
+  return { fields, applied: waiting ? { ...applied, source: null } : null };
 }
 
 /** Said while the recommendations are read, in the dialogs. */

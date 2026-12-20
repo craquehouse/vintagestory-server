@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -89,12 +89,15 @@ function renderDialog(worlds: World[] = WORLDS) {
   });
   queryClient.setQueryData(queryKeys.server.status, { status: 'ok', data: { state } });
   const onOpenChange = vi.fn();
-  render(
+  const dialog = (list: World[]) => (
     <QueryClientProvider client={queryClient}>
-      <NewWorldDialog open onOpenChange={onOpenChange} worlds={worlds} />
+      <NewWorldDialog open onOpenChange={onOpenChange} worlds={list} />
     </QueryClientProvider>
   );
-  return { onOpenChange, queryClient };
+  const { rerender } = render(dialog(worlds));
+  /** Renders the dialog again with another worlds list (another active world, say) */
+  const showWorlds = (list: World[]) => rerender(dialog(list));
+  return { onOpenChange, queryClient, showWorlds };
 }
 
 /**
@@ -835,6 +838,84 @@ describe('NewWorldDialog', () => {
 
       await waitFor(() => expect(posts).toHaveLength(1));
       expect(posts[0]).toEqual({ name: 'Flat', start_from: 'blank', map_size_y: 480 });
+    });
+
+    // Second review: an Apply after a play style change was left applied
+    it('undoes an option applied after choosing a play style, and keeps the play style', async () => {
+      optionsAnswer = () => optionsOk();
+      recsAnswer = () => recsOk(recommendationsData([terraPrety(), stormlessMod()]));
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Restyled');
+      await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      await user.click(await screen.findByRole('button', { name: "Apply Terra Prety's settings" }));
+      await pick(user, 'Play style', 'world-generation-play-style-exploration');
+      await user.click(screen.getByRole('button', { name: "Apply Stormless's settings" }));
+      expect(heightInput()).toHaveValue(384);
+      expect(screen.getByRole('combobox', { name: 'Days per month' })).toHaveTextContent('3 days');
+
+      await user.click(screen.getByRole('radio', { name: 'Blank' }));
+      expect(heightInput()).toHaveValue(256);
+      expect(screen.getByRole('combobox', { name: 'Days per month' })).toHaveTextContent('9 days');
+      expect(screen.getByRole('combobox', { name: 'Play style' })).toHaveTextContent('Exploration');
+      await user.click(createButton());
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toEqual({
+        name: 'Restyled',
+        start_from: 'blank',
+        play_style: 'exploration',
+      });
+    });
+
+    // Second review: a world switch resets the world options while the source changes
+    it('undoes the options once the world options are read again after a world switch', async () => {
+      optionsAnswer = () => optionsOk();
+      recsAnswer = (url) =>
+        recsOk(recommendationsData(url.endsWith('world=main') ? [stormlessMod()] : []));
+      const user = userEvent.setup();
+      const { queryClient, showWorlds } = renderDialog();
+      await user.type(nameField(), 'Switched');
+      await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      await user.click(await screen.findByRole('button', { name: "Apply Stormless's settings" }));
+      expect(heightInput()).toHaveValue(384);
+
+      // The active world becomes Test world: every query is reset and read again
+      // (useRefreshOnWorldChange), so the world options are unknown as the source changes
+      let answerOptions = () => {};
+      optionsAnswer = () =>
+        new Promise((resolve) => {
+          answerOptions = () => resolve(optionsOk());
+        });
+      act(() => {
+        void queryClient.resetQueries({ queryKey: queryKeys.worldOptions.all });
+      });
+      await waitFor(() =>
+        expect(screen.queryByRole('button', { name: 'World generation' })).not.toBeInTheDocument()
+      );
+      showWorlds(WORLDS.map((w) => ({ ...w, active: w.id === 'test' })));
+      expect(screen.getByRole('combobox', { name: 'Source world' })).toHaveTextContent(
+        'Test world'
+      );
+
+      act(() => answerOptions());
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      expect(heightInput()).toHaveValue(256);
+      expect(screen.getByRole('combobox', { name: 'Temporal storms' })).toHaveTextContent(
+        'Every few days'
+      );
+      expect(screen.getByRole('combobox', { name: 'Days per month' })).toHaveTextContent('12 days');
+      await user.click(createButton());
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toEqual({
+        name: 'Switched',
+        start_from: 'mods',
+        source: 'test',
+        copy_mod_config: true,
+      });
     });
   });
 

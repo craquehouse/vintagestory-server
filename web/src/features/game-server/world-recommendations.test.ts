@@ -25,6 +25,8 @@ import {
   applyRecommendation,
   canApplyRecommendation,
   closedRecommendationsNote,
+  hasApplyToUndo,
+  leaveSource,
   recordApply,
   undoRecommendations,
   type AppliedFields,
@@ -233,6 +235,40 @@ describe('undoRecommendations', () => {
     expect(undoRecommendations(data, restyled, applied).generation).toBe(restyled.generation);
   });
 
+  // Second review: an Apply after a play style change was left applied
+  it('undoes the options applied under a play style chosen after an earlier Apply', () => {
+    const start = { generation: NO_CHOICE, height: typeHeight('320') };
+    // Apply under no play style chosen
+    const first = terraPrety({ worldOptions: { allowFallingBlocks: false } });
+    let applied = recordApply(data, null, start, 'source', first);
+    let fields = applyRecommendation(data, start.generation, start.height, first);
+    // Then a play style, which replaces the options, and an Apply that sets one
+    fields = { ...fields, generation: choosePlayStyle('exploration') };
+    applied = recordApply(data, applied, fields, 'source', stormlessMod());
+    expect(applied.before).toEqual({
+      generation: choosePlayStyle('exploration'),
+      height: typeHeight('320'),
+    });
+    expect(applied.options).toEqual({ daysPerMonth: '3', temporalStorms: 'off' });
+    fields = applyRecommendation(data, fields.generation, fields.height, stormlessMod());
+    expect(generationFields(fields.generation)).toEqual({
+      playStyle: 'exploration',
+      worldOptions: { daysPerMonth: '3' },
+    });
+
+    const undone = undoRecommendations(data, fields, applied);
+    expect(undone.height).toEqual(typeHeight('320'));
+    // The play style the Admin chose stays; Stormless's option goes
+    expect(generationFields(undone.generation)).toEqual({ playStyle: 'exploration' });
+  });
+
+  it('keeps the options applied since the first Apply while the play style stays', () => {
+    const start = { generation: choosePlayStyle('exploration'), height: NO_HEIGHT_CHOICE };
+    const { applied } = applyAll(start, [stormlessMod(), terraPrety()]);
+    expect(applied.before).toEqual(start);
+    expect(applied.options).toEqual({ daysPerMonth: '3', temporalStorms: 'off' });
+  });
+
   it('puts back only the height without the game', () => {
     const unavailable = unavailableWorldOptions();
     const applied = recordApply(
@@ -247,6 +283,47 @@ describe('undoRecommendations', () => {
       generation: NO_CHOICE,
       height: NO_HEIGHT_CHOICE,
     });
+  });
+});
+
+// Second review: a world switch reads the world options again as the source changes
+describe('leaveSource', () => {
+  const data = worldOptionsData();
+  const start = { generation: NO_CHOICE, height: NO_HEIGHT_CHOICE };
+  const applied = recordApply(data, null, start, 'main', stormlessMod());
+  const fields = applyRecommendation(data, NO_CHOICE, NO_HEIGHT_CHOICE, stormlessMod());
+
+  it('undoes everything and keeps no record when the world options are known', () => {
+    const left = leaveSource(data, fields, applied);
+    expect(left.fields).toEqual(start);
+    expect(left.applied).toBeNull();
+  });
+
+  it('puts back the height at once and keeps the options to undo when they are not', () => {
+    const left = leaveSource(undefined, fields, applied);
+    expect(left.fields).toEqual({ generation: fields.generation, height: NO_HEIGHT_CHOICE });
+    expect(left.applied).toEqual({ ...applied, source: null });
+    if (left.applied === null) throw new Error('expected a record');
+
+    // Not yet: the world options are still being read
+    expect(hasApplyToUndo(left.applied, 'third', undefined)).toBe(false);
+    // Then they are known, and the options go back
+    expect(hasApplyToUndo(left.applied, 'third', data)).toBe(true);
+    const later = leaveSource(data, left.fields, left.applied);
+    expect(later.fields).toEqual(start);
+    expect(later.applied).toBeNull();
+  });
+
+  it('keeps no record without the world options when no option was applied', () => {
+    const heightOnly = recordApply(data, null, start, 'main', terraPrety());
+    expect(leaveSource(undefined, fields, heightOnly).applied).toBeNull();
+  });
+
+  it('has an Apply to undo only when its source world was left', () => {
+    expect(hasApplyToUndo(null, 'main', data)).toBe(false);
+    expect(hasApplyToUndo(applied, 'main', data)).toBe(false);
+    expect(hasApplyToUndo(applied, 'third', data)).toBe(true);
+    expect(hasApplyToUndo(applied, '', undefined)).toBe(true);
   });
 });
 

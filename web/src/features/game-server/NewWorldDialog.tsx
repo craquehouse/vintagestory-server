@@ -22,6 +22,9 @@
  * source world or the kind changes, it is undone (`undoRecommendations`): the height and
  * each applied option go back to what they were before the first Apply, unless the Admin
  * edited them since. The recommendations' loading and failure are said in the section.
+ * Second review: options applied under a play style chosen after an earlier Apply are
+ * undone too, and while a world switch reads the world options again the height is put
+ * back at once and the options once they are known (`leaveSource`).
  */
 
 import { useId, useState, type FormEvent } from 'react';
@@ -55,8 +58,9 @@ import { WorldGenerationSection } from './WorldGenerationSection';
 import {
   applyRecommendation,
   closedRecommendationsNote,
+  hasApplyToUndo,
+  leaveSource,
   recordApply,
-  undoRecommendations,
   type AppliedRecommendations,
 } from './world-recommendations';
 import {
@@ -165,12 +169,13 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
   };
 
   // Story 33.3 review: another source world (or kind) undoes what Apply set for the last,
-  // however the source changed (a pick, a kind, or the active world it defaulted to)
-  if (applied !== null && applied.source !== recommendationsSource) {
-    const undone = undoRecommendations(worldOptions, { generation, height }, applied);
-    setGeneration(undone.generation);
-    setHeight(undone.height);
-    setApplied(null);
+  // however the source changed (a pick, a kind, or the active world it defaulted to). The
+  // options wait for the world options when a world switch is reading them again
+  if (hasApplyToUndo(applied, recommendationsSource, worldOptions)) {
+    const left = leaveSource(worldOptions, { generation, height }, applied);
+    setGeneration(left.fields.generation);
+    setHeight(left.fields.height);
+    setApplied(left.applied);
   }
 
   const apply = (recommendation: WorldgenRecommendation) => {
