@@ -1,6 +1,6 @@
 # Story 34.3: The API Imports a Modpack Into the Active World
 
-Status: in-progress
+Status: review
 
 <!-- Implements Epic 34 ADR-3 decisions 5 to 9. FR440, FR441, FR444. Branch story/34-3-the-api-imports-a-modpack-into-the-active-world, from adba4c76 (the head of story/34-2-the-api-reads-and-previews-a-modpack, in review): see Dev Notes. API only; Story 34.6 adds the web's import dialog, Story 34.4 a new world from a pack. -->
 
@@ -40,10 +40,10 @@ so that **the world gets them safely**.
 - [x] Task 4: `POST /mods/modpack/import` + tests (AC 1 to 5)
   - [x] The body is a JSON object `{pack, fingerprint, mods, settings}` read as `POST /mods/modpack/preview` reads its body (size counted while reading; JSON read as JavaScript reads it); Admin only; error codes as Dev Notes.
   - [x] Tests: Monitor 403, no key 401, body limits, refusals, a preview then an import of the RiftLauncher v1.7.0-beta.16 export through both routes.
-- [ ] Task 5: Docker check (AC 6)
-  - [ ] Throwaway image and container `vss-34-3`: install the game server through the API, preview and import a pack written as RiftLauncher writes it, start the game, confirm from the logs that the mods load; record commands and evidence; remove the container, image and volumes.
-- [ ] Task 6: Validation and documentation (AC 7)
-  - [ ] Merge `story/34-2-...` if it moved past `adba4c76`; `just check` and `just semgrep` green; the import's request and answer in Dev Notes; ADR changes recorded; Dev Agent Record and File List; story to review.
+- [x] Task 5: Docker check (AC 6)
+  - [x] Throwaway image and container `vss-34-3`: install the game server through the API, preview and import a pack written as RiftLauncher writes it, start the game, confirm from the logs that the mods load; record commands and evidence; remove the container, image and volumes.
+- [x] Task 6: Validation and documentation (AC 7)
+  - [x] Merge `story/34-2-...` if it moved past `adba4c76`; `just check` and `just semgrep` green; the import's request and answer in Dev Notes; ADR changes recorded; Dev Agent Record and File List; story to review.
 
 ## Dev Notes
 
@@ -63,7 +63,70 @@ so that **the world gets them safely**.
 
 ### The import's request and answer (for Stories 34.4 and 34.6)
 
-Filled in by Task 3 and 4 (see Dev Agent Record).
+`POST /mods/modpack/import` (Admin only; Monitor 403, no key 401). Models: `models/modpack_import.py`; built by `services/modpack_import.py` `import_modpack`; the route is in `routers/mods.py`.
+
+**Request:** one JSON object, at most 10 MiB (`MAX_IMPORT_BODY_BYTES`: the 8 MiB pack plus 2 MiB of choices), refused by `Content-Length` first and counted while reading, as the preview takes its body. It is read as JavaScript's `JSON.parse` reads JSON (`NaN` refused). Unknown fields are refused.
+
+```jsonc
+{
+  "pack": { "name": "Friends", "gameVersion": "1.22.7", "mods": [...], "settings": {...} },
+                                      // the modpack file's JSON object (JSON.parse of the file the
+                                      // preview was sent), read as RiftLauncher reads the file
+  "fingerprint": "<64 hex>",          // the preview's (against=active)
+  "mods": [                           // the chosen mods, any order; the others are left alone
+    {"modid": "carryon"},             // added / version with the pack's release, enabled, removed
+    {"modid": "betterruins", "version": "0.6.4"}  // required when the preview offered a substitute:
+                                      // moddb.substitute.version; else omitted or the pack's version
+  ],
+  "settings": ["carryon.json", "ConfigureEverything/Client/RoomSize.json"]  // chosen keys
+}
+```
+
+The web (Story 34.6) sends `JSON.parse(fileText)` as `pack`, the preview's `fingerprint`, and the preview rows it has checked (`chosen` by default; a `removed` row when the Admin ticks it). The fingerprint covers the pack's canonical JSON, so a pack that is not the previewed one answers `MODS_CHANGED`.
+
+**Success** (`{"status": "ok", "data": <ModpackImportResult>}`), once changes start; the mods state matches the mods folder either way:
+
+```jsonc
+{
+  "done": [                           // made, in mod ID order (ignoring case)
+    {"modid": "betterruins", "change": "removed", "version": null},
+    {"modid": "carryon", "change": "version", "version": "2.0.0-rc.2"},   // version: the release installed
+    {"modid": "carryonlib", "change": "added", "version": "1.0.0-rc.2"}
+  ],
+  "failed": null,                     // or the change it stopped at:
+                                      // {"modid", "change", "version", "code", "message"}; code as the single
+                                      // operation answers: DOWNLOAD_FAILED, MOD_VALIDATION_FAILED,
+                                      // MOD_RELEASE_NOT_DOWNLOADABLE, MOD_FILE_CONFLICT, MOD_FILE_MISSING,
+                                      // MOD_ALREADY_INSTALLED, MOD_NOT_INSTALLED, MOD_VERSION_CHANGE_FAILED,
+                                      // MOD_FILE_INVALID, MOD_FILE_WRITE_FAILED
+  "not_tried": [],                    // chosen mod changes not made because of `failed`, in mod ID order
+                                      // (after a failed download: every other chosen change, none was made)
+  "settings": {
+    "written": ["carryon.json"],      // created or overwritten, in key order
+    "unchanged": [],                  // already held the pack's bytes; left alone
+    "failed": null,                   // or {"key", "message"}: files before it stay written
+    "not_tried": [],                  // after a settings failure, or every chosen key after a mod failure
+    "backup_folder": "ModConfig/.modpack-backup-20261220T220230Z"  // null when nothing was overwritten
+  },
+  "pending_restart": true             // only while the game runs and something changed
+}
+```
+
+**Refusals** (`{"detail": {"code", "message"}}`; nothing changed):
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | Not a UTF-8 JSON object with `pack`; bad choices fields; a mod chosen twice, not a row of the preview, `same`, given a version it takes none for (`enabled`, `removed`), a version change of an uploaded or linked mod, or not choosable now (e.g. `not-on-moddb`, no compatible substitute); a settings key chosen twice or not in the pack (or in a dropped settings block) |
+| 422 | `MODPACK_INVALID`, `MODPACK_TOO_LARGE` | The pack as the preview refuses it (`field` names the field); a body over 10 MiB |
+| 422 | `MODPACK_SETTING_MISMATCH` | A chosen file's sha256 is not its text's (`field`: `settings["<key>"]`) |
+| 422 | `MODPACK_SETTING_PATH` | A chosen file cannot be written safely inside `ModConfig`: a symlink or non-folder on the way, a symlink, folder or non-file in its place (`field`) |
+| 409 | `MODS_CHANGED` | The fingerprint is not current (the world's mods changed, or another pack); or the release the mod database offers is not the one chosen (a substitute replaced, a version withdrawn): preview again |
+| 409 | `MODS_BUSY` | Another mod operation, import, update check or update all runs |
+| 409 | `WORLD_BUSY` | A world is being created from the active world |
+| 502 | `EXTERNAL_API_ERROR` | The mod database did not answer a lookup |
+| 502 | `WORLDS_INVALID` | `worlds.json` cannot be used |
+
+**For Story 34.4:** `services/modpack_settings.py` (`check_settings`, `write_settings`) takes any world's `ModConfig` path. `ModService.fetch_release` and `ModService.apply_changes` work on whichever world the service is bound to (ADR-4 decision 3 binds one to the new world); `_look_up`, `_copy_step` and `_result` in `services/modpack_import.py` are the pieces a new-world import would share (they take the service and the comparison rows, not the active world).
 
 ### Security
 
@@ -81,7 +144,7 @@ Filled in by Task 3 and 4 (see Dev Agent Record).
 - `_bmad-output/planning-artifacts/epics.md`, "Story 34.3"
 - `_bmad-output/planning-artifacts/prd.md`, FR440, FR441, FR444
 - `_bmad-output/implementation-artifacts/34-2-the-api-reads-and-previews-a-modpack.md` ("The preview's answer")
-- `_bmad-output/implementation-artifacts/32-4-*.md` and `services/mod_copy.py` (copy-from)
+- `_bmad-output/implementation-artifacts/32-4-the-api-copies-a-mod-list-onto-the-active-world.md` and `services/mod_copy.py` (copy-from)
 - RiftLauncher `0938cdb7`: `src/domain/mods/importModpack.ts`, `src/ipc/handlers/modConfigs.ts` (skips identical files, makes the recovery folder on the first overwrite, checks the copy)
 - `project-context.md`
 
@@ -93,6 +156,74 @@ Claude Opus 5.5 (claude-opus-5-5).
 
 ### Debug Log References
 
+**Base and merge.** Branch made from `adba4c76` (Story 34.2 in review). Before review, `story/34-2-the-api-reads-and-previews-a-modpack` had moved: its own review commits ended at `2ef1e8dc` ("mark story 34.2 done"), and while this story was being finished a merge of `story/34-1-the-api-exports-a-modpack` into it was committed on top (`4466c9ec`). This story merged `2ef1e8dc` (merge commit `c842c195`), not `4466c9ec`, because the brief says not to merge Story 34.1 part B into this branch; merging the 34.2 head would have brought it in. Conflicts: `modpack_preview.read_body` (34.2's review made the `Content-Length` check ASCII-only and the count exact; this story had added `limit` and `what`; both kept) and `sprint-status.yaml` (34.2's side taken, then `just sprint set ... in-progress`). 34.2's review added `services/safe_open.py` "for Story 34.3"; the settings writer was then moved onto it (`30524158`), with a small public `open_file_at` split out of `open_file_under` so the old copy and the working file are opened in the folder already opened.
+
+**RiftLauncher checked:** `0938cdb7` (`v1.7.0-beta.16`), cloned read-only into the session scratchpad: `src/domain/mods/importModpack.ts` and `src/ipc/handlers/modConfigs.ts` (its apply skips a file already holding the pack's bytes, makes the recovery folder on the first displaced file and checks each copy's digest; this story does the same).
+
+**Checks (2026-12-20, about 5:10 PM ET, at `30524158` plus the Task 6 documents):** `just check` exit 0: API 6636 passed (82 added by this story: 13 in `test_mod_hold_every_mod.py`, 23 in `test_modpack_settings.py`, 43 in `test_modpack_import_router.py`, 3 in `test_modpack_import.py`, parametrized cases counted), web 5229 passed, every script test passed, ruff, Prettier and pyright clean (0 errors). `just semgrep`: 0 findings (280 rules, 349 files); no `nosemgrep` added. (`just install` was run first: the worktree had no web dependencies, so `lint-web` could not find Prettier.)
+
+**Docker check (AC 6), 2026-12-20, about 5:00 to 5:04 PM ET**, on a throwaway stack built from this branch at `63ca56f5` (the import as committed; later commits change the settings writer's internals and documents only):
+
+```bash
+docker build -t vss-34-3 .
+docker volume create vss-34-3-data
+docker run -d --name vss-34-3 -p 19083:8080 -p 42523:42420/tcp -p 42523:42420/udp \
+  -v vss-34-3-data:/data -e VS_API_KEY_ADMIN=<admin> -e VS_API_KEY_MONITOR=<monitor> \
+  -e VS_API_KEY=<monitor> -e VS_DATA_DIR=/data -e UV_LINK_MODE=copy vss-34-3
+curl -X POST -H "X-API-Key: <admin>" -d '{"version":"1.22.7"}' localhost:19083/api/v1alpha1/server/install
+# a scratch script (urllib) posted the pack to /mods/modpack/preview, then to /mods/modpack/import
+# {pack: JSON.parse(file), fingerprint, mods: the preview's chosen rows (substitute versions), settings: every choosable key}
+curl -X POST -H "X-API-Key: <admin>" localhost:19083/api/v1alpha1/server/start
+```
+
+1. **The pack RiftLauncher v1.7.0-beta.16's export code wrote** (`api/tests/fixtures/riftlauncher/export/export-all.json`, against the live mod database). Preview: `betterruins` 0.4.11, `carryon` 2.0.0-rc.1 and `egocaribautomapmarkers` 4.0.3 `added`/`available`/chosen; `cafe` and `longname` `not-on-moddb`; `instruments` 2.0.0 `unavailable` with no compatible substitute (its entry now publishes `vsinstrumentsbase` for 1.21); three settings `new`. Import: 200, `done` the three mods in mod ID order, `settings.written` the three keys, `pending_restart: false` (game stopped). Game start, `server-main.log`: `Found 6 mods (0 disabled)`, `Mods, sorted by dependency: game, egocaribautomapmarkers, betterruins, carryon, creative, survival`, `Instantiated 150 mod systems from 5 enabled mods`, `External Origins in load order: ..., mod@Auto Map Markers 4.0.3 - Vintagestory 1.21-rc.zip, mod@BetterRuinsv0.4.11.zip`, `Dedicated Server now running on Port 42420 and all ips!`. `carryon` did not load: `[carryon] Could not resolve some dependencies: carryonlib@1.0.0-rc.1 - Missing` (dependencies are not resolved, ADR-3 decision 9; the pack lists none), and the two 1.21-era mods logged patch errors against 1.22.7 game assets. The fixture's versions are the export's inputs, not a pack made for 1.22.7.
+2. **A pack written as RiftLauncher writes it** (`JSON.stringify(manifest, undefined, 2)`, no trailing newline) with 1.22 releases: `carryon` 2.0.0-rc.2, `carryonlib` 1.0.0-rc.2, `egocaribautomapmarkers` 5.0.3 and a changed `carryon.json`, imported **while the game ran**, with the `removed` row (`betterruins`) also chosen. Preview: `betterruins` removed (unchosen), `carryon` and `egocaribautomapmarkers` `version`, `carryonlib` `added`, `carryon.json` `differs`. Import: 200, `done` = removed `betterruins`, version `carryon` 2.0.0-rc.2, added `carryonlib` 1.0.0-rc.2, version `egocaribautomapmarkers` 5.0.3; `settings.written: ["carryon.json"]`, `backup_folder: "ModConfig/.modpack-backup-20261220T220230Z"` holding the old `carryon.json`; `pending_restart: true`. `Mods/` held exactly the three new archives and `mods.json` the same three entries (source `moddb`, asset IDs 797, 4405, 27960, enabled). A Monitor key's import: 403. After `POST /server/restart`: `Found 6 mods (0 disabled)`, `Mods, sorted by dependency: game, egocaribautomapmarkers, carryonlib, creative, survival, carryon`, `Instantiated 153 mod systems from 6 enabled mods`, `Dedicated Server now running on Port 42420 and all ips!`, no dependency error; `ModConfig/carryon.json` held the pack's text.
+
+Cleanup: `docker rm -f vss-34-3`, `docker volume rm vss-34-3-data`, `docker rmi vss-34-3`; no `vss-34-3` container, image or volume left. The dev stack and other images (`vss-spike`, not this story's) were not touched.
+
+### Implementation decisions
+
+The planner-level decisions are in Dev Notes "Decisions this story makes" and in ADR-3 decisions 5 to 7 (marked "Story 34.3"). In short:
+
+- **Fetch first, then apply on copy-from's path.** Under `hold_every_mod`, the chosen additions and version changes are looked up afresh (`get_mod(fresh=True)`, as installs do since VSS-g4uy) and judged by the preview's own `judge_lookup` and `preview_mod`, then each release is fetched into the download cache (`fetch_release`, which validates the archive's mod ID and version as a version change does). Only then are the changes made, synchronously, by `ModService.apply_changes`, which `copy_from` now wraps (same steps, stop at the first failure, sync and save, restart only while the game runs). An addition is placed as an install places it (`_copy_and_record` with source `moddb` and the entry's asset ID); a version change through `_apply_version_change` with rollback. So `install_mod` and `change_version` are not called: their own lock and download per call would leave the list half changed by a later download failure and let other operations interleave.
+- **`hold_every_mod`** sets one flag that `_refuse_if_busy` (every single-mod operation), `_refuse_while_mods_busy` (rescan, unused-file delete, copy-from, `apply_changes`), `fill_asset_id` and `operation_running` (so `mod_operation_running()`, the world switch, reset and creation check) all see. `operation_running` reads `busy_mod_ids`, so the world-creation test that stubs `busy_mod_ids` still holds. The fingerprint is checked again after the hold, before the changes, with no await in between.
+- **A version change installs the release enabled** (the pack lists it enabled; RiftLauncher reinstalls a disabled copy enabled).
+- **Settings after the mods**, not tried after a mod failure; `unchanged` when the file already holds the pack's bytes; the new file keeps the old file's mode; backup copies verified.
+- **Refusal codes:** 400 `VALIDATION_ERROR` for a choice the preview does not offer (copy-from's code for a slug that is not a difference; no new code); 409 `MODS_CHANGED` for a release the mod database no longer offers as previewed; 502 `EXTERNAL_API_ERROR` when a lookup is not answered; `MODPACK_SETTING_PATH` added to `ErrorCode` and `ModpackSettingPathError` to `modpack_format`.
+- **Request shape:** a JSON object with the pack as an object, not the pack as the body with choices in the query (2000 mod IDs and 2000 keys would not fit a request line) nor multipart (its file part is not bounded while reading). The body is read with `modpack_format.load_json` (JavaScript's JSON rules) and the pack with `parse_modpack`; the fingerprint makes any re-serialization difference a `MODS_CHANGED`, never a different import.
+- **Update records:** each added or changed mod's releases are stored from the import's own lookup (`ModUpdateService.record_install`), as an install does.
+- **Dependencies** (ADR-3 decision 9, "Story 34.3 may report them"): not reported; see Follow-ups in the final report. The Docker check shows why it would help (`carryon` without `carryonlib`).
+
+### ADR changes (planner decisions only)
+
+In `architecture/epic-34-riftlauncher-modpacks.md`, each marked "Story 34.3"; no maintainer decision changed: ADR-3 decision 5 (how the import runs: request shape, fetch first, copy-from's apply path, enabled after a version change, settings only after every mod change, the refusal codes), decision 6 (how settings are written: checks before anything, safe opens, `unchanged`, the backup folder's name and checks, reusable for Story 34.4), decision 7 (`MODPACK_SETTING_PATH` also for a path that cannot be written safely).
+
 ### Completion Notes List
 
+- **AC 1 (each chosen change, in mod ID order, substitutes, refused choices):** `test_modpack_import_router.py::TestImport` (`test_makes_each_chosen_change_in_mod_id_order`, `test_the_starting_choice_is_additive`, `test_a_version_change_of_a_disabled_mod_installs_it_enabled`, `test_installs_an_offered_substitute`, `test_a_substitute_must_be_the_one_offered_now`, `test_a_substitute_the_mod_database_replaced_is_refused`, `test_installs_ask_the_mod_database_afresh`, `test_nothing_chosen_changes_nothing`, `test_stores_the_update_records_of_installed_mods`), `TestRefusals::test_a_choice_the_preview_does_not_offer` (unknown, `same`, version on a removal, `not-on-moddb`, uploaded mod), `test_a_mod_chosen_twice_is_refused`; `TestRiftLauncherExport` (the v1.7.0-beta.16 export previewed and imported through both routes, settings bytes kept); `test_mod_hold_every_mod.py::TestFetchRelease`.
+- **AC 2 (`MODS_CHANGED`, busy):** `TestRefusals::test_a_changed_list_is_refused_and_nothing_changes`, `test_another_pack_than_the_previewed_one_is_refused`, `test_refused_while_another_mod_operation_runs` (a mod's lock, another import), `test_refused_while_an_update_runs`, `test_refused_while_a_world_is_created_from_the_active_world`, `test_the_mod_database_not_answering_changes_nothing`; `test_modpack_import.py` (every mod held across lookups and downloads; an update started meanwhile and a list changed meanwhile refuse the changes); `test_mod_hold_every_mod.py::TestHoldEveryMod`.
+- **AC 3 (settings):** `test_modpack_settings.py` (`TestCheck`: mismatch, keys outside, symlinked `ModConfig`/folder/file, a file on the way, a folder in place, missing folders; `TestWrite`: new files and folders, `ModConfig` made, backup with relative path and mode kept, identical file untouched, digested bytes written, two backups in one second, leftover working file; `TestSwappedPaths`: folder, file and `ModConfig` swapped for symlinks after the checks are not written through, a failure part way keeps the files before it); `test_modpack_import_router.py::TestSettings` (written with backup, unchosen not written, mismatch and path refuse before any mod changes, unknown key); `test_mod_hold_every_mod.py::TestApplyChanges`.
+- **AC 4 (a failure part way):** `TestFailures::test_a_failed_download_stops_before_anything_changes`, `test_a_failure_part_way_names_what_was_done` (done, failed with code, not tried, settings not tried, `mods.json` matches the folder); `TestImport::test_a_running_game_needs_a_restart`, `test_nothing_chosen_changes_nothing` (no restart); `TestApplyChanges`.
+- **AC 5 (Monitor 403):** `TestTheRequest::test_monitor_gets_403`, `test_needs_a_key`; and in the Docker check.
+- **AC 6 (Docker):** above.
+- **AC 7:** `just check` green (above).
+
 ### File List
+
+- `api/src/vintagestory_api/services/mods.py` (modified, Tasks 1 and 3: `hold_every_mod`, `operation_running`, `fetch_release`, `apply_changes` with `copy_from` wrapping it, `ModCopyStep` described for any file)
+- `api/src/vintagestory_api/services/mod_copy.py` (modified, Task 1: the busy check reads `operation_running`)
+- `api/src/vintagestory_api/services/mod_config_copy.py` (modified, Task 1: `ModSettingsWriteError`, the base of `ModConfigCopyError`)
+- `api/tests/test_mod_hold_every_mod.py` (new, Task 1)
+- `api/src/vintagestory_api/services/modpack_settings.py` (new, Task 2)
+- `api/src/vintagestory_api/services/safe_open.py` (modified, Task 2 after the merge: `open_file_at`)
+- `api/src/vintagestory_api/services/modpack_format.py` (modified, Tasks 2 and 3: `ModpackSettingPathError`, `load_json`)
+- `api/src/vintagestory_api/models/errors.py` (modified, Task 2: `MODPACK_SETTING_PATH`)
+- `api/tests/test_modpack_settings.py` (new, Task 2)
+- `api/src/vintagestory_api/models/modpack_import.py` (new, Task 3)
+- `api/src/vintagestory_api/services/modpack_import.py` (new, Task 3)
+- `api/src/vintagestory_api/services/modpack_preview.py` (modified, Task 3: `read_body` takes a limit and a name)
+- `api/tests/test_modpack_import.py` (new, Task 3)
+- `api/src/vintagestory_api/routers/mods.py` (modified, Task 4: `POST /mods/modpack/import`)
+- `api/tests/test_modpack_import_router.py` (new, Task 4)
+- `_bmad-output/planning-artifacts/architecture/epic-34-riftlauncher-modpacks.md` (modified, Task 6: ADR changes above)
+- `_bmad-output/implementation-artifacts/34-3-the-api-imports-a-modpack-into-the-active-world.md` (new)
