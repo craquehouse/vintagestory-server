@@ -23,7 +23,8 @@ Playwright tests against a running Docker stack (the API serving the built web U
     `test-results-moddb/`, so a failed first pass keeps its own.
 
   Neither API container can reach the mod database, its image host
-  (`moddbcdn.vintagestory.at`) or the vendor's version API: they resolve to loopback, so a
+  (`moddbcdn.vintagestory.at`), the vendor's version API or GitHub (`api.github.com`, for the
+  Stratum releases and release mods, and `github.com`): they resolve to loopback, so a
   call to one fails at once, and the script fails the run if the second container logs a
   mod database request that did not go to the replay. Pass Playwright arguments through,
   for example `just test-e2e-ci e2e/settings-as-saved.spec.ts`; they go to every
