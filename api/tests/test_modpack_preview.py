@@ -1,23 +1,35 @@
 """Previewing a RiftLauncher modpack: the comparison, the fingerprint and the game version.
 
-Story 34.2 Task 2 (AC 2 and 4; Epic 34 ADR-3 decisions 2 and 4, ADR-4 decision 2).
+Story 34.2 Tasks 2 and 3 (AC 2 to 4; Epic 34 ADR-3 decisions 2 to 4, ADR-4 decision 2).
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
+import respx
+from httpx import Response
 
+from vintagestory_api.models.moddb import ModDict, normalize_mod
 from vintagestory_api.models.modpack import ModpackManifest, ModpackMod, ModpackServer
+from vintagestory_api.models.modpack_preview import ModpackModdbLookup, ModpackSubstitute
 from vintagestory_api.models.mods import ModState
+from vintagestory_api.services.mod_api import ModApiClient
 from vintagestory_api.services.mod_copy import ActiveMod
 from vintagestory_api.services.modpack_preview import (
+    PackRow,
+    RowLookup,
     canonical_pack_json,
     compare_pack,
     game_version_comparison,
+    judge_lookup,
+    lookup_rows,
     preview_fingerprint,
+    preview_mod,
+    version_direction,
 )
 
 T0 = datetime(2026, 12, 20, 15, 0, tzinfo=UTC)
@@ -205,3 +217,330 @@ class TestGameVersion:
             "installed": installed or None,
             "comparison": comparison,
         }
+
+
+# --- Task 3: the mod database and the starting choice (AC 3)
+
+MOD_URL = "https://mods.vintagestory.at/api/mod/{}"
+
+
+def rel(
+    version: str, fileid: int | None = 1, tags: tuple[str, ...] = ("1.22.7",), modid: str = "a"
+) -> dict[str, Any]:
+    return {
+        "modversion": version,
+        "modidstr": modid,
+        "fileid": fileid,
+        "filename": f"{modid}_{version}.zip",
+        "tags": list(tags),
+    }
+
+
+def entry(*releases: dict[str, Any], name: str = "Mod A", assetid: int = 7) -> ModDict:
+    mod = normalize_mod({"name": name, "assetid": assetid, "releases": list(releases)})
+    assert mod is not None
+    return mod
+
+
+def row(modid: str, version: str, installed: ActiveMod | None = None) -> PackRow:
+    [only] = compare_pack(pack((modid, version)), [installed] if installed else []).rows
+    return only
+
+
+class TestJudgeLookup:
+    def test_the_packs_release_is_available(self) -> None:
+        looked = judge_lookup(row("a", "1.0.0"), entry(rel("1.1.0"), rel("1.0.0")), "1.22.7")
+
+        assert looked.lookup.model_dump() == {
+            "status": "available",
+            "name": "Mod A",
+            "asset_id": 7,
+            "mod_id": "a",
+            "compatibility": "compatible",
+            "substitute": None,
+            "message": None,
+        }
+        assert looked.versions == ["1.1.0", "1.0.0"]
+
+    def test_the_compatibility_of_an_available_release_is_reported(self) -> None:
+        looked = judge_lookup(row("a", "1.0.0"), entry(rel("1.0.0", tags=("1.21.3",))), "1.22.7")
+
+        assert looked.lookup.compatibility == "incompatible"
+
+    def test_an_unpublished_version_offers_the_newest_compatible_release(self) -> None:
+        mod = entry(
+            rel("3.0.0", tags=("1.23.0",)),
+            rel("2.1.0", tags=("1.22.0",)),
+            rel("2.0.0", tags=("1.22.7",)),
+            rel("1.0.0", tags=("1.22.7",)),
+        )
+
+        lookup = judge_lookup(row("a", "0.9.0"), mod, "1.22.7").lookup
+
+        assert lookup.status == "unavailable"
+        assert lookup.substitute is not None
+        assert lookup.substitute.model_dump() == {
+            "version": "2.0.0",
+            "compatibility": "compatible",
+            "direction": None,
+        }
+        assert lookup.message == "The mod database does not publish version 0.9.0 of 'a'"
+
+    def test_without_an_exact_tag_the_same_major_minor_is_offered(self) -> None:
+        mod = entry(rel("3.0.0", tags=("1.23.0",)), rel("2.1.0", tags=("1.22.0",)))
+
+        substitute = judge_lookup(row("a", "0.9.0"), mod, "1.22.7").lookup.substitute
+
+        assert substitute is not None
+        assert (substitute.version, substitute.compatibility) == ("2.1.0", "not_verified")
+
+    def test_a_release_without_a_file_is_unavailable_and_never_offered(self) -> None:
+        mod = entry(rel("2.0.0", fileid=None), rel("1.0.0", tags=("1.22.1",)))
+
+        lookup = judge_lookup(row("a", "2.0.0"), mod, "1.22.7").lookup
+
+        assert lookup.status == "unavailable"
+        assert lookup.substitute is not None and lookup.substitute.version == "1.0.0"
+        assert lookup.message == "Version 2.0.0 of 'a' has no downloadable file"
+
+    def test_no_compatible_release_offers_nothing(self) -> None:
+        mod = entry(rel("2.0.0", tags=("1.21.3",)))
+
+        lookup = judge_lookup(row("a", "1.0.0"), mod, "1.22.7").lookup
+
+        assert lookup.status == "unavailable"
+        assert lookup.substitute is None
+        assert lookup.message is not None and "no release with a file suits" in lookup.message
+
+    def test_without_a_game_version_the_newest_release_with_a_file_is_offered(self) -> None:
+        mod = entry(rel("3.0.0", fileid=None), rel("2.0.0", tags=("1.21.3",)))
+
+        substitute = judge_lookup(row("a", "1.0.0"), mod, None).lookup.substitute
+
+        assert substitute is not None and substitute.version == "2.0.0"
+
+    def test_a_substitute_for_a_version_change_says_its_direction(self) -> None:
+        mod = entry(rel("2.0.0"), rel("1.5.0"))
+
+        substitute = judge_lookup(
+            row("a", "9.0.0", active("a", "1.5.0")), mod, "1.22.7"
+        ).lookup.substitute
+
+        assert substitute is not None and substitute.direction == "upgrade"
+
+    def test_no_entry_is_not_on_moddb(self) -> None:
+        lookup = judge_lookup(row("a", "1.0.0"), None, "1.22.7").lookup
+
+        assert lookup.model_dump(exclude_none=True) == {
+            "status": "not-on-moddb",
+            "message": "The mod database has no mod 'a'",
+        }
+
+    def test_an_entry_of_another_mod_is_not_on_moddb(self) -> None:
+        lookup = judge_lookup(row("a", "1.0.0"), entry(rel("1.0.0", modid="b")), "1.22.7").lookup
+
+        assert lookup.status == "not-on-moddb"
+        assert lookup.message == "The mod database has no release of mod 'a'"
+
+    def test_the_mod_id_matches_ignoring_case_and_the_databases_spelling_is_kept(self) -> None:
+        mod = entry(rel("1.0.0", modid="CarryOn"))
+
+        lookup = judge_lookup(row("carryon", "1.0.0"), mod, "1.22.7").lookup
+
+        assert (lookup.status, lookup.mod_id) == ("available", "CarryOn")
+
+
+class TestVersionDirection:
+    @pytest.mark.parametrize(
+        ("target", "installed", "versions", "direction"),
+        [
+            ("2.0.0", "1.0.0", ["2.0.0", "1.0.0"], "upgrade"),
+            ("1.0.0", "2.0.0", ["2.0.0", "1.0.0"], "downgrade"),
+            # The mod database's order wins over the numbers
+            ("1.0.0", "2.0.0", ["1.0.0", "2.0.0"], "upgrade"),
+            ("1.10.0", "1.9.0", None, "upgrade"),
+            ("1.9.0", "1.10.0", ["1.10.0"], "downgrade"),
+            ("beta", "1.0.0", None, None),
+            ("1.0.0", "1.0.0-rc.1", None, None),
+        ],
+    )
+    def test_orders_versions(
+        self, target: str, installed: str, versions: list[str] | None, direction: str | None
+    ) -> None:
+        assert version_direction(target, installed, versions) == direction
+
+
+class TestLookupRows:
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_only_additions_and_version_changes_are_looked_up(self, tmp_path: Path) -> None:
+        client = ModApiClient(cache_dir=tmp_path)
+        respx.get(MOD_URL.format("new")).mock(
+            return_value=Response(
+                200, json={"statuscode": "200", "mod": {"releases": [rel("1.0.0", modid="new")]}}
+            )
+        )
+        respx.get(MOD_URL.format("other")).mock(
+            return_value=Response(200, json={"statuscode": "404"})
+        )
+        rows = compare_pack(
+            pack(("new", "1.0.0"), ("other", "2.0.0"), ("same", "1.0.0"), ("off", "1.0.0")),
+            [active("other"), active("same"), active("off", enabled=False), active("gone")],
+        ).rows
+
+        looked = await lookup_rows(client, rows, "1.22.7")
+
+        assert {key: v.lookup.status for key, v in looked.items()} == {
+            "new": "available",
+            "other": "not-on-moddb",
+        }
+        assert len(respx.calls) == 2
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_a_failed_lookup_fails_only_its_mod(self, tmp_path: Path) -> None:
+        client = ModApiClient(cache_dir=tmp_path)
+        respx.get(MOD_URL.format("a")).mock(return_value=Response(500, content=b"down"))
+        respx.get(MOD_URL.format("b")).mock(
+            return_value=Response(
+                200, json={"statuscode": "200", "mod": {"releases": [rel("1", modid="b")]}}
+            )
+        )
+
+        looked = await lookup_rows(
+            client, compare_pack(pack(("a", "1"), ("b", "1")), []).rows, None
+        )
+
+        assert looked["a"].lookup.status == "lookup-failed"
+        assert looked["a"].lookup.message
+        assert looked["b"].lookup.status == "available"
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_a_mod_id_the_database_cannot_look_up_is_not_on_moddb(
+        self, tmp_path: Path
+    ) -> None:
+        client = ModApiClient(cache_dir=tmp_path)
+
+        looked = await lookup_rows(client, compare_pack(pack(("bad.id", "1")), []).rows, None)
+
+        assert looked["bad.id"].lookup.status == "not-on-moddb"
+        assert not respx.calls
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_lookups_come_from_the_cache(self, tmp_path: Path) -> None:
+        client = ModApiClient(cache_dir=tmp_path)
+        route = respx.get(MOD_URL.format("a")).mock(
+            return_value=Response(200, json={"statuscode": "200", "mod": {"releases": [rel("1")]}})
+        )
+        rows = compare_pack(pack(("a", "1")), []).rows
+
+        await lookup_rows(client, rows, None)
+        await lookup_rows(client, rows, None)
+
+        assert route.call_count == 1
+
+
+def available(versions: list[str] | None = None) -> RowLookup:
+    return RowLookup(ModpackModdbLookup(status="available", name="From DB"), versions)
+
+
+class TestPreviewMod:
+    def test_an_available_addition_starts_chosen(self) -> None:
+        mod = preview_mod(row("a", "1.0.0"), available())
+
+        assert mod.model_dump(exclude={"moddb"}) == {
+            "modid": "a",
+            "name": "From DB",
+            "change": "added",
+            "pack_version": "1.0.0",
+            "installed": None,
+            "direction": None,
+            "choosable": True,
+            "chosen": True,
+            "blocked_reason": None,
+        }
+
+    def test_a_version_change_says_its_direction_and_starts_chosen(self) -> None:
+        mod = preview_mod(row("a", "1.0.0", active("a", "2.0.0")), available(["2.0.0", "1.0.0"]))
+
+        assert (mod.change, mod.direction, mod.choosable, mod.chosen) == (
+            "version",
+            "downgrade",
+            True,
+            True,
+        )
+        assert mod.installed is not None and mod.installed.version == "2.0.0"
+
+    def test_an_unavailable_entry_with_a_substitute_starts_chosen(self) -> None:
+        lookup = ModpackModdbLookup(
+            status="unavailable",
+            substitute=ModpackSubstitute(version="2", compatibility="compatible"),
+            message="not published",
+        )
+
+        mod = preview_mod(row("a", "1"), RowLookup(lookup, ["2"]))
+
+        assert (mod.choosable, mod.chosen, mod.blocked_reason) == (True, True, None)
+
+    @pytest.mark.parametrize(
+        "lookup",
+        [
+            ModpackModdbLookup(status="unavailable", message="none suits"),
+            ModpackModdbLookup(status="not-on-moddb", message="none suits"),
+            ModpackModdbLookup(status="lookup-failed", message="none suits"),
+        ],
+        ids=["unavailable-without-substitute", "not-on-moddb", "lookup-failed"],
+    )
+    def test_an_entry_that_cannot_be_installed_cannot_be_chosen(
+        self, lookup: ModpackModdbLookup
+    ) -> None:
+        mod = preview_mod(row("a", "1"), RowLookup(lookup, None))
+
+        assert (mod.choosable, mod.chosen, mod.blocked_reason) == (False, False, "none suits")
+
+    @pytest.mark.parametrize("source", ["upload", "url"])
+    def test_an_uploaded_or_linked_mods_version_is_not_changed(self, source: str) -> None:
+        mod = preview_mod(row("a", "2", active("a", "1", source=source)), available())
+
+        assert (mod.choosable, mod.chosen) == (False, False)
+        assert (
+            mod.blocked_reason is not None
+            and "not changed from the mod database" in mod.blocked_reason
+        )
+
+    def test_enabling_starts_chosen_without_a_lookup(self) -> None:
+        mod = preview_mod(row("a", "1.0.0", active("a", enabled=False)), None)
+
+        assert (mod.change, mod.moddb, mod.choosable, mod.chosen) == ("enabled", None, True, True)
+        assert mod.name == "A"
+
+    def test_a_removal_is_choosable_and_starts_unchosen(self) -> None:
+        [removed] = compare_pack(pack(), [active("gone")]).rows
+
+        mod = preview_mod(removed, None)
+
+        assert (mod.change, mod.pack_version, mod.choosable, mod.chosen) == (
+            "removed",
+            None,
+            True,
+            False,
+        )
+
+    def test_same_needs_nothing(self) -> None:
+        mod = preview_mod(row("a", "1.0.0", active("a")), None)
+
+        assert (mod.change, mod.choosable, mod.chosen) == ("same", False, False)
+
+    def test_names_fall_back_to_the_packs_then_the_mod_id(self) -> None:
+        named = compare_pack(
+            ModpackManifest(
+                name="P", game_version="1", mods=[ModpackMod(modid="a", version="1", name="Pack A")]
+            ),
+            [],
+        ).rows[0]
+        failed = RowLookup(ModpackModdbLookup(status="lookup-failed", message="x"), None)
+
+        assert preview_mod(named, failed).name == "Pack A"
+        assert preview_mod(row("b", "1"), failed).name == "b"

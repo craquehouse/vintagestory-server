@@ -32,11 +32,11 @@ so that **I import only what I mean to**.
   - [x] Fingerprint over the pack's canonical JSON, the comparison target (`active` with the world id, or `empty`) and the active world's list, as `mod_copy.fingerprint` covers it.
   - [x] The game version comparison (pack vs installed base version, `compare_game_versions`), servers and the read report.
   - [x] Tests: each change kind, case-insensitive matching, duplicates, sorting, fingerprint stability and what changes it.
-- [ ] Task 3: Mod database lookups, substitutes and the starting choice + tests (AC 3)
-  - [ ] Each `added` or `version` entry looked up (cached, concurrently, bounded): `available` (the pack's release has a file), `unavailable` (no such release, or no file) with the newest compatible release with a file offered (compatible first, then not verified), `not-on-moddb` (no entry, or an entry whose releases are another mod ID), `lookup-failed` (the mod database did not answer).
-  - [ ] Upgrade or downgrade: the mod database's release order when both versions are listed (as version changes and update checks order them), else `is_newer`; also for the substitute.
-  - [ ] `choosable` and `chosen` per ADR-3 decision 3: `added`, `version` and `enabled` chosen when choosable; `removed` choosable and unchosen; `same` neither; `not-on-moddb`, `lookup-failed`, an unavailable entry with no substitute, and a version change of an uploaded or linked mod not choosable.
-  - [ ] Tests: each status, the substitute rules, directions, choices, one failed lookup not failing the others.
+- [x] Task 3: Mod database lookups, substitutes and the starting choice + tests (AC 3)
+  - [x] Each `added` or `version` entry looked up (cached, concurrently, bounded): `available` (the pack's release has a file), `unavailable` (no such release, or no file) with the newest compatible release with a file offered (compatible first, then not verified), `not-on-moddb` (no entry, or an entry whose releases are another mod ID), `lookup-failed` (the mod database did not answer).
+  - [x] Upgrade or downgrade: the mod database's release order when both versions are listed (as version changes and update checks order them), else `is_newer`; also for the substitute.
+  - [x] `choosable` and `chosen` per ADR-3 decision 3: `added`, `version` and `enabled` chosen when choosable; `removed` choosable and unchosen; `same` neither; `not-on-moddb`, `lookup-failed`, an unavailable entry with no substitute, and a version change of an uploaded or linked mod not choosable.
+  - [x] Tests: each status, the substitute rules, directions, choices, one failed lookup not failing the others.
 - [ ] Task 4: The pack's settings against the active world's `ModConfig` + tests (AC 2, 4)
   - [ ] Each settings key as `new`, `differs`, `same` or `blocked`, read safely: the path built from the key's segments under `ModConfig`, no symlinked folder on the way (as `mod_config_copy` checks), only a regular file read, never through a symlink.
   - [ ] For the diff (Story 34.6): the disk file's sha256 and size, and its text for an Admin key when UTF-8 and within the size limits; never for a Monitor key (the config files API redacts secrets for Monitor). The pack digest's agreement with its text (`digest_matches`). All settings start unchosen.
@@ -99,6 +99,6 @@ Claude Opus 5.5 (claude-opus-5-5).
 - `api/tests/test_mod_lookup_cache.py` (new, Task 1)
 - `api/tests/test_mod_operation_lock.py`, `api/tests/test_mod_operation_lock_router.py`, `api/tests/test_mod_updates.py`, `api/tests/test_mod_upload.py` (modified, Task 1: their `get_mod` stand-ins accept `fresh`)
 - `api/src/vintagestory_api/models/modpack_preview.py` (new, Task 2)
-- `api/src/vintagestory_api/services/modpack_preview.py` (new, Task 2)
+- `api/src/vintagestory_api/services/modpack_preview.py` (new, Tasks 2 to 5)
 - `api/src/vintagestory_api/services/mod_copy.py` (modified, Task 2: `_side` and `_entry_fields` made public as `copy_side` and `entry_fields`, for the preview)
-- `api/tests/test_modpack_preview.py` (new, Task 2)
+- `api/tests/test_modpack_preview.py` (new, Tasks 2 to 4)
