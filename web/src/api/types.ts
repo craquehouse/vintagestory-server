@@ -1258,3 +1258,63 @@ export interface WorldOptionsData {
   primary: WorldValues;
   world: WorldValues | null;
 }
+
+// ===== Worldgen mods' recommended settings (Epic 33, Story 33.2) =====
+
+/** A recommended setting the installed game would not take, left out of its entry. */
+export interface IgnoredRecommendationSetting {
+  /** `map_size_y` for the height, otherwise the option code */
+  code: string;
+  reason: string;
+}
+
+/** One worldgen mod's recommended world settings, checked against the installed game. */
+export interface WorldgenRecommendation {
+  modid: string;
+  name: string;
+  /** The mod page the recommendation was read from (http or https) */
+  sourceUrl: string;
+  /** The mod version the recommendation was checked against */
+  checkedVersion: string;
+  /** The recommended height; null when the mod recommends none, or it was ignored */
+  mapSizeY: number | null;
+  /** Option code to value, keyed as the game writes them (not camelCased) */
+  worldOptions: WorldOptionValues;
+  note: string | null;
+  /** The manager's own file, or the operator's `worldgen-recommendations.json` */
+  origin: 'shipped' | 'operator';
+  /** The world's installed version of the mod; null without `?world` */
+  installedVersion: string | null;
+  /** Whether the mod is enabled in the world; null without `?world` */
+  enabled: boolean | null;
+  ignored: IgnoredRecommendationSetting[];
+}
+
+/** One mod's value for a setting on which a world's mods disagree. */
+export interface RecommendationConflictValue {
+  modid: string;
+  name: string;
+  /** A height, or an option value as the game writes it */
+  value: number | WorldOptionValue;
+}
+
+/** A setting on which two or more of a world's mods disagree; the API picks none. */
+export interface RecommendationConflict {
+  /** `map_size_y` for the height, otherwise the option code */
+  code: string;
+  values: RecommendationConflictValue[];
+}
+
+/**
+ * `GET /worldgen-recommendations` (Story 33.2). With `?world=<id>`, only that world's
+ * installed mods' recommendations and their `conflicts`; without it, every recommendation
+ * and no conflicts. `overrideError` says what is wrong with the operator's file.
+ */
+export interface WorldgenRecommendationsData {
+  world: string | null;
+  /** The installed game the entries were checked against */
+  gameVersion: string | null;
+  recommendations: WorldgenRecommendation[];
+  conflicts: RecommendationConflict[];
+  overrideError: string | null;
+}
