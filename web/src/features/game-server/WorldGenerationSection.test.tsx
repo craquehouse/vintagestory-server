@@ -4,7 +4,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { useState } from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { WorldOptionsData } from '@/api/types';
 import { unavailableWorldOptions, worldOptionsData } from '../../../tests/world-options';
@@ -327,6 +327,28 @@ describe('WorldGenerationSection', () => {
       await user.type(heightInput(), '0');
       expect(heightChoice()).toEqual({ text: '4480', recommendedBy: null });
       expect(screen.queryByTestId('world-height-recommended-by')).not.toBeInTheDocument();
+    });
+
+    // Story 33.3 review: focus stays where the change was made, so changes are announced
+    it('announces the problem as an alert and the warnings as a status, the help outside', async () => {
+      const user = userEvent.setup();
+      renderSection();
+      await user.click(toggle());
+      const status = screen.getByRole('status');
+      expect(status).toBeEmptyDOMElement();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByText(/A multiple of 32 from 32 to 16384/)).not.toHaveAttribute('role');
+      expect(status).not.toHaveTextContent('A multiple of 32');
+
+      await setHeight(user, '448');
+      expect(screen.getByRole('status')).toBe(status);
+      expect(within(status).getAllByTestId('world-height-warning')).toHaveLength(1);
+
+      await setHeight(user, '300');
+      expect(screen.getByRole('alert')).toHaveTextContent('multiple of 32');
+      expect(status).toBeEmptyDOMElement();
+      // Both stay in the field's description
+      expect(heightInput()).toHaveAccessibleDescription(/multiple of 32/);
     });
 
     it("offers only the height when the game's options are not known", async () => {

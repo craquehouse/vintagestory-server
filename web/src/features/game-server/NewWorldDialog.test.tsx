@@ -833,6 +833,25 @@ describe('NewWorldDialog', () => {
     });
   });
 
+  // Story 33.3 review: focus stays on Apply, so what it changes is announced
+  it('announces what Apply changes under the height, and the conflicts', async () => {
+    recsAnswer = () =>
+      recsOk(
+        recommendationsData([terraPrety(), stormlessMod()], { conflicts: [heightConflict()] })
+      );
+    const user = userEvent.setup();
+    renderDialog();
+    await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+    await user.click(await screen.findByRole('button', { name: 'World generation' }));
+    expect(await screen.findByTestId('recommendation-conflicts')).toHaveAttribute('role', 'status');
+    const status = screen.getByTestId('world-height-status');
+    expect(status).toHaveAttribute('role', 'status');
+    expect(status).toBeEmptyDOMElement();
+    await user.click(screen.getByRole('button', { name: "Apply Terra Prety's settings" }));
+    expect(status).toHaveTextContent("you've selected 448.");
+    expect(status).toHaveTextContent('Recommended by Terra Prety');
+  });
+
   it('gives every control a 44px target', async () => {
     const { queryClient } = renderDialog();
     await settled(queryClient);

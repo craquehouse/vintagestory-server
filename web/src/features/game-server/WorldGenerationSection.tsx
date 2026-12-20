@@ -17,6 +17,10 @@
  * as a problem, and the section starts open when the world's own height is one. The
  * dialogs put the recommendations panel at its top; while closed, the mods that recommend
  * settings are named under the toggle, so a closed section hides none.
+ *
+ * Story 33.3 review: what Apply (or typing) changes under the height is announced, since
+ * focus stays on the button that changed it: the problem that blocks submit is an alert,
+ * the warnings and "Recommended by" a polite status; the fixed help text is outside both.
  */
 
 import { useId, useState, type ReactNode } from 'react';
@@ -180,9 +184,15 @@ export function WorldGenerationSection({
               />
               <span className="text-sm text-muted-foreground">blocks</span>
             </div>
-            <div id={heightNoteId} className="space-y-1">
+            {/* The live region's lines carry their own margin, so an empty one takes no space */}
+            <div id={heightNoteId}>
               {problem ? (
-                <p className="text-sm text-destructive" data-testid="world-height-problem">
+                // Inserted when it appears, which screen readers announce for an alert
+                <p
+                  role="alert"
+                  className="text-sm text-destructive"
+                  data-testid="world-height-problem"
+                >
                   {problem}
                 </p>
               ) : (
@@ -191,23 +201,26 @@ export function WorldGenerationSection({
                   height takes effect only in a new save.
                 </p>
               )}
-              {warnings.map((warning) => (
-                <p
-                  key={warning}
-                  className="text-sm wrap-anywhere text-warning"
-                  data-testid="world-height-warning"
-                >
-                  {warning}
-                </p>
-              ))}
-              {height.recommendedBy && problem === null && (
-                <p
-                  className="text-sm text-muted-foreground"
-                  data-testid="world-height-recommended-by"
-                >
-                  Recommended by {height.recommendedBy}
-                </p>
-              )}
+              {/* Always there, so what changes inside it is announced */}
+              <div role="status" data-testid="world-height-status">
+                {warnings.map((warning) => (
+                  <p
+                    key={warning}
+                    className="mt-1 text-sm wrap-anywhere text-warning"
+                    data-testid="world-height-warning"
+                  >
+                    {warning}
+                  </p>
+                ))}
+                {height.recommendedBy && problem === null && (
+                  <p
+                    className="mt-1 text-sm text-muted-foreground"
+                    data-testid="world-height-recommended-by"
+                  >
+                    Recommended by {height.recommendedBy}
+                  </p>
+                )}
+              </div>
             </div>
           </div>
 

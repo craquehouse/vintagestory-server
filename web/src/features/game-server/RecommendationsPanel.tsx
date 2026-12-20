@@ -8,6 +8,9 @@
  * warning and nothing is chosen (the maintainer's decision, ADR-2 decision 5); Apply is
  * per mod. Apply is shown only when `onApply` is given: the dialogs give it for an Admin,
  * the Worlds page never does, so a Monitor sees the recommendations and cannot apply them.
+ *
+ * Story 33.3 review: in the dialogs (where Apply is offered) the conflicts notice is a polite
+ * live region.
  */
 
 import { ExternalLink } from 'lucide-react';
@@ -51,6 +54,7 @@ export function RecommendationsPanel({
       {data.conflicts.length > 0 && (
         <div
           className="min-w-0 space-y-1 rounded-md border border-warning/50 p-3 text-sm"
+          role={onApply ? 'status' : undefined}
           data-testid="recommendation-conflicts"
         >
           <p className="font-medium text-warning">

@@ -115,6 +115,8 @@ describe('RecommendationsPanel', () => {
       'Height: 448 (Terra Prety), 384 (Stormless)',
       'Temporal storms: Off (Stormless), Every few days (Other)',
     ]);
+    // In a dialog (Apply offered) the notice is announced when it appears
+    expect(conflicts).toHaveAttribute('role', 'status');
     // Apply stays per mod
     expect(screen.getByRole('button', { name: "Apply Terra Prety's settings" })).toBeEnabled();
     expect(screen.getByRole('button', { name: "Apply Stormless's settings" })).toBeEnabled();
@@ -129,6 +131,8 @@ describe('RecommendationsPanel', () => {
     );
     expect(screen.getByText('Recommended by Terra Prety')).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    // A Worlds page row is not a live region
+    expect(screen.getByTestId('recommendation-conflicts')).not.toHaveAttribute('role');
   });
 
   it('disables Apply when nothing could be filled, and while busy', () => {
