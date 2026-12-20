@@ -1,6 +1,6 @@
 # Story 33.0: Epic 33 Technical Preparation
 
-Status: ready-for-dev
+Status: in-progress
 
 <!-- Preparation story (Epic 33 ADR-1 decision 5, ADR-3 decision 7). Ships nothing a user sees: no application code changes. Findings are recorded here; ADRs and later stories' acceptance criteria are corrected where a finding changes them. Beads: VSS-i9jx (height), VSS-qr73 (Stratum), read only. Branch story/33-0-epic-33-technical-preparation, from plan/epic-33. -->
 
@@ -21,11 +21,11 @@ so that **the stories build on facts**.
 
 <!-- Research story: no application code, so no tests are added. Each task records its findings with evidence (commands, log lines, paths, sizes) under "Research findings" and is committed as docs(story-33.0/task-N). -->
 
-- [ ] Task 1: The game's height rules (AC 1)
-  - [ ] 1.1: Read the installed server's code for `MapSizeY` (top-level `ServerConfig.MapSizeY`, `WorldConfig.MapSizeY` in the config, the save's own value), decompiled in a throwaway `vss-33-0-*` container; nothing added to the repo.
-  - [ ] 1.2: Read the client's offer: the macOS client's `assets/game/lang/en.json` (height strings) and its world customize screen in its assemblies (the heights it offers, and the warnings it shows).
-  - [ ] 1.3: Start new worlds in a throwaway container from the `vss-33-0` image with: top-level only, `WorldConfig` only, both disagreeing; heights 448, a non-multiple of 32, very small and very large. Record the height each save takes (`World size = ...` log line, `/worldconfig`, the save) and what the server does outside its bounds.
-  - [ ] 1.4: Record the answers for ADR-1 decisions 2 and 3; flag anything that differs.
+- [x] Task 1: The game's height rules (AC 1)
+  - [x] 1.1: Read the installed server's code for `MapSizeY` (top-level `ServerConfig.MapSizeY`, `WorldConfig.MapSizeY` in the config, the save's own value), decompiled in a throwaway `vss-33-0-*` container; nothing added to the repo.
+  - [x] 1.2: Read the client's offer: the macOS client's `assets/game/lang/en.json` (height strings) and its world customize screen in its assemblies (the heights it offers, and the warnings it shows).
+  - [x] 1.3: Start new worlds in a throwaway container from the `vss-33-0` image with: top-level only, `WorldConfig` only, both disagreeing; heights 448, a non-multiple of 32, very small and very large. Record the height each save takes (`World size = ...` log line, `/worldconfig`, the save) and what the server does outside its bounds.
+  - [x] 1.4: Record the answers for ADR-1 decisions 2 and 3; flag anything that differs.
 - [ ] Task 2: A new height on a reset, and on a kept save (AC 2)
   - [ ] 2.1: Make a world at 256, play it far enough to write chunks and player data, stop it; reset it as `world_reset.py` does (save to `BackupSaves/`, `Cache/` emptied) with `MapSizeY` 448; start it. Record the new save's height everywhere it shows.
   - [ ] 2.2: List what a world's folder holds besides the save (`Playerdata/`, `ModConfig/`, `Logs/`, mod data folders, `Cache/`) and whether any of it records the height.
@@ -86,7 +86,50 @@ Throwaway containers and images named `vss-33-0*`, a data folder in the scratchp
 
 ## Research findings
 
-<!-- Filled in by Tasks 1 to 5. -->
+How it was found (2026-12-20, about 10:40 to 11:00 AM ET): the game's code decompiled with `ilspycmd` in a throwaway `mcr.microsoft.com/dotnet/sdk:10.0` container (`vss-33-0-decompile`, run with `--rm`), from copies of the installed server's `VintagestoryLib.dll`, `VintagestoryAPI.dll`, `Mods/VSSurvivalMod.dll`, `Mods/VSEssentials.dll` and the macOS client's `Vintagestory.dll` (the client's `VintagestoryLib.dll` is byte-identical to the server's: sha1 `828c0f68...`, so its client screens are 1.22.7's); the game run in throwaway containers from the `vss-33-0` image (built from this worktree, the manager's own runtime image), as user `vsmanager`, with `--network none`, the installed server mounted read-only at `/data/server`, the data folder in the session scratchpad, started as the manager starts it (`dotnet /data/server/VintagestoryServer.dll --dataPath worlds/<id>`, cwd `/data`) by a small driver script that waits for the ready line, sends console commands and `/stop`. Each world's `serverconfig.json` is the repo's `templates/serverconfig-template.json` with seed `33012` and the `MapSizeY` keys set. Nothing was added to the repo; the maintainer's `data/` was only read. Code references are to the decompiled sources; log lines are from those runs (times in the logs are UTC).
+
+### Task 1: the game's height rules (AC 1)
+
+**1. Which key decides a new save's height: `WorldConfig.MapSizeY` when it is not null, otherwise top-level `MapSizeY`.**
+
+- A new save takes `SaveGame.MapSizeY = Math.Min(config.MapSizeY, 16384)` from the top-level `ServerConfig.MapSizeY` (`SaveGame.CreateNew`, `SaveGame.cs:234`).
+- But the dedicated server first calls `ServerConfig.ApplyStartServerArgs(Config.WorldConfig)` on every start (`ServerSystemLoadConfig.OnBeginConfiguration`, `server.Standalone`), which does `if (serverargs.MapSizeY.HasValue) MapSizeY = serverargs.MapSizeY.Value` (`ServerConfig.cs:578`). So a non-null `WorldConfig.MapSizeY` replaces the top-level value in memory, and the game writes it back to the top-level key when it saves the config.
+- Runs (`World size = X Y Z` log line, `/info mapsize`, the config after the run):
+
+  | World | top-level | `WorldConfig` | Save's height | Config after the run (top / WC) |
+  |---|---|---|---|---|
+  | h1 | 448 | null | 448 (`Loading 7x7x14 spawn chunks`) | 448 / null |
+  | h2 | 256 | 448 | **448** | 448 / 448 |
+  | h3 | 448 | 256 | **256** (`7x7x8`) | 256 / 256 |
+
+- The height is fixed in the save: a started save's map is sized from `SaveGameData.MapSizeY` (`ServerMain.cs:1418`, `WorldMap.Init`), never from the config again (Task 2). The save's chunk table shows it: h1 holds 3150 chunks in 225 columns (14 per column, 448 / 32), h3 1800 in 225 (8 per column).
+- `MapSizeY` is not a world option and is not in `WorldConfiguration`: the client's world customize screen keeps it apart (`wcu.MapsizeY`) and passes it as `StartServerArgs.MapSizeY`, which is `WorldConfig.MapSizeY` in a dedicated server's config.
+
+**2. The heights the client offers** (`GuiScreenWorldCustomize.updateWorldHeightSlider`, `GuiScreenSingleplayerNewWorld.OnCreate`, macOS client 1.22.7):
+
+- A slider, step 64, default 256 (`WorldConfig.MapsizeY = 256`): **128 to 512** for every play style but Creative Building, **128 to 2048** for Creative Building. Disabled for an existing world (`!wcu.IsNewWorld`).
+- The slider's tooltip adds "Slow chunk loading at this height" (`createworld-worldheight-warning`) above 384 (survival) or above 1024 (creative).
+- On Create, a confirmation is asked only when: survival and height **above 384** (`createworld-surviveandbuild-warning-largeworldheight`: "The recommended world height for survival is 256 blocks, you've selected {0}. This will slow down certain parts of the game. Also World generation is not well adapted to large heights yet. Continue?"), survival and height **below 256** (`...-smallworldheight`: "...You might not get the full survival experience at that height. Continue?"), or creative and height **above 1024** (`createworld-creativebuilding-warning-largeworldheight`: "The recommended world height for creative building is 128-1024 blocks..."). **320 and 384 are not warned about.** Terra Prety's 448 gets the survival large-height confirmation.
+
+**3. The bounds the server accepts: any integer, capped silently at 16384. It checks nothing else.** No lower bound and no multiple-of-32 check exist in the server: `CreateNew` only takes `Math.Min(..., 16384)`, and `ServerWorldMap.Init` divides by 32 with truncation (`chunkMapSizeY = sizey / 32`).
+
+**4. What the server does outside them** (runs h4 to h10; every one reached "Dedicated Server now running", so none is refused):
+
+| World | top-level | Result |
+|---|---|---|
+| h6 | 32 | Works: `7x7x1` spawn chunks, 49 chunks saved, no errors (a survival world with sea level 110 above the top, but the game does not object) |
+| h5 | 64 | Works: `7x7x2`, no errors |
+| h10 | 480 | Works: `7x7x15`, no errors (a multiple of 32 that the client's step of 64 never offers) |
+| h4 | 300 | **Broken world**: `7x7x9`; 219 worldgen errors `An error was thrown in pass Terrain when generating chunk column ... System.IndexOutOfRangeException ... at Vintagestory.ServerMods.GenCaves.SetBlocks` |
+| h7 | 1000 | **Broken world**: `7x7x31`; 188 of the same `GenCaves` errors |
+| h8 | 0 | **Broken world**: `Loading 7x7x0 spawn chunks...`, then `Mod exception during event OnWorldgenStartup ... Attempted to divide by zero ... ServerSystemSupplyChunks.loadChunkAreaBlocking`; the server ticks on with no terrain |
+| h9 | 20000 | **Capped silently**: `World size = 1024000 16384 1024000`, `Loading 7x7x512 spawn chunks...`; still at "0% (81 in queue)" after a minute, killed at the driver's 240 s limit. The config keeps 20000 |
+
+**Answers for ADR-1:**
+
+- **Decision 2 holds.** Writing the same value to both keys is right: `WorldConfig.MapSizeY` wins when not null, so a reset or create that wrote only the top-level key would be overridden by an old non-null `WorldConfig.MapSizeY`. **Differs (detail):** the ADR says "If it is only one of them, write that one and set the other to `null`"; the game reads both, so both are written. Under Stratum, a null `WorldConfig.MapSizeY` key is dropped from the file when the game rewrites it (Task 4), so a reader must treat a missing key as null.
+- **Decision 3 needs bounds:** a positive multiple of 32 is required in practice (300 and 1000 break worldgen, 0 breaks startup), which the ADR already asks; the upper bound is **16384**, above which the game silently uses 16384 while the config says otherwise. The lower bound the game accepts without error is 32. Recommended: refuse anything that is not a multiple of 32 in **32 to 16384**. Heights far above the client's 2048 are impractical (16384 did not finish loading its spawn area in four minutes); the game does not refuse them, so the web warns rather than the API refusing (FR426).
+- **ADR-5 decision 2 differs:** the game warns for survival play styles below 256 or above 384, and for Creative Building above 1024; "a height other than 256" over-warns at 320 and 384 and never mentions creative's own limit.
 
 ## Dev Agent Record
 
