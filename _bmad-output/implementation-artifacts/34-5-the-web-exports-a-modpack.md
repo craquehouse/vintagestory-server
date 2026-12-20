@@ -31,7 +31,7 @@ so that **I can share the server's mods without touching the API**.
   - [x] "Export modpack…" button on `InstalledTab.tsx` for every role.
   - [x] Tests: role visibility, variant change re-reads, lists, download call and file name, refusal messages, no game version.
 - [x] Task 3: Bookmark and config file options + tests (AC: 1, 2, 3)
-  - [x] Bookmark checkbox: shows the row it adds (name, host:port) when available; disabled with a hint and a link to Settings (`/settings?tab=api-settings`) while `bookmark.host` is null (Admin; Monitor is told that an Admin sets it); disabled with the API's `reason` for another cause.
+  - [x] Bookmark checkbox: shows the row it adds (name, host:port) when available; disabled with a hint and a link to VSManager settings (`/config?tab=api-settings`; the E2E test found the first draft's `/settings`, which is no route) while `bookmark.host` is null (Admin; Monitor is told that an Admin sets it); disabled with the API's `reason` for another cause.
   - [x] "Include mod config files…": Admin only (`canIncludeConfigs`); a checkbox that reveals the `configFiles` list to tick, each with its size; skipped files with their reasons and the truncation note; the warning that config files can hold passwords or keys when any file is ticked; Monitor sees that only an Admin can include them.
   - [x] Download sends `bookmark=true` and the ticked `configs`.
   - [x] Tests for each state.
@@ -39,10 +39,10 @@ so that **I can share the server's mods without touching the API**.
   - [x] `ApiSettingsData.settings.publicHost`, `API_SETTING_DEFAULTS.public_host = ''`.
   - [x] `ApiSettingsPanel.tsx`, Server Behavior group: a `SettingField` (`public_host`, string), with the note; an invalid value shows the API's 400 message (SettingField's own error line); empty clears.
   - [x] Tests: renders the value, saves, shows the 400 message.
-- [ ] Task 5: E2E export in the CI set + guard (AC: 4)
-  - [ ] `web/e2e/modpack-export.spec.ts`: in the throwaway container only (`E2E_CONTAINER`), tagged `@worlds` because it switches the active world (runs alone, one worker): creates a blank world, writes into it a mod database mod (its archive plus its `mods.json` entry with source `moddb`), a hand-added mod and a `ModConfig` file, records a game version (`current_version`), switches to it, sets `public_host`; exports from the dialog twice (plain; server variant with the bookmark and the config file), parses each download and checks the ADR-1 rules; a Monitor test sees the dialog without the config option. Restores `public_host`, the game version file and the active world, and deletes its world, also after a failure.
-  - [ ] `scripts/tests/test-e2e-ci.sh`: the spec names the script's container.
-  - [ ] `web/e2e/README.md`: the spec, the counts.
+- [x] Task 5: E2E export in the CI set + guard (AC: 4)
+  - [x] `web/e2e/modpack-export.spec.ts`: in the throwaway container only (`E2E_CONTAINER`), tagged `@worlds` because it switches the active world (runs alone, one worker): creates a blank world, writes into it a mod database mod (its archive plus its `mods.json` entry with source `moddb`), a hand-added mod and a `ModConfig` file, records a game version (`current_version`), switches to it, sets `public_host`; exports from the dialog twice (plain; server variant with the bookmark and the config file), parses each download and checks the ADR-1 rules; a Monitor test sees the dialog without the config option. Restores `public_host`, the game version file and the active world, and deletes its world, also after a failure.
+  - [x] `scripts/tests/test-e2e-ci.sh`: the spec names the script's container.
+  - [x] `web/e2e/README.md`: the spec, the counts.
 - [ ] Task 6: Validate and move to review (AC: 4)
   - [ ] `just check`, `just test-e2e-ci`, `just semgrep`; no act(...) warnings in the touched test files (`env -u AI_AGENT -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT just test-web <file>`).
   - [ ] Merge `story/34-1-the-api-exports-a-modpack` if it moved past `14434cbe`; re-run `just check`.
@@ -111,3 +111,6 @@ Based on Story 34.1 at `14434cbe` (head of `story/34-1-the-api-exports-a-modpack
 - `web/src/api/config.ts`, `web/src/api/config.test.ts` (modified: `public_host` default)
 - `web/src/features/settings/ApiSettingsPanel.tsx`, `web/src/features/settings/ApiSettingsPanel.test.tsx` (modified: "Public address")
 - `web/src/hooks/use-api-settings.test.tsx` (modified: fixtures gain `publicHost`)
+- `web/e2e/modpack-export.spec.ts` (new)
+- `web/e2e/README.md` (modified: the spec, the counts)
+- `scripts/tests/test-e2e-ci.sh` (modified: the spec names the container and is `@worlds`)
