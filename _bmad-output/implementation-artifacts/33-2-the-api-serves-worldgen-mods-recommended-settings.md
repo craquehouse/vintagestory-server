@@ -1,6 +1,6 @@
 # Story 33.2: The API Serves Worldgen Mods' Recommended Settings
 
-Status: review
+Status: done
 
 <!-- Implements Epic 33 ADR-2 (decisions 2 and 5 by the maintainer, 2026-12-20). FR427 to FR430. Branch story/33-2-the-api-serves-worldgen-mods-recommended-settings, from story/33-1-the-api-sets-a-worlds-height (d576475e), since the height bounds this story checks recommendations against come from Story 33.1. API only, with the web's API types and client function; Story 33.3 adds the UI (the recommendations panel and Apply). -->
 
@@ -157,6 +157,19 @@ Claude Opus 5.5 (`claude-opus-5-5`), as the implementation worker delegated by t
 - AC 6 (Task 6): `just check` green: API 5617 passed; web 193 files, 4967 tests passed; ruff, Prettier, pyright and tsc clean; script tests, ShellCheck and actionlint clean. `just semgrep` was not run (not part of `just check`). Web: types (`WorldgenRecommendationsData` and its parts) and `fetchWorldgenRecommendations(worldId?)` with `GAME_KEYED`, so option codes keep their spelling; no hook, query key or UI (Story 33.3). Test: `web/src/api/worlds.test.ts`.
 - Planner-level choices within ADR-2 (no decision changed): `ignored` and `conflicts` both name a setting by `code`, `map_size_y` for the height (ADR-2 names `ignored: [{code, reason}]`; the height needed a code too); an operator entry that does not fit is left out alone rather than discarding the whole file, and `override_error` names it ("one bad line hides nothing else", decision 3); each recommendation carries `origin` and, with `?world`, `enabled`, so the web can say where an entry came from and that a mod is disabled.
 - No suppressions were added. No bead was touched.
+
+### Review fixes
+
+From an independent review, fixed on the story branch (`story-33.2/review` commits); the story stays in review.
+
+- **The operator file is read safely** (medium): `_read_operator` checks `lstat()` first. A symlink (dangling or not) is not read through, a FIFO, device or folder is not opened, and a file over `OPERATOR_MAX_BYTES` (1 MiB) is not read. Each gives `override_error` ("… is a symlink, so it is not read") and the `worldgen_recommendations_override_invalid` log line, and the shipped entries are still served. The open uses `O_NOFOLLOW | O_NONBLOCK`, checks `fstat()` again and reads at most the limit plus one byte, so a file swapped in after the check cannot get past these rules. Tests: `TestTheOperatorFile` (symlink, dangling symlink, FIFO, folder, 1 MiB + 1 byte refused, exactly 1 MiB read).
+- **Blank values and unsafe URLs are refused** (low): `name` and `checked_version` may not be blank, nor an operator modid ("an entry has an empty or blank modid"). `source_url` may not contain whitespace or control characters (checked before `urlsplit`, which drops `\n`, `\r` and `\t` silently), nor a user name or password. Tests: `test_worldgen_recommendations.py::TestSchema`.
+- **Modids differing only in case** (low): the rule chosen is that none of them is used, whatever their order in the file, and `override_error` names them ("entries 'TerraPrety', 'terraprety' name one mod (modids match ignoring case), so none of them is used"). So a shipped entry for that mod still stands. Keeping the first entry would depend on key order, which an operator editing JSON does not expect to matter. The group is refused even when one of its entries is also invalid. Tests: `TestTheOperatorFile`.
+- **`override_error` stays short** (low): at most `MAX_SHOWN_PROBLEMS` (5) problems, then "and N more"; a modid or key from the file is cut at 64 characters with "…", and control characters are escaped; each schema error is cut at 200 characters; a case group names three modids, then "and N more". The log line carries the same string. Tests: `TestTheOperatorFileIsReportedBriefly`.
+- **`CurrentUser`** (low): the router uses `middleware.auth.CurrentUser` and no longer defines its own alias.
+- **Test gaps** (low): the shipped note's text is asserted; an unparseable file's contents stay out of `override_error` and the log; `true` against `false` is a conflict; entries with the same display name are ordered by modid; assemblies without world options (`NO_OPTIONS`) ignore every option and keep the height.
+- **Left as is:** a JSON key written twice in exactly the same spelling is still read as the last one (`json.loads`), as everywhere else the manager reads JSON. Catching it would need an `object_pairs_hook` for every object in the file, and the review did not raise it.
+- `just check` green: API 5665 passed; web 193 files, 4967 tests passed; ruff, Prettier, pyright and tsc clean; script tests, ShellCheck and actionlint clean.
 
 ### File List
 

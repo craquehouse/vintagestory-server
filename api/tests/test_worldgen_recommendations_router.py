@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import zipfile
 from collections.abc import Generator
 from datetime import UTC, datetime
@@ -19,13 +20,14 @@ from vintagestory_api.config import Settings
 from vintagestory_api.main import app
 from vintagestory_api.middleware.auth import get_settings
 from vintagestory_api.services.install_recovery import save_installed_version
-from vintagestory_api.services.world_options import clear_cache
+from vintagestory_api.services.world_options import NO_OPTIONS, clear_cache
 from vintagestory_api.services.world_registry import (
     WorldEntry,
     WorldSource,
     WorldsRegistry,
     new_registry,
 )
+from vintagestory_api.services.worldgen_recommendations import OPERATOR_MAX_BYTES
 from vintagestory_api.services.worlds import set_registry, world_for
 
 URL = "/api/v1alpha1/worldgen-recommendations"
@@ -165,7 +167,9 @@ class TestTheWholeList:
             "checked_version": "7.11.2-pre.1",
             "map_size_y": 448,
             "world_options": {"landformScale": "3", "upheavelCommonness": "0"},
-            "note": terra["note"],
+            "note": (
+                "The game warns that this height is not optimized; the mod says to ignore it."
+            ),
             "origin": "shipped",
             "installed_version": None,
             "enabled": None,
@@ -225,6 +229,22 @@ class TestTheOperatorFile:
 
         assert names == ["aardvark", "Terra Prety", "Zebra"]
 
+    def test_one_name_is_ordered_by_modid(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        _operator_entries(
+            settings,
+            {
+                "zzz": {**OTHER, "name": "Same Name"},
+                "MMM": {**OTHER, "name": "same name"},
+                "aaa": {**OTHER, "name": "SAME NAME"},
+            },
+        )
+
+        modids = [r["modid"] for r in _get(api, monitor_headers)["recommendations"]]
+
+        assert modids == ["aaa", "MMM", "zzz", "terraprety"]
+
     def test_an_entry_for_a_shipped_modid_replaces_it_whole(
         self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
     ) -> None:
@@ -261,6 +281,43 @@ class TestTheOperatorFile:
         assert [r["modid"] for r in data["recommendations"]] == ["TerraPrety"]
         assert data["recommendations"][0]["origin"] == "operator"
 
+    def test_modids_differing_only_in_case_are_all_left_out_and_named(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        _operator_entries(
+            settings,
+            {
+                "otherworldgen": OTHER,
+                "TerraPrety": {**OTHER, "name": "Terra Prety (first)"},
+                "terraprety": {**OTHER, "name": "Terra Prety (second)"},
+                "TERRAPRETY": {**OTHER, "name": "Terra Prety (third)"},
+            },
+        )
+
+        data = _get(api, monitor_headers)
+
+        mods = _by_modid(data)
+        # None of them replaces the shipped entry, whichever comes first
+        assert mods["terraprety"]["origin"] == "shipped"
+        assert mods["terraprety"]["name"] == "Terra Prety"
+        assert mods["otherworldgen"]["origin"] == "operator"
+        assert data["override_error"] == (
+            "worldgen-recommendations.json: entries 'TerraPrety', 'terraprety', 'TERRAPRETY'"
+            " name one mod (modids match ignoring case), so none of them is used"
+        )
+
+    def test_modids_differing_only_in_case_are_left_out_even_when_one_is_invalid(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        _operator_entries(settings, {"newmod": OTHER, "NewMod": {**OTHER, "map_size_y": "448"}})
+
+        data = _get(api, monitor_headers)
+
+        assert "newmod" not in _by_modid(data)
+        assert "NewMod" not in _by_modid(data)
+        assert "'newmod', 'NewMod' name one mod" in data["override_error"]
+        assert "not a valid recommendation" not in data["override_error"]
+
     def test_no_file_is_no_error(
         self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
     ) -> None:
@@ -272,11 +329,11 @@ class TestTheOperatorFile:
     @pytest.mark.parametrize(
         ("content", "problem"),
         [
-            ("{not json", "is not valid JSON"),
-            ('{"a": NaN}', "is not valid JSON"),
-            ("[]", "is not a JSON object"),
-            ('"terraprety"', "is not a JSON object"),
-            (b"\xff\xfe\x00{", "cannot be read"),
+            ('{"leak-marker" not json', "is not valid JSON"),
+            ('{"leak-marker": NaN}', "is not valid JSON"),
+            ('["leak-marker"]', "is not a JSON object"),
+            ('"leak-marker"', "is not a JSON object"),
+            (b'\xff\xfe\x00{"leak-marker"', "cannot be read"),
         ],
     )
     def test_a_file_that_does_not_parse_is_reported_and_the_shipped_entries_served(
@@ -296,7 +353,79 @@ class TestTheOperatorFile:
         assert "worldgen-recommendations.json" in data["override_error"]
         assert [r["modid"] for r in data["recommendations"]] == ["terraprety"]
         assert data["recommendations"][0]["origin"] == "shipped"
+        assert "leak-marker" not in data["override_error"]
+        log = capsys.readouterr().out
+        assert "worldgen_recommendations_override_invalid" in log
+        # The reason only, never the file's contents
+        assert "leak-marker" not in log
+
+    def _assert_refused(self, data: dict[str, Any], problem: str) -> None:
+        assert (
+            data["override_error"] == f"worldgen-recommendations.json {problem}, so it is not read"
+        )
+        assert [r["modid"] for r in data["recommendations"]] == ["terraprety"]
+        assert data["recommendations"][0]["origin"] == "shipped"
+
+    def test_a_symlink_is_not_read_through(
+        self,
+        api: TestClient,
+        settings: Settings,
+        monitor_headers: dict[str, str],
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        target = tmp_path / "elsewhere.json"
+        target.write_text(json.dumps({"otherworldgen": OTHER}))
+        settings.vsmanager_dir.mkdir(parents=True, exist_ok=True)
+        (settings.vsmanager_dir / "worldgen-recommendations.json").symlink_to(target)
+
+        data = _get(api, monitor_headers)
+
+        self._assert_refused(data, "is a symlink")
         assert "worldgen_recommendations_override_invalid" in capsys.readouterr().out
+
+    def test_a_dangling_symlink_is_refused_too(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str], tmp_path: Path
+    ) -> None:
+        settings.vsmanager_dir.mkdir(parents=True, exist_ok=True)
+        (settings.vsmanager_dir / "worldgen-recommendations.json").symlink_to(tmp_path / "gone")
+
+        self._assert_refused(_get(api, monitor_headers), "is a symlink")
+
+    def test_a_fifo_is_not_opened(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        # Opening a FIFO for reading would wait for a writer, holding a worker thread
+        settings.vsmanager_dir.mkdir(parents=True, exist_ok=True)
+        os.mkfifo(settings.vsmanager_dir / "worldgen-recommendations.json")
+
+        self._assert_refused(_get(api, monitor_headers), "is not a regular file")
+
+    def test_a_folder_is_refused(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        (settings.vsmanager_dir / "worldgen-recommendations.json").mkdir(parents=True)
+
+        self._assert_refused(_get(api, monitor_headers), "is not a regular file")
+
+    def test_a_file_over_1_mib_is_refused(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        content = json.dumps({"otherworldgen": OTHER})
+        _operator_file(settings, content + " " * (OPERATOR_MAX_BYTES + 1 - len(content)))
+
+        self._assert_refused(_get(api, monitor_headers), "is larger than 1 MiB")
+
+    def test_a_file_of_exactly_1_mib_is_read(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        content = json.dumps({"otherworldgen": OTHER})
+        _operator_file(settings, content + " " * (OPERATOR_MAX_BYTES - len(content)))
+
+        data = _get(api, monitor_headers)
+
+        assert data["override_error"] is None
+        assert _by_modid(data)["otherworldgen"]["origin"] == "operator"
 
     def test_a_bad_entry_is_left_out_and_named_and_the_good_ones_served(
         self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
@@ -308,6 +437,7 @@ class TestTheOperatorFile:
                 "terraprety": {**OTHER, "map_size_y": "448"},
                 "nothing": {**OTHER, "map_size_y": None},
                 "": OTHER,
+                "  ": OTHER,
             },
         )
 
@@ -321,7 +451,88 @@ class TestTheOperatorFile:
         error = data["override_error"]
         assert "'terraprety'" in error and "map_size_y" in error
         assert "'nothing'" in error and "recommends" in error
-        assert "empty modid" in error
+        assert error.count("an entry has an empty or blank modid") == 2
+
+
+class TestTheOperatorFileIsReportedBriefly:
+    """The file is the operator's: `override_error` and the log hold only so much of it."""
+
+    def test_a_long_modid_is_cut_short(
+        self,
+        api: TestClient,
+        settings: Settings,
+        monitor_headers: dict[str, str],
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        modid = "m" * 64 + "TAIL" * 2500
+        _operator_entries(settings, {modid: {**OTHER, "map_size_y": "448"}})
+
+        error = _get(api, monitor_headers)["override_error"]
+
+        assert f"entry '{'m' * 64}…' is not a valid recommendation" in error
+        assert "TAIL" not in error
+        log = capsys.readouterr().out
+        assert "worldgen_recommendations_override_invalid" in log
+        assert "TAIL" not in log
+
+    def test_a_long_unknown_field_is_cut_short_and_escaped(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        field = "x\n" + "y" * 62 + "TAIL" * 2500
+        _operator_entries(settings, {"newmod": {**OTHER, field: 1}})
+
+        error = _get(api, monitor_headers)["override_error"]
+
+        assert f"(x\\n{'y' * 62}…: Extra inputs are not permitted)" in error
+        assert "TAIL" not in error
+        assert "\n" not in error
+
+    def test_a_control_character_in_a_modid_shows_escaped(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        _operator_entries(settings, {"bad\nmod": {**OTHER, "map_size_y": "448"}})
+
+        error = _get(api, monitor_headers)["override_error"]
+
+        assert "entry 'bad\\nmod' is not a valid recommendation" in error
+
+    def test_only_five_problems_are_named_and_the_rest_counted(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        bad = {**OTHER, "map_size_y": "448"}
+        _operator_entries(settings, {f"mod{i:02}": bad for i in range(20)} | {"good": OTHER})
+
+        data = _get(api, monitor_headers)
+
+        error = data["override_error"]
+        assert [f"'mod{i:02}'" in error for i in range(20)] == [True] * 5 + [False] * 15
+        assert error.endswith("; and 15 more")
+        assert _by_modid(data)["good"]["origin"] == "operator"
+
+    def test_five_problems_are_all_named(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        bad = {**OTHER, "map_size_y": "448"}
+        _operator_entries(settings, {f"mod{i}": bad for i in range(5)})
+
+        error = _get(api, monitor_headers)["override_error"]
+
+        assert error.count("is not a valid recommendation") == 5
+        assert "more" not in error
+
+    def test_many_modids_differing_only_in_case_name_three(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        _operator_entries(
+            settings, {m: OTHER for m in ["newmod", "NEWMOD", "NewMod", "newMod", "nEwmod"]}
+        )
+
+        error = _get(api, monitor_headers)["override_error"]
+
+        assert error == (
+            "worldgen-recommendations.json: entries 'newmod', 'NEWMOD', 'NewMod', and 2 more"
+            " name one mod (modids match ignoring case), so none of them is used"
+        )
 
 
 class TestOneWorld:
@@ -502,6 +713,27 @@ class TestCheckedAgainstTheGame:
         assert [i["code"] for i in terra["ignored"]] == ["landformScale", "upheavelCommonness"]
         assert "The game is not installed" in terra["ignored"][0]["reason"]
 
+    def test_a_game_whose_assemblies_hold_no_options_ignores_every_option(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        mods = settings.server_dir / "Mods"
+        mods.mkdir(parents=True)
+        (mods / "VSSurvivalMod.dll").write_bytes(fake_assembly("not json"))
+        settings.vsmanager_dir.mkdir(parents=True, exist_ok=True)
+        save_installed_version(settings, "1.22.7")
+
+        data = _get(api, monitor_headers)
+
+        assert data["game_version"] == "1.22.7"
+        terra = _by_modid(data)["terraprety"]
+        assert terra["map_size_y"] == 448
+        assert terra["world_options"] == {}
+        assert [i["code"] for i in terra["ignored"]] == ["landformScale", "upheavelCommonness"]
+        assert terra["ignored"][0]["reason"] == (
+            f"The installed game's world options are not known ({NO_OPTIONS}),"
+            " so no option can be set"
+        )
+
     @pytest.mark.parametrize("height", [300, 16, 16416, 0])
     def test_a_height_the_game_cannot_take_is_ignored(
         self, api: TestClient, settings: Settings, monitor_headers: dict[str, str], height: int
@@ -667,6 +899,29 @@ class TestConflicts:
 
         assert len(data["recommendations"]) == 2
         assert data["conflicts"] == []
+
+    def test_true_and_false_are_a_conflict(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        self._world_with(
+            settings,
+            {
+                "aaa": {**OTHER, "map_size_y": 448, "world_options": {"snowAccum": True}},
+                "bbb": {**OTHER, "map_size_y": 448, "world_options": {"snowAccum": "false"}},
+            },
+        )
+
+        conflicts = _get(api, monitor_headers, f"{URL}?world=test")["conflicts"]
+
+        assert conflicts == [
+            {
+                "code": "snowAccum",
+                "values": [
+                    {"modid": "aaa", "name": "Other Worldgen", "value": True},
+                    {"modid": "bbb", "name": "Other Worldgen", "value": False},
+                ],
+            }
+        ]
 
     def test_a_bool_written_two_ways_is_no_conflict(
         self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]

@@ -11,6 +11,8 @@ Nothing here is applied: create and reset take only what a request sends (decisi
 from __future__ import annotations
 
 import json
+import os
+import stat
 from collections.abc import Mapping
 from functools import cache
 from pathlib import Path
@@ -49,6 +51,16 @@ SHIPPED_PATH = Path(__file__).parent.parent / "templates" / "worldgen-recommenda
 OPERATOR_FILENAME = "worldgen-recommendations.json"
 """The operator's own file, in the manager's state folder (`/data/vsmanager/`)."""
 
+OPERATOR_MAX_BYTES = 1 << 20
+"""The operator's file is read on every request: a larger one is refused, not read."""
+
+MAX_SHOWN_KEY = 64
+"""The most of an operator's key (a modid, an option code) `override_error` shows."""
+MAX_SHOWN_DETAIL = 200
+"""The most of one entry's schema error `override_error` shows."""
+MAX_SHOWN_PROBLEMS = 5
+"""The most problems `override_error` names; the rest are counted."""
+
 type OptionValue = str | bool
 """A world option's value as the game writes it: a dropdown's as a string, a bool's as a
 boolean (Story 32.1's research)."""
@@ -64,11 +76,11 @@ class RecommendationEntry(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    name: str = Field(min_length=1)
+    name: str
     """The mod's display name."""
     source_url: str
     """The mod page the recommendation was read from."""
-    checked_version: str = Field(min_length=1)
+    checked_version: str
     """The mod version the recommendation was checked against: mods change their advice."""
     map_size_y: StrictInt | None = None
     """The recommended world height."""
@@ -79,13 +91,26 @@ class RecommendationEntry(BaseModel):
     note: str | None = None
     """Anything an administrator should know, in a sentence."""
 
+    @field_validator("name", "checked_version")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must not be empty or blank")
+        return value
+
     @field_validator("source_url")
     @classmethod
     def _http_url(cls, value: str) -> str:
-        # The web renders it as a link, so only a web page will do (no `javascript:`)
+        # The web renders it as a link, so only a web page will do (no `javascript:`).
+        # `urlsplit` drops tabs and line breaks without a word, so they are refused
+        # first: the URL served is the one checked.
+        if any(c.isspace() or not c.isprintable() for c in value):
+            raise ValueError("source_url must not hold whitespace or control characters")
         parts = urlsplit(value)
         if parts.scheme not in ("http", "https") or not parts.hostname:
             raise ValueError("source_url must be an http or https URL")
+        if parts.username is not None or parts.password is not None:
+            raise ValueError("source_url must not hold a user name or password")
         return value
 
     @model_validator(mode="after")
@@ -206,23 +231,88 @@ def operator_path(settings: Settings) -> Path:
     return settings.vsmanager_dir / OPERATOR_FILENAME
 
 
+def _clip(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
+def _shown(key: str) -> str:
+    """An operator's key as a problem shows it: cut short, a control character escaped.
+    The file is the operator's, so the answer and the log hold only so much of it."""
+    return "".join(
+        c if c.isprintable() else c.encode("unicode_escape").decode("ascii")
+        for c in _clip(key, MAX_SHOWN_KEY)
+    )
+
+
+def _label(key: str) -> str:
+    """An operator's modid as a problem names it: quoted, cut short, escaped."""
+    return repr(_clip(key, MAX_SHOWN_KEY))
+
+
+def _counted(items: list[str], limit: int) -> list[str]:
+    """The first `limit` items, then "and N more" for the rest."""
+    rest = len(items) - limit
+    return items if rest <= 0 else [*items[:limit], f"and {rest} more"]
+
+
 def _first_error(error: ValidationError) -> str:
     first = error.errors()[0]
-    where = ".".join(str(part) for part in first["loc"])
-    return f"{where}: {first['msg']}" if where else first["msg"]
+    # A location may hold the operator's keys (an unknown field, an option code)
+    where = ".".join(_shown(part) if isinstance(part, str) else str(part) for part in first["loc"])
+    return _clip(f"{where}: {first['msg']}" if where else first["msg"], MAX_SHOWN_DETAIL)
+
+
+class _FileRefusedError(Exception):
+    """The operator's file is not one the manager reads; the message says why."""
+
+
+def _read_operator(path: Path) -> str:
+    """The operator's file's text, when it is a regular file of at most
+    `OPERATOR_MAX_BYTES`. A symlink is never read through, as no other path of the
+    manager's state is (`mod_copy`), and a FIFO or device is never opened for reading.
+
+    Raises:
+        FileNotFoundError: There is no file.
+        _FileRefusedError: It is a symlink, not a regular file, or too large.
+        OSError: It cannot be read.
+        UnicodeDecodeError: It is not UTF-8.
+    """
+    info = path.lstat()
+    if stat.S_ISLNK(info.st_mode):
+        raise _FileRefusedError("is a symlink")
+    if not stat.S_ISREG(info.st_mode):
+        raise _FileRefusedError("is not a regular file")
+    too_large = f"is larger than {OPERATOR_MAX_BYTES >> 20} MiB"
+    if info.st_size > OPERATOR_MAX_BYTES:
+        raise _FileRefusedError(too_large)
+    # The file may change between the check and the read: no following a symlink put
+    # there since, no waiting on a FIFO, and no more than the limit read
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            raise _FileRefusedError("is not a regular file")
+        data = f.read(OPERATOR_MAX_BYTES + 1)
+    if len(data) > OPERATOR_MAX_BYTES:
+        raise _FileRefusedError(too_large)
+    return data.decode("utf-8-sig")
 
 
 def load_operator(path: Path) -> tuple[dict[str, RecommendationEntry], str | None]:
     """The operator's entries that fit the schema, and what is wrong with the file.
 
-    A missing file is no error. A file that cannot be read or is not a JSON object gives
-    no entries. An entry that does not fit is left out and named, and the others are
-    still used: one bad entry hides nothing else (ADR-2 decision 3).
+    A missing file is no error. A file that is a symlink, not a regular file, larger
+    than `OPERATOR_MAX_BYTES`, cannot be read or is not a JSON object gives no entries.
+    An entry that does not fit is left out and named, and the others are still used:
+    one bad entry hides nothing else (ADR-2 decision 3). Entries whose modids differ
+    only in case name one mod (`recommendation_key`), so none of them is used, whatever
+    their order, and they are named: a shipped entry for that mod then stands.
     """
     try:
-        text = path.read_text(encoding="utf-8-sig")
+        text = _read_operator(path)
     except FileNotFoundError:
         return {}, None
+    except _FileRefusedError as e:
+        return {}, _report(f"{OPERATOR_FILENAME} {e}, so it is not read")
     except (OSError, UnicodeDecodeError) as e:
         return {}, _report(f"{OPERATOR_FILENAME} cannot be read ({type(e).__name__})")
     try:
@@ -231,19 +321,35 @@ def load_operator(path: Path) -> tuple[dict[str, RecommendationEntry], str | Non
         return {}, _report(f"{OPERATOR_FILENAME} is not valid JSON ({e})")
     if not isinstance(data, dict):
         return {}, _report(f"{OPERATOR_FILENAME} is not a JSON object of modid to recommendation")
+    items = cast(dict[str, object], data)
+    same_mod: dict[str, list[str]] = {}
+    for modid in items:
+        same_mod.setdefault(recommendation_key(modid), []).append(modid)
     entries: dict[str, RecommendationEntry] = {}
     problems: list[str] = []
-    for modid, value in cast(dict[str, object], data).items():
-        if not modid:
-            problems.append("an entry has an empty modid")
+    for modid, value in items.items():
+        if not modid.strip():
+            problems.append("an entry has an empty or blank modid")
+            continue
+        modids = same_mod[recommendation_key(modid)]
+        if len(modids) > 1:
+            if modid == modids[0]:
+                problems.append(
+                    f"entries {', '.join(_counted([_label(m) for m in modids], 3))} name one mod"
+                    " (modids match ignoring case), so none of them is used"
+                )
             continue
         try:
             entries[modid] = RecommendationEntry.model_validate(value)
         except ValidationError as e:
-            problems.append(f"entry {modid!r} is not a valid recommendation ({_first_error(e)})")
+            problems.append(
+                f"entry {_label(modid)} is not a valid recommendation ({_first_error(e)})"
+            )
     if not problems:
         return entries, None
-    return entries, _report(f"{OPERATOR_FILENAME}: " + "; ".join(problems))
+    return entries, _report(
+        f"{OPERATOR_FILENAME}: " + "; ".join(_counted(problems, MAX_SHOWN_PROBLEMS))
+    )
 
 
 def _report(problem: str) -> str:

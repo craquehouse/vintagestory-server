@@ -14,7 +14,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from vintagestory_api.config import Settings
-from vintagestory_api.middleware.auth import get_current_user, get_settings
+from vintagestory_api.middleware.auth import CurrentUser, get_settings
 from vintagestory_api.models.errors import ErrorCode
 from vintagestory_api.models.responses import ApiResponse
 from vintagestory_api.services.mod_copy import SourceModsUnreadableError
@@ -23,8 +23,6 @@ from vintagestory_api.services.world_service import WorldNotFoundError
 from vintagestory_api.services.worldgen_recommendations import recommendations
 
 router = APIRouter(prefix="/worldgen-recommendations", tags=["Worlds"])
-
-RequireAuth = Annotated[str, Depends(get_current_user)]
 
 
 def _require_known(world: str | None) -> None:
@@ -41,7 +39,7 @@ def _require_known(world: str | None) -> None:
 
 @router.get("", response_model=ApiResponse, summary="Worldgen mods' recommended world settings")
 async def get_worldgen_recommendations(
-    _: RequireAuth,
+    _: CurrentUser,
     settings: Annotated[Settings, Depends(get_settings)],
     world: Annotated[
         str | None,

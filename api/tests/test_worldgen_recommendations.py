@@ -93,6 +93,54 @@ class TestSchema:
         with pytest.raises(ValidationError):
             RecommendationEntry.model_validate({**_entry(), **changes})
 
+    @pytest.mark.parametrize("field", ["name", "checked_version"])
+    @pytest.mark.parametrize("blank", [" ", "\t\n", "\u3000"])
+    def test_a_blank_name_or_version_is_refused(self, field: str, blank: str) -> None:
+        with pytest.raises(ValidationError, match="must not be empty or blank"):
+            RecommendationEntry.model_validate(_entry(**{field: blank}))
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            # `urlsplit` would drop these and pass the URL, served as written
+            "https://example.com\nfoo",
+            "https://example.com/\r\nSet-Cookie: x",
+            "https://exa\tmple.com",
+            "https://example.com/a b",
+            " https://example.com",
+            "https://example.com/\x00",
+            "https://example.com/\x7f",
+            "https://example.com/\u200b",
+        ],
+    )
+    def test_a_url_with_whitespace_or_a_control_character_is_refused(self, url: str) -> None:
+        with pytest.raises(ValidationError, match="whitespace or control characters"):
+            RecommendationEntry.model_validate(_entry(source_url=url))
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://user:secret@example.com/mod",
+            "https://user@example.com/mod",
+            "https://:secret@example.com/mod",
+            "https://@example.com/mod",
+        ],
+    )
+    def test_a_url_with_credentials_is_refused(self, url: str) -> None:
+        with pytest.raises(ValidationError, match="user name or password"):
+            RecommendationEntry.model_validate(_entry(source_url=url))
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://mods.vintagestory.at/terraprety",
+            "https://mods.vintagestory.at/show/mod/123?tab=description#top",
+            "https://exämple.com/mod",
+        ],
+    )
+    def test_a_plain_web_url_is_kept_as_written(self, url: str) -> None:
+        assert RecommendationEntry.model_validate(_entry(source_url=url)).source_url == url
+
     @pytest.mark.parametrize("missing", ["name", "source_url", "checked_version"])
     def test_a_required_field_is_missing(self, missing: str) -> None:
         entry = _entry()
