@@ -1,11 +1,13 @@
 """Previewing a RiftLauncher modpack: the comparison, the fingerprint and the game version.
 
-Story 34.2 Tasks 2 to 4 (AC 2 to 4; Epic 34 ADR-3 decisions 2 to 4, ADR-4 decision 2).
+Story 34.2 Tasks 2 to 4 (AC 2 to 4; Epic 34 ADR-3 decisions 2 to 4, ADR-4 decision 2),
+and the review's findings on the settings read, the lookups and the request body.
 """
 
 from __future__ import annotations
 
 import hashlib
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -17,6 +19,7 @@ from httpx import Response
 import vintagestory_api.services.modpack_preview as preview_module
 from vintagestory_api.models.moddb import ModDict, normalize_mod
 from vintagestory_api.models.modpack import (
+    MAX_MODPACK_BYTES,
     ModpackManifest,
     ModpackMod,
     ModpackServer,
@@ -26,6 +29,7 @@ from vintagestory_api.models.modpack_preview import ModpackModdbLookup, ModpackS
 from vintagestory_api.models.mods import ModState
 from vintagestory_api.services.mod_api import ModApiClient
 from vintagestory_api.services.mod_copy import ActiveMod
+from vintagestory_api.services.modpack_format import ModpackTooLargeError
 from vintagestory_api.services.modpack_preview import (
     PackRow,
     RowLookup,
@@ -37,6 +41,7 @@ from vintagestory_api.services.modpack_preview import (
     preview_fingerprint,
     preview_mod,
     preview_settings,
+    read_body,
     version_direction,
 )
 
@@ -437,6 +442,27 @@ class TestLookupRows:
 
     @respx.mock
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "modid",
+        ["https://mods.vintagestory.at/carryon", "mods.vintagestory.at/carryon", " carryon "],
+    )
+    async def test_a_mod_id_that_is_not_a_slug_sends_no_request(
+        self, tmp_path: Path, modid: str
+    ) -> None:
+        # `get_mod` would ask about "carryon": a link's last segment, or the name stripped
+        client = ModApiClient(cache_dir=tmp_path)
+        respx.get(MOD_URL.format("carryon")).mock(
+            return_value=Response(
+                200, json={"statuscode": "200", "mod": {"releases": [rel("1", modid="carryon")]}}
+            )
+        )
+        looked = await lookup_rows(client, compare_pack(pack((modid, "1")), []).rows, None)
+
+        assert looked[modid.lower()].lookup.status == "not-on-moddb"
+        assert not respx.calls
+
+    @respx.mock
+    @pytest.mark.asyncio
     async def test_lookups_come_from_the_cache(self, tmp_path: Path) -> None:
         client = ModApiClient(cache_dir=tmp_path)
         route = respx.get(MOD_URL.format("a")).mock(
@@ -759,3 +785,54 @@ class TestSettings:
         assert result["blocked_reason"] == (
             "The pack's sha256 is not the digest of its text, so the import refuses it"
         )
+
+
+# --- The request body (review finding 4)
+
+
+async def chunks_of(*parts: bytes) -> AsyncIterator[bytes]:
+    for part in parts:
+        yield part
+
+
+class TestReadBody:
+    @pytest.mark.asyncio
+    async def test_reads_the_body(self) -> None:
+        assert await read_body(chunks_of(b"ab", b"cd"), "4") == b"abcd"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "declared",
+        [str(MAX_MODPACK_BYTES + 1), "9" * 5000, "0" * 30 + str(MAX_MODPACK_BYTES + 1)],
+    )
+    async def test_a_declared_length_over_the_limit_is_refused(self, declared: str) -> None:
+        with pytest.raises(ModpackTooLargeError):
+            await read_body(chunks_of(b"{}"), declared)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "declared",
+        [str(MAX_MODPACK_BYTES), "0" * 30 + "2", "0", "\u00b2", "\u0663", "-1", " 2", ""],
+    )
+    async def test_any_other_declared_length_is_read_and_counted(self, declared: str) -> None:
+        # Unicode digits (², Arabic-Indic 3) are not a length: int() would raise
+        assert await read_body(chunks_of(b"{}"), declared) == b"{}"
+
+    @pytest.mark.asyncio
+    async def test_exactly_the_limit_is_read(self) -> None:
+        half = b"x" * (MAX_MODPACK_BYTES // 2)
+
+        assert len(await read_body(chunks_of(half, half), None)) == MAX_MODPACK_BYTES
+
+    @pytest.mark.asyncio
+    async def test_a_chunk_past_the_limit_is_refused_before_it_is_kept(self) -> None:
+        kept: list[bytes] = []
+
+        async def parts() -> AsyncIterator[bytes]:
+            for part in (b"x" * MAX_MODPACK_BYTES, b"y"):
+                kept.append(part)
+                yield part
+
+        with pytest.raises(ModpackTooLargeError):
+            await read_body(parts(), None)
+        assert len(kept) == 2

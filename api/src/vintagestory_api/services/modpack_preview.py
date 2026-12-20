@@ -48,7 +48,12 @@ from vintagestory_api.models.modpack_preview import (
 )
 from vintagestory_api.models.mods import MANUAL_SOURCES
 from vintagestory_api.services.config_files import CONFIG_FILE_MAX_BYTES
-from vintagestory_api.services.mod_api import ExternalApiError, ModApiClient, check_compatibility
+from vintagestory_api.services.mod_api import (
+    ExternalApiError,
+    ModApiClient,
+    check_compatibility,
+    validate_slug,
+)
 from vintagestory_api.services.mod_compatibility import compare_game_versions
 from vintagestory_api.services.mod_copy import (
     MOD_CONFIG_DIRNAME,
@@ -307,13 +312,18 @@ async def lookup_rows(
     """Look up every `added` and `version` row in the mod database, by mod key.
 
     Lookups come from the 5-minute cache (`get_mod`, VSS-g4uy) and run at most
-    LOOKUP_CONCURRENCY at once. A lookup that fails is that row's `lookup-failed`; it
-    never fails the preview.
+    LOOKUP_CONCURRENCY at once. A mod ID that is not a valid slug (`validate_slug`: a
+    link, a dot, a space) is `not-on-moddb` without a request. A lookup that fails is
+    that row's `lookup-failed`; it never fails the preview.
     """
     limit = asyncio.Semaphore(LOOKUP_CONCURRENCY)
 
     async def one(row: PackRow) -> tuple[str, RowLookup]:
         assert row.pack_mod is not None
+        if not validate_slug(row.pack_mod.modid):
+            # The mod database cannot look it up by this name. Not sent: `get_mod` would
+            # take a link's last segment as the slug and ask about another name.
+            return row.key, judge_lookup(row, None, game_version)
         async with limit:
             try:
                 mod = await client.get_mod(row.pack_mod.modid)
@@ -560,15 +570,27 @@ async def read_body(chunks: AsyncIterator[bytes], declared_length: str | None) -
     Raises:
         ModpackTooLargeError: Over 8 MiB, declared or read.
     """
-    if declared_length is not None and declared_length.isdigit():
-        if int(declared_length) > MAX_MODPACK_BYTES:
-            raise _too_large()
+    if declared_length is not None and _declares_too_much(declared_length):
+        raise _too_large()
     body = bytearray()
     async for chunk in chunks:
-        body.extend(chunk)
-        if len(body) > MAX_MODPACK_BYTES:
+        if len(body) + len(chunk) > MAX_MODPACK_BYTES:
             raise _too_large()
+        body.extend(chunk)
     return bytes(body)
+
+
+def _declares_too_much(declared_length: str) -> bool:
+    """Whether a `Content-Length` of ASCII digits says more than MAX_MODPACK_BYTES.
+
+    Anything else (Unicode digits such as `²`, a sign, spaces) declares nothing, and the
+    read still counts. The digits are compared by count before `int()`, so a value past
+    Python's int conversion limit is too large rather than a `ValueError`.
+    """
+    if not (declared_length.isascii() and declared_length.isdigit()):
+        return False
+    digits = declared_length.lstrip("0") or "0"
+    return len(digits) > len(str(MAX_MODPACK_BYTES)) or int(digits) > MAX_MODPACK_BYTES
 
 
 def _too_large() -> ModpackTooLargeError:
