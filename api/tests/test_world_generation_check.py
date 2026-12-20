@@ -16,6 +16,7 @@ from vintagestory_api.config import Settings
 from vintagestory_api.services.world_generation import (
     WorldOptionInvalidError,
     WorldOptionsUnavailableError,
+    check_map_size_y,
     check_world_generation,
     resolve_world_generation,
 )
@@ -229,6 +230,15 @@ class TestHeight:
         assert caught.value.field == "map_size_y"
         assert str(height) in str(caught.value)
         assert "multiple of 32 from 32 to 16384" in str(caught.value)
+
+    @pytest.mark.parametrize("height", [448.0, 448.5, "448", True, False, None, [448]])
+    def test_a_height_that_is_not_an_integer_is_refused_naming_it(self, height: object) -> None:
+        # The HTTP models are strict; a caller reading JSON (Story 33.2) calls this directly
+        with pytest.raises(WorldOptionInvalidError) as caught:
+            check_map_size_y(height)
+
+        assert caught.value.field == "map_size_y"
+        assert "whole number" in str(caught.value)
 
     def test_a_height_alone_needs_no_catalogue(self) -> None:
         generation = check_world_generation(UNAVAILABLE, None, None, 448)
