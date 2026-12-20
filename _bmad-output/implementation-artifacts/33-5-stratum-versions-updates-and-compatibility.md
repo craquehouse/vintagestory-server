@@ -1,6 +1,6 @@
 # Story 33.5: Stratum Versions, Updates and Compatibility
 
-Status: in-progress
+Status: review
 
 <!-- Implements Epic 33 ADR-4 (decisions 1 to 4). FR433, FR434. Branch story/33-5-stratum-versions-updates-and-compatibility, from story/33-4-the-api-installs-and-starts-stratum (94a0af88; Story 33.4 is in review, its fix commits are merged in, never rebased). API only, plus the web's API types; Story 33.6 shows all of it (ADR-5 decisions 4 and 5). -->
 
@@ -41,9 +41,9 @@ so that **I keep the fork up to date**.
   - [x] Tests: the update rules as a table (stable newer, unstable prerelease newer, a stable install not offered a prerelease, an unstable install offered a newer stable, same version, installed newer than the list, installed not in the list, empty list, a lower-base release published later not offered); `newer_game_version` (vanilla ahead, level, behind, Stratum list empty); vanilla `update_version`; `GET /server/status` with Stratum, vanilla, nothing installed and while installing.
 - [x] Task 4: Compatibility uses the base game version with Stratum installed + tests (AC 4)
   - [x] Nothing to change in the code if Story 33.4 holds: `current_version` keeps the base version, and `installed_game_version()` (mod updates and compatibility), `world_options._installed_version` (the catalogue's cache key and answer) and `is_version_supported` at start read it. Tests prove it with a Stratum install on record (`server_build.json`, `.vsmanager-build`, `current_version` `1.22.7`): the mod update check and compatibility read `1.22.7`, `GET /world-options` answers `game_version` `1.22.7`, and a Stratum install whose base is 1.22.x passes the start's version floor. A change only if a test finds a reader of the build's version.
-- [ ] Task 5: Validation and record (AC 6)
-  - [ ] ADR-4 gains a "Story 33.5" note: the 300 s throttle and the one fill on an empty cache (why: the job's interval may be 1 s, and a disabled job would leave the list empty forever), and the base-then-date order.
-  - [ ] `just check` green; counts recorded; Dev Agent Record and File List; story to review.
+- [x] Task 5: Validation and record (AC 6)
+  - [x] ADR-4 gains a "Story 33.5" note: the 300 s throttle and the one fill on an empty cache (why: the job's interval may be 1 s, and a disabled job would leave the list empty forever), and the base-then-date order.
+  - [x] `just check` green; counts recorded; Dev Agent Record and File List; story to review.
 
 ## Dev Notes
 
@@ -87,10 +87,60 @@ so that **I keep the fork up to date**.
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5).
+
 ### Debug Log References
+
+**`just check` (Task 5, 2026-12-20, about 12:12 PM ET, at `d15281b8` plus the ADR note):** exit 0. API 5696 passed (80 added by this story: 77 in its four new test files, the status key lists in `test_endpoints.py` and `test_install_safety.py` extended), web 4966 passed, every script test passed, ruff, Prettier and pyright clean (0 errors).
+
+**`just semgrep` (about 12:15 PM ET):** 0 findings (280 rules, 332 files); no `nosemgrep` was added.
+
+**No test reaches GitHub (checked):** the whole API suite was run once with a throwaway pytest plugin (in the session scratchpad, not in the repo) that refuses and records every DNS lookup. Before the conftest fixture below, two lifespan tests (`test_install_recovery.py::TestAtApiStart::test_the_api_starts_when_it_fails`, `test_app_factory.py::TestCreateApp::test_app_starts_with_the_settings_it_was_given`) looked up `api.github.com`, because every lifespan client runs `server_versions_check` once at start; after it, none did. The same run shows 83 lookups of `api.vintagestory.at` by the same lifespan job's vanilla part: older than this story, and harmless offline (the job logs and keeps the cache), so left as it is and reported.
+
+**GitHub's list, read once by hand (2026-12-20, about 11:55 AM ET):** `GET /repos/StratumServer/Stratum/releases?per_page=100`, unauthenticated: 40 releases, the facts under Dev Notes.
 
 ### Implementation decisions
 
+- **Throttle and the empty-cache fill (recorded in ADR-4 as a Story 33.5 note; the decisions stand).** `STRATUM_REFRESH_MIN_SECONDS = 300` in `services/stratum_versions.py`, shared by the job and the route through the cache's last-attempt time (monotonic), marked before the request so concurrent callers cannot both ask. A failed read counts, so a rate-limited GitHub is not asked again at once. `GET /versions?build=stratum` fills an empty cache once within the throttle, so the list works with the job disabled; else 503 `EXTERNAL_API_ERROR`.
+- **A bad answer never wipes the list.** `list_stratum_releases` raises `DownloadServerError` for a 404 or a non-list answer as well as for the errors `_get_json` already maps; a list (even empty) replaces the cache.
+- **Order: base, then date** (`parse_releases`, `release_order`); a change to Story 33.4's date-only order, which the `unstable` alias also uses, so the alias, the list and the update agree. The real list motivated it (Dev Notes, Facts).
+- **Update rules** in `services/server_updates.py` (pure): position in the cached list decides "newer" for a listed installed release; an unlisted one is compared by `_stratum_key` (base, rev, sub-rev, release above its indev builds, indev number). `newer_game_version` compares the cached latest stable Vintage Story with the newest base among the channel's candidates (`compare_game_versions`). Vanilla `update_version` repeats the web's Story 21.5 rule, so Story 33.6 can read one field for both builds.
+- **Status.** `get_server_status` builds one `ServerStatus` and sets the installed server's fields through `_add_installed_build` (installing over an install included); `version` stays the base game version.
+- **Tests never reach GitHub.** An autouse fixture in `tests/conftest.py` (`no_github_stratum_list`) gives the job and the route a refresh that reads nothing; the refresh's own tests ask for `real_stratum_refresh` and serve GitHub's answers with respx.
+- **Summary log:** `version_check_summary` gains `stratum` (newest stable) and `stratum_read` (false when throttled or failed) rather than a `stratum_error`, since a throttled skip is not an error.
+- **Web:** types only (`ServerBuild`, `StratumVersionInfo`, `StratumVersionListResponse`, `VersionListResponse.build`, the four `ServerStatus` fields); the client's generic snake-to-camel translation covers them. Two test fixtures that build a full `ServerStatus` gained the fields. No UI change.
+- **No deviation from ADR-4's decisions;** the ADR note records how decisions 1 and 3 were built.
+
 ### Completion Notes List
 
+- AC 1: Tasks 1 and 2. `test_stratum_versions.py` (one request, base-then-date order with the real 1.22.1 and indev cases, installable entries only, `channel` and `is_latest`, cache) and `test_stratum_versions_endpoint.py` (newest first with every field, bases below 1.22 and releases without linux-x64 left out, channel filters, served from the cache with no request, Monitor reads it, 401, 422 for an unknown build, vanilla unchanged).
+- AC 2: Task 3. `test_server_updates.py::TestStatus`: `build` and `build_version` beside `version` for Stratum, vanilla, nothing installed and while installing.
+- AC 3: Task 3. `TestStratumUpdates` (15 cases: channel rules, unlisted installs, lower base published later, indev after its release), `TestNewerGameVersion` (information, never an update; per channel), `TestVanillaUpdates`, and the status route.
+- AC 4: Task 4. `test_stratum_compatibility.py`: with Stratum on record, `installed_game_version()` and a mod compatibility evaluation read `1.22.7`, the world option catalogue's `game_version` is `1.22.7`, the start's version floor reads the base version. No code change was needed.
+- AC 5: Tasks 1 and 2. 403, 429, 5xx, timeout, connect error, not JSON, not a list: logged (`stratum_versions_api_error`, warning), last list and its time kept; the job keeps updating the vanilla cache when GitHub fails and the reverse; the route serves the kept list while GitHub fails.
+- AC 6: `just check` above.
+
 ### File List
+
+- `_bmad-output/implementation-artifacts/33-5-stratum-versions-updates-and-compatibility.md` (new)
+- `_bmad-output/planning-artifacts/architecture/epic-33-world-height-and-stratum.md` (ADR-4: Story 33.5 note)
+- `api/src/vintagestory_api/jobs/server_versions.py` (reads Stratum's releases)
+- `api/src/vintagestory_api/models/server.py` (`ServerStatus.build`, `build_version`, `update_version`, `newer_game_version`)
+- `api/src/vintagestory_api/models/versions.py` (`StratumVersionInfo`, `StratumVersionListResponse`, `VersionListResponse.build`)
+- `api/src/vintagestory_api/routers/versions.py` (`?build=stratum`)
+- `api/src/vintagestory_api/services/server.py` (`list_stratum_releases`, status fields)
+- `api/src/vintagestory_api/services/server_updates.py` (new)
+- `api/src/vintagestory_api/services/stratum_releases.py` (`list_stratum_releases`, base-then-date order)
+- `api/src/vintagestory_api/services/stratum_versions.py` (new)
+- `api/src/vintagestory_api/services/versions_cache.py` (Stratum list, times)
+- `api/tests/conftest.py` (`no_github_stratum_list`, `real_stratum_refresh`)
+- `api/tests/server/stratum_helpers.py` (`listed_release`, `GITHUB_LIST`)
+- `api/tests/server/test_endpoints.py` (status keys)
+- `api/tests/server/test_install_safety.py` (status keys)
+- `api/tests/server/test_server_updates.py` (new)
+- `api/tests/server/test_stratum_compatibility.py` (new)
+- `api/tests/server/test_stratum_versions.py` (new)
+- `api/tests/server/test_stratum_versions_endpoint.py` (new)
+- `web/src/api/types.ts`
+- `web/src/features/dashboard/Dashboard.test.tsx`
+- `web/src/features/game-server/SettingsPage.test.tsx`

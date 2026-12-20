@@ -320,7 +320,7 @@ development_status:
   33-2-the-api-serves-worldgen-mods-recommended-settings: backlog
   33-3-the-web-sets-height-and-applies-recommendations: backlog
   33-4-the-api-installs-and-starts-stratum: review
-  33-5-stratum-versions-updates-and-compatibility: in-progress
+  33-5-stratum-versions-updates-and-compatibility: review
   33-6-the-web-chooses-the-server-build: backlog
 # RETRO ACTION ITEMS
 # Action items from retrospectives are now tracked in beads with the RETRO label.
