@@ -4,6 +4,7 @@ import {
   createWorld,
   deleteWorld,
   fetchWorldOptions,
+  fetchWorldgenRecommendations,
   fetchWorlds,
   resetWorld,
   updateWorld,
@@ -209,6 +210,93 @@ describe('worlds API', () => {
       worldType: 'standard',
       worldConfiguration: { daysPerMonth: '3', other_mod: 1 },
       mapSizeY: 448,
+    });
+  });
+
+  it('asks for every worldgen recommendation, with no ?world', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          status: 'ok',
+          data: {
+            world: null,
+            game_version: null,
+            recommendations: [],
+            conflicts: [],
+            override_error: 'worldgen-recommendations.json is not valid JSON',
+          },
+        }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const response = await fetchWorldgenRecommendations();
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'http://localhost:8080/api/v1alpha1/worldgen-recommendations'
+    );
+    expect(response.data.overrideError).toBe('worldgen-recommendations.json is not valid JSON');
+  });
+
+  it("asks for one world's worldgen recommendations, its option codes as they are", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          status: 'ok',
+          data: {
+            world: 'test 1',
+            game_version: '1.22.7',
+            recommendations: [
+              {
+                modid: 'terraprety',
+                name: 'Terra Prety',
+                source_url: 'https://mods.vintagestory.at/terraprety',
+                checked_version: '7.11.2-pre.1',
+                map_size_y: 448,
+                world_options: { landformScale: '3', some_mod_option: true },
+                note: 'A note',
+                origin: 'shipped',
+                installed_version: '7.11.2-pre.1',
+                enabled: false,
+                ignored: [{ code: 'upheavel_commonness', reason: 'Not offered' }],
+              },
+            ],
+            conflicts: [
+              {
+                code: 'map_size_y',
+                values: [{ modid: 'terraprety', name: 'Terra Prety', value: 448 }],
+              },
+            ],
+            override_error: null,
+          },
+        }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const response = await fetchWorldgenRecommendations('test 1');
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'http://localhost:8080/api/v1alpha1/worldgen-recommendations?world=test%201'
+    );
+    expect(response.data).toEqual({
+      world: 'test 1',
+      gameVersion: '1.22.7',
+      recommendations: [
+        {
+          modid: 'terraprety',
+          name: 'Terra Prety',
+          sourceUrl: 'https://mods.vintagestory.at/terraprety',
+          checkedVersion: '7.11.2-pre.1',
+          mapSizeY: 448,
+          worldOptions: { landformScale: '3', some_mod_option: true },
+          note: 'A note',
+          origin: 'shipped',
+          installedVersion: '7.11.2-pre.1',
+          enabled: false,
+          ignored: [{ code: 'upheavel_commonness', reason: 'Not offered' }],
+        },
+      ],
+      conflicts: [
+        { code: 'map_size_y', values: [{ modid: 'terraprety', name: 'Terra Prety', value: 448 }] },
+      ],
+      overrideError: null,
     });
   });
 

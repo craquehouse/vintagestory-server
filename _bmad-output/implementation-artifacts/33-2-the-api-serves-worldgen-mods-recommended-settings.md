@@ -47,10 +47,10 @@ so that **I do not have to dig the settings out of mod pages**.
 - [x] Task 5: `conflicts` lists every setting on which two or more of a world's mods disagree + tests (AC 4)
   - [x] With `?world`, for the height and for each option code, after Task 4's checks: when the answered recommendations give two or more different values, a conflict `{code, values: [{modid, name, value}, ...]}` (code `map_size_y` or the option code) lists every recommending mod with its value, in the recommendations' order. The API picks none (ADR-2 decision 5) and leaves every recommendation whole. Settings on which they agree are no conflict. Conflicts are sorted by code. Without `?world`, `conflicts` is empty: the whole list is not one world's mods.
   - [x] Tests: two mods with different heights: one conflict listing both; same height: none; different values for one option and the same for another: only the first; an ignored value takes no part; without `?world`: none.
-- [ ] Task 6: The web's API types and client function; validation + tests (AC 6)
-  - [ ] `web/src/api/types.ts`: `WorldgenRecommendation`, `IgnoredRecommendationSetting`, `RecommendationConflict`, `RecommendationConflictValue`, `WorldgenRecommendationsData` (camelCase, `worldOptions` keyed as the game writes them). `web/src/api/worlds.ts`: `fetchWorldgenRecommendations(worldId?)` with `GAME_KEYED` as `opaqueKeys`, so option codes are not camelCased. No hook, query key or UI (Story 33.3).
-  - [ ] Test (`web/src/api/worlds.test.ts`): the path with and without `?world`, `installed_version` arriving as `installedVersion`, and an option code with an underscore kept as it is in `worldOptions`.
-  - [ ] `just check` green; record the counts; complete the Dev Agent Record and File List; move the story to review.
+- [x] Task 6: The web's API types and client function; validation + tests (AC 6)
+  - [x] `web/src/api/types.ts`: `WorldgenRecommendation`, `IgnoredRecommendationSetting`, `RecommendationConflict`, `RecommendationConflictValue`, `WorldgenRecommendationsData` (camelCase, `worldOptions` keyed as the game writes them). `web/src/api/worlds.ts`: `fetchWorldgenRecommendations(worldId?)` with `GAME_KEYED` as `opaqueKeys`, so option codes are not camelCased. No hook, query key or UI (Story 33.3).
+  - [x] Test (`web/src/api/worlds.test.ts`): the path with and without `?world`, `installed_version` arriving as `installedVersion`, and an option code with an underscore kept as it is in `worldOptions`.
+  - [x] `just check` green; record the counts; complete the Dev Agent Record and File List; move the story to review.
 
 ## Dev Notes
 
@@ -140,8 +140,34 @@ A conflict: `{"code": "map_size_y", "values": [{"modid": "terraprety", "name": "
 
 ### Agent Model Used
 
+Claude Opus 5.5 (`claude-opus-5-5`), as the implementation worker delegated by the Epic 33 coordinator.
+
 ### Debug Log References
+
+- The wheel built from `api/` (`uv build --wheel`, into the session scratchpad, then deleted) lists `vintagestory_api/templates/worldgen-recommendations.json` beside `serverconfig-template.json`; the image runs the project from `api/src/` (`Dockerfile` `COPY api/src/`), as it already does for the config template.
+- No Docker check (the ACs ask for none); no container or image was made.
 
 ### Completion Notes List
 
+- AC 1 (Task 1): `api/src/vintagestory_api/templates/worldgen-recommendations.json` has Terra Prety as ADR-2 decision 1 shows (modid `terraprety`, 448, `landformScale` `"3"`, `upheavelCommonness` `"0"`, checked against `7.11.2-pre.1`, with a note). The schema is the pydantic model `RecommendationEntry` (`extra="forbid"`; `source_url` only http(s), since Story 33.3 renders it as a link; at least one of `map_size_y` and `world_options`). Tests: `test_worldgen_recommendations.py` (`TestShippedFile` validates every entry and checks Terra Prety field by field; `TestSchema` the refusals).
+- AC 2 (Task 2): `/data/vsmanager/worldgen-recommendations.json` (`settings.vsmanager_dir`) is read on every request; its entries are added with `origin: "operator"`, and one whose modid matches a shipped one, ignoring case, replaces it whole. A file that cannot be read, is not JSON (`NaN` refused) or is not an object gives `override_error` and only the shipped entries; an entry that does not fit the schema is left out and named in `override_error`, and the file's other entries are still served. Each problem is logged as `worldgen_recommendations_override_invalid` with the reason only. Tests: `test_worldgen_recommendations_router.py::TestTheOperatorFile`.
+- AC 3 (Task 3): `GET /worldgen-recommendations` (any valid key: Admin and Monitor). With `?world=<id>` it reads the world's mods with `mod_copy.read_world_mods` (the list a rescan would give, enabled or not, active world or any other, written to nothing), off the event loop, and answers only the matching recommendations with `installed_version` and `enabled`. Unknown world: 404 `WORLD_NOT_FOUND` (checked before and after the read, as `GET /world-options` does); unreadable `mods.json`: 409 `MODS_SOURCE_UNREADABLE`, as the mod list comparison answers it. Tests: `TestRoles`, `TestTheWholeList`, `TestOneWorld`.
+- AC 4 (Task 5): with `?world`, `conflicts` lists each setting (`map_size_y` or an option code) on which two or more answered recommendations give different values, every recommending mod with its value; the recommendations stay whole and nothing is picked. An ignored value, or a mod not installed, takes no part; `"true"` and `true` for a bool are one value. Without `?world`, `conflicts` is empty (the whole list is not one world's mods). Tests: `TestConflicts`.
+- AC 5 (Task 4): each served entry is checked as a create checks a request: options with `world_generation.option_value` (renamed from `_option_value`, unchanged otherwise) against `read_catalogue`, the height with `check_map_size_y`. What fails is left out and listed under `ignored` as `{code, reason}`; the served value is the one a create writes (`"false"` → `false` for a bool). Without a game, every option is ignored (a create refuses options then) and the height stays. `game_version` says what they were checked against. Tests: `TestCheckedAgainstTheGame`.
+- AC 6 (Task 6): `just check` green: API 5617 passed; web 193 files, 4967 tests passed; ruff, Prettier, pyright and tsc clean; script tests, ShellCheck and actionlint clean. `just semgrep` was not run (not part of `just check`). Web: types (`WorldgenRecommendationsData` and its parts) and `fetchWorldgenRecommendations(worldId?)` with `GAME_KEYED`, so option codes keep their spelling; no hook, query key or UI (Story 33.3). Test: `web/src/api/worlds.test.ts`.
+- Planner-level choices within ADR-2 (no decision changed): `ignored` and `conflicts` both name a setting by `code`, `map_size_y` for the height (ADR-2 names `ignored: [{code, reason}]`; the height needed a code too); an operator entry that does not fit is left out alone rather than discarding the whole file, and `override_error` names it ("one bad line hides nothing else", decision 3); each recommendation carries `origin` and, with `?world`, `enabled`, so the web can say where an entry came from and that a mod is disabled.
+- No suppressions were added. No bead was touched.
+
 ### File List
+
+- `_bmad-output/implementation-artifacts/33-2-the-api-serves-worldgen-mods-recommended-settings.md` (created)
+- `api/src/vintagestory_api/templates/worldgen-recommendations.json` (created)
+- `api/src/vintagestory_api/services/worldgen_recommendations.py` (created)
+- `api/src/vintagestory_api/routers/worldgen_recommendations.py` (created)
+- `api/src/vintagestory_api/main.py` (modified: router registered)
+- `api/src/vintagestory_api/services/world_generation.py` (modified: `_option_value` made public as `option_value`)
+- `api/tests/test_worldgen_recommendations.py` (created)
+- `api/tests/test_worldgen_recommendations_router.py` (created)
+- `web/src/api/types.ts` (modified: worldgen recommendation types)
+- `web/src/api/worlds.ts` (modified: `fetchWorldgenRecommendations`)
+- `web/src/api/worlds.test.ts` (modified)
