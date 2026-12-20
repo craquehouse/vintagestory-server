@@ -9,15 +9,16 @@ from typing import Annotated, Any, Literal
 
 import httpx
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from vintagestory_api.config import Settings
-from vintagestory_api.middleware.auth import get_current_user, get_settings
+from vintagestory_api.middleware.auth import UserRole, get_current_user, get_settings
 from vintagestory_api.middleware.permissions import RequireAdmin
 from vintagestory_api.models.errors import ErrorCode
 from vintagestory_api.models.mods import ModBrowseItem, ModBrowseResponse, ModInfo, PaginationMeta
 from vintagestory_api.models.responses import ApiResponse
+from vintagestory_api.services.api_settings import ApiSettingsService
 from vintagestory_api.services.mod_api import (
     DownloadError,
     ExternalApiError,
@@ -65,6 +66,15 @@ from vintagestory_api.services.mod_upload import (
     safe_archive_name,
     write_limited,
 )
+from vintagestory_api.services.modpack_export import (
+    GameNotInstalledError,
+    ModpackVariant,
+    content_disposition,
+    export_modpack,
+    left_out_headers,
+    preview_export,
+)
+from vintagestory_api.services.modpack_format import ModpackError
 from vintagestory_api.services.mods import (
     ArchiveInstallResult,
     InvalidSlugError,
@@ -484,6 +494,136 @@ async def copy_mods_from(
     except _COPY_REFUSAL_TYPES as e:
         raise _copy_refusal(e) from None
     return ApiResponse(status="ok", data=result.model_dump(mode="json"))
+
+
+# --- Story 34.1: exporting a RiftLauncher modpack (Epic 34 ADR-2)
+
+ModpackVariantQuery = Annotated[
+    ModpackVariant,
+    Query(description="all: every enabled mod; server: the enabled mods whose side is not Client"),
+]
+
+
+def _public_host(settings: Settings) -> str:
+    """The `public_host` API setting, read on each call (Story 34.1)."""
+    return ApiSettingsService(settings).get_settings().public_host
+
+
+def _modpack_refusal(error: GameNotInstalledError | ModpackError) -> HTTPException:
+    if isinstance(error, GameNotInstalledError):
+        return HTTPException(
+            status_code=409,
+            detail={"code": ErrorCode.SERVER_NOT_INSTALLED, "message": str(error)},
+        )
+    return HTTPException(status_code=422, detail=error.detail())
+
+
+@router.get(
+    "/modpack/preview-export",
+    response_model=ApiResponse,
+    summary="See what a modpack export would hold",
+)
+async def preview_modpack_export(
+    role: RequireAuth,
+    variant: ModpackVariantQuery = "all",
+    settings: Settings = Depends(get_settings),
+    service: ModService = Depends(get_mod_service),
+) -> ApiResponse:
+    """What `GET /mods/modpack` would export for `variant` (Admin or Monitor).
+
+    Story 34.1 (Epic 34 ADR-2 decision 3, ADR-5 decision 1): the export dialog reads this
+    first. `data` holds the pack's `name`, `file_name` and `game_version` (null when no
+    game server is installed); `mods`, the mods listed (`slug`, `version`, `name` as
+    written, or null); `left_out`, the mods the variant takes that are not from the mod
+    database (`slug`, `version`, `name`, `source`); `client_only`, the enabled mods the
+    server variant does not take; `config_files` (`key`, `size`) and
+    `config_files_skipped` (`path`, `reason`), the `ModConfig` files it can and cannot
+    include, with `config_files_truncated`; `can_include_configs`, false for Monitor; and
+    `bookmark` (`available`, `host`, `name`, `port`, `reason`).
+
+    Raises:
+        HTTPException: 422 MODPACK_INVALID (a mod RiftLauncher's reader would refuse, as
+            the export would answer).
+    """
+    try:
+        preview = preview_export(
+            settings,
+            service,
+            _public_host(settings),
+            variant=variant,
+            can_include_configs=role == UserRole.ADMIN,
+        )
+    except ModpackError as e:
+        raise _modpack_refusal(e) from None
+    return ApiResponse(status="ok", data=preview.model_dump(mode="json"))
+
+
+@router.get(
+    "/modpack",
+    summary="Export the active world's mods as a RiftLauncher modpack",
+    response_class=Response,
+    responses={200: {"content": {"application/json": {}}, "description": "The modpack file"}},
+)
+async def export_modpack_file(
+    role: RequireAuth,
+    variant: ModpackVariantQuery = "all",
+    configs: Annotated[
+        list[str] | None,
+        Query(description="ModConfig files to include, by path relative to ModConfig"),
+    ] = None,
+    bookmark: Annotated[bool, Query(description="Add this server as a bookmark")] = False,
+    settings: Settings = Depends(get_settings),
+    service: ModService = Depends(get_mod_service),
+) -> Response:
+    """The active world's enabled mod database mods as a RiftLauncher modpack file.
+
+    Story 34.1 (Epic 34 ADR-2, FR435-FR438). Admin or Monitor; `configs` needs Admin,
+    because config files can hold passwords or keys that other roles never see. The
+    file is named after the world (plus " (Server)" for `variant=server`), with the
+    installed base game version, and is laid out as RiftLauncher v1.7.0-beta.16 writes
+    it. Mods not from the mod database are left out: `X-Modpack-Left-Out-Count` gives
+    how many and `X-Modpack-Left-Out` their mod IDs, each percent-encoded (UTF-8), joined
+    by commas, at most 4096 bytes (`GET /mods/modpack/preview-export` lists them all).
+    `bookmark=true` adds this server as a bookmark from the `public_host` setting and
+    the world's ServerName and Port. Reading only: allowed while mods are being changed,
+    like `GET /mods`.
+
+    Raises:
+        HTTPException: 403 FORBIDDEN (`configs` for a Monitor key), 409
+            SERVER_NOT_INSTALLED, 422 MODPACK_BOOKMARK_UNAVAILABLE (no public host, or no
+            usable ServerName or Port), 422 MODPACK_CONFIG_INVALID (a named file is
+            missing, not UTF-8 text, a symlink or under one, or its path breaks
+            RiftLauncher's rules), 422 MODPACK_TOO_LARGE (over 8 MiB or 2000 entries),
+            422 MODPACK_INVALID (a mod RiftLauncher's reader would refuse).
+    """
+    if configs and role != UserRole.ADMIN:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": ErrorCode.FORBIDDEN,
+                "message": "Including mod config files requires the Admin role: they can "
+                "hold passwords or keys",
+            },
+        )
+    try:
+        exported = export_modpack(
+            settings,
+            service,
+            _public_host(settings),
+            variant=variant,
+            configs=configs,
+            bookmark=bookmark,
+        )
+    except (GameNotInstalledError, ModpackError) as e:
+        raise _modpack_refusal(e) from None
+    return Response(
+        content=exported.text.encode("utf-8"),
+        media_type="application/json",
+        headers={
+            "Content-Disposition": content_disposition(exported.name),
+            **left_out_headers(exported.left_out),
+        },
+    )
 
 
 @router.get("/browse", response_model=ApiResponse, summary="Browse available mods")

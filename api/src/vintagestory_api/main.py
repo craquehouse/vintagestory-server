@@ -500,6 +500,8 @@ def create_app(settings: Settings, static_dir: Path = STATIC_DIR) -> FastAPI:
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
         allow_headers=["X-API-Key", "Content-Type", "Authorization"],
+        # The modpack download's name and left-out mods (Story 34.1), readable by the web
+        expose_headers=["Content-Disposition", "X-Modpack-Left-Out", "X-Modpack-Left-Out-Count"],
         max_age=600,  # Cache preflight requests for 10 minutes
     )
 

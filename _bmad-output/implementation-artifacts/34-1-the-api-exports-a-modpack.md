@@ -43,8 +43,8 @@ so that **players install exactly the server's mods in one step**.
 - [x] Task 4: The `public_host` setting, the bookmark row and the config files + tests (AC 3, 4)
   - [x] `public_host` API setting (empty by default); the bookmark row built from `ServerName` (cut to 64), `public_host` and `Port`, with an id derived from the server and `lastLaunched: -1`; 422 while `public_host` is empty.
   - [x] Read the named files from the active world's `ModConfig`, refusing a missing, non-UTF-8, symlinked or badly named file with a 422 naming it.
-- [ ] Task 5: `GET /mods/modpack` and `GET /mods/modpack/preview-export` + tests (AC 1, 2, 5)
-  - [ ] `variant=all|server`, the pack's name and game version, mods not from the mod database left out and named in `X-Modpack-Left-Out` and the preview; `Content-Disposition: attachment`; Admin and Monitor; 422 `MODPACK_TOO_LARGE` past the limits; each exported file passes the part A reader.
+- [x] Task 5: `GET /mods/modpack` and `GET /mods/modpack/preview-export` + tests (AC 1, 2, 5)
+  - [x] `variant=all|server`, the pack's name and game version, mods not from the mod database left out and named in `X-Modpack-Left-Out` and the preview; `Content-Disposition: attachment`; Admin and Monitor; 422 `MODPACK_TOO_LARGE` past the limits; each exported file passes the part A reader.
 - [ ] Task 6: Validation (AC 7)
   - [ ] `just check` green; Dev Agent Record and File List; story to review.
 

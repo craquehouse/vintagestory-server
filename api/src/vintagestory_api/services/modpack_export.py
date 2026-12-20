@@ -1,17 +1,36 @@
-"""The extras of a RiftLauncher modpack export (Story 34.1, Epic 34 ADR-2 decision 4).
+"""Exporting the active world's mods as a RiftLauncher modpack (Story 34.1, Epic 34 ADR-2).
 
-Both are opt-in (maintainer, 2026-12-20): a bookmark of this server, from the
-`public_host` API setting and the world's `serverconfig.json`; and named files from the
-world's `ModConfig`, each read as UTF-8 text with its digest. Anything that cannot go in
-the pack as asked refuses the export, naming it, so a pack never silently loses one.
+`GET /mods/modpack` answers the file `export_modpack` builds; `GET /mods/modpack/preview-export`
+answers what `preview_export` sees, so the web's dialog can show the mods included and
+left out, the mod config files it may offer and whether a bookmark can be added, before
+anything is downloaded.
+
+- **Which mods (ADR-2 decision 2, maintainer).** `all`: the active world's enabled mods.
+  `server`: those whose side is not Client; a mod whose side is unknown counts as server,
+  as RiftLauncher's "Export server modpack" does (`rift:.../ManageModsActionBar.tsx:77-84`).
+- **Mods RiftLauncher cannot fetch (decision 3).** A mod whose `source` is not `moddb` is
+  left out and named, so a pack never lists a mod an importer cannot download.
+- **Extras (decision 4, maintainer), each opt-in.** A bookmark of this server, from the
+  `public_host` API setting and the world's `serverconfig.json`; and named files from the
+  world's `ModConfig`, each read as UTF-8 text with its digest. Anything that cannot go
+  in the pack as asked refuses the export, naming it, so a pack never silently loses one.
+- **Limits (decision 5).** The writer (`build_modpack_json`) refuses more than 2000
+  entries or 8 MiB.
+
+The file itself is written by part A's `build_modpack_json`, so every export passes
+RiftLauncher's reader (ADR-1 decision 1).
 """
 
 from __future__ import annotations
 
 import os
 import stat
+import unicodedata
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
+from urllib.parse import quote
 
 import structlog
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -19,35 +38,63 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from vintagestory_api.config import Settings
 from vintagestory_api.models.errors import ErrorCode
 from vintagestory_api.models.modpack import (
+    MAX_MOD_ID_LENGTH,
+    MAX_MOD_VERSION_LENGTH,
     MAX_MODPACK_BYTES,
     MAX_MODPACK_ENTRIES,
     MAX_SERVER_NAME_LENGTH,
     NEVER_LAUNCHED,
+    ModpackManifest,
+    ModpackMod,
     ModpackRuleError,
     ModpackServer,
     ModpackSetting,
+    check_required_string,
     check_server_port,
     check_setting_key,
     find_case_collision,
     js_trim,
     normalize_server_name,
 )
+from vintagestory_api.models.mods import ModSource, ModState
 from vintagestory_api.services.config_init_service import ConfigInitService
 from vintagestory_api.services.game_config import GameConfigService, ServerConfigInvalidError
 from vintagestory_api.services.modpack_format import (
     ModpackError,
+    ModpackInvalidError,
+    ModpackTooLargeError,
     SettingNotTextError,
+    build_modpack_json,
+    clamp_modpack_mod_name,
     setting_from_bytes,
 )
+from vintagestory_api.services.mods import ModService
 from vintagestory_api.services.worlds import active_world
 
 logger = structlog.get_logger()
+
+ModpackVariant = Literal["all", "server"]
+"""`all`: every enabled mod; `server`: the enabled mods whose side is not Client."""
+
+SERVER_VARIANT_SUFFIX = " (Server)"
+"""Added to the server variant's name, as RiftLauncher names its server modpack."""
 
 MOD_CONFIG_DIRNAME = "ModConfig"
 
 BOOKMARK_NAMESPACE = uuid.UUID("5d0f1c38-34a1-4e0b-9b7e-1f2c3d4e5a61")
 """The namespace of bookmark ids (uuid5), fixed so that every export of one server gives
 its bookmark the same id."""
+
+LEFT_OUT_HEADER = "X-Modpack-Left-Out"
+LEFT_OUT_COUNT_HEADER = "X-Modpack-Left-Out-Count"
+LEFT_OUT_HEADER_BUDGET = 4096
+"""The most bytes `X-Modpack-Left-Out` holds: proxies commonly refuse headers past 8 KiB.
+Mod IDs past it are not listed; `X-Modpack-Left-Out-Count` always gives the total."""
+
+MAX_FILE_NAME_LENGTH = 100
+"""The longest download file name stem, in characters."""
+
+_FILE_NAME_FORBIDDEN = frozenset('\\/:*?"<>|')
 
 
 class ModpackConfigError(ModpackError):
@@ -72,6 +119,121 @@ class ModpackBookmarkUnavailableError(ModpackError):
     def __init__(self, reason: str) -> None:
         super().__init__(f"This server cannot be added as a bookmark: {reason}")
         self.reason = reason
+
+
+class GameNotInstalledError(Exception):
+    """No game server is installed, so the pack has no game version."""
+
+    def __init__(self) -> None:
+        super().__init__("No game server is installed, so a modpack has no game version yet")
+
+
+# --- Mods
+
+
+class ExportedMod(BaseModel):
+    """A mod as the pack lists it: `name` is the one written (clamped), or None."""
+
+    model_config = ConfigDict(frozen=True)
+
+    slug: str
+    version: str
+    name: str | None
+
+
+class LeftOutMod(BaseModel):
+    """An enabled mod the pack does not list, with its display name and source."""
+
+    model_config = ConfigDict(frozen=True)
+
+    slug: str
+    version: str
+    name: str
+    source: ModSource
+
+
+@dataclass(frozen=True)
+class ModSelection:
+    """The mods of one variant."""
+
+    mods: list[ModpackMod]
+    included: list[ExportedMod]
+    left_out: list[LeftOutMod]
+    """Mods the variant takes whose source is not the mod database (ADR-2 decision 3)."""
+    client_only: list[LeftOutMod]
+    """Enabled mods the server variant does not take, because their side is Client."""
+
+
+def _by_slug(state: ModState) -> tuple[str, str]:
+    return (state.slug.casefold(), state.slug)
+
+
+def select_mods(service: ModService, variant: ModpackVariant) -> ModSelection:
+    """The active world's enabled mods for `variant`, ordered by mod ID.
+
+    Raises:
+        ModpackInvalidError: a mod's ID or version breaks RiftLauncher's rules.
+    """
+    mods: list[ModpackMod] = []
+    included: list[ExportedMod] = []
+    left_out: list[LeftOutMod] = []
+    client_only: list[LeftOutMod] = []
+    manager = service.state_manager
+    for state in sorted(manager.list_mods(), key=_by_slug):
+        if not state.enabled:
+            continue
+        metadata = manager.get_cached_metadata(state.slug, state.version)
+        display_name = metadata.name if metadata is not None else state.slug
+        side = metadata.side if metadata is not None else None
+        if variant == "server" and side == "Client":
+            client_only.append(_left_out(state, display_name))
+            continue
+        if state.source != "moddb":
+            left_out.append(_left_out(state, display_name))
+            continue
+        mod = _pack_mod(state, metadata.name if metadata is not None else None, len(mods))
+        mods.append(mod)
+        included.append(ExportedMod(slug=mod.modid, version=mod.version, name=mod.name))
+    return ModSelection(mods=mods, included=included, left_out=left_out, client_only=client_only)
+
+
+def _left_out(state: ModState, name: str) -> LeftOutMod:
+    return LeftOutMod(slug=state.slug, version=state.version, name=name, source=state.source)
+
+
+def _pack_mod(state: ModState, name: str | None, index: int) -> ModpackMod:
+    """The pack's entry for an installed mod. The name is the installed `modinfo.json`'s,
+    clamped as RiftLauncher clamps it; a name the reader would refuse (a NUL) is left
+    out rather than refusing the export, since the name is optional."""
+    try:
+        modid = check_required_string(state.slug, "mod ID", MAX_MOD_ID_LENGTH)
+        version = check_required_string(state.version, "mod version", MAX_MOD_VERSION_LENGTH)
+    except ModpackRuleError as e:
+        raise ModpackInvalidError(
+            f"Mod {state.slug!r} cannot be listed in a modpack: {e.message}",
+            field=f"mods[{index}]",
+        ) from None
+    clamped = clamp_modpack_mod_name(name) if name else None
+    if not clamped or "\0" in clamped:
+        clamped = None
+    return ModpackMod(modid=modid, version=version, name=clamped)
+
+
+def pack_name(world_name: str, variant: ModpackVariant) -> str:
+    """The world's display name, plus ` (Server)` for the server variant (ADR-2 decision 2)."""
+    return world_name + SERVER_VARIANT_SUFFIX if variant == "server" else world_name
+
+
+def installed_game_version(service: ModService) -> str:
+    """The installed base game version, the pack's `gameVersion`.
+
+    Raises:
+        GameNotInstalledError: no game server is installed.
+    """
+    version = service.game_version()
+    if not version:
+        raise GameNotInstalledError()
+    return version
 
 
 # --- Mod config files
@@ -366,3 +528,181 @@ def bookmark_status(settings: Settings, public_host: str) -> BookmarkStatus:
             available=False, host=public_host or None, name=None, port=None, reason=e.reason
         )
     return BookmarkStatus(available=True, host=row.host, name=row.name, port=row.port, reason=None)
+
+
+# --- The download
+
+
+def file_stem(name: str) -> str:
+    """A file name for the pack's name: characters Windows forbids and control or format
+    characters replaced by `_`, leading and trailing dots and spaces removed, at most
+    100 characters; `modpack` when nothing is left."""
+    cleaned = "".join(
+        "_" if ch in _FILE_NAME_FORBIDDEN or unicodedata.category(ch)[0] == "C" else ch
+        for ch in name
+    )
+    cleaned = cleaned[:MAX_FILE_NAME_LENGTH].strip(" .")
+    return cleaned or "modpack"
+
+
+def content_disposition(name: str) -> str:
+    """`attachment; filename="<name>.json"` with an ASCII-only `filename` (other characters
+    replaced by `_`) and, when the name is not ASCII, the UTF-8 name as `filename*`
+    (RFC 6266), so a browser saves `Café.json` and an old client still a safe name."""
+    stem = file_stem(name)
+    ascii_stem = "".join(ch if " " <= ch <= "~" else "_" for ch in stem)
+    header = f'attachment; filename="{ascii_stem}.json"'
+    if ascii_stem != stem:
+        header += f"; filename*=UTF-8''{quote(stem + '.json', safe='')}"
+    return header
+
+
+def left_out_headers(left_out: list[LeftOutMod]) -> dict[str, str]:
+    """`X-Modpack-Left-Out-Count` (always) and `X-Modpack-Left-Out` (when any).
+
+    `X-Modpack-Left-Out` is the left-out mods' IDs, each percent-encoded as UTF-8 (every
+    byte but `A-Z a-z 0-9 - . _ ~`, as JavaScript's `encodeURIComponent` leaves those
+    alone; so a comma, a space or any other character in an ID is encoded), joined by
+    `,`. It holds at most `LEFT_OUT_HEADER_BUDGET` bytes; IDs past it are not listed, and
+    the count says how many there are. Their names and sources are in
+    `GET /mods/modpack/preview-export`.
+    """
+    headers = {LEFT_OUT_COUNT_HEADER: str(len(left_out))}
+    listed: list[str] = []
+    length = 0
+    for mod in left_out:
+        encoded = quote(mod.slug, safe="")
+        added = len(encoded) + (1 if listed else 0)
+        if length + added > LEFT_OUT_HEADER_BUDGET:
+            break
+        listed.append(encoded)
+        length += added
+    if listed:
+        headers[LEFT_OUT_HEADER] = ",".join(listed)
+    return headers
+
+
+@dataclass(frozen=True)
+class ModpackExport:
+    """An exported pack: its text (write it as UTF-8), name and the mods left out."""
+
+    text: str
+    name: str
+    left_out: list[LeftOutMod]
+
+
+def export_modpack(
+    settings: Settings,
+    service: ModService,
+    public_host: str,
+    *,
+    variant: ModpackVariant = "all",
+    configs: list[str] | None = None,
+    bookmark: bool = False,
+) -> ModpackExport:
+    """The active world's mods as a RiftLauncher modpack (ADR-2).
+
+    Raises:
+        GameNotInstalledError: no game server is installed (no game version).
+        ModpackInvalidError: a mod's ID or version breaks RiftLauncher's rules.
+        ModpackBookmarkUnavailableError: `bookmark` with no usable public host, name or port.
+        ModpackConfigError: a named config file cannot be included.
+        ModpackTooLargeError: more than 2000 entries or 8 MiB.
+    """
+    keys = list(dict.fromkeys(configs or []))
+    game_version = installed_game_version(service)
+    selection = select_mods(service, variant)
+    servers = [server_bookmark(settings, public_host)] if bookmark else []
+    # Refuse before reading any file when the count alone is past the limit
+    if len(selection.mods) + len(servers) + len(keys) > MAX_MODPACK_ENTRIES:
+        raise ModpackTooLargeError(
+            f"A modpack holds at most {MAX_MODPACK_ENTRIES} mods, servers and settings files"
+        )
+    settings_entries = read_configs(mod_config_dir(settings), keys)
+    name = pack_name(active_world(settings).name, variant)
+    try:
+        manifest = ModpackManifest(
+            name=name,
+            game_version=game_version,
+            mods=selection.mods,
+            servers=servers,
+            settings=settings_entries,
+        )
+    except ValidationError as e:
+        # Each part was checked above; what is left is the name or the game version
+        first = e.errors()[0]
+        raise ModpackInvalidError(
+            f"{first['msg']} ({'.'.join(str(part) for part in first['loc'])})"
+        ) from None
+    text = build_modpack_json(manifest)
+    logger.info(
+        "modpack_exported",
+        variant=variant,
+        mods=len(selection.mods),
+        left_out=len(selection.left_out),
+        configs=len(settings_entries),
+        bookmark=bookmark,
+        size=len(text.encode("utf-8")),
+    )
+    return ModpackExport(text=text, name=name, left_out=selection.left_out)
+
+
+# --- The preview
+
+
+class ModpackExportPreview(BaseModel):
+    """`GET /mods/modpack/preview-export` (ADR-2 decision 3, ADR-5 decision 1)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    variant: ModpackVariant
+    name: str
+    """The pack's name: the world's, plus ` (Server)` for the server variant."""
+    file_name: str
+    """The name the download is saved as."""
+    game_version: str | None
+    """The installed base game version; None when no game server is installed, and the
+    export then answers 409 SERVER_NOT_INSTALLED."""
+    mods: list[ExportedMod]
+    """The mods the pack lists, as it lists them."""
+    left_out: list[LeftOutMod]
+    """Mods the variant takes that are not from the mod database: left out."""
+    client_only: list[LeftOutMod]
+    """Enabled mods the server variant does not take (side Client); empty for `all`."""
+    config_files: list[ConfigFileEntry]
+    """`ModConfig` files the export can include."""
+    config_files_skipped: list[SkippedConfigFile]
+    """`.json` files (and symlinked folders) under `ModConfig` it cannot, and why."""
+    config_files_truncated: bool
+    can_include_configs: bool
+    """Whether the caller may include config files: Admin only, since they can hold
+    passwords or keys the file viewer redacts for other roles."""
+    bookmark: BookmarkStatus
+
+
+def preview_export(
+    settings: Settings,
+    service: ModService,
+    public_host: str,
+    *,
+    variant: ModpackVariant = "all",
+    can_include_configs: bool,
+) -> ModpackExportPreview:
+    """What `export_modpack` would export for `variant`, and the extras it can add."""
+    selection = select_mods(service, variant)
+    name = pack_name(active_world(settings).name, variant)
+    listing = list_configs(mod_config_dir(settings))
+    return ModpackExportPreview(
+        variant=variant,
+        name=name,
+        file_name=file_stem(name) + ".json",
+        game_version=service.game_version() or None,
+        mods=selection.included,
+        left_out=selection.left_out,
+        client_only=selection.client_only,
+        config_files=listing.files,
+        config_files_skipped=listing.skipped,
+        config_files_truncated=listing.truncated,
+        can_include_configs=can_include_configs,
+        bookmark=bookmark_status(settings, public_host),
+    )
