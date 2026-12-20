@@ -753,6 +753,54 @@ class TestSettings:
         assert (mod_config / "m" / "b.json").read_text() == "[1]"
         assert not (mod_config / "skip.json").exists()
 
+    def test_a_settings_failure_part_way_keeps_the_mods_and_the_files_before_it(
+        self,
+        client: TestClient,
+        service: ModService,
+        moddb: ModDb,
+        mod_config: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Story 34.3 review: a settings file that cannot be written is reported, the
+        mod changes and the files before it stay (AC 4)."""
+        moddb.serve("new", "1.0.0")
+        document = pack(
+            ("new", "1.0.0"), settings=settings_block(a_json="{}", b_json="[]", c_json="1")
+        )
+        data = preview(client, document)
+        real_replace = os.replace
+
+        def replace(src: str, dst: str, **kwargs: int) -> None:
+            if dst == "b.json":
+                raise OSError(28, "No space left on device")
+            real_replace(src, dst, **kwargs)
+
+        monkeypatch.setattr(os, "replace", replace)
+        service.set_server_running(True)
+
+        response = do_import(
+            client, document, data["fingerprint"], chosen(data), ["a.json", "b.json", "c.json"]
+        )
+
+        assert response.status_code == 200, response.text
+        result = response.json()["data"]
+        assert result["done"] == [{"modid": "new", "change": "added", "version": "1.0.0"}]
+        assert (result["failed"], result["not_tried"]) == (None, [])
+        assert result["settings"] == {
+            "written": ["a.json"],
+            "unchanged": [],
+            "failed": {
+                "key": "b.json",
+                "message": "Could not write the settings file ModConfig/b.json: "
+                "No space left on device",
+            },
+            "not_tried": ["c.json"],
+            "backup_folder": None,
+        }
+        assert result["pending_restart"] is True
+        assert sorted(p.name for p in mod_config.iterdir()) == ["a.json"]
+        assert sorted(saved(service)) == files(service) == ["new_1.0.0.zip"]
+
     def test_a_digest_mismatch_refuses_before_any_mod_changes(
         self, client: TestClient, service: ModService, moddb: ModDb, mod_config: Path
     ) -> None:
@@ -871,6 +919,23 @@ class TestTheRequest:
         headers = {**ADMIN, "Content-Length": str(10 * 1024 * 1024 + 1)}
 
         response = client.post(IMPORT, content=b"{}", headers=headers)
+
+        assert response.status_code == 422
+        assert response.json()["detail"]["code"] == "MODPACK_TOO_LARGE"
+        assert "10 MiB" in response.json()["detail"]["message"]
+
+    def test_a_chunked_body_past_10_mib_is_refused_while_it_is_read(
+        self, client: TestClient
+    ) -> None:
+        """Story 34.3 review: with no Content-Length (chunked) the read counts the bytes.
+        (The test client sends the whole body before the app reads it, so how early the
+        read stops is tested on `read_body` in test_modpack_preview.py.)"""
+
+        def chunks() -> Iterator[bytes]:
+            for _ in range(12):
+                yield b" " * (1024 * 1024)
+
+        response = client.post(IMPORT, content=chunks(), headers=ADMIN)
 
         assert response.status_code == 422
         assert response.json()["detail"]["code"] == "MODPACK_TOO_LARGE"
