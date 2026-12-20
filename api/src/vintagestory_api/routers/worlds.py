@@ -191,7 +191,8 @@ def _time(value: datetime | None) -> str | None:
 
 
 def _data(view: WorldsView) -> dict[str, Any]:
-    """ADR-6 decision 2; `reset_at` from Epic 32 ADR-3 decision 6."""
+    """ADR-6 decision 2; `reset_at` from Epic 32 ADR-3 decision 6; `source.name`,
+    `error_message` and `missing_dependencies` from Story 34.4 (Epic 34 ADR-4)."""
     return {
         "active": view.active,
         "primary": view.primary,
@@ -204,10 +205,18 @@ def _data(view: WorldsView) -> dict[str, Any]:
                 "state": w.state,
                 "error": w.error,
                 "created_at": w.created_at.isoformat().replace("+00:00", "Z"),
-                "source": {"start_from": w.start_from, "world_id": w.source_world_id},
+                "source": {
+                    "start_from": w.start_from,
+                    "world_id": w.source_world_id,
+                    "name": w.source_name,
+                },
                 "size_bytes": w.size_bytes,
                 "size_at": _time(w.size_at),
                 "reset_at": _time(w.reset_at),
+                "error_message": w.error_message,
+                "missing_dependencies": None
+                if w.missing_dependencies is None
+                else [d.model_dump() for d in w.missing_dependencies],
             }
             for w in view.worlds
         ],

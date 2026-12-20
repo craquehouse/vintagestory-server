@@ -28,6 +28,7 @@ from typing import Literal
 import structlog
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 
+from vintagestory_api.models.modpack_import import ModpackMissingDependency
 from vintagestory_api.services.durable_files import write_atomically
 
 logger = structlog.get_logger()
@@ -62,7 +63,11 @@ DELETING_PREFIX = ".deleting-"
 """A deleted world's folders, renamed before they are removed (ADR-5 decision 5)."""
 
 WorldState = Literal["creating", "ready", "failed"]
-StartFrom = Literal["existing", "blank", "mods", "copy"]
+StartFrom = Literal["existing", "blank", "mods", "copy", "modpack"]
+
+
+def _none(value: object) -> bool:
+    return value is None
 
 
 class WorldSource(BaseModel):
@@ -72,6 +77,9 @@ class WorldSource(BaseModel):
 
     start_from: StartFrom
     world_id: str | None
+    name: str | None = Field(default=None, exclude_if=_none)
+    """The modpack's name, for `modpack` (Epic 34 ADR-4 decision 4); None otherwise. Left
+    out of the file while None, so the entries of other kinds are written as before."""
 
 
 class WorldEntry(BaseModel):
@@ -87,9 +95,18 @@ class WorldEntry(BaseModel):
     source: WorldSource
     size_bytes: int | None
     size_at: AwareDatetime | None
-    reset_at: AwareDatetime | None = Field(default=None, exclude_if=lambda v: v is None)
+    reset_at: AwareDatetime | None = Field(default=None, exclude_if=_none)
     """When the world was last reset (Epic 32 ADR-3 decision 6). Left out of the file while
     None, so a registry with no reset stays readable by a manager from before Story 32.3."""
+    error_message: str | None = Field(default=None, exclude_if=_none)
+    """What failed, in a sentence, beside `error`'s code: the mod a creation from a modpack
+    could not download or install (Story 34.4). Left out of the file while None."""
+    missing_dependencies: list[ModpackMissingDependency] | None = Field(
+        default=None, exclude_if=_none
+    )
+    """For a world made from a modpack, what its installed mods declare as dependencies
+    and the world does not have enabled, as a modpack import reports it (Epic 34 ADR-3
+    decision 9; Story 34.4): information only. Left out of the file while None."""
 
 
 class WorldsRegistry(BaseModel):
