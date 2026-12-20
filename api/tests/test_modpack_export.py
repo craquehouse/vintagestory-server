@@ -565,7 +565,9 @@ class TestListConfigs:
         real_open = os.open
 
         def removing_open(file: Any, flags: int, *args: Any, **kwargs: Any) -> int:
-            if file == mod_config.name and mod_config.exists():
+            # By name (opened below the world's folder) or by path, so the test still
+            # removes it if the listing ever went back to a path-based os.fwalk
+            if file in (mod_config.name, str(mod_config)) and mod_config.exists():
                 shutil.rmtree(mod_config)
             return real_open(file, flags, *args, **kwargs)
 
