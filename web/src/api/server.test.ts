@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { uninstallServer } from './server';
+import { installServer, uninstallServer } from './server';
 
 /**
  * Server API Tests - Story 13.7
@@ -85,5 +85,53 @@ describe('uninstallServer', () => {
     globalThis.fetch = mockFetch;
 
     await expect(uninstallServer()).rejects.toThrow();
+  });
+});
+
+describe('installServer (Story 33.6: the build)', () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    import.meta.env.VITE_API_KEY = 'test-api-key';
+    import.meta.env.VITE_API_BASE_URL = 'http://localhost:8080';
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  function bodyOf(mockFetch: ReturnType<typeof vi.fn>): unknown {
+    const [, options] = mockFetch.mock.calls[0];
+    return JSON.parse(options.body as string);
+  }
+
+  function okFetch() {
+    return vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ status: 'ok', data: { state: 'installing' } }),
+    });
+  }
+
+  it('sends the build when given', async () => {
+    const mockFetch = okFetch();
+    globalThis.fetch = mockFetch;
+
+    await installServer({ version: '1.22.7-stratum.3', force: true, build: 'stratum' });
+
+    expect(mockFetch.mock.calls[0][0]).toBe('http://localhost:8080/api/v1alpha1/server/install');
+    expect(bodyOf(mockFetch)).toEqual({
+      version: '1.22.7-stratum.3',
+      force: true,
+      build: 'stratum',
+    });
+  });
+
+  it('leaves the build out when not given, so the API installs Vintage Story', async () => {
+    const mockFetch = okFetch();
+    globalThis.fetch = mockFetch;
+
+    await installServer({ version: '1.22.7' });
+
+    expect(bodyOf(mockFetch)).toEqual({ version: '1.22.7', force: false });
   });
 });

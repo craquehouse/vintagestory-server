@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode } from 'react';
-import { useVersions } from './use-versions';
+import { useStratumVersions, useVersions } from './use-versions';
+import { queryKeys } from '@/api/query-keys';
 
 // Create a fresh QueryClient for each test
 function createTestQueryClient() {
@@ -268,5 +269,76 @@ describe('useVersions', () => {
       // Both calls should have been made (different query keys)
       expect(mockFetch).toHaveBeenCalledTimes(2);
     });
+  });
+});
+
+describe('useStratumVersions (Story 33.6)', () => {
+  const originalFetch = globalThis.fetch;
+  const stratumResponse = {
+    status: 'ok',
+    data: {
+      build: 'stratum',
+      versions: [
+        {
+          version: '1.22.7-stratum.3',
+          base_version: '1.22.7',
+          prerelease: false,
+          published_at: '2026-12-18T10:00:00Z',
+          channel: 'stable',
+          is_latest: true,
+        },
+      ],
+      total: 1,
+      cached: true,
+      cached_at: '2026-12-20T10:00:00Z',
+    },
+  };
+
+  beforeEach(() => {
+    import.meta.env.VITE_API_KEY = 'test-api-key';
+    import.meta.env.VITE_API_BASE_URL = 'http://localhost:8080';
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it.each([
+    [undefined, 'http://localhost:8080/api/v1alpha1/versions?build=stratum'],
+    [
+      'unstable' as const,
+      'http://localhost:8080/api/v1alpha1/versions?build=stratum&channel=unstable',
+    ],
+  ])('asks with channel %s', async (channel, url) => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve(stratumResponse),
+    });
+    globalThis.fetch = mockFetch;
+
+    const queryClient = createTestQueryClient();
+    const { result } = renderHook(() => useStratumVersions({ channel }), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(mockFetch).toHaveBeenCalledWith(url, expect.anything());
+    const release = result.current.data?.data.versions[0];
+    expect(release?.baseVersion).toBe('1.22.7');
+    expect(release?.publishedAt).toBe('2026-12-18T10:00:00Z');
+    expect(release?.isLatest).toBe(true);
+    expect(queryClient.getQueryData(queryKeys.versions.stratum(channel))).toBeDefined();
+  });
+
+  it('is not fetched while disabled', () => {
+    const mockFetch = vi.fn();
+    globalThis.fetch = mockFetch;
+
+    const queryClient = createTestQueryClient();
+    renderHook(() => useStratumVersions({ enabled: false }), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 });
