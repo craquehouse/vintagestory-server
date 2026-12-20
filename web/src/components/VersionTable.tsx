@@ -52,7 +52,11 @@ interface CommonVersionTableProps {
   isLoading?: boolean;
   /** Currently installed version string for highlighting */
   installedVersion?: string | null;
-  /** Click handler for version selection; omit for no Actions column (a read-only table) */
+  /**
+   * Click handler for version selection; omit for no Actions column (a read-only table).
+   * Keep it stable (`useCallback`): the columns are built from it, and a new handler remounts
+   * every cell.
+   */
   onVersionSelect?: (version: string) => void;
 }
 
@@ -370,7 +374,8 @@ export function VersionTable(props: VersionTableProps) {
   // Default sort: version descending (newest first)
   const [sorting, setSorting] = useState<SortingState>([{ id: 'version', desc: true }]);
 
-  // Memoize columns to prevent unnecessary re-renders
+  // Built once per build and handler: new column definitions are new cell components, which
+  // React remounts
   const columns = useMemo(() => createColumns(build, onVersionSelect), [build, onVersionSelect]);
 
   const releaseOrder = props.build === 'stratum' ? props.releaseOrder : undefined;

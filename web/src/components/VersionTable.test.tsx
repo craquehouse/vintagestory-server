@@ -169,6 +169,22 @@ describe('VersionTable', () => {
     expect(handleSelect).toHaveBeenCalledWith('1.20.0');
   });
 
+  // Story 33.6 review: the columns are built once per handler, so a re-render with the same
+  // props keeps every cell, and a click lands on the button that was there
+  it('keeps its cells across a re-render with the same props', () => {
+    const handleSelect = vi.fn();
+    const { rerender } = render(
+      <VersionTable versions={mockVersions} onVersionSelect={handleSelect} />
+    );
+    const selectButton = screen.getByTestId('version-table-select-1.20.0');
+    const version = screen.getByTestId('version-table-version-1.20.0');
+
+    rerender(<VersionTable versions={mockVersions} onVersionSelect={handleSelect} />);
+
+    expect(screen.getByTestId('version-table-select-1.20.0')).toBe(selectButton);
+    expect(screen.getByTestId('version-table-version-1.20.0')).toBe(version);
+  });
+
   it('has no Actions column when no handler is provided (a read-only table)', () => {
     const { rerender } = render(<VersionTable versions={mockVersions} />);
 

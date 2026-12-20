@@ -432,12 +432,10 @@ describe('VersionPage', () => {
         wrapper: createWrapper(queryClient),
       });
 
-      // Wait for versions to load, and for the install button, whose stable versions are
-      // fetched once the status says nothing is installed
+      // Wait for versions to load
       await waitFor(() => {
         expect(screen.getByTestId('version-table-row-1.21.6')).toBeInTheDocument();
       });
-      expect(await screen.findByTestId('quick-install-button')).toBeInTheDocument();
 
       // Click Select button for a version
       await user.click(screen.getByTestId('version-table-select-1.21.6'));
@@ -1066,6 +1064,33 @@ describe('VersionPage', () => {
 
       // Should show loading state
       expect(screen.getByTestId('version-table-loading')).toBeInTheDocument();
+    });
+
+    // Story 33.6 review: a page re-render with the same versions keeps the table's cells, so a
+    // Select button is not replaced under a click
+    it('keeps the Select buttons across a status poll that leaves the versions unchanged', async () => {
+      let status = mockInstalledStatus;
+      globalThis.fetch = vi.fn().mockImplementation(async (url: string) => ({
+        ok: true,
+        json: () => Promise.resolve(url.includes('/versions') ? mockVersionsList : status),
+      }));
+      const queryClient = createTestQueryClient();
+      render(<VersionPage />, { wrapper: createWrapper(queryClient) });
+
+      const select = await screen.findByTestId('version-table-select-1.21.6');
+      expect(screen.getByTestId('quick-install-button')).toHaveTextContent('Update to 1.21.6');
+
+      status = {
+        ...mockInstalledStatus,
+        data: { ...mockInstalledStatus.data, update_version: '1.21.7' },
+      };
+      await act(() => queryClient.refetchQueries({ queryKey: queryKeys.server.status }));
+
+      // The page re-rendered with the new status, and the button is the same element
+      await waitFor(() =>
+        expect(screen.getByTestId('quick-install-button')).toHaveTextContent('Update to 1.21.7')
+      );
+      expect(screen.getByTestId('version-table-select-1.21.6')).toBe(select);
     });
   });
 

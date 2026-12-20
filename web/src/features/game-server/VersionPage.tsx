@@ -24,7 +24,7 @@
  * the install dialog starts at the build and version picked there.
  */
 
-import { useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { AlertCircle, Loader2, RefreshCw, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -45,6 +45,9 @@ import { adminOnlyNote } from '@/lib/admin-only-note';
 import { isServerInstalled } from '@/lib/server-utils';
 import { buildVersionLabel, installedBuildLabel } from '@/lib/server-build';
 import type { ServerBuild, ServerState, StratumVersionInfo, VersionInfo } from '@/api/types';
+
+const NO_VERSIONS: VersionInfo[] = [];
+const NO_STRATUM_RELEASES: StratumVersionInfo[] = [];
 
 /**
  * Version/Installation page for the Game Server section.
@@ -101,8 +104,10 @@ export function VersionPage() {
     error: versionsError,
     refetch: refetchVersions,
   } = listQuery;
-  const versions = vanillaVersions.data?.data?.versions ?? [];
-  const stratumReleases = stratumVersions.data?.data?.versions ?? [];
+  // The shared empty lists keep these stable while nothing has loaded, as the Select handler
+  // below depends on them
+  const versions = vanillaVersions.data?.data?.versions ?? NO_VERSIONS;
+  const stratumReleases = stratumVersions.data?.data?.versions ?? NO_STRATUM_RELEASES;
   const stratumOrder = allStratumVersions.data?.data?.versions.map((release) => release.version);
   // "Installed" and "newer" only in the installed build's list, by that build's own version
   const listInstalledVersion =
@@ -156,16 +161,21 @@ export function VersionPage() {
     if (stableVersions.isError) void stableVersions.refetch();
   }
 
-  function handleVersionClick(version: string): void {
-    const versionInfo =
-      listBuild === 'stratum'
-        ? stratumReleases.find((v) => v.version === version)
-        : versions.find((v) => v.version === version);
-    if (versionInfo) {
-      setSelectedVersion(versionInfo);
-      setIsDialogOpen(true);
-    }
-  }
+  // Stable while the list is unchanged: the table builds its columns from it, and a new
+  // handler on each render (a status poll) would remount every cell, Select buttons included
+  const handleVersionClick = useCallback(
+    (version: string): void => {
+      const versionInfo =
+        listBuild === 'stratum'
+          ? stratumReleases.find((v) => v.version === version)
+          : versions.find((v) => v.version === version);
+      if (versionInfo) {
+        setSelectedVersion(versionInfo);
+        setIsDialogOpen(true);
+      }
+    },
+    [listBuild, stratumReleases, versions]
+  );
 
   const pageTitle = isInstalled ? 'Server Version' : 'Server Installation';
 
