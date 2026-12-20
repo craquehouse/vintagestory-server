@@ -1,6 +1,6 @@
 # Story 33.1: The API Sets a World's Height
 
-Status: review
+Status: done
 
 <!-- Implements Epic 33 ADR-1 (decisions 2 to 5 updated by Story 33.0; decision 5's reset question by the maintainer, 2026-12-20, answered by Story 33.0: a reset takes a new height cleanly). FR425, FR426. Branch story/33-1-the-api-sets-a-worlds-height, from story/33-0-epic-33-technical-preparation (79a9655a). API only; Story 33.3 adds the web (height field, warnings, recommendations). Story 33.2 (recommendations) and Story 33.4 (Stratum) are separate. -->
 
