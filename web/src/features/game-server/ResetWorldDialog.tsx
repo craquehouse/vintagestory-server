@@ -13,6 +13,9 @@
  * takes it); shown whenever the world options answered, since the height needs no game.
  * It also shows the settings this world's worldgen mods recommend (ADR-5 decision 3);
  * Apply fills the fields, nothing is filled without it.
+ *
+ * Story 33.3 review: while the recommendations are read, or when they could not be, the
+ * section says so, and a broken operator file is named under the closed toggle.
  */
 
 import { useId, useState, type FormEvent } from 'react';
@@ -33,9 +36,9 @@ import { Switch } from '@/components/ui/switch';
 import { useServerStatus } from '@/hooks/use-server-status';
 import { useResetWorld, useWorldOptions, useWorldgenRecommendations } from '@/hooks/use-worlds';
 import { isServerActive } from '@/lib/server-utils';
-import { RecommendationsPanel } from './RecommendationsPanel';
+import { DialogRecommendations } from './RecommendationsPanel';
 import { WorldGenerationSection } from './WorldGenerationSection';
-import { applyRecommendation } from './world-recommendations';
+import { applyRecommendation, closedRecommendationsNote } from './world-recommendations';
 import { resetRequestFrom, type SeedChoice } from './world-display';
 import { NO_CHOICE, hasWorldOptions, type GenerationChoice } from './world-generation';
 import {
@@ -85,10 +88,15 @@ export function ResetWorldDialog({ world, onClose }: ResetWorldDialogProps) {
   const heightBlocked =
     showGeneration && heightProblem(shownHeightText(worldOptions, height)) !== null;
   // Story 33.3: the recommendations of the world being reset's own mods
-  const recommendations = useWorldgenRecommendations({
+  const recommendationsQuery = useWorldgenRecommendations({
     worldId: world.id,
     enabled: showGeneration,
-  }).data?.data;
+  });
+  const recommendationsState = {
+    data: recommendationsQuery.data?.data,
+    isLoading: recommendationsQuery.isLoading,
+    isError: recommendationsQuery.isError,
+  };
   const apply = (recommendation: WorldgenRecommendation) => {
     if (!worldOptions) return;
     const applied = applyRecommendation(worldOptions, generation, height, recommendation);
@@ -219,16 +227,15 @@ export function ResetWorldDialog({ world, onClose }: ResetWorldDialogProps) {
               onHeightChange={setHeight}
               note={RESET_GENERATION_NOTE}
               recommendations={
-                recommendations && (
-                  <RecommendationsPanel
-                    data={recommendations}
-                    options={worldOptions}
-                    onApply={apply}
-                    disabled={busy}
-                  />
-                )
+                <DialogRecommendations
+                  query={recommendationsState}
+                  options={worldOptions}
+                  onApply={apply}
+                  disabled={busy}
+                />
               }
-              recommendedBy={recommendations?.recommendations.map((r) => r.name)}
+              recommendedBy={recommendationsState.data?.recommendations.map((r) => r.name)}
+              closedNote={closedRecommendationsNote(recommendationsState)}
               disabled={busy}
             />
           )}

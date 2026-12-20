@@ -2,7 +2,7 @@
  * Story 32.5: the "World generation" section (Epic 32 ADR-5 decisions 1 and 2).
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { useState } from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -366,5 +366,26 @@ describe('WorldGenerationSection', () => {
       expect(warnings()).toHaveLength(1);
       expect(height()).toBe(448);
     });
+  });
+  // Story 33.3 review: the recommendations' trouble shows under the closed toggle
+  it('shows the closed note only while closed', async () => {
+    const user = userEvent.setup();
+    render(
+      <WorldGenerationSection
+        data={worldOptionsData()}
+        choice={NO_CHOICE}
+        onChange={vi.fn()}
+        height={NO_HEIGHT_CHOICE}
+        onHeightChange={vi.fn()}
+        note={NOTE}
+        closedNote="Could not read the recommended settings for this world."
+      />
+    );
+    const closedNote = screen.getByTestId('world-generation-closed-note');
+    expect(closedNote).toHaveTextContent('Could not read the recommended settings');
+    expect(closedNote).toHaveClass('text-muted-foreground');
+    expect(screen.queryByTestId('world-generation-recommended-hint')).not.toBeInTheDocument();
+    await user.click(toggle());
+    expect(screen.queryByTestId('world-generation-closed-note')).not.toBeInTheDocument();
   });
 });

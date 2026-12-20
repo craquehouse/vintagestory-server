@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -21,6 +21,11 @@ import {
   terraPrety,
 } from '../../../tests/worldgen-recommendations';
 import { RESET_GENERATION_NOTE, ResetWorldDialog } from './ResetWorldDialog';
+import {
+  OVERRIDE_ERROR_HINT,
+  RECOMMENDATIONS_FAILED,
+  RECOMMENDATIONS_LOADING,
+} from './world-recommendations';
 
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
@@ -291,6 +296,63 @@ describe('ResetWorldDialog', () => {
 
       await waitFor(() => expect(posts).toHaveLength(1));
       expect(posts[0].body).toEqual({ confirm: 'test', keep_old_save: true, map_size_y: 448 });
+    });
+
+    // Story 33.3 review: the recommendations' trouble is said, not hidden as "none"
+    it('says the recommendations could not be read, closed and open', async () => {
+      recsAnswer = () => refusal(500, 'INTERNAL_ERROR', 'Something went wrong');
+      const user = userEvent.setup();
+      const { queryClient } = renderDialog(TEST);
+      expect(await screen.findByTestId('world-generation-closed-note')).toHaveTextContent(
+        RECOMMENDATIONS_FAILED
+      );
+      await settled(queryClient);
+      await user.click(screen.getByRole('button', { name: 'World generation' }));
+      expect(screen.getByTestId('recommendations-failed')).toHaveTextContent(
+        RECOMMENDATIONS_FAILED
+      );
+    });
+
+    it('says the recommendations are being read, in the open section', async () => {
+      recsAnswer = () => new Promise(() => {});
+      const user = userEvent.setup();
+      renderDialog(TEST);
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      expect(await screen.findByTestId('recommendations-loading')).toHaveTextContent(
+        RECOMMENDATIONS_LOADING
+      );
+    });
+
+    it('names a broken operator file under the closed section, with no recommendation', async () => {
+      recsAnswer = () =>
+        recsOk(
+          recommendationsData([], { world: 'test', overrideError: 'line 3: Expecting value' })
+        );
+      const user = userEvent.setup();
+      const { queryClient } = renderDialog(TEST);
+      expect(await screen.findByTestId('world-generation-closed-note')).toHaveTextContent(
+        OVERRIDE_ERROR_HINT
+      );
+      await settled(queryClient);
+      await user.click(screen.getByRole('button', { name: 'World generation' }));
+      expect(screen.getByTestId('recommendations-override-error')).toHaveTextContent(
+        'line 3: Expecting value'
+      );
+    });
+
+    it("shows a disabled mod's recommendation as disabled, still applicable", async () => {
+      recsAnswer = () =>
+        recsOk(recommendationsData([terraPrety({ enabled: false })], { world: 'test' }));
+      const user = userEvent.setup();
+      renderDialog(TEST);
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      const card = await screen.findByTestId('recommendation-terraprety');
+      expect(card).toHaveTextContent('Recommended by Terra Prety (disabled in this world)');
+      await user.click(within(card).getByRole('button', { name: "Apply Terra Prety's settings" }));
+      expect(heightInput()).toHaveValue(448);
+      expect(screen.getByTestId('world-height-status')).toHaveTextContent(
+        'Recommended by Terra Prety'
+      );
     });
 
     it('blocks Reset on a height the API would refuse', async () => {

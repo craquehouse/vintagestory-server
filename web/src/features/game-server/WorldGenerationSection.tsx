@@ -21,6 +21,8 @@
  * Story 33.3 review: what Apply (or typing) changes under the height is announced, since
  * focus stays on the button that changed it: the problem that blocks submit is an alert,
  * the warnings and "Recommended by" a polite status; the fixed help text is outside both.
+ * Under the closed toggle, the dialogs can also say that the recommendations could not be
+ * read or that the operator's file is broken (`closedNote`), recommendations or not.
  */
 
 import { useId, useState, type ReactNode } from 'react';
@@ -76,6 +78,8 @@ interface WorldGenerationSectionProps {
   recommendations?: ReactNode;
   /** The mods that recommend settings, named under the toggle while it is closed */
   recommendedBy?: string[];
+  /** A muted line under the toggle while it is closed (the recommendations' trouble) */
+  closedNote?: string | null;
   disabled?: boolean;
 }
 
@@ -88,6 +92,7 @@ export function WorldGenerationSection({
   note,
   recommendations,
   recommendedBy = [],
+  closedNote = null,
   disabled = false,
 }: WorldGenerationSectionProps) {
   const heightText = shownHeightText(data, height);
@@ -143,6 +148,14 @@ export function WorldGenerationSection({
           data-testid="world-generation-recommended-hint"
         >
           Recommended settings from {recommendedBy.join(', ')}
+        </p>
+      )}
+      {!open && closedNote && (
+        <p
+          className="px-3 pb-3 text-sm wrap-anywhere text-muted-foreground"
+          data-testid="world-generation-closed-note"
+        >
+          {closedNote}
         </p>
       )}
       {!open && problem && (

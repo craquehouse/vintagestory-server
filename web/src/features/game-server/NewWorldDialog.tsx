@@ -21,7 +21,7 @@
  * Story 33.3 review: what Apply set belongs to the source world it came from. When the
  * source world or the kind changes, it is undone (`undoRecommendations`): the height and
  * each applied option go back to what they were before the first Apply, unless the Admin
- * edited them since.
+ * edited them since. The recommendations' loading and failure are said in the section.
  */
 
 import { useId, useState, type FormEvent } from 'react';
@@ -50,10 +50,11 @@ import { useServerStatus } from '@/hooks/use-server-status';
 import { useCreateWorld, useWorldOptions, useWorldgenRecommendations } from '@/hooks/use-worlds';
 import { isServerActive } from '@/lib/server-utils';
 import { createRequestFrom, worldNameProblem, type NewWorldForm } from './world-display';
-import { RecommendationsPanel } from './RecommendationsPanel';
+import { DialogRecommendations } from './RecommendationsPanel';
 import { WorldGenerationSection } from './WorldGenerationSection';
 import {
   applyRecommendation,
+  closedRecommendationsNote,
   recordApply,
   undoRecommendations,
   type AppliedRecommendations,
@@ -157,7 +158,11 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
     worldId: recommendationsSource || undefined,
     enabled: open && showGeneration,
   });
-  const recommendations = recommendationsQuery.data?.data;
+  const recommendationsState = {
+    data: recommendationsQuery.data?.data,
+    isLoading: recommendationsQuery.isLoading,
+    isError: recommendationsQuery.isError,
+  };
 
   // Story 33.3 review: another source world (or kind) undoes what Apply set for the last,
   // however the source changed (a pick, a kind, or the active world it defaulted to)
@@ -392,17 +397,19 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
               onHeightChange={setHeight}
               note={NEW_WORLD_GENERATION_NOTE}
               recommendations={
-                startFrom === 'mods' &&
-                recommendations && (
-                  <RecommendationsPanel
-                    data={recommendations}
+                startFrom === 'mods' && (
+                  <DialogRecommendations
+                    query={recommendationsState}
                     options={worldOptions}
                     onApply={apply}
                     disabled={busy}
                   />
                 )
               }
-              recommendedBy={recommendations?.recommendations.map((r) => r.name)}
+              recommendedBy={recommendationsState.data?.recommendations.map((r) => r.name)}
+              closedNote={
+                startFrom === 'mods' ? closedRecommendationsNote(recommendationsState) : null
+              }
               disabled={busy}
             />
           )}

@@ -15,6 +15,7 @@ import type {
   WorldOptionValues,
   WorldOptionsData,
   WorldOptionValue,
+  WorldgenRecommendationsData,
 } from '@/api/types';
 import {
   changeOption,
@@ -183,4 +184,31 @@ export function undoRecommendations(
     }
   }
   return { generation, height };
+}
+
+/** Said while the recommendations are read, in the dialogs. */
+export const RECOMMENDATIONS_LOADING = 'Reading the recommended settings…';
+
+/** Said when they could not be read, so a failure does not look like "none". */
+export const RECOMMENDATIONS_FAILED = 'Could not read the recommended settings for this world.';
+
+/** Said under the closed section when the operator's file is broken. */
+export const OVERRIDE_ERROR_HINT =
+  "The operator's recommendations file has a problem; open World generation for details.";
+
+/** The recommendations query as the dialogs pass it on. */
+export interface RecommendationsQuery {
+  data: WorldgenRecommendationsData | undefined;
+  isLoading: boolean;
+  isError: boolean;
+}
+
+/**
+ * The muted line under the closed World generation section, beside the mods it names: the
+ * read failed, or the operator's file is broken (shown even when no mod recommends
+ * anything); null otherwise. The open section shows the panel, which says the same.
+ */
+export function closedRecommendationsNote(query: RecommendationsQuery): string | null {
+  if (query.data) return query.data.overrideError ? OVERRIDE_ERROR_HINT : null;
+  return query.isError ? RECOMMENDATIONS_FAILED : null;
 }

@@ -10,7 +10,9 @@
  * the Worlds page never does, so a Monitor sees the recommendations and cannot apply them.
  *
  * Story 33.3 review: in the dialogs (where Apply is offered) the conflicts notice is a polite
- * live region.
+ * live region, and `DialogRecommendations` says when the recommendations are being read or
+ * could not be read, so a failure does not look like "no recommendations". The Worlds
+ * page's rows stay silent then.
  */
 
 import { ExternalLink } from 'lucide-react';
@@ -21,11 +23,14 @@ import type {
 } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import {
+  RECOMMENDATIONS_FAILED,
+  RECOMMENDATIONS_LOADING,
   canApplyRecommendation,
   isSafeExternalUrl,
   recommendationInWords,
   settingLabel,
   settingValueText,
+  type RecommendationsQuery,
 } from './world-recommendations';
 
 interface RecommendationsPanelProps {
@@ -102,6 +107,51 @@ export function RecommendationsPanel({
       )}
     </div>
   );
+}
+
+interface DialogRecommendationsProps {
+  query: RecommendationsQuery;
+  options: WorldOptionsData | undefined;
+  onApply: (recommendation: WorldgenRecommendation) => void;
+  disabled?: boolean;
+}
+
+/**
+ * The recommendations in a dialog: the panel once they are read, else a muted line while
+ * they are read or when they could not be (a 409 `MODS_SOURCE_UNREADABLE`, a 500, the
+ * network), so the Admin knows the dialog does not know.
+ */
+export function DialogRecommendations({
+  query,
+  options,
+  onApply,
+  disabled = false,
+}: DialogRecommendationsProps) {
+  if (query.data) {
+    return (
+      <RecommendationsPanel
+        data={query.data}
+        options={options}
+        onApply={onApply}
+        disabled={disabled}
+      />
+    );
+  }
+  if (query.isError) {
+    return (
+      <p className="text-sm text-muted-foreground" data-testid="recommendations-failed">
+        {RECOMMENDATIONS_FAILED}
+      </p>
+    );
+  }
+  if (query.isLoading) {
+    return (
+      <p className="text-sm text-muted-foreground" data-testid="recommendations-loading">
+        {RECOMMENDATIONS_LOADING}
+      </p>
+    );
+  }
+  return null;
 }
 
 interface RecommendationCardProps {

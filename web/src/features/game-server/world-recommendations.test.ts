@@ -1,12 +1,16 @@
 /**
  * Story 33.3: worldgen recommendations in words, and what Apply fills (Epic 33 ADR-5
- * decision 3). Review: what leaving the source world undoes.
+ * decision 3). Review: what leaving the source world undoes, and the closed section's note.
  */
 
 import { describe, it, expect } from 'vitest';
 import type { WorldgenRecommendation } from '@/api/types';
 import { unavailableWorldOptions, worldOptionsData } from '../../../tests/world-options';
-import { stormlessMod, terraPrety } from '../../../tests/worldgen-recommendations';
+import {
+  recommendationsData,
+  stormlessMod,
+  terraPrety,
+} from '../../../tests/worldgen-recommendations';
 import {
   NO_CHOICE,
   changeOption,
@@ -16,8 +20,11 @@ import {
 } from './world-generation';
 import { NO_HEIGHT_CHOICE, typeHeight } from './world-height';
 import {
+  OVERRIDE_ERROR_HINT,
+  RECOMMENDATIONS_FAILED,
   applyRecommendation,
   canApplyRecommendation,
+  closedRecommendationsNote,
   recordApply,
   undoRecommendations,
   type AppliedFields,
@@ -90,7 +97,10 @@ describe('applyRecommendation', () => {
 
   it('keeps a chosen play style and other changes', () => {
     const data = worldOptionsData();
-    const chosen = { ...choosePlayStyle('exploration'), changed: { allowFallingBlocks: true } };
+    const chosen = {
+      ...choosePlayStyle('exploration'),
+      changed: { allowFallingBlocks: true },
+    };
     const applied = applyRecommendation(data, chosen, typeHeight('320'), stormlessMod());
     expect(applied.generation.playStyle).toBe('exploration');
     expect(applied.generation.changed).toEqual({
@@ -158,11 +168,16 @@ describe('undoRecommendations', () => {
     const start = { generation: NO_CHOICE, height: typeHeight('320') };
     const { applied } = applyAll(start, [
       stormlessMod(),
-      terraPrety({ worldOptions: { temporalStorms: 'sometimes', unknownOption: 'x' } }),
+      terraPrety({
+        worldOptions: { temporalStorms: 'sometimes', unknownOption: 'x' },
+      }),
     ]);
     expect(applied.source).toBe('source');
     expect(applied.before).toEqual(start);
-    expect(applied.options).toEqual({ daysPerMonth: '3', temporalStorms: 'sometimes' });
+    expect(applied.options).toEqual({
+      daysPerMonth: '3',
+      temporalStorms: 'sometimes',
+    });
   });
 
   it('records no option when the game is not installed', () => {
@@ -202,7 +217,9 @@ describe('undoRecommendations', () => {
     const undone = undoRecommendations(data, edited, applied);
     expect(undone.height).toEqual(typeHeight('480'));
     // temporalStorms still showed the applied "off" and goes back; daysPerMonth was edited
-    expect(generationFields(undone.generation)).toEqual({ worldOptions: { daysPerMonth: '9' } });
+    expect(generationFields(undone.generation)).toEqual({
+      worldOptions: { daysPerMonth: '9' },
+    });
   });
 
   it('touches no option once another play style was chosen', () => {
@@ -230,5 +247,31 @@ describe('undoRecommendations', () => {
       generation: NO_CHOICE,
       height: NO_HEIGHT_CHOICE,
     });
+  });
+});
+
+describe('closedRecommendationsNote', () => {
+  const query = (overrides = {}) => ({
+    data: undefined,
+    isLoading: false,
+    isError: false,
+    ...overrides,
+  });
+
+  it('says the read failed, and nothing while it loads or when all is well', () => {
+    expect(closedRecommendationsNote(query({ isError: true }))).toBe(RECOMMENDATIONS_FAILED);
+    expect(closedRecommendationsNote(query({ isLoading: true }))).toBeNull();
+    expect(closedRecommendationsNote(query({ data: recommendationsData([]) }))).toBeNull();
+  });
+
+  it('names a broken operator file, with no recommendation too', () => {
+    const broken = recommendationsData([], {
+      overrideError: 'line 3: not JSON',
+    });
+    expect(closedRecommendationsNote(query({ data: broken }))).toBe(OVERRIDE_ERROR_HINT);
+    // Data from an earlier read wins over a later failure
+    expect(closedRecommendationsNote(query({ data: broken, isError: true }))).toBe(
+      OVERRIDE_ERROR_HINT
+    );
   });
 });

@@ -12,7 +12,8 @@ import {
   stormlessMod,
   terraPrety,
 } from '../../../tests/worldgen-recommendations';
-import { RecommendationsPanel } from './RecommendationsPanel';
+import { DialogRecommendations, RecommendationsPanel } from './RecommendationsPanel';
+import { RECOMMENDATIONS_FAILED, RECOMMENDATIONS_LOADING } from './world-recommendations';
 
 describe('RecommendationsPanel', () => {
   it('shows a recommendation in words with a link to its mod page', () => {
@@ -183,6 +184,56 @@ describe('RecommendationsPanel', () => {
     const { container } = render(
       <RecommendationsPanel data={recommendationsData([])} options={undefined} onApply={vi.fn()} />
     );
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
+// Story 33.3 review: the dialogs say when the recommendations are read or could not be
+describe('DialogRecommendations', () => {
+  const query = (overrides = {}) => ({
+    data: undefined,
+    isLoading: false,
+    isError: false,
+    ...overrides,
+  });
+
+  it('shows the panel once read, even when a later read failed', () => {
+    render(
+      <DialogRecommendations
+        query={query({ data: recommendationsData([terraPrety()]), isError: true })}
+        options={undefined}
+        onApply={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId('recommendation-terraprety')).toBeInTheDocument();
+    expect(screen.queryByTestId('recommendations-failed')).not.toBeInTheDocument();
+  });
+
+  it('says the read failed, in muted text', () => {
+    render(
+      <DialogRecommendations
+        query={query({ isError: true })}
+        options={undefined}
+        onApply={vi.fn()}
+      />
+    );
+    const failed = screen.getByTestId('recommendations-failed');
+    expect(failed).toHaveTextContent(RECOMMENDATIONS_FAILED);
+    expect(failed).toHaveClass('text-muted-foreground');
+  });
+
+  it('says they are being read, and nothing for a query that is not asked', () => {
+    const { container, rerender } = render(
+      <DialogRecommendations
+        query={query({ isLoading: true })}
+        options={undefined}
+        onApply={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId('recommendations-loading')).toHaveTextContent(
+      RECOMMENDATIONS_LOADING
+    );
+    rerender(<DialogRecommendations query={query()} options={undefined} onApply={vi.fn()} />);
     expect(container).toBeEmptyDOMElement();
   });
 });

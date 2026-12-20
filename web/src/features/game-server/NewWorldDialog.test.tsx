@@ -23,6 +23,11 @@ import {
   terraPrety,
 } from '../../../tests/worldgen-recommendations';
 import { NEW_WORLD_GENERATION_NOTE, NewWorldDialog } from './NewWorldDialog';
+import {
+  OVERRIDE_ERROR_HINT,
+  RECOMMENDATIONS_FAILED,
+  RECOMMENDATIONS_LOADING,
+} from './world-recommendations';
 
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
@@ -831,6 +836,70 @@ describe('NewWorldDialog', () => {
       await waitFor(() => expect(posts).toHaveLength(1));
       expect(posts[0]).toEqual({ name: 'Flat', start_from: 'blank', map_size_y: 480 });
     });
+  });
+
+  // Story 33.3 review: the recommendations' trouble is said, not hidden as "none"
+  describe('when the recommendations are not read', () => {
+    const toggle = () => screen.getByRole('button', { name: 'World generation' });
+
+    it('says they could not be read, closed and open', async () => {
+      recsAnswer = () =>
+        refusal(409, 'MODS_SOURCE_UNREADABLE', "The source world's mods.json cannot be read");
+      const user = userEvent.setup();
+      const { queryClient } = renderDialog();
+      await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+      expect(await screen.findByTestId('world-generation-closed-note')).toHaveTextContent(
+        RECOMMENDATIONS_FAILED
+      );
+      await settled(queryClient);
+      await user.click(toggle());
+      expect(screen.getByTestId('recommendations-failed')).toHaveTextContent(
+        RECOMMENDATIONS_FAILED
+      );
+      expect(screen.queryByTestId('world-generation-closed-note')).not.toBeInTheDocument();
+    });
+
+    it('says they are being read, in the open section only', async () => {
+      recsAnswer = () => new Promise(() => {});
+      const user = userEvent.setup();
+      renderDialog();
+      await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      expect(await screen.findByTestId('recommendations-loading')).toHaveTextContent(
+        RECOMMENDATIONS_LOADING
+      );
+      await user.click(toggle());
+      expect(screen.queryByTestId('world-generation-closed-note')).not.toBeInTheDocument();
+    });
+
+    it('names a broken operator file under the closed section, with no recommendation', async () => {
+      recsAnswer = () =>
+        recsOk(recommendationsData([], { overrideError: 'line 3: Expecting value' }));
+      const user = userEvent.setup();
+      const { queryClient } = renderDialog();
+      await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+      expect(await screen.findByTestId('world-generation-closed-note')).toHaveTextContent(
+        OVERRIDE_ERROR_HINT
+      );
+      expect(screen.queryByTestId('world-generation-recommended-hint')).not.toBeInTheDocument();
+      await settled(queryClient);
+      await user.click(toggle());
+      expect(screen.getByTestId('recommendations-override-error')).toHaveTextContent(
+        'line 3: Expecting value'
+      );
+    });
+  });
+
+  it("shows a disabled mod's recommendation as disabled, still applicable", async () => {
+    recsAnswer = () => recsOk(recommendationsData([terraPrety({ enabled: false })]));
+    const user = userEvent.setup();
+    renderDialog();
+    await user.click(screen.getByRole('radio', { name: 'Mods from…' }));
+    await user.click(await screen.findByRole('button', { name: 'World generation' }));
+    const card = await screen.findByTestId('recommendation-terraprety');
+    expect(card).toHaveTextContent('Recommended by Terra Prety (disabled in this world)');
+    await user.click(within(card).getByRole('button', { name: "Apply Terra Prety's settings" }));
+    expect(heightInput()).toHaveValue(448);
   });
 
   // Story 33.3 review: focus stays on Apply, so what it changes is announced
