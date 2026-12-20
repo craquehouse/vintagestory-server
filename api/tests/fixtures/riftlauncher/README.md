@@ -82,3 +82,13 @@ api/tests/fixtures/riftlauncher/harness/make-harness.sh rift /tmp/harness
 ## Cases
 
 `cases/setting-keys.json` holds every key from `tests/domain/mods/modConfigs.test.ts` (lines 8 to 89) and generated edges (lengths at 255 and 512 in UTF-16 code units, device names, trailing dots and spaces, every hidden-character range, lone surrogates). `cases/server-lists.json` holds the lists from `tests/domain/servers/bookmarks.test.ts` (lines 27 to 270) and generated edges (JavaScript's `trim`, ids and names at their limits in UTF-16 code units, bracketed hosts, wrong types, duplicates). Each entry names its source.
+
+## The v1.7.0-beta.16 export
+
+No pack exported by RiftLauncher v1.7.0-beta.16 is published: the repository and its tests hold none, its docs show none, and the release's assets are only the installers (checked 2026-12-20). So `export/` holds two packs made by v1.7.0-beta.16's own export code, run by the harness above (`0938cdb7` is that release's tag):
+
+- `export/inputs.json`: an installation (name, game version, two server bookmarks), seven installed mods (enabled or not, each with a side or none) and three config files, as the export's inputs.
+- `export/export-all.json`: "Export modpack" with the servers box and the configs ticked. `toModpackManifest(installation, enabledMods, true)` (`src/renderer/src/features/mods/adapters/importModpack.ts:13-25`), then `EXPORT_MODPACK`'s steps (`src/ipc/handlers/modsHandlers.ts:259-296`): the manifest read back through `parseModpackManifest`, the configs collected with `collectModConfigs`' rules (`src/ipc/handlers/modConfigs.ts:297-322`: key rules, case collisions, UTF-8 without NUL, sha256 over the bytes), the settings appended after `mods`, the entry and byte checks, and `JSON.stringify(manifest, undefined, 2)` with no trailing newline, which is what `writeJsonAtomic` writes (`src/ipc/atomicJsonFile.ts:96-99`).
+- `export/export-server.json`: "Export server modpack" without servers or configs: the enabled mods whose side does not start with `client` in any case, or that have none (`isServerMod`, `src/renderer/src/features/mods/components/ManageModsActionBar.tsx:20-23`), named `<installation> (Server)` (`:83`).
+
+The inputs exercise the clamp (a name of 255 characters then an emoji: the cut at 256 code units would split the emoji, so it is dropped), `lastLaunched` replaced by -1, a bracketed IPv6 host, JSON escapes (tab, quote, backslash, U+001B) and characters `JSON.stringify` leaves alone (U+2028, non-ASCII), a byte order mark and CRLF kept in a config's text, and an empty config. The harness also read each export back with RiftLauncher's reader and checked it is the same manifest (the reader puts `settings` before `mods`, so only the key order differs).

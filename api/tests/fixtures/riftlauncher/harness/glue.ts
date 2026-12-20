@@ -1,7 +1,7 @@
 // ---- Harness glue (not RiftLauncher code). Mirrors the IMPORT_MODPACK handler
 // (modsHandlers.ts:350-355: size check, readFile utf-8, JSON.parse, parse) and the
 // EXPORT_MODPACK handler (modsHandlers.ts:259-296 + collectModConfigs per-file rules
-// modConfigs.ts:418-443), without electron or the file system.
+// modConfigs.ts:297-322), without electron or the file system.
 export { parseModpackManifestWithReport }
 export function importModpackFile(bytes: Buffer): unknown {
   if (bytes.length > MAX_MODPACK_BYTES) throw new Error("Modpack file is too large")

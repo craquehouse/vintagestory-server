@@ -17,10 +17,19 @@ paths (`rift:`) are at commit `0938cdb7`, the `v1.7.0-beta.16` tag.
 - bad server rows are dropped one by one, and a bad settings block is dropped whole, each
   reported (`ModpackReadReport`); the mods are still read;
 - fields the model does not know are ignored (ADR-1 decision 4).
+
+**Writing** (`build_modpack_json`) checks the manifest again, refuses what RiftLauncher's
+export refuses (more than 2000 entries counting mods, servers and settings, or more than
+8 MiB) and a settings digest that does not match its text, and writes the file as
+RiftLauncher's `EXPORT_MODPACK` does (`:249-326`): the keys in its order, optional fields
+left out when empty, 2-space indent, no trailing newline.
 """
 
 import json
-from typing import cast
+import re
+from typing import Literal, cast
+
+from pydantic import ValidationError
 
 from vintagestory_api.models.errors import ErrorCode
 from vintagestory_api.models.modpack import (
@@ -50,6 +59,7 @@ from vintagestory_api.models.modpack import (
     check_server_port,
     check_setting_key,
     check_sha256,
+    js_length,
     normalize_server_host,
     normalize_server_name,
     read_last_launched,
@@ -89,6 +99,13 @@ class ModpackTooLargeError(ModpackError):
     """Over 8 MiB, or over 2000 entries (`MODPACK_TOO_LARGE`)."""
 
     code = ErrorCode.MODPACK_TOO_LARGE
+
+
+class ModpackSettingMismatchError(ModpackError):
+    """A settings entry whose sha256 is not the digest of its text
+    (`MODPACK_SETTING_MISMATCH`)."""
+
+    code = ErrorCode.MODPACK_SETTING_MISMATCH
 
 
 # --- Reading
@@ -290,8 +307,8 @@ def _read_server(
 def _read_settings(
     document: dict[str, object],
 ) -> tuple[dict[str, ModpackSetting], ModpackSettingsRefusal | None]:
-    """`parseModpackSettings` (`rift:src/ipc/handlers/modConfigs.ts:100-132` in the file's
-    numbering): the whole block or none of it, refused at its first bad key or value."""
+    """`parseModpackSettings` (`rift:src/ipc/handlers/modConfigs.ts:100-132`): the
+    whole block or none of it, refused at its first bad key or value."""
     if "settings" not in document:
         return {}, None
     raw = document["settings"]
@@ -338,10 +355,214 @@ def _read_setting(entry: object) -> ModpackSetting:
     return ModpackSetting(sha256=sha256, text=text)
 
 
+# --- Writing
+
+
+def clamp_modpack_mod_name(name: str) -> str:
+    """A mod's display name cut to the 256 UTF-16 code units the reader accepts, never
+    splitting a surrogate pair (`clampModpackModName`,
+    `rift:src/domain/mods/importModpack.ts:72-76`). An empty result has no name to write:
+    pass None instead."""
+    if js_length(name) <= MAX_MOD_NAME_LENGTH:
+        return name
+    units = name.encode("utf-16-le", "surrogatepass")[: MAX_MOD_NAME_LENGTH * 2]
+    if 0xD800 <= int.from_bytes(units[-2:], "little") <= 0xDBFF:
+        units = units[:-2]
+    return units.decode("utf-16-le", "surrogatepass")
+
+
+SettingBytesProblem = Literal["not-utf8", "nul-character", "too-long"]
+
+
+class SettingNotTextError(ValueError):
+    """A config file a pack cannot carry as text (`collectModConfigs`,
+    `rift:src/ipc/handlers/modConfigs.ts:312-319`): not UTF-8, or holding a NUL, which
+    RiftLauncher's reader refuses (and with it the pack's whole settings block)."""
+
+    def __init__(self, problem: SettingBytesProblem, message: str) -> None:
+        super().__init__(message)
+        self.problem: SettingBytesProblem = problem
+        self.message = message
+
+
+def setting_from_bytes(raw: bytes) -> ModpackSetting:
+    """A settings entry for a config file's bytes: the bytes as UTF-8 text, and the digest
+    of exactly those bytes (`collectModConfigs`, modConfigs.ts:318-322). Strict UTF-8, so
+    a byte order mark stays part of the text, as RiftLauncher carries it.
+
+    Raises:
+        SettingNotTextError: the bytes are not UTF-8, hold a NUL, or decode to more text
+            than a settings entry may hold.
+    """
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise SettingNotTextError("not-utf8", "The file is not UTF-8 text") from error
+    if "\0" in text:
+        raise SettingNotTextError("nul-character", "The file holds a NUL character")
+    if js_length(text) > MAX_SETTING_TEXT_LENGTH:
+        raise SettingNotTextError("too-long", "The file is larger than a modpack may carry")
+    return ModpackSetting.for_text(text)
+
+
+def build_modpack_json(manifest: ModpackManifest) -> str:
+    """The text of the modpack file for `manifest`, as RiftLauncher writes it.
+
+    The layout is `EXPORT_MODPACK`'s (`rift:src/ipc/handlers/modsHandlers.ts:259-296`):
+    `name`, `gameVersion`, `servers` (left out when empty), `mods`, `settings` (left out
+    when empty; RiftLauncher appends it after reading the rest); each mod `modid`,
+    `version`, then `name` only when it has one; each server `id`, `name`, `host`,
+    `port`, `lastLaunched`; each setting `sha256`, `text`; `JSON.stringify(manifest,
+    undefined, 2)` with no trailing newline. Encode it as UTF-8 to write it.
+
+    Raises:
+        ModpackInvalidError: the manifest breaks a rule (built without validation).
+        ModpackTooLargeError: more than 2000 entries counting mods, servers and settings,
+            or more than 8 MiB written.
+        ModpackSettingMismatchError: a setting's sha256 is not its text's digest.
+    """
+    manifest = _revalidated(manifest)
+    if manifest.entry_count > MAX_MODPACK_ENTRIES:
+        raise ModpackTooLargeError(
+            f"A modpack holds at most {MAX_MODPACK_ENTRIES} mods, servers and settings files"
+        )
+    for key, setting in manifest.settings.items():
+        if not setting.digest_matches():
+            raise ModpackSettingMismatchError(
+                f"The sha256 of settings file {key!r} does not match its text",
+                field=f"settings[{json.dumps(key)}]",
+            )
+
+    document: dict[str, object] = {"name": manifest.name, "gameVersion": manifest.game_version}
+    if manifest.servers:
+        document["servers"] = [
+            {
+                "id": server.id,
+                "name": server.name,
+                "host": server.host,
+                "port": server.port,
+                "lastLaunched": server.last_launched,
+            }
+            for server in manifest.servers
+        ]
+    document["mods"] = [_mod_document(mod) for mod in manifest.mods]
+    if manifest.settings:
+        document["settings"] = {
+            key: {"sha256": setting.sha256, "text": setting.text}
+            for key, setting in manifest.settings.items()
+        }
+
+    text = _js_stringify(document)
+    if len(text.encode("utf-8")) > MAX_MODPACK_BYTES:
+        raise ModpackTooLargeError(
+            f"The modpack would be larger than {MAX_MODPACK_BYTES // (1024 * 1024)} MiB"
+        )
+    return text
+
+
+def _mod_document(mod: ModpackMod) -> dict[str, str]:
+    document = {"modid": mod.modid, "version": mod.version}
+    if mod.name is not None:
+        document["name"] = mod.name
+    return document
+
+
+def _revalidated(manifest: ModpackManifest) -> ModpackManifest:
+    """The manifest checked again, so one built with `model_construct` (or holding such a
+    part) cannot be written past the rules."""
+    try:
+        return ModpackManifest.model_validate(_as_plain(manifest))
+    except ValidationError as error:
+        first = error.errors()[0]
+        field = _error_path(first["loc"])
+        raise ModpackInvalidError(f"{first['msg']} ({field})", field=field) from error
+
+
+def _as_plain(manifest: ModpackManifest) -> dict[str, object]:
+    return {
+        "name": manifest.name,
+        "game_version": manifest.game_version,
+        "mods": [
+            {"modid": mod.modid, "version": mod.version, "name": mod.name} for mod in manifest.mods
+        ],
+        "servers": [
+            {
+                "id": server.id,
+                "name": server.name,
+                "host": server.host,
+                "port": server.port,
+                "last_launched": server.last_launched,
+            }
+            for server in manifest.servers
+        ],
+        "settings": {
+            key: {"sha256": setting.sha256, "text": setting.text}
+            for key, setting in manifest.settings.items()
+        },
+    }
+
+
+_FILE_NAMES = {"game_version": "gameVersion", "last_launched": "lastLaunched"}
+
+
+def _error_path(loc: tuple[int | str, ...]) -> str:
+    """A Pydantic error location as a path into the file: `mods[3].modid`."""
+    path = ""
+    for part in loc:
+        if isinstance(part, int):
+            path += f"[{part}]"
+        elif path.endswith("settings"):
+            path += f"[{json.dumps(part)}]"
+        else:
+            name = _FILE_NAMES.get(part, part)
+            path = f"{path}.{name}" if path else name
+    return path or "(manifest)"
+
+
+# JSON.stringify
+
+
+_LONE_OR_PAIRED_SURROGATE = re.compile(r"[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]")
+
+
+def _escape_surrogate(match: re.Match[str]) -> str:
+    """`JSON.stringify` writes a valid surrogate pair as its character and escapes a lone
+    surrogate as `\\udxxx` (well-formed JSON.stringify, ES2019)."""
+    found = match.group(0)
+    if len(found) == 2:
+        return found.encode("utf-16-le", "surrogatepass").decode("utf-16-le")
+    return f"\\u{ord(found):04x}"
+
+
+def _js_stringify(document: dict[str, object]) -> str:
+    """`JSON.stringify(document, undefined, 2)`.
+
+    Python's `json.dumps(indent=2, ensure_ascii=False)` matches it for strings (the same
+    short escapes and lowercase `\\u00XX` for other control characters, nothing else
+    escaped), objects, lists and integers. Two differences are handled: a lone surrogate
+    (escaped here as JavaScript does) and a non-integral or very large number, which only
+    `lastLaunched` can hold and which `as_js_number` already brought to JavaScript's
+    double; such a float may be written in another notation than JavaScript's, with the
+    same value.
+    """
+    text = json.dumps(document, indent=2, ensure_ascii=False, default=_refuse, allow_nan=False)
+    return _LONE_OR_PAIRED_SURROGATE.sub(_escape_surrogate, text)
+
+
+def _refuse(value: object) -> object:
+    raise TypeError(f"{type(value).__name__} is not JSON")
+
+
 __all__ = [
     "ModpackError",
     "ModpackInvalidError",
+    "ModpackSettingMismatchError",
     "ModpackTooLargeError",
+    "SettingBytesProblem",
+    "SettingNotTextError",
+    "build_modpack_json",
+    "clamp_modpack_mod_name",
     "parse_modpack",
     "read_modpack",
+    "setting_from_bytes",
 ]

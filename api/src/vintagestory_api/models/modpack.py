@@ -106,7 +106,7 @@ def text_utf8_bytes(text: str) -> bytes:
 def sha256_of_text(text: str) -> str:
     """The digest a settings entry carries for `text`: lowercase hex sha256 over its UTF-8
     bytes (`rift:src/ipc/handlers/modConfigs.ts:167-169`; the apply compares it at
-    `:799`)."""
+    `:678`)."""
     return hashlib.sha256(text_utf8_bytes(text)).hexdigest()
 
 
@@ -491,7 +491,7 @@ class ModpackSetting(BaseModel):
 
     def digest_matches(self) -> bool:
         """Whether `sha256` is the digest of `text`. RiftLauncher checks this only when it
-        writes the file (`rift:src/ipc/handlers/modConfigs.ts:799`), so a pack whose entry
+        writes the file (`rift:src/ipc/handlers/modConfigs.ts:678`), so a pack whose entry
         was edited by hand still reads; the writer and an import refuse a mismatch."""
         return sha256_of_text(self.text) == self.sha256
 
