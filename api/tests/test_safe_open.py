@@ -12,6 +12,7 @@ import errno
 import os
 import signal
 import stat
+import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -27,25 +28,36 @@ from vintagestory_api.services.safe_open import (
     IS_NOT_A_REGULAR_FILE,
     IS_SYMLINK,
     SafeOpenError,
+    open_file_at,
     open_file_under,
+    open_folder_at,
     open_folder_under,
 )
 
 
 @contextmanager
 def within_seconds(seconds: float) -> Generator[None]:
-    """Fail instead of hanging when the block blocks (a FIFO opened without O_NONBLOCK)."""
+    """Fail instead of hanging when the block blocks (a FIFO opened without O_NONBLOCK).
+
+    The timer and handler in place before (pytest-timeout's, which also uses SIGALRM and
+    `ITIMER_REAL`) are put back afterwards, the timer with the time it had left, so the
+    rest of the test is still timed."""
 
     def expired(signum: int, frame: FrameType | None) -> None:
         raise TimeoutError("blocked")
 
     previous = signal.signal(signal.SIGALRM, expired)
-    signal.setitimer(signal.ITIMER_REAL, seconds)
+    started = time.monotonic()
+    previous_delay, previous_interval = signal.setitimer(signal.ITIMER_REAL, seconds)
     try:
         yield
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, previous)
+        if previous_delay > 0:
+            # Already past it: fire at once, as it would have
+            left = max(previous_delay - (time.monotonic() - started), 1e-6)
+            signal.setitimer(signal.ITIMER_REAL, left, previous_interval)
 
 
 def open_fds() -> int:
@@ -175,17 +187,70 @@ class TestRefusals:
 
     def test_a_folder_in_the_files_place(self, root: Path) -> None:
         assert str(refusal(root, "ModConfig", "sub")) == "ModConfig/sub is a folder"
-        # Opened for writing, the OS refuses it (EISDIR) before any fstat
         assert refusal(root, "ModConfig", "sub", flags=os.O_WRONLY).reason == IS_A_FOLDER
 
-    def test_a_fifo_is_refused_without_waiting(self, root: Path) -> None:
+    def test_a_fifo_is_refused_without_being_opened(
+        self, root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Story 34.1 never opened a FIFO or a device: opening one can have effects
         os.mkfifo(root / "ModConfig" / "pipe.json")
+        real_open = os.open
+        opened: list[Any] = []
+
+        def recording_open(path: Any, flags: int, *args: Any, **kwargs: Any) -> int:
+            opened.append(path)
+            return real_open(path, flags, *args, **kwargs)
+
+        monkeypatch.setattr(safe_open_module.os, "open", recording_open)
 
         with within_seconds(5):
+            assert refusal(root, "ModConfig", "pipe.json").reason == IS_NOT_A_REGULAR_FILE
+            error = refusal(root, "ModConfig", "pipe.json", flags=os.O_WRONLY)
+        assert error.reason == IS_NOT_A_REGULAR_FILE
+        assert "pipe.json" not in opened
+
+    def hide_from_the_check(self, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+        """The entry `name` appears only after the first check (`lstat`), as if made in
+        between: what the open finds is then judged by the open and `fstat` alone."""
+        real_stat = os.stat
+
+        def late_stat(path: Any, *args: Any, **kwargs: Any) -> os.stat_result:
+            if path == name and kwargs.get("dir_fd") is not None:
+                raise FileNotFoundError(errno.ENOENT, "No such file or directory")
+            return real_stat(path, *args, **kwargs)
+
+        monkeypatch.setattr(safe_open_module.os, "stat", late_stat)
+
+    def test_a_fifo_put_there_after_the_check_is_refused_without_waiting(
+        self, root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        os.mkfifo(root / "ModConfig" / "pipe.json")
+        self.hide_from_the_check(monkeypatch, "pipe.json")
+
+        with within_seconds(5):
+            # Opened with O_NONBLOCK, then refused by fstat
             assert refusal(root, "ModConfig", "pipe.json").reason == IS_NOT_A_REGULAR_FILE
             # For writing with no reader: ENXIO
             error = refusal(root, "ModConfig", "pipe.json", flags=os.O_WRONLY)
         assert error.reason == IS_NOT_A_REGULAR_FILE
+
+    def test_a_folder_put_there_after_the_check_is_refused(
+        self, root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.hide_from_the_check(monkeypatch, "sub")
+
+        # Read: refused by fstat; written: the OS refuses it (EISDIR)
+        assert refusal(root, "ModConfig", "sub").reason == IS_A_FOLDER
+        assert refusal(root, "ModConfig", "sub", flags=os.O_WRONLY).reason == IS_A_FOLDER
+
+    def test_a_symlink_put_there_after_the_check_is_not_followed(
+        self, root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (tmp_path / "secret.json").write_text("secret")
+        (root / "ModConfig" / "a.json").symlink_to(tmp_path / "secret.json")
+        self.hide_from_the_check(monkeypatch, "a.json")
+
+        assert refusal(root, "ModConfig", "a.json").reason == IS_SYMLINK
 
     def test_a_folder_swapped_for_a_symlink_during_the_walk_is_refused(
         self, root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -285,6 +350,104 @@ class TestRefusals:
     def test_a_file_needs_a_name(self, root: Path) -> None:
         with pytest.raises(ValueError), open_file_under(root, []):
             pass
+
+
+class TestFromAnOpenFolder:
+    """`open_folder_at` and `open_file_at`: below a folder the caller holds open."""
+
+    def test_reads_a_file_below_an_open_folder(self, root: Path) -> None:
+        with open_folder_under(root, ["ModConfig"]) as mod_config_fd:
+            assert mod_config_fd is not None
+            with open_file_at(mod_config_fd, ["sub", "c.json"]) as opened:
+                assert opened is not None
+                assert os.read(opened.fd, 100) == b'{"c": 1}'
+
+    def test_the_callers_folder_is_never_closed(self, root: Path) -> None:
+        folder_fd = os.open(root / "ModConfig", os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            before = open_fds()
+            with open_folder_at(folder_fd, []) as same:
+                assert same == folder_fd
+            with open_folder_at(folder_fd, ["sub"]) as sub_fd:
+                assert sub_fd is not None
+                assert open_fds() == before + 1
+            with open_file_at(folder_fd, ["sub", "c.json"]) as opened:
+                assert opened is not None
+            with open_file_at(folder_fd, ["sub", "missing.json"]) as opened:
+                assert opened is None
+            assert open_fds() == before
+            os.fstat(folder_fd)
+        finally:
+            os.close(folder_fd)
+
+    def test_paths_in_errors_are_relative_to_the_folder(self, root: Path, tmp_path: Path) -> None:
+        (tmp_path / "outside").mkdir()
+        (root / "ModConfig" / "sub" / "linked").symlink_to(
+            tmp_path / "outside", target_is_directory=True
+        )
+        with open_folder_under(root, ["ModConfig"]) as mod_config_fd:
+            assert mod_config_fd is not None
+            with (
+                pytest.raises(SafeOpenError) as caught,
+                open_file_at(mod_config_fd, ["sub", "linked", "a.json"]),
+            ):
+                pass
+
+        assert (caught.value.path, caught.value.reason) == ("sub/linked", IS_SYMLINK)
+
+    def test_a_missing_folder_on_the_way_is_none(self, root: Path) -> None:
+        with open_folder_under(root, ["ModConfig"]) as mod_config_fd:
+            assert mod_config_fd is not None
+            with open_folder_at(mod_config_fd, ["nowhere", "deeper"]) as folder_fd:
+                assert folder_fd is None
+
+
+class TestWithinSeconds:
+    def test_puts_back_the_timer_and_handler_it_replaced(self) -> None:
+        # As pytest-timeout arms them around each test
+        def outer(signum: int, frame: FrameType | None) -> None:
+            raise AssertionError("the outer timer fired")
+
+        previous = signal.signal(signal.SIGALRM, outer)
+        previous_timer = signal.setitimer(signal.ITIMER_REAL, 60)
+        try:
+            with within_seconds(5):
+                pass
+
+            delay, _interval = signal.getitimer(signal.ITIMER_REAL)
+            assert 55 < delay <= 60
+            assert signal.getsignal(signal.SIGALRM) is outer
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, *previous_timer)
+            signal.signal(signal.SIGALRM, previous)
+
+
+class TestClosing:
+    def test_a_failed_close_does_not_leave_the_others_open(
+        self, root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        real_close = os.close
+        failed: list[int] = []
+
+        def close_failing_once(fd: int) -> None:
+            real_close(fd)
+            if not failed:
+                failed.append(fd)
+                raise OSError(errno.EIO, "Input/output error")
+
+        monkeypatch.setattr(safe_open_module.os, "close", close_failing_once)
+        before = open_fds()
+
+        with (
+            pytest.raises(OSError, match="Input/output error"),
+            open_folder_under(root, ["ModConfig", "sub"]) as folder_fd,
+        ):
+            assert folder_fd is not None
+            assert open_fds() == before + 3  # world, ModConfig, sub
+
+        # The deepest folder failed to close first; its parents were still closed
+        assert len(failed) == 1
+        assert open_fds() == before
 
 
 class TestCreating:

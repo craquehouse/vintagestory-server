@@ -10,6 +10,9 @@ nothing for the open file descriptors.
 
 The root folder itself is trusted (a world's data folder from the settings) and opened
 by its path; every segment below it is opened one at a time with `dir_fd`.
+`open_folder_at` and `open_file_at` do the same below a folder the caller already holds
+open, such as a world's `ModConfig` or a folder `os.fwalk` yields (the Story 34.1
+export's reads and listing, joined with Story 34.2's).
 """
 
 from __future__ import annotations
@@ -17,7 +20,7 @@ from __future__ import annotations
 import errno
 import os
 import stat
-from collections.abc import Generator, Sequence
+from collections.abc import Generator, Iterable, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -110,6 +113,69 @@ def _open_folder_at(parent_fd: int, name: str, shown: str, *, create: bool) -> i
         raise _folder_error(parent_fd, name, shown, error) from error
 
 
+def _close_all(fds: Iterable[int]) -> None:
+    """Close each descriptor, also after one fails to close; the first failure is
+    raised once all were tried."""
+    failure: OSError | None = None
+    for fd in fds:
+        try:
+            os.close(fd)
+        except OSError as error:
+            failure = failure or error
+    if failure is not None:
+        raise failure
+
+
+def _open_root(root: Path, *, create: bool) -> int | None:
+    """The trusted root, opened by its path; None when it is missing and nothing is to
+    be made under it (a missing root is never made)."""
+    try:
+        return os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    except FileNotFoundError as error:
+        if create:
+            raise _failed(root.name, error) from error
+        return None
+    except OSError as error:
+        raise _failed(root.name, error) from error
+
+
+@contextmanager
+def open_folder_at(
+    folder_fd: int, segments: Sequence[str], *, create: bool = False
+) -> Generator[int | None]:
+    """The folder `segments[0]/.../segments[-1]` below the open folder `folder_fd`,
+    opened one segment at a time, as `open_folder_under` opens them below its root.
+
+    For a caller that already holds a folder opened safely (such as a world's
+    `ModConfig`, opened by `open_folder_under`, or a folder `os.fwalk` yields).
+    `folder_fd` stays the caller's: it is yielded as is when there are no segments, and
+    never closed here; every descriptor opened here is closed when the block ends.
+
+    Error paths (`SafeOpenError.path`) are relative to `folder_fd`: `sub/deeper`.
+
+    Raises:
+        SafeOpenError: A segment is a symlink or not a folder, or a folder could not
+            be opened or made.
+        ValueError: A segment is not a single path segment.
+    """
+    _check_segments(segments)
+    opened: list[int] = []
+    try:
+        parent = folder_fd
+        for index, part in enumerate(segments):
+            fd = _open_folder_at(parent, part, "/".join(segments[: index + 1]), create=create)
+            if fd is None:
+                break
+            opened.append(fd)
+            parent = fd
+        else:
+            yield parent
+            return
+        yield None
+    finally:
+        _close_all(reversed(opened))
+
+
 @contextmanager
 def open_folder_under(
     root: Path, segments: Sequence[str], *, create: bool = False
@@ -119,7 +185,7 @@ def open_folder_under(
     `root` is opened by its path; each segment is opened relative to the folder before
     it with `O_DIRECTORY | O_NOFOLLOW`, so no segment is followed through a symlink. With
     no segments, the root itself is yielded. Every descriptor is closed when the block
-    ends, the yielded one included (do not close it).
+    ends, the yielded one included (do not close it), also when one fails to close.
 
     Args:
         root: The trusted folder, such as a world's data folder.
@@ -138,27 +204,15 @@ def open_folder_under(
             `/` or NUL).
     """
     _check_segments(segments)
-    opened: list[int] = []
+    root_fd = _open_root(root, create=create)
+    if root_fd is None:
+        yield None
+        return
     try:
-        try:
-            opened.append(os.open(root, os.O_RDONLY | os.O_DIRECTORY))
-        except FileNotFoundError as error:
-            if create:
-                raise _failed(root.name, error) from error
-            yield None
-            return
-        except OSError as error:
-            raise _failed(root.name, error) from error
-        for index, part in enumerate(segments):
-            fd = _open_folder_at(opened[-1], part, "/".join(segments[: index + 1]), create=create)
-            if fd is None:
-                yield None
-                return
-            opened.append(fd)
-        yield opened[-1]
+        with open_folder_at(root_fd, segments, create=create) as folder_fd:
+            yield folder_fd
     finally:
-        for fd in reversed(opened):
-            os.close(fd)
+        os.close(root_fd)
 
 
 def _file_error(shown: str, error: OSError) -> SafeOpenError:
@@ -172,46 +226,84 @@ def _file_error(shown: str, error: OSError) -> SafeOpenError:
     return _failed(shown, error)
 
 
+def _kind_error(shown: str, mode: int) -> SafeOpenError | None:
+    """The refusal of an entry that is not a regular file, from its mode; None for one."""
+    if stat.S_ISREG(mode):
+        return None
+    if stat.S_ISLNK(mode):
+        return SafeOpenError(shown, IS_SYMLINK)
+    if stat.S_ISDIR(mode):
+        return SafeOpenError(shown, IS_A_FOLDER)
+    return SafeOpenError(shown, IS_NOT_A_REGULAR_FILE)
+
+
+def _refuse_non_file_at(folder_fd: int, name: str, shown: str) -> None:
+    """Refuse an entry that is there and is not a regular file before it is opened, so a
+    FIFO or a device is never opened at all (Story 34.1 never opened one, as
+    `worldgen_recommendations` reads the operator's file). Only a first check: what is
+    opened afterwards is checked again by `fstat`, since the entry can change between.
+    An entry that cannot be looked at is left to the open to report."""
+    try:
+        info = os.stat(name, dir_fd=folder_fd, follow_symlinks=False)
+    except OSError:
+        return
+    refusal = _kind_error(shown, info.st_mode)
+    if refusal is not None:
+        raise refusal
+
+
 @contextmanager
 def open_file_at(
-    folder_fd: int, name: str, shown: str, flags: int = os.O_RDONLY, *, mode: int = 0o644
+    folder_fd: int,
+    segments: Sequence[str],
+    flags: int = os.O_RDONLY,
+    *,
+    mode: int = 0o644,
+    create_folders: bool = False,
 ) -> Generator[OpenedFile | None]:
-    """The regular file `name` in the open folder `folder_fd`, opened with
-    `flags | O_NOFOLLOW | O_NONBLOCK` (no following a symlink, no waiting on a FIFO), then
-    refused unless `fstat` says it is a regular file. The descriptor is closed when the
-    block ends. `shown` is the path as the admin knows it, for errors.
+    """The regular file `segments[0]/.../segments[-1]` below the open folder
+    `folder_fd`, opened as `open_file_under` opens it below its root.
 
-    Story 34.3 opens a settings file's old copy and its working file with it, in the folder
-    `open_folder_under` opened, so both are in the folder that was checked.
-
-    Yields:
-        The open file and its `fstat`; None when it is missing and `flags` has no
-        `O_CREAT`.
+    `folder_fd` stays the caller's and is never closed here. Error paths
+    (`SafeOpenError.path`) are relative to it: `sub/a.json`.
 
     Raises:
-        SafeOpenError: A symlink, a folder or another non-file at the name, or it could
-            not be opened.
+        SafeOpenError: A symlink, a folder or another non-file at the path or on the
+            way, or a part of it that could not be opened.
+        ValueError: A segment is not a single path segment, or there are none.
     """
-    try:
-        fd = os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, mode, dir_fd=folder_fd)
-    except FileNotFoundError as error:
-        if flags & os.O_CREAT:
-            raise _failed(shown, error) from error
-        yield None
-        return
-    except OSError as error:
-        raise _file_error(shown, error) from error
-    try:
+    if not segments:
+        raise ValueError("No file name")
+    _check_segments(segments)
+    shown = "/".join(segments)
+    with open_folder_at(folder_fd, segments[:-1], create=create_folders) as parent_fd:
+        if parent_fd is None:
+            yield None
+            return
+        name = segments[-1]
+        _refuse_non_file_at(parent_fd, name, shown)
         try:
-            info = os.fstat(fd)
+            fd = os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, mode, dir_fd=parent_fd)
+        except FileNotFoundError as error:
+            if flags & os.O_CREAT:
+                raise _failed(shown, error) from error
+            fd = None
         except OSError as error:
-            raise _failed(shown, error) from error
-        if not stat.S_ISREG(info.st_mode):
-            kind = IS_A_FOLDER if stat.S_ISDIR(info.st_mode) else IS_NOT_A_REGULAR_FILE
-            raise SafeOpenError(shown, kind)
-        yield OpenedFile(fd=fd, info=info)
-    finally:
-        os.close(fd)
+            raise _file_error(shown, error) from error
+        if fd is None:
+            yield None
+            return
+        try:
+            try:
+                info = os.fstat(fd)
+            except OSError as error:
+                raise _failed(shown, error) from error
+            refusal = _kind_error(shown, info.st_mode)
+            if refusal is not None:
+                raise refusal
+            yield OpenedFile(fd=fd, info=info)
+        finally:
+            os.close(fd)
 
 
 @contextmanager
@@ -225,10 +317,12 @@ def open_file_under(
 ) -> Generator[OpenedFile | None]:
     """The regular file `root/segments[0]/.../segments[-1]`, opened safely.
 
-    Its folders are opened as `open_folder_under` opens them; the file is opened
-    relative to the last with `flags | O_NOFOLLOW | O_NONBLOCK` (no following a symlink,
-    no waiting on a FIFO), then refused unless `fstat` says it is a regular file. The
-    descriptor is closed when the block ends.
+    Its folders are opened as `open_folder_under` opens them. An entry already there
+    that is not a regular file (a symlink, a folder, a FIFO, a device) is refused
+    without being opened; otherwise the file is opened relative to the last folder with
+    `flags | O_NOFOLLOW | O_NONBLOCK` (no following a symlink, no waiting on a FIFO put
+    there since), then refused unless `fstat` says it is a regular file. The descriptor
+    is closed when the block ends.
 
     Args:
         root: The trusted folder, such as a world's data folder.
@@ -251,10 +345,14 @@ def open_file_under(
     if not segments:
         raise ValueError("No file name")
     _check_segments(segments)
-    shown = "/".join(segments)
-    with open_folder_under(root, segments[:-1], create=create_folders) as folder_fd:
-        if folder_fd is None:
-            yield None
-            return
-        with open_file_at(folder_fd, segments[-1], shown, flags, mode=mode) as opened:
+    root_fd = _open_root(root, create=create_folders)
+    if root_fd is None:
+        yield None
+        return
+    try:
+        with open_file_at(
+            root_fd, segments, flags, mode=mode, create_folders=create_folders
+        ) as opened:
             yield opened
+    finally:
+        os.close(root_fd)

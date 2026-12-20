@@ -30,7 +30,8 @@ from __future__ import annotations
 import hashlib
 import os
 import stat
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -49,6 +50,7 @@ from vintagestory_api.services.modpack_format import (
     ModpackSettingPathError,
 )
 from vintagestory_api.services.safe_open import (
+    OpenedFile,
     SafeOpenError,
     open_file_at,
     open_file_under,
@@ -158,6 +160,21 @@ def _write_all(fd: int, data: bytes) -> None:
         view = view[os.write(fd, view) :]
 
 
+@contextmanager
+def _open_in(
+    folder: int, name: str, shown: str, flags: int = os.O_RDONLY, *, mode: int = 0o644
+) -> Generator[OpenedFile | None]:
+    """`open_file_at` for the file `name` in the open folder `folder`, its errors naming
+    `shown` (the path as the admin knows it) instead of the bare name."""
+    try:
+        with open_file_at(folder, [name], flags, mode=mode) as opened:
+            yield opened
+    except SafeOpenError as error:
+        if error.path != name:
+            raise
+        raise SafeOpenError(shown, error.reason, error.error) from error
+
+
 class _Writer:
     """Writes files under one `ModConfig`, with one backup folder made on demand."""
 
@@ -198,12 +215,12 @@ class _Writer:
         with open_folder_under(self._world, folders, create=True) as folder:
             assert folder is not None
             os.lseek(source, 0, os.SEEK_SET)
-            with open_file_at(folder, segments[-1], shown, _CREATE, mode=0o600) as copy:
+            with _open_in(folder, segments[-1], shown, _CREATE, mode=0o600) as copy:
                 assert copy is not None
                 while chunk := os.read(source, _CHUNK):
                     _write_all(copy.fd, chunk)
                 os.fsync(copy.fd)
-            with open_file_at(folder, segments[-1], shown) as check:
+            with _open_in(folder, segments[-1], shown) as check:
                 if check is None or _digest(check.fd) != digest:
                     raise _NotLanded(f"{shown} is not a copy of the file it replaces")
 
@@ -223,7 +240,7 @@ class _Writer:
         with open_folder_under(self._world, folders, create=True) as folder:
             assert folder is not None
             mode = 0o644
-            with open_file_at(folder, name, shown) as existing:
+            with _open_in(folder, name, shown) as existing:
                 if existing is not None:
                     current = _digest(existing.fd)
                     if current == wanted:
@@ -236,7 +253,7 @@ class _Writer:
             except FileNotFoundError:
                 pass
             try:
-                with open_file_at(folder, working, shown, _CREATE, mode=mode) as out:
+                with _open_in(folder, working, shown, _CREATE, mode=mode) as out:
                     assert out is not None
                     _write_all(out.fd, data)
                     os.fsync(out.fd)

@@ -324,7 +324,7 @@ development_status:
   33-6-the-web-chooses-the-server-build: done
   epic-34: in-progress
   epic-34-retrospective: optional
-  34-1-the-api-exports-a-modpack: in-progress
+  34-1-the-api-exports-a-modpack: done
   34-2-the-api-reads-and-previews-a-modpack: done
   34-3-the-api-imports-a-modpack-into-the-active-world: review
   34-4-a-new-world-from-a-modpack: backlog
