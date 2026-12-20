@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from vintagestory_api.config import Settings
 from vintagestory_api.models.server import VersionInfo
 from vintagestory_api.services.server import ServerService
-from vintagestory_api.services.stratum_releases import STRATUM_RELEASES_API, VERSION_LIST_PAGE_SIZE
+from vintagestory_api.services.stratum_releases import RELEASES_LIST_URL
 from vintagestory_api.services.stratum_versions import refresh_stratum_versions
 from vintagestory_api.services.versions_cache import get_versions_cache, reset_versions_cache
 
@@ -26,7 +26,7 @@ from .stratum_helpers import GITHUB_LIST
 from .test_stratum_versions import LISTED, allow_next_read
 
 URL = "/api/v1alpha1/versions"
-LIST_URL = f"{STRATUM_RELEASES_API}?per_page={VERSION_LIST_PAGE_SIZE}"
+LIST_URL = RELEASES_LIST_URL
 ADMIN = {"X-API-Key": TEST_ADMIN_KEY}
 
 

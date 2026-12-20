@@ -19,8 +19,7 @@ from vintagestory_api.models.server import VersionInfo
 from vintagestory_api.services.install_errors import DownloadServerError
 from vintagestory_api.services.server import ServerService
 from vintagestory_api.services.stratum_releases import (
-    STRATUM_RELEASES_API,
-    VERSION_LIST_PAGE_SIZE,
+    RELEASES_LIST_URL,
     list_stratum_releases,
     parse_releases,
 )
@@ -33,7 +32,7 @@ from vintagestory_api.services.versions_cache import get_versions_cache, reset_v
 
 from .stratum_helpers import GITHUB_LIST, listed_release
 
-LIST_URL = f"{STRATUM_RELEASES_API}?per_page={VERSION_LIST_PAGE_SIZE}"
+LIST_URL = RELEASES_LIST_URL
 
 LISTED = [
     "1.22.7-stratum.3",

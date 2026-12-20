@@ -37,12 +37,13 @@ STRATUM_ASSET_SUFFIX = "-linux-x64.zip"
 STRATUM_ALIASES = frozenset({"stable", "unstable"})
 """`stable`: the newest release; `unstable`: the newest, prereleases included."""
 
-RELEASES_PAGE_SIZE = 30
-"""How many releases `unstable` looks through, newest first."""
+RELEASES_PAGE_SIZE = 100
+"""How many releases one list request reads: GitHub's largest page (the repository had 40
+releases on 2026-12-20). The version list and the `unstable` alias read the same page, so
+they agree on the newest release (Story 33.5)."""
 
-VERSION_LIST_PAGE_SIZE = 100
-"""How many releases the version list reads in its one request: GitHub's largest page (the
-repository had 40 releases on 2026-12-20). Story 33.5."""
+RELEASES_LIST_URL = f"{STRATUM_RELEASES_API}?per_page={RELEASES_PAGE_SIZE}"
+"""The one request that lists the releases."""
 
 GITHUB_TIMEOUT_SECONDS = 20.0
 """How long one wait for GitHub may take: to connect, or until more data arrives."""
@@ -160,8 +161,7 @@ async def resolve_stratum_release(client: httpx.AsyncClient, version: str) -> St
     if alias == "stable":
         return parse_release(await _get_json(client, f"{STRATUM_RELEASES_API}/latest"))
     if alias == "unstable":
-        listed = await _get_json(client, f"{STRATUM_RELEASES_API}?per_page={RELEASES_PAGE_SIZE}")
-        releases = parse_releases(listed)
+        releases = parse_releases(await _get_json(client, RELEASES_LIST_URL))
         return releases[0] if releases else None
     if not is_stratum_version(version):
         return None
@@ -178,7 +178,7 @@ async def list_stratum_releases(client: httpx.AsyncClient) -> list[StratumReleas
         DownloadServerError: GitHub gave no usable answer, or an answer that is not a list
             of releases (so a cached list is kept, not replaced by a bad answer).
     """
-    listed = await _get_json(client, f"{STRATUM_RELEASES_API}?per_page={VERSION_LIST_PAGE_SIZE}")
+    listed = await _get_json(client, RELEASES_LIST_URL)
     if not isinstance(listed, list):
         logger.warning("stratum_releases_not_a_list", answer_type=type(listed).__name__)
         raise DownloadServerError(
