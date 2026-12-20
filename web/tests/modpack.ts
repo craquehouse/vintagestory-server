@@ -261,13 +261,6 @@ export const ok = (data: unknown) => ({
   json: () => Promise.resolve({ status: 'ok', data }),
 });
 
-export const refused = (status: number, detail: Record<string, unknown>) => ({
-  ok: false,
-  status,
-  statusText: 'Refused',
-  json: () => Promise.resolve({ detail }),
-});
-
 /** The pack as a picked file. */
 export function packFile(pack: unknown = PACK, name = 'friends.json') {
   return new File([JSON.stringify(pack)], name, { type: 'application/json' });

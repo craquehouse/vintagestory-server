@@ -87,7 +87,7 @@ export const WORLD_NAME_MAX = 64;
 /** What the New world dialog holds. Empty strings are unset. */
 export interface NewWorldForm {
   name: string;
-  startFrom: 'blank' | 'mods' | 'copy';
+  startFrom: 'blank' | 'mods' | 'copy' | 'modpack';
   /** The source world's id (mods, copy) */
   source: string;
   seed: string;
@@ -96,24 +96,34 @@ export interface NewWorldForm {
   copyPlayersFrom: string;
   /** Story 32.5: the play style and options chosen (blank, mods); none when not shown */
   generation?: GenerationFields;
-  /** Story 33.3: the height, only when changed (blank, mods) */
+  /** Story 33.3: the height, only when changed (blank, mods, modpack) */
   mapSizeY?: number;
+  /** Story 34.6: the picked file's JSON and the chosen mods and settings (modpack) */
+  modpack?: Pick<CreateWorldRequest, 'mods' | 'settings'> & { pack: Record<string, unknown> };
 }
 
 /**
  * The create request for the dialog's form: only the chosen kind's fields, since the API
  * refuses a field of another kind (with FastAPI's own 422, which has no message for
  * people). Seed, players, play style, options and height only when set; the name and the seed
- * trimmed.
+ * trimmed. Story 34.6: a modpack world sends the pack and its choices, never players.
  */
 export function createRequestFrom(form: NewWorldForm): CreateWorldRequest {
   const request: CreateWorldRequest = { name: form.name.trim(), startFrom: form.startFrom };
-  if (form.startFrom !== 'blank') request.source = form.source;
+  if (form.startFrom === 'mods' || form.startFrom === 'copy') request.source = form.source;
   if (form.startFrom === 'copy') return request;
   const seed = form.seed.trim();
   if (seed) request.seed = seed;
   if (form.startFrom === 'mods') request.copyModConfig = form.copyModConfig;
-  if (form.copyPlayersFrom) request.copyPlayersFrom = form.copyPlayersFrom;
+  // Story 34.4: a world from a modpack takes no players from another world
+  if (form.copyPlayersFrom && form.startFrom !== 'modpack') {
+    request.copyPlayersFrom = form.copyPlayersFrom;
+  }
+  if (form.startFrom === 'modpack' && form.modpack) {
+    request.modpack = form.modpack.pack;
+    request.mods = form.modpack.mods ?? [];
+    request.settings = form.modpack.settings ?? [];
+  }
   if (form.generation?.playStyle) request.playStyle = form.generation.playStyle;
   if (form.generation?.worldOptions) request.worldOptions = form.generation.worldOptions;
   if (form.mapSizeY !== undefined) request.mapSizeY = form.mapSizeY;

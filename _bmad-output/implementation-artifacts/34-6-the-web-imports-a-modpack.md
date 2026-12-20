@@ -36,10 +36,10 @@ so that **I bring in packs from players and other servers**.
   - [x] `MODS_CHANGED`: says the list changed and previews again; a refused file (`MODPACK_INVALID` with `field`, `MODPACK_TOO_LARGE`, not JSON) shows its reason
   - [x] Monitor: sees the preview, no Import button, a note saying only an Admin imports
   - [x] Tests (Vitest, Testing Library), no `act(...)` warnings
-- [ ] Task 3: "From a modpack…" in the New world dialog, and a modpack world's missing dependencies on the Worlds page + tests (AC 3, 5)
-  - [ ] A fourth kind: pick a file, preview it with `?against=empty`, choose mods and settings, plus Seed and World generation as for Blank; `POST /worlds` with `start_from: "modpack"`; refusals stay in the dialog (MODS_CHANGED previews again)
-  - [ ] The Worlds page shows a ready modpack world's `missingDependencies` (progress and failure already shown by Story 34.4)
-  - [ ] Tests; Monitor cannot create worlds (unchanged role handling)
+- [x] Task 3: "From a modpack…" in the New world dialog, and a modpack world's missing dependencies on the Worlds page + tests (AC 3, 5)
+  - [x] A fourth kind: pick a file, preview it with `?against=empty`, choose mods and settings, plus Seed and World generation as for Blank; `POST /worlds` with `start_from: "modpack"`; refusals stay in the dialog (MODS_CHANGED previews again)
+  - [x] The Worlds page shows a ready modpack world's `missingDependencies` (progress and failure already shown by Story 34.4)
+  - [x] Tests; Monitor cannot create worlds (unchanged role handling)
 - [ ] Task 4: The web tests show no act(...) warnings, and their console output always shows + tests (AC 7)
   - [ ] Find and fix each warning's cause in GameConfigPanel, ModsPage, ScheduledRestartsSetting, WorldBadge, EchoParent, BrowseTab and any other found
   - [ ] Vitest shows passing tests' console output whatever the environment (config), CI output stays readable

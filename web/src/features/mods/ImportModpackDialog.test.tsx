@@ -8,15 +8,8 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ImportModpackDialog } from './ImportModpackDialog';
 import { seedRole } from '../../../tests/role';
-import {
-  IMPORTED,
-  PACK,
-  STOPPED,
-  activePreview,
-  ok,
-  packFile,
-  refused,
-} from '../../../tests/modpack';
+import { refusal } from '../../../tests/worlds';
+import { IMPORTED, PACK, STOPPED, activePreview, ok, packFile } from '../../../tests/modpack';
 
 type User = ReturnType<typeof userEvent.setup>;
 
@@ -274,11 +267,7 @@ describe('ImportModpackDialog', () => {
     it('gives the reason and the field RiftLauncher would refuse it for', async () => {
       stubApi({
         preview: () =>
-          refused(422, {
-            code: 'MODPACK_INVALID',
-            message: 'The version is missing.',
-            field: 'mods[0].version',
-          }),
+          refusal(422, 'MODPACK_INVALID', 'The version is missing.', { field: 'mods[0].version' }),
       });
       const user = userEvent.setup();
       renderDialog();
@@ -291,11 +280,7 @@ describe('ImportModpackDialog', () => {
 
     it('says a pack is too large', async () => {
       stubApi({
-        preview: () =>
-          refused(422, {
-            code: 'MODPACK_TOO_LARGE',
-            message: 'A modpack lists at most 2000 mods.',
-          }),
+        preview: () => refusal(422, 'MODPACK_TOO_LARGE', 'A modpack lists at most 2000 mods.'),
       });
       const user = userEvent.setup();
       renderDialog();
@@ -418,7 +403,7 @@ describe('ImportModpackDialog', () => {
           previewed += 1;
           return ok(activePreview({ fingerprint: `fp-${previewed}` }));
         },
-        importAnswer: () => refused(409, { code: 'MODS_CHANGED', message: 'The mods changed.' }),
+        importAnswer: () => refusal(409, 'MODS_CHANGED', 'The mods changed.'),
       });
       const user = userEvent.setup();
       renderDialog();
@@ -444,8 +429,7 @@ describe('ImportModpackDialog', () => {
 
     it('shows another refusal and changes nothing', async () => {
       stubApi({
-        importAnswer: () =>
-          refused(409, { code: 'MODS_BUSY', message: 'Another mod operation is running.' }),
+        importAnswer: () => refusal(409, 'MODS_BUSY', 'Another mod operation is running.'),
       });
       const user = userEvent.setup();
       renderDialog();

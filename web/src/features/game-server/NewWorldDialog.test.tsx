@@ -22,6 +22,7 @@ import {
   stormlessMod,
   terraPrety,
 } from '../../../tests/worldgen-recommendations';
+import { PACK, emptyPreview, ok, packFile } from '../../../tests/modpack';
 import { NEW_WORLD_GENERATION_NOTE, NewWorldDialog } from './NewWorldDialog';
 import {
   OVERRIDE_ERROR_HINT,
@@ -41,6 +42,9 @@ let optionsAnswer: () => unknown;
 /** Story 33.3: the recommendations answer (none unless a test says otherwise), and the asks */
 let recsAnswer: (url: string) => unknown;
 let recsUrls: string[];
+/** Story 34.6: the modpack preview's answer, and the asks */
+let previewAnswer: () => unknown;
+let previewUrls: string[];
 
 const recsOk = (data = recommendationsData([])) => ({
   ok: true,
@@ -68,6 +72,10 @@ function renderDialog(worlds: World[] = WORLDS) {
       if (url.includes('/worldgen-recommendations')) {
         recsUrls.push(url);
         return Promise.resolve(recsAnswer(url));
+      }
+      if (url.includes('/mods/modpack/preview')) {
+        previewUrls.push(url);
+        return Promise.resolve(previewAnswer());
       }
       if (url.endsWith('/worlds') && init?.method === 'POST') {
         posts.push(JSON.parse(String(init.body)));
@@ -137,6 +145,8 @@ describe('NewWorldDialog', () => {
     optionsAnswer = () => optionsOk(unavailableWorldOptions());
     recsAnswer = () => recsOk();
     recsUrls = [];
+    previewAnswer = () => ok(emptyPreview());
+    previewUrls = [];
     createAnswer = () =>
       worldsResponse([...twoWorlds(), world({ id: 'new', name: 'New', state: 'creating' })], {
         world_id: 'new',
@@ -1075,6 +1085,133 @@ describe('NewWorldDialog', () => {
     await user.click(screen.getByRole('button', { name: "Apply Terra Prety's settings" }));
     expect(status).toHaveTextContent("you've selected 448.");
     expect(status).toHaveTextContent('Recommended by Terra Prety');
+  });
+
+  // Story 34.6 (Epic 34 ADR-5 decision 4)
+  describe('From a modpack…', () => {
+    async function choosePack(user: ReturnType<typeof userEvent.setup>, file = packFile()) {
+      await user.click(screen.getByRole('radio', { name: 'From a modpack…' }));
+      await user.upload(screen.getByLabelText('Modpack file'), file);
+    }
+
+    it('offers a file, a seed and world generation, and no source world or players', async () => {
+      optionsAnswer = () => optionsOk();
+      const user = userEvent.setup();
+      renderDialog();
+      await user.click(screen.getByRole('radio', { name: 'From a modpack…' }));
+      expect(screen.getByLabelText('Modpack file')).toBeInTheDocument();
+      expect(screen.getByLabelText('Seed')).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: 'World generation' })).toBeInTheDocument();
+      expect(screen.queryByRole('combobox', { name: 'Source world' })).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('combobox', { name: 'Copy whitelist, bans and roles from…' })
+      ).not.toBeInTheDocument();
+      expect(screen.queryByRole('switch', { name: 'Copy mod settings (ModConfig)' })).toBeNull();
+      // No file yet: nothing to create from
+      await user.type(nameField(), 'Pack world');
+      expect(createButton()).toBeDisabled();
+    });
+
+    it('previews the file against an empty world, with every mod to add', async () => {
+      const user = userEvent.setup();
+      renderDialog();
+      await choosePack(user);
+      const preview = await screen.findByTestId('modpack-preview');
+      expect(previewUrls).toEqual(['/api/v1alpha1/mods/modpack/preview?against=empty']);
+      expect(within(preview).getByText('To add (4)')).toBeInTheDocument();
+      expect(within(preview).queryByTestId('modpack-group-removed')).not.toBeInTheDocument();
+      expect(screen.getByRole('checkbox', { name: 'Alpha (alpha)' })).toBeChecked();
+      expect(screen.getByRole('checkbox', { name: 'new.json' })).not.toBeChecked();
+      expect(within(preview).getByTestId('modpack-group-settings')).toHaveTextContent(
+        'Files for the new world’s ModConfig folder.'
+      );
+    });
+
+    it('creates the world with the pack, the chosen mods and settings, the seed and the height', async () => {
+      optionsAnswer = () => optionsOk();
+      const user = userEvent.setup();
+      const { onOpenChange } = renderDialog();
+      await user.type(nameField(), 'Pack world');
+      await choosePack(user);
+      await screen.findByTestId('modpack-preview');
+      await user.click(screen.getByRole('checkbox', { name: 'Gamma (gamma)' }));
+      await user.click(screen.getByRole('checkbox', { name: 'new.json' }));
+      await user.type(screen.getByLabelText('Seed'), '42');
+      await user.click(screen.getByRole('button', { name: 'World generation' }));
+      await user.clear(heightInput());
+      await user.type(heightInput(), '384');
+      await user.click(createButton());
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toEqual({
+        name: 'Pack world',
+        start_from: 'modpack',
+        seed: '42',
+        map_size_y: 384,
+        modpack: PACK,
+        mods: [
+          { modid: 'alpha' },
+          { modid: 'delta' },
+          { modid: 'epsilon', version: '0.6.4' },
+          { modid: 'eta' },
+        ],
+        settings: ['new.json'],
+      });
+      await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+      expect(toast.success).toHaveBeenCalledWith('Creating world "Pack world"');
+    });
+
+    it('shows a refused file and creates nothing', async () => {
+      previewAnswer = () => refusal(422, 'MODPACK_INVALID', 'mods: missing', { field: 'mods' });
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Pack world');
+      await choosePack(user);
+      expect(await screen.findByTestId('new-world-modpack-error')).toHaveTextContent(
+        'RiftLauncher would refuse this file: mods: missing'
+      );
+      expect(createButton()).toBeDisabled();
+    });
+
+    it('says a file that is not JSON is not a modpack', async () => {
+      const user = userEvent.setup();
+      renderDialog();
+      await choosePack(user, new File(['oops'], 'oops.json'));
+      expect(await screen.findByTestId('modpack-file-error')).toHaveTextContent(
+        'oops.json is not a JSON file'
+      );
+      expect(previewUrls).toHaveLength(0);
+    });
+
+    it('previews again when the mod database answers otherwise (MODS_CHANGED)', async () => {
+      createAnswer = () => refusal(409, 'MODS_CHANGED', 'The release offered for epsilon changed.');
+      const user = userEvent.setup();
+      const { onOpenChange } = renderDialog();
+      await user.type(nameField(), 'Pack world');
+      await choosePack(user);
+      await screen.findByTestId('modpack-preview');
+      await user.click(createButton());
+      expect(await screen.findByTestId('new-world-error')).toHaveTextContent(
+        'The mod database now offers another release than the preview showed, so no world was made.'
+      );
+      await waitFor(() => expect(previewUrls).toHaveLength(2));
+      await screen.findByTestId('modpack-preview');
+      expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    });
+
+    it('shows another refusal with its message', async () => {
+      createAnswer = () =>
+        refusal(422, 'MODPACK_SETTING_PATH', 'ModConfig/new.json cannot be written safely.');
+      const user = userEvent.setup();
+      renderDialog();
+      await user.type(nameField(), 'Pack world');
+      await choosePack(user);
+      await screen.findByTestId('modpack-preview');
+      await user.click(createButton());
+      expect(await screen.findByTestId('new-world-error')).toHaveTextContent(
+        'ModConfig/new.json cannot be written safely.'
+      );
+    });
   });
 
   it('gives every control a 44px target', async () => {

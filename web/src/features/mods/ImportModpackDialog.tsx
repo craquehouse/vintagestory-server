@@ -30,6 +30,7 @@ import {
   initialChoice,
   type ModpackChoice,
 } from '@/lib/modpack-choice';
+import { missingDependencyText } from '@/lib/missing-dependency';
 import { previewErrorText, readModpackFile, type PickedModpack } from '@/lib/modpack-file';
 import { ModpackPreview } from './ModpackPreview';
 import { ModpackFileInput } from './ModpackFileInput';
@@ -106,9 +107,7 @@ export function ImportResult({ result }: { result: ModpackImportResultData }) {
           <ul className="mt-1 list-disc space-y-1 pl-5">
             {missingDependencies.map((d) => (
               <li key={`${d.modid}-${d.requiredBy}`} className="break-words">
-                {d.requiredBy} needs {d.modid}
-                {d.version && d.version !== '*' ? ` ${d.version}` : ''}, which is{' '}
-                {d.status === 'disabled' ? 'disabled' : 'not installed'}.
+                {missingDependencyText(d)}
               </li>
             ))}
           </ul>

@@ -25,6 +25,7 @@ import {
 } from '@/hooks/use-worlds';
 import { adminOnlyNote } from '@/lib/admin-only-note';
 import { formatFileSize } from '@/lib/file-size';
+import { missingDependencyText } from '@/lib/missing-dependency';
 import { relativeTime } from '@/lib/relative-time';
 import { DeleteWorldDialog } from './DeleteWorldDialog';
 import { NewWorldDialog } from './NewWorldDialog';
@@ -141,8 +142,31 @@ function WorldRow({ world, worlds, actions }: WorldRowProps) {
         </span>
       </span>
       {actions && <span className="flex flex-wrap gap-2">{actions}</span>}
+      {world.state === 'ready' && <MissingDependencies world={world} />}
       {world.state === 'ready' && <WorldRecommendations worldId={world.id} />}
     </li>
+  );
+}
+
+/**
+ * Story 34.6: what the mods of a world made from a modpack need and the world lacks, as its
+ * creation found them (Story 34.4; information only, nothing is installed for them).
+ */
+function MissingDependencies({ world }: { world: World }) {
+  const missing = world.missingDependencies ?? [];
+  if (missing.length === 0) return null;
+  return (
+    <div
+      className="min-w-0 basis-full text-sm break-words text-muted-foreground"
+      data-testid={`world-missing-dependencies-${world.id}`}
+    >
+      <p>Its mods need mods it does not have enabled; a modpack does not add dependencies:</p>
+      <ul className="list-disc pl-5">
+        {missing.map((d) => (
+          <li key={`${d.modid}-${d.requiredBy}`}>{missingDependencyText(d)}</li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
