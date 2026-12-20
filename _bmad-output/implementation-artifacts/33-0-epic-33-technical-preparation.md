@@ -1,6 +1,6 @@
 # Story 33.0: Epic 33 Technical Preparation
 
-Status: in-progress
+Status: review
 
 <!-- Preparation story (Epic 33 ADR-1 decision 5, ADR-3 decision 7). Ships nothing a user sees: no application code changes. Findings are recorded here; ADRs and later stories' acceptance criteria are corrected where a finding changes them. Beads: VSS-i9jx (height), VSS-qr73 (Stratum), read only. Branch story/33-0-epic-33-technical-preparation, from plan/epic-33. -->
 
@@ -41,9 +41,9 @@ so that **the stories build on facts**.
   - [x] 4.3: Record where `stratum.json`, `stratum-commands.json` and `stratum-performance.json` are written for `--dataPath worlds/<id>` (and what else Stratum writes), and so whether world creation and copying should carry them.
 - [x] Task 5: Saves between vanilla and Stratum (AC 3, part 3)
   - [x] 5.1: Start a vanilla-made save on Stratum, then the same save (now written by Stratum) on vanilla again. Record the outcome (loads, warnings, errors, data lost).
-- [ ] Task 6: Decisions, ADRs and validation (AC 4)
+- [x] Task 6: Decisions, ADRs and validation (AC 4)
   - [x] 6.1: Compare each finding with the maintainer's decisions (stop if one is contradicted or a later story is made infeasible) and the planner's decisions (sprint change proposal section 5, ADRs). Update `architecture/epic-33-world-height-and-stratum.md` and later stories' acceptance criteria in `epics.md` where a finding changes them; list each change here.
-  - [ ] 6.2: Remove every container, image and volume this story made; `just check` green; Dev Agent Record and File List; move the story to review.
+  - [x] 6.2: Remove every container, image and volume this story made; `just check` green; Dev Agent Record and File List; move the story to review.
 
 ## Dev Notes
 
@@ -282,8 +282,26 @@ Unchanged: Story 33.2 (recommendations; Terra Prety's 448 is inside the bounds, 
 
 ### Agent Model Used
 
+Claude Opus 5.5 (claude-opus-5-5), as the coordinator's implementation sub-agent.
+
 ### Debug Log References
+
+- Research, 2026-12-20, about 10:40 AM to 11:01 AM ET (the game's log times are UTC, five hours ahead). Containers, all run with `--rm`, so none was left: `vss-33-0-decompile` (`mcr.microsoft.com/dotnet/sdk:10.0`, `ilspycmd` installed inside it); `vss-33-0-h1` to `-h10`, `-r1`, `-k1`, `-k2` (vanilla, `--network none`); `vss-33-0-prep` (Stratum prepare, with network); `vss-33-0-s1`, `-s1nb`, `-m1-s`, `-m1-v`, `-s1-v`, `-tmpchk` (Stratum and switching, `--network none`). Image `vss-33-0`, built from this worktree with `docker build -t vss-33-0 .`. No volumes were created (the image declares none). Both images, `vss-33-0` and `mcr.microsoft.com/dotnet/sdk:10.0` (pulled for this story, not present before), were removed at the end; the .NET runtime base images were left, as they were already on the machine for other builds. No container used a host port.
+- Data: the session scratchpad only. The maintainer's installed server (`data/server`) was mounted read-only; the maintainer's `data/serverdata` and `data/worlds/sexatorium` were only listed and read. Nothing in the dev stack was touched; `just docker restart` was not used.
+- Tools: the driver script, `drive.py` (start the server, wait for "Dedicated Server now running", send commands, `/stop`), and small shell wrappers, all in the scratchpad, not in the repo. The world option comparison used the repo's own `services/world_options.py` through `uv run --no-sync python -I` in `api/`.
+- `just install` was run first (a fresh worktree has no web dependencies).
+- `just check` (11:04 AM ET, after Task 6's commit `971f2bfc`): exit 0. API 5491 passed, web 4965 passed (193 files), script tests all passed, lint, format and type checks clean. This story changes no code, so these are the existing tests.
 
 ### Completion Notes List
 
+- AC 1 (Task 1): `WorldConfig.MapSizeY` decides when not null, otherwise top-level `MapSizeY`; the client offers 128 to 512 (2048 for Creative Building) in steps of 64 and confirms below 256 or above 384 (survival), above 1024 (creative); the server accepts any value, caps it at 16384 silently, and breaks on heights that are not multiples of 32 or are 0.
+- AC 2 (Task 2): a reset takes a new height everywhere (448 throughout the new save); nothing kept in the folder holds the height except the two config keys; on a kept save a changed `MapSizeY` is ignored, silently.
+- AC 3 (Tasks 3 to 5): Stratum runs as `vsmanager` on the image's runtime with no `DOTNET_ROOT`; prepared 714 MB, 345 MB once `.vanilla-cache/` (deletable) is gone; a start with `--stratum-skip-bootstrap` needs no network (the game still tries three hosts, failing harmlessly); every console line the manager parses is printed unchanged; the world option catalogue is identical; `stratum*.json` and `serverroles.json` go into the world's data folder, and world creation and copying need not carry them; saves move both ways, but roles need `serverroles.json` set aside on a switch to Stratum.
+- AC 4 (Task 6): no stop condition; four surprises listed for the maintainer (Stratum's default stats reporting and update check above all); ADR-1, ADR-3 and ADR-5 updated and Stories 33.1, 33.3, 33.4 and 33.6's acceptance criteria corrected, each change listed in Task 6.
+- No bead was changed. Found outside Epic 33's stories: nothing.
+
 ### File List
+
+- `_bmad-output/implementation-artifacts/33-0-epic-33-technical-preparation.md` (created)
+- `_bmad-output/planning-artifacts/architecture/epic-33-world-height-and-stratum.md` (modified: Facts, ADR-1 decisions 2, 3, 5; ADR-3 decisions 4, 6 to 9, new 10; ADR-5 decisions 1, 2; Deferred)
+- `_bmad-output/planning-artifacts/epics.md` (modified: Stories 33.1, 33.3, 33.4, 33.6 acceptance criteria)
