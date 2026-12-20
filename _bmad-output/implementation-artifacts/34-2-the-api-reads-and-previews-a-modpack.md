@@ -140,13 +140,21 @@ def open_file_under(root: Path, segments: Sequence[str], flags: int = os.O_RDONL
                     mode: int = 0o644, create_folders: bool = False) -> Generator[OpenedFile | None]
 class OpenedFile: fd: int; info: os.stat_result          # fd closed by the with block
 class SafeOpenError(Exception): path: str; reason: str; error: OSError | None
+# Added in the join with Story 34.1: the same, below a folder the caller holds open
+@contextmanager
+def open_folder_at(folder_fd: int, segments: Sequence[str], *, create: bool = False) -> Generator[int | None]
+@contextmanager
+def open_file_at(folder_fd: int, segments: Sequence[str], flags: int = os.O_RDONLY, *,
+                 mode: int = 0o644, create_folders: bool = False) -> Generator[OpenedFile | None]
 ```
 
+- `open_folder_at` / `open_file_at` never close `folder_fd` (with no segments, `open_folder_at` yields it as is); paths in their errors are relative to it (`sub/a.json`). Story 34.1's export opens `ModConfig` with `open_folder_under` and reads each file, also those `os.fwalk` lists, with `open_file_at`.
+
 - `root` (a world's data folder) is trusted and opened by its path; every segment below it (`["ModConfig", "carryon", "config.json"]`) is opened with `O_NOFOLLOW` (folders also `O_DIRECTORY`). Segments must be single names (`ValueError` otherwise).
-- The file is opened with `flags | O_NOFOLLOW | O_NONBLOCK` and refused unless `fstat` says it is a regular file, so a FIFO never blocks (for writing with no reader, `ENXIO`).
+- An entry already there that is not a regular file (a symlink, a folder, a FIFO, a device) is refused from its `lstat` relative to the open folder, without being opened (since the join: Story 34.1 never opened a FIFO or device). Otherwise the file is opened with `flags | O_NOFOLLOW | O_NONBLOCK` and refused unless `fstat` says it is a regular file, so one put there after the check is still refused and a FIFO never blocks (for writing with no reader, `ENXIO`). With `O_CREAT | O_EXCL`, an existing symlink or FIFO is therefore refused as such, not as `File exists`.
 - Missing root, folder or file: yields None, unless `create` / `create_folders` (folders, mode 0o755) or `O_CREAT` (the file) makes it.
 - Refusals raise `SafeOpenError` with `path` as the admin knows it (`ModConfig/sub`) and `reason` one of `IS_SYMLINK`, `IS_NOT_A_FOLDER`, `IS_A_FOLDER`, `IS_NOT_A_REGULAR_FILE` or `could not be opened: <OS reason>` (then `error` holds the `OSError`). Kinds come from the errno (`ELOOP`, `EISDIR`, `ENXIO`); Linux answers a symlink opened with `O_DIRECTORY | O_NOFOLLOW` with `ENOTDIR`, as for a file, so those are told apart by `os.stat(name, dir_fd=parent, follow_symlinks=False)`, never by a path.
-- Every descriptor is closed when the `with` block ends, also on an error. Do not close the yielded one; wrap it only with `os.fdopen(fd, ..., closefd=False)`. For an atomic write, open the folder with `open_folder_under(..., create=True)` and create the temporary file and `os.replace(..., src_dir_fd=fd, dst_dir_fd=fd)` relative to it.
+- Every descriptor is closed when the `with` block ends, also on an error, and also when one of them fails to close (the first such failure is raised after the rest are closed). Do not close the yielded one; wrap it only with `os.fdopen(fd, ..., closefd=False)`. For an atomic write, open the folder with `open_folder_under(..., create=True)` and create the temporary file and `os.replace(..., src_dir_fd=fd, dst_dir_fd=fd)` relative to it.
 
 ### Testing
 
@@ -225,12 +233,27 @@ The reviewer passed the story with nits; each finding was checked against the co
 
 All nine findings confirmed fixed, and `safe_open.py` confirmed fit for Story 34.3's writes. Remaining, none blocking:
 
-- [ ] (Low) `test_a_chunk_past_the_limit_is_refused_before_it_is_kept` does not observe `read_body`'s buffer, so it would also pass on the old code; the code itself checks before extending.
-- [ ] (Nit) `within_seconds` in `test_safe_open.py` resets `ITIMER_REAL` on exit, cancelling `pytest-timeout`'s signal timer for the rest of the test; restore the previous timer.
-- [ ] (Nit) `open_folder_under`'s `finally` stops closing descriptors if one `os.close` raises.
+- [x] (Low) `test_a_chunk_past_the_limit_is_refused_before_it_is_kept` does not observe `read_body`'s buffer, so it would also pass on the old code; the code itself checks before extending. **Done in `588ccee6`:** the test replaces the module's `bytearray` with a subclass that records the buffer's peak length and asserts it never exceeds `MAX_MODPACK_BYTES`; with `read_body` changed back to extend-then-check it fails (peak 8 MiB + 1).
+- [x] (Nit) `within_seconds` in `test_safe_open.py` resets `ITIMER_REAL` on exit, cancelling `pytest-timeout`'s signal timer for the rest of the test; restore the previous timer. **Done in `d3d515ca`:** it keeps what `setitimer` returned and, on exit, puts back the previous handler and re-arms the previous timer with the time it had left (at once if already past). Test: `TestWithinSeconds::test_puts_back_the_timer_and_handler_it_replaced`.
+- [x] (Nit) `open_folder_under`'s `finally` stops closing descriptors if one `os.close` raises. **Done in `7ae6ba4a`:** `_close_all` closes each descriptor in its own `try` and raises the first failure once all were tried; the root is closed in its own `finally` since `90a4bfb8`. Test: `TestClosing::test_a_failed_close_does_not_leave_the_others_open` (fails on the old loop).
 - Notes for Story 34.3, handed to its review: `O_CREAT | O_EXCL` on a symlink answers `EEXIST`, not `ELOOP`; `os.replace` with `dir_fd` replaces a symlink at the destination instead of failing, so check the destination with `os.stat(name, dir_fd=fd, follow_symlinks=False)` first.
 
-These are carried to the epic's consolidation of the safe `ModConfig` helpers (with Story 34.1's export helper) when the tracks join.
+These are carried to the epic's consolidation of the safe `ModConfig` helpers (with Story 34.1's export helper) when the tracks join: done there, see "Join with Story 34.1" below.
+
+### Join with Story 34.1 (2026-12-20)
+
+Story 34.2 was built on `b9ee1f70` (Story 34.1 part A) while part B (the export) went on in parallel; its PR targets `story/34-1-the-api-exports-a-modpack`, so the two were joined on this branch, by merge, never by rebase.
+
+- **Merge `4466c9ec`** of `story/34-1-the-api-exports-a-modpack` at `cef8c51f`. Two conflicts:
+  - `sprint-status.yaml`: both stories `done` (each side had the other's old status); the rest agreed. `just sprint get` confirms both.
+  - `routers/mods.py`: both stories' imports and routes kept. Both defined `_modpack_refusal`; there is now one, used by all three modpack routes: 409 `SERVER_NOT_INSTALLED` for `GameNotInstalledError` (the export's), otherwise 422 with the error's `code` and `message` plus `field` when one field caused it (the preview's). So the export's 422 now names its field too (for example `configs['missing.json']` for `MODPACK_CONFIG_INVALID`), a harmless addition, consistent between the routes. Tests: `test_modpack_export_router.py::TestConfigs::test_the_refusal_names_the_field`, and `TestExport::test_no_game_server_installed` checks the 409 has no `field`. The literal `/modpack`, `/modpack/preview-export` and `/modpack/preview` routes stay before every `/{slug}` route.
+  - `just check` passed on the merged tree before the merge commit (API 6714, web 5229).
+- **One safe-open implementation (`90a4bfb8`).** The export read `ModConfig` files through its own descriptor walk; it now uses `safe_open.py`:
+  - Added to `safe_open.py`: `open_folder_at` and `open_file_at` (the walk below a folder the caller holds open; `open_folder_under` and `open_file_under` now open the root and delegate, with unchanged signatures and behavior), and the `lstat` check before a file is opened, so a FIFO or device is never opened, as the export promised.
+  - `modpack_export.py`: `read_config` opens `ModConfig` with `open_folder_under` (`_open_mod_config`) and the file with `open_file_at` (`_config_bytes`), mapping `SafeOpenError` to the export's own reasons; `list_configs` opens `ModConfig` the same way and walks with `os.fwalk(".", dir_fd=...)`, reading each file with `open_file_at`. Removed: `_open_folder`, `_config_bytes_at`, `_setting_at`, `_FOLDER_FLAGS`, `_FILE_FLAGS`, `_NOT_FOUND`. Kept: every message naming the key, the symlink and non-regular-file refusals, the 8 MiB limit (by `fstat` and on the read), no digest in the listing, the symlinked-`ModConfig` skipped entry, the truncation rules. All 34.1 tests pass unchanged.
+  - Tests added to `test_safe_open.py`: `TestFromAnOpenFolder` (4), `test_a_fifo_is_refused_without_being_opened`, and three tests that an entry put there after the `lstat` check is still refused by the open and `fstat` (a FIFO without waiting, a folder, a symlink).
+- **Review nits of both stories**, each ticked above and in Story 34.1 with its commit: `7ae6ba4a`, `d3d515ca`, `588ccee6` (34.2); `127a5f32`, `da6cd55b`, `058908b8` (34.1).
+- **Checks (2026-12-20, about 5:15 PM ET, on `058908b8`):** `just check` exit 0: API 6727 passed (13 added since the merge), web 5229 passed, every script test passed, ruff, Prettier and pyright clean (0 errors). `just semgrep`: 0 findings (280 rules, 347 files). No suppression and no `nosemgrep` added.
 
 ### File List
 
@@ -250,3 +273,5 @@ These are carried to the epic's consolidation of the safe `ModConfig` helpers (w
 - `api/src/vintagestory_api/services/safe_open.py` (new, review: safe opens under a root)
 - `api/tests/test_safe_open.py` (new, review)
 - Modified in the review: `api/src/vintagestory_api/services/mod_api.py`, `api/src/vintagestory_api/services/modpack_preview.py`, `api/src/vintagestory_api/models/modpack_preview.py` (`text_omitted: "same"`), `api/tests/test_mod_lookup_cache.py`, `api/tests/test_modpack_preview.py`
+- Joined with Story 34.1 (merge `4466c9ec`; Story 34.1's own files are in its File List): `api/src/vintagestory_api/routers/mods.py` (one `_modpack_refusal` for both stories), `api/tests/test_modpack_export_router.py` (the export's 422 names its field), `_bmad-output/implementation-artifacts/sprint-status.yaml`
+- Modified in the join: `api/src/vintagestory_api/services/safe_open.py` (`open_folder_at`, `open_file_at`, the check before opening, `_close_all`), `api/tests/test_safe_open.py`, `api/src/vintagestory_api/services/modpack_export.py` (reads through `safe_open`, symlinked folders pruned, bookmark docstrings), `api/tests/test_modpack_export.py`, `api/tests/test_modpack_preview.py` (the `read_body` buffer test), `_bmad-output/implementation-artifacts/34-1-the-api-exports-a-modpack.md` (its review nits ticked)

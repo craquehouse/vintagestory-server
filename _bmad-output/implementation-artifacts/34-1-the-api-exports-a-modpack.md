@@ -152,9 +152,11 @@ No `nosemgrep` or other suppression was added.
 
 **Second review (2026-12-20, `14434cbe..2a1cf525`): PASS WITH NITS.** All six findings confirmed fixed. Three nits remain, none a security issue, carried to the epic's consolidation of the safe `ModConfig` open helpers (34.1's export and 34.2's preview each have one; they are merged into one when the tracks join):
 
-- [ ] `list_configs` checks the `ModConfig` root by path before `os.fwalk`; if it is removed in between, `FileNotFoundError` escapes (a swapped symlink is still not followed). Open the root through the folder-descriptor helper, or catch the error.
-- [ ] `list_configs` leaves symlinked folders it has reported in `dirnames`, so `os.fwalk` still opens them briefly before rejecting them; prune them in place.
-- [ ] "Implementation decisions (part B)" still says the bookmark name is always cut to 64 units; since review finding 5 it is cut only when longer.
+- [x] `list_configs` checks the `ModConfig` root by path before `os.fwalk`; if it is removed in between, `FileNotFoundError` escapes (a swapped symlink is still not followed). Open the root through the folder-descriptor helper, or catch the error. **Done in the join with Story 34.2** (on `story/34-2-the-api-reads-and-previews-a-modpack`): `90a4bfb8` opens `ModConfig` through `safe_open.open_folder_under` (no check by path) and walks with `os.fwalk(".", dir_fd=...)` from that descriptor; missing or not a folder lists nothing, a symlink or a folder that cannot be opened is skipped as `.` with `read_config`'s reason. Tests in `127a5f32`: `TestListConfigs::test_a_mod_config_folder_removed_as_it_is_listed_lists_nothing`, `test_a_mod_config_file_in_the_folders_place_lists_nothing`, `test_an_unreadable_mod_config_folder_is_reported`.
+- [x] `list_configs` leaves symlinked folders it has reported in `dirnames`, so `os.fwalk` still opens them briefly before rejecting them; prune them in place. **Done in `da6cd55b`** (join branch): reported symlinked folders are removed from `dirnames` in place. Test: `TestListConfigs::test_a_symlinked_folder_is_reported_and_never_opened` (records `os.open`; fails without the prune).
+- [x] "Implementation decisions (part B)" still says the bookmark name is always cut to 64 units; since review finding 5 it is cut only when longer. **Done in `058908b8`** (join branch): that paragraph, and the `BookmarkStatus.name` and `server_bookmark` docstrings, now say it is cut only when longer than 64 UTF-16 code units.
+
+The export's own descriptor walk (`_open_folder`, `_config_bytes_at`, `_setting_at`) was replaced in the join by Story 34.2's `services/safe_open.py` (`90a4bfb8`), with every message, refusal, limit and listing rule above unchanged; see "Join with Story 34.1" in Story 34.2's Dev Agent Record.
 
 ## Dev Agent Record
 
