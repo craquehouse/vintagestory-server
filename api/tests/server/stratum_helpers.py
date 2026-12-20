@@ -15,7 +15,7 @@ from dataclasses import dataclass
 import httpx
 import respx
 
-from vintagestory_api.services.stratum_releases import STRATUM_RELEASES_API
+from vintagestory_api.services.stratum_releases import RELEASES_LIST_URL, STRATUM_RELEASES_API
 
 STRATUM_VERSION = "1.22.7-stratum.3"
 BASE_VERSION = "1.22.7"
@@ -141,7 +141,7 @@ def serve_release(
         latest_route=respx.get(f"{STRATUM_RELEASES_API}/latest").mock(
             return_value=httpx.Response(200, json=release)
         ),
-        list_route=respx.get(f"{STRATUM_RELEASES_API}?per_page=30").mock(
+        list_route=respx.get(RELEASES_LIST_URL).mock(
             return_value=httpx.Response(200, json=[release])
         ),
         zip_route=respx.get(ASSET_URL).mock(

@@ -26,10 +26,12 @@ logger = structlog.get_logger()
 STRATUM_RELEASES_API = "https://api.github.com/repos/StratumServer/Stratum/releases"
 
 STRATUM_VERSION_PATTERN = re.compile(
-    r"(?P<base>\d+\.\d+\.\d+)-stratum\.\d+(?:\.\d+)?(?:-indev\.\d+)?"
+    r"(?P<base>\d+\.\d+\.\d+)-stratum\.(?P<rev>\d+)(?:\.(?P<sub>\d+))?"
+    r"(?:-indev\.(?P<indev>\d+))?"
 )
 """A Stratum version: the release tag without its `v`, e.g. `1.22.7-stratum.3`. Match it
-with `fullmatch`, so that nothing, not even a newline, may follow."""
+with `fullmatch`, so that nothing, not even a newline, may follow. Groups: `base` (the base
+game version), `rev`, `sub` and `indev` (None when absent)."""
 
 STRATUM_ASSET_SUFFIX = "-linux-x64.zip"
 """The only asset installed: the image is amd64 (ADR-3 decision 3)."""
@@ -37,12 +39,13 @@ STRATUM_ASSET_SUFFIX = "-linux-x64.zip"
 STRATUM_ALIASES = frozenset({"stable", "unstable"})
 """`stable`: the newest release; `unstable`: the newest, prereleases included."""
 
-RELEASES_PAGE_SIZE = 30
-"""How many releases `unstable` looks through, newest first."""
+RELEASES_PAGE_SIZE = 100
+"""How many releases one list request reads: GitHub's largest page (the repository had 40
+releases on 2026-12-20). The version list and the `unstable` alias read the same page, so
+they agree on the newest release (Story 33.5)."""
 
-VERSION_LIST_PAGE_SIZE = 100
-"""How many releases the version list reads in its one request: GitHub's largest page (the
-repository had 40 releases on 2026-12-20). Story 33.5."""
+RELEASES_LIST_URL = f"{STRATUM_RELEASES_API}?per_page={RELEASES_PAGE_SIZE}"
+"""The one request that lists the releases."""
 
 GITHUB_TIMEOUT_SECONDS = 20.0
 """How long one wait for GitHub may take: to connect, or until more data arrives."""
@@ -160,8 +163,7 @@ async def resolve_stratum_release(client: httpx.AsyncClient, version: str) -> St
     if alias == "stable":
         return parse_release(await _get_json(client, f"{STRATUM_RELEASES_API}/latest"))
     if alias == "unstable":
-        listed = await _get_json(client, f"{STRATUM_RELEASES_API}?per_page={RELEASES_PAGE_SIZE}")
-        releases = parse_releases(listed)
+        releases = parse_releases(await _get_json(client, RELEASES_LIST_URL))
         return releases[0] if releases else None
     if not is_stratum_version(version):
         return None
@@ -178,7 +180,7 @@ async def list_stratum_releases(client: httpx.AsyncClient) -> list[StratumReleas
         DownloadServerError: GitHub gave no usable answer, or an answer that is not a list
             of releases (so a cached list is kept, not replaced by a bad answer).
     """
-    listed = await _get_json(client, f"{STRATUM_RELEASES_API}?per_page={VERSION_LIST_PAGE_SIZE}")
+    listed = await _get_json(client, RELEASES_LIST_URL)
     if not isinstance(listed, list):
         logger.warning("stratum_releases_not_a_list", answer_type=type(listed).__name__)
         raise DownloadServerError(
@@ -218,6 +220,12 @@ async def _get_json(client: httpx.AsyncClient, url: str) -> object:
     try:
         return cast(object, response.json())
     except ValueError as e:
+        logger.warning(
+            "stratum_releases_invalid_json",
+            status_code=response.status_code,
+            content_type=response.headers.get("content-type"),
+            error_type=type(e).__name__,
+        )
         raise DownloadServerError(
             "GitHub's answer about the Stratum releases could not be read. Try again later."
         ) from e

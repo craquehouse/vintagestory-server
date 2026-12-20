@@ -3,6 +3,7 @@
 GitHub's answers are served by respx: no test reaches GitHub.
 """
 
+import asyncio
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -18,8 +19,7 @@ from vintagestory_api.models.server import VersionInfo
 from vintagestory_api.services.install_errors import DownloadServerError
 from vintagestory_api.services.server import ServerService
 from vintagestory_api.services.stratum_releases import (
-    STRATUM_RELEASES_API,
-    VERSION_LIST_PAGE_SIZE,
+    RELEASES_LIST_URL,
     list_stratum_releases,
     parse_releases,
 )
@@ -32,7 +32,7 @@ from vintagestory_api.services.versions_cache import get_versions_cache, reset_v
 
 from .stratum_helpers import GITHUB_LIST, listed_release
 
-LIST_URL = f"{STRATUM_RELEASES_API}?per_page={VERSION_LIST_PAGE_SIZE}"
+LIST_URL = RELEASES_LIST_URL
 
 LISTED = [
     "1.22.7-stratum.3",
@@ -173,6 +173,64 @@ class TestRefresh:
         assert not await refresh_stratum_versions(server_service)
         assert not await refresh_stratum_versions(server_service)
         assert route.call_count == 1
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        ("answer", "expected"),
+        [(httpx.Response(200, json=GITHUB_LIST), True), (httpx.Response(403), False)],
+    )
+    async def test_a_caller_arriving_during_a_read_waits_for_it(
+        self, server_service: ServerService, answer: httpx.Response, expected: bool
+    ) -> None:
+        github_asked, may_answer = asyncio.Event(), asyncio.Event()
+
+        async def github(_request: httpx.Request) -> httpx.Response:
+            github_asked.set()
+            await may_answer.wait()
+            return answer
+
+        route = respx.get(LIST_URL).mock(side_effect=github)
+
+        async def second_caller() -> bool:
+            # GitHub answers only once this caller is inside the refresh
+            may_answer.set()
+            return await refresh_stratum_versions(server_service)
+
+        first = asyncio.create_task(refresh_stratum_versions(server_service))
+        await github_asked.wait()
+        with structlog.testing.capture_logs() as logs:
+            results = await asyncio.gather(first, second_caller())
+
+        assert results == [expected, expected]
+        assert route.call_count == 1
+        assert any(e["event"] == "stratum_versions_refresh_joined" for e in logs)
+        errors = [e for e in logs if e["event"] == "stratum_versions_api_error"]
+        assert len(errors) == (0 if expected else 1)
+
+    @respx.mock
+    async def test_a_cancelled_caller_leaves_the_read_to_the_others(
+        self, server_service: ServerService
+    ) -> None:
+        github_asked, may_answer = asyncio.Event(), asyncio.Event()
+
+        async def github(_request: httpx.Request) -> httpx.Response:
+            github_asked.set()
+            await may_answer.wait()
+            return httpx.Response(200, json=GITHUB_LIST)
+
+        route = respx.get(LIST_URL).mock(side_effect=github)
+        first = asyncio.create_task(refresh_stratum_versions(server_service))
+        await github_asked.wait()
+        second = asyncio.create_task(refresh_stratum_versions(server_service))
+        await asyncio.sleep(0)  # the second caller joins the read
+        first.cancel()
+        may_answer.set()
+
+        assert await second
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        assert route.call_count == 1
+        assert [v.version for v in get_versions_cache().get_stratum_versions()] == LISTED
 
     @respx.mock
     @pytest.mark.parametrize(
