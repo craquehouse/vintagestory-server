@@ -285,9 +285,13 @@ async function checkModpack(download: Download, expected: Expected): Promise<voi
     expectString(row.name, 'bookmark name', 64);
     expect((row.name as string).trim()).toBe(row.name);
     expect(/[\u0000-\u001f\u007f-\u009f]/.test(row.name as string)).toBe(false);
-    expect(row.host).toMatch(
-      /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*$/
-    );
+    // RiftLauncher's HOST_NAME_PATTERN, or its IPV6_PATTERN with at least two colons
+    const host = row.host as string;
+    expect(
+      /^(?![-.])(?!.*\.\.)[A-Za-z0-9.-]{1,253}(?<![-.])$/.test(host) ||
+        (/^[0-9A-Fa-f:]{2,45}$/.test(host) && host.split(':').length > 2),
+      `bookmark host ${host} is a host name or an address`
+    ).toBe(true);
     expect(
       Number.isInteger(row.port) && (row.port as number) >= 1 && (row.port as number) <= 65535
     ).toBe(true);
@@ -301,18 +305,32 @@ async function checkModpack(download: Download, expected: Expected): Promise<voi
     const settings = pack.settings as Record<string, Record<string, unknown>>;
     const keys = Object.keys(settings);
     expect(keys.length).toBeLessThanOrEqual(2000);
+    // Two keys differing only in case are one file on Windows and macOS
+    const folded = keys.map((key) => key.toLowerCase());
+    expect(new Set(folded).size, 'no keys equal but for case').toBe(keys.length);
     for (const key of keys) {
       expect(key.length).toBeLessThanOrEqual(512);
       expect(key).toMatch(/\.json$/i);
-      for (const segment of key.split('/')) {
+      const segments = key.split('/');
+      segments.forEach((segment, index) => {
         expect(segment).not.toMatch(/^(|\.|\.\.)$/);
-        expect(segment).not.toMatch(/[\\?*<>|":\u0000-\u001f]/);
-      }
+        expect(segment.length).toBeLessThanOrEqual(255);
+        expect(segment).not.toMatch(/[\\?*<>|":\u0000-\u001f\u007f]/);
+        // RiftLauncher's HIDDEN_UNICODE_NAME_CHARACTER and WINDOWS_RESERVED_BASE_NAME
+        expect(segment).not.toMatch(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/u);
+        expect(segment).not.toMatch(
+          /^(con|prn|aux|nul|clock\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(\..*)?$/i
+        );
+        // Windows drops a trailing dot or space: of the file name, before `.json`
+        const tail = index === segments.length - 1 ? segment.slice(0, -'.json'.length) : segment;
+        expect(tail).not.toMatch(/[. ]$/);
+      });
       const entry = settings[key];
       expect(Object.keys(entry).sort()).toEqual(['sha256', 'text']);
       expect(entry.sha256).toMatch(/^[0-9a-f]{64}$/);
       expect(typeof entry.text).toBe('string');
       expect((entry.text as string).includes('\0')).toBe(false);
+      expect((entry.text as string).length).toBeLessThanOrEqual(8 * 1024 * 1024);
       expect(entry.sha256).toBe(
         createHash('sha256')
           .update(entry.text as string, 'utf8')

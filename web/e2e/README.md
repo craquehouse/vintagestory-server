@@ -49,7 +49,7 @@ carries `@moddb-live`, `@install` or `@game-server`:
 | `@moddb-live` | the live mod database: the test compares with live data (local only) | the live test of `browse-game-version.spec.ts` |
 | `@game-server` | a game server that is installed or has run: files it wrote, a running process | `entity-spawning.spec.ts` |
 | `@install` | to install or remove a real mod (always with `@moddb`; local only) | the real-API block of `mod-install-release.spec.ts` |
-| `@worlds` | to change the active world, so it runs alone, after the untagged tests, in the first container (runs in CI) | `worlds.spec.ts` |
+| `@worlds` | to change the active world, so it runs alone, after the untagged tests, in the first container (runs in CI) | `worlds.spec.ts`, `modpack-export.spec.ts` |
 
 `@moddb-live` replaces `@moddb` on a test; the first pass's pattern `@moddb` leaves it out as
 well. Of the 481 tests, CI runs 474: 440 untagged, 7 `@worlds` and 27 `@moddb`. The seven that stay
