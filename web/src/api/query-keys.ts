@@ -43,6 +43,8 @@ export const queryKeys = {
     // Story 32.6: the active world's mods compared with another world's. Three long, so the
     // detail invalidation and invalidateInstalledMods (exact) leave it alone
     compare: (from: string) => ['mods', '@compare', from] as const,
+    // Story 34.5: what a modpack export would hold. Three long, like compare
+    modpackPreview: (variant: string) => ['mods', '@modpack-preview', variant] as const,
   },
   server: {
     status: ['server', 'status'] as const,

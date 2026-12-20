@@ -24,9 +24,14 @@ import {
   useAddModFromFileOrLink,
   useModComparison,
   useCopyModsFrom,
+  useModpackExportPreview,
+  useExportModpack,
 } from './use-mods';
 import { queryKeys } from '@/api/query-keys';
 import { handleApiError } from '@/api/error-handler';
+import { saveFile } from '@/lib/save-file';
+
+vi.mock('@/lib/save-file', () => ({ saveFile: vi.fn() }));
 
 // Create a fresh QueryClient for each test
 function createTestQueryClient() {
@@ -2181,6 +2186,149 @@ describe('useCopyModsFrom (Story 32.6)', () => {
     expect(invalidate.mock.calls.map(([f]) => f?.queryKey)).toContainEqual(
       queryKeys.mods.compare('test')
     );
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+});
+
+describe('useModpackExportPreview (Story 34.5)', () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    import.meta.env.VITE_API_KEY = 'test-api-key';
+    import.meta.env.VITE_API_BASE_URL = 'http://localhost:8080';
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  const preview = (variant: string) => ({
+    status: 'ok',
+    data: {
+      variant,
+      name: 'W',
+      file_name: 'W.json',
+      game_version: '1.22.7',
+      mods: [],
+      left_out: [],
+      client_only: [],
+      config_files: [],
+      config_files_skipped: [],
+      config_files_truncated: false,
+      can_include_configs: false,
+      bookmark: { available: false, host: null, name: null, port: null, reason: 'r' },
+    },
+  });
+
+  it('reads the preview of the variant under its own key, again when the variant changes', async () => {
+    globalThis.fetch = vi.fn((url: string) =>
+      Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve(preview(new URL(url).searchParams.get('variant') ?? '')),
+      })
+    ) as unknown as typeof fetch;
+    const queryClient = createTestQueryClient();
+    const { result, rerender } = renderHook(
+      ({ variant }: { variant: 'all' | 'server' }) => useModpackExportPreview(variant),
+      { wrapper: createWrapper(queryClient), initialProps: { variant: 'all' } }
+    );
+    await waitFor(() => expect(result.current.data?.data.variant).toBe('all'));
+
+    rerender({ variant: 'server' });
+
+    await waitFor(() => expect(result.current.data?.data.variant).toBe('server'));
+    expect(vi.mocked(globalThis.fetch).mock.calls.map(([url]) => url)).toEqual([
+      'http://localhost:8080/api/v1alpha1/mods/modpack/preview-export?variant=all',
+      'http://localhost:8080/api/v1alpha1/mods/modpack/preview-export?variant=server',
+    ]);
+    expect(queryClient.getQueryData(queryKeys.mods.modpackPreview('server'))).toBeDefined();
+  });
+
+  it('does not retry a refusal', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 422,
+      json: () => Promise.resolve({ detail: { code: 'MODPACK_INVALID', message: 'Too long' } }),
+    });
+    // Retries on, as in the app, so the hook's own rule decides
+    const queryClient = new QueryClient();
+    const { result } = renderHook(() => useModpackExportPreview('all'), {
+      wrapper: createWrapper(queryClient),
+    });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.error?.message).toBe('Too long');
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useExportModpack (Story 34.5)', () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    import.meta.env.VITE_API_KEY = 'test-api-key';
+    import.meta.env.VITE_API_BASE_URL = 'http://localhost:8080';
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it("saves the file under the server's name and answers the download", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response('{"name":"W"}', {
+        status: 200,
+        headers: {
+          'Content-Disposition': 'attachment; filename="W (Server).json"',
+          'X-Modpack-Left-Out-Count': '1',
+        },
+      })
+    );
+    const queryClient = createTestQueryClient();
+    const { result } = renderHook(() => useExportModpack(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    act(() =>
+      result.current.mutate({
+        request: { variant: 'server', configs: [], bookmark: false },
+        fallbackName: 'fallback.json',
+      })
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    // The Response's Blob is of another realm under vmThreads, so its text is compared
+    const [blob, name] = vi.mocked(saveFile).mock.calls[0];
+    expect(name).toBe('W (Server).json');
+    expect(await blob.text()).toBe('{"name":"W"}');
+    expect(result.current.data?.leftOutCount).toBe(1);
+  });
+
+  it('leaves a refusal to its caller: no toast, no file', async () => {
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(
+          JSON.stringify({ detail: { code: 'MODPACK_TOO_LARGE', message: 'Over 8 MiB' } }),
+          { status: 422 }
+        )
+      );
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false, onError: (error) => handleApiError(error) },
+      },
+    });
+    const { result } = renderHook(() => useExportModpack(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    act(() => result.current.mutate({ request: { variant: 'all', configs: [], bookmark: false } }));
+    await waitFor(() => expect(result.current.isError).toBe(true));
+
+    expect(result.current.error?.message).toBe('Over 8 MiB');
+    expect(saveFile).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
   });
 });

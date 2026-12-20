@@ -19,13 +19,13 @@ so that **I can share the server's mods without touching the API**.
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: The export's API client and hooks + tests (AC: 1)
-  - [ ] Types in `web/src/api/types.ts`: `ModpackVariant`, `ModpackExportPreview` (camelCase of the preview: `variant`, `name`, `fileName`, `gameVersion`, `mods`, `leftOut`, `clientOnly`, `configFiles`, `configFilesSkipped`, `configFilesTruncated`, `canIncludeConfigs`, `bookmark`), `ModpackExportRequest`, `ModpackDownload`.
-  - [ ] `web/src/api/client.ts`: `apiFetchFile(path)`, an authenticated GET that answers the body as a `Blob` with the response headers, and errors as `apiClient` does (same `handleApiError`); `fileNameFromContentDisposition(header)` (prefers `filename*=UTF-8''…`, else `filename="…"`).
-  - [ ] `web/src/api/mods.ts`: `fetchModpackExportPreview(variant)` and `downloadModpack({variant, configs, bookmark})` (repeated `configs=` parameters, `bookmark=true` only when chosen), giving the blob, the server's file name and `X-Modpack-Left-Out-Count`.
-  - [ ] `web/src/api/query-keys.ts`: `mods.modpackPreview(variant)`, three long under `mods` like `compare`.
-  - [ ] `web/src/hooks/use-mods.ts`: `useModpackExportPreview(variant)` (any role; read when the dialog opens and on a variant change, never refetched behind the user's back) and `useExportModpack()` (a mutation that downloads and saves the file through an object URL; `onError: () => {}` because the dialog, its only caller, shows every error itself).
-  - [ ] Tests: client file fetch (blob, headers, error codes, 403), file name parsing (ASCII, `filename*`, missing), query string building, hooks.
+- [x] Task 1: The export's API client and hooks + tests (AC: 1)
+  - [x] Types in `web/src/api/types.ts`: `ModpackVariant`, `ModpackExportPreview` (camelCase of the preview: `variant`, `name`, `fileName`, `gameVersion`, `mods`, `leftOut`, `clientOnly`, `configFiles`, `configFilesSkipped`, `configFilesTruncated`, `canIncludeConfigs`, `bookmark`), `ModpackExportRequest`, `ModpackDownload`.
+  - [x] `web/src/api/client.ts`: `apiFetchFile(path)`, an authenticated GET that answers the body as a `Blob` with the response headers, and errors as `apiClient` does (same `handleApiError`); `fileNameFromContentDisposition(header)` (prefers `filename*=UTF-8''…`, else `filename="…"`).
+  - [x] `web/src/api/mods.ts`: `fetchModpackExportPreview(variant)` and `downloadModpack({variant, configs, bookmark})` (repeated `configs=` parameters, `bookmark=true` only when chosen), giving the blob, the server's file name and `X-Modpack-Left-Out-Count`.
+  - [x] `web/src/api/query-keys.ts`: `mods.modpackPreview(variant)`, three long under `mods` like `compare`.
+  - [x] `web/src/hooks/use-mods.ts`: `useModpackExportPreview(variant)` (any role; read when the dialog opens and on a variant change, never refetched behind the user's back) and `useExportModpack()` (a mutation that downloads and saves the file through an object URL; `onError: () => {}` because the dialog, its only caller, shows every error itself).
+  - [x] Tests: client file fetch (blob, headers, error codes, 403), file name parsing (ASCII, `filename*`, missing), query string building, hooks.
 - [ ] Task 2: The Export modpack dialog: variant, mods, download, refusals + tests (AC: 1)
   - [ ] `web/src/features/mods/ExportModpackDialog.tsx`, mounted content only while open (as `CopyModsDialog`): variant radios; loading, error and empty states; game version null says a game server must be installed and disables Download; the mods included (name, mod ID, version) and the mods left out, each with its reason (source `upload`, `url`, `folder`; `client_only` as client-side only for the server variant); Download; a refusal's message inline (`role="alert"`); success toast with the file name.
   - [ ] "Export modpack…" button on `InstalledTab.tsx` for every role.
@@ -99,3 +99,10 @@ Based on Story 34.1 at `14434cbe` (head of `story/34-1-the-api-exports-a-modpack
 ### Completion Notes List
 
 ### File List
+
+- `web/src/api/types.ts` (modified: modpack export types)
+- `web/src/api/client.ts`, `web/src/api/client.test.ts` (modified: `apiFetchFile`, `fileNameFromContentDisposition`)
+- `web/src/api/mods.ts`, `web/src/api/mods.test.ts` (modified: preview, query, download)
+- `web/src/api/query-keys.ts` (modified: `mods.modpackPreview`)
+- `web/src/hooks/use-mods.ts`, `web/src/hooks/use-mods.test.tsx` (modified: `useModpackExportPreview`, `useExportModpack`)
+- `web/src/lib/save-file.ts`, `web/src/lib/save-file.test.ts` (new)

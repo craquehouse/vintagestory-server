@@ -226,3 +226,50 @@ export async function apiClient<T>(path: string, options: ApiClientOptions = {})
   // Transform snake_case to camelCase, unless the caller maps the keys itself
   return (transformResponse ? snakeToCamel(data, opaque) : data) as T;
 }
+
+/** A file the API answered: its body and the response's headers. */
+export interface ApiFile {
+  blob: Blob;
+  headers: Headers;
+}
+
+/**
+ * Fetch a file from the API (Story 34.5: the first download in the web): an authenticated GET
+ * whose body is returned as it is, with the response's headers (`Content-Disposition` and any
+ * the API exposes). Errors are thrown as `apiClient` throws them.
+ *
+ * @param path - API endpoint path with its query string
+ */
+export async function apiFetchFile(path: string): Promise<ApiFile> {
+  const config = getConfig();
+  const headers = new Headers();
+  headers.set('X-API-Key', config.apiKey);
+  const response = await fetch(`${config.baseUrl}${path}`, { headers });
+  if (!response.ok) {
+    await handleApiError(response);
+  }
+  return { blob: await response.blob(), headers: response.headers };
+}
+
+/**
+ * The file name a `Content-Disposition` header gives, or null without one.
+ *
+ * The UTF-8 name (`filename*=UTF-8''<percent-encoded>`, RFC 6266) wins over the plain
+ * `filename="..."`, which may hold only an ASCII stand-in.
+ */
+export function fileNameFromContentDisposition(header: string | null): string | null {
+  if (!header) return null;
+  const extended = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(header);
+  if (extended) {
+    try {
+      const name = decodeURIComponent(extended[1].trim());
+      if (name) return name;
+    } catch {
+      // A malformed percent-encoding: fall back to the plain name
+    }
+  }
+  const quoted = /filename\s*=\s*"((?:[^"\\]|\\.)*)"/i.exec(header);
+  if (quoted) return quoted[1].replace(/\\(.)/g, '$1') || null;
+  const bare = /filename\s*=\s*([^;]+)/i.exec(header);
+  return bare ? bare[1].trim() || null : null;
+}
