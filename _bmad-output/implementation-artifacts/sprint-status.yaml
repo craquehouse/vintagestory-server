@@ -328,7 +328,7 @@ development_status:
   34-2-the-api-reads-and-previews-a-modpack: backlog
   34-3-the-api-imports-a-modpack-into-the-active-world: backlog
   34-4-a-new-world-from-a-modpack: backlog
-  34-5-the-web-exports-a-modpack: backlog
+  34-5-the-web-exports-a-modpack: in-progress
   34-6-the-web-imports-a-modpack: backlog
 # RETRO ACTION ITEMS
 # Action items from retrospectives are now tracked in beads with the RETRO label.
