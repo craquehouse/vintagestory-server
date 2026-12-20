@@ -30,7 +30,7 @@ _NOT_WRITABLE = (errno.EACCES, errno.EPERM, errno.EROFS)
 def install_failure_reason(error: Exception) -> str:
     """The reason to show for an exception that ended an installation."""
     match error:
-        case DownloadServerError():
+        case DownloadServerError() | StratumInstallError():
             return str(error)
         case ServerNotPutBackError():
             return (
@@ -68,3 +68,14 @@ def _file_error_reason(error: OSError) -> str:
     # strerror is the system's text alone, without the file name str() adds
     detail = error.strerror or type(error).__name__
     return f"The server files could not be written ({detail})."
+
+
+class StratumInstallError(Exception):
+    """A Stratum install step failed (Story 33.4, Epic 33 ADR-3 decisions 3 and 4).
+
+    The message is readable and safe to show; the install answers `INSTALLATION_FAILED`.
+    """
+
+
+class StratumChecksumError(StratumInstallError):
+    """The Stratum download has no sha256 digest, or does not match it: `CHECKSUM_MISMATCH`."""

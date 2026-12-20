@@ -23,6 +23,7 @@ class InstallationStage(StrEnum):
 
     DOWNLOADING = "downloading"
     EXTRACTING = "extracting"
+    PREPARING = "preparing"  # Stratum's prepare (Story 33.4)
     CONFIGURING = "configuring"
 
 

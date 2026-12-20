@@ -84,7 +84,7 @@ export type InstallState = Extract<
 /**
  * Stage of a running installation.
  */
-export type InstallStage = 'downloading' | 'extracting' | 'configuring';
+export type InstallStage = 'downloading' | 'extracting' | 'preparing' | 'configuring';
 
 /**
  * Installation status response from GET /api/v1alpha1/server/install/status.

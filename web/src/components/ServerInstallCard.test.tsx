@@ -154,6 +154,7 @@ describe('ServerInstallCard', () => {
     it.each([
       ['downloading', 'Downloading...'],
       ['extracting', 'Extracting...'],
+      ['preparing', 'Preparing...'],
       ['configuring', 'Configuring...'],
       [null, 'Installing...'],
     ] as const)('shows the stage %s as "%s"', (stage, display) => {
