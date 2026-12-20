@@ -8,7 +8,7 @@ hosts.
 import errno
 import json
 import os
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from pathlib import Path
 
 import httpx
@@ -26,6 +26,7 @@ from vintagestory_api.services.install_recovery import (
     recover_interrupted_install,
     write_version_marker,
 )
+from vintagestory_api.services.mod_releases import ReleaseAsset
 from vintagestory_api.services.server import ServerService
 from vintagestory_api.services.stratum_releases import STRATUM_RELEASES_API
 
@@ -123,7 +124,18 @@ class TestInstall:
         seen: list[InstallationStage | None] = []
         import vintagestory_api.services.server as server_module
 
+        real_download = server_module.download_asset
         real_prepare, real_unpack = server_module.prepare, server_module.unpack
+
+        async def download_asset(
+            client: httpx.AsyncClient,
+            asset: ReleaseAsset,
+            dest_dir: Path,
+            timeout: httpx.Timeout,
+            on_progress: Callable[[int], None],
+        ) -> tuple[Path, str]:
+            seen.append(service.get_install_progress().stage)
+            return await real_download(client, asset, dest_dir, timeout, on_progress)
 
         async def prepare(server_dir: Path, base_version: str, timeout: float) -> None:
             seen.append(service.get_install_progress().stage)
@@ -133,12 +145,17 @@ class TestInstall:
             seen.append(service._install_stage)
             real_unpack(zip_path, server_dir)
 
+        monkeypatch.setattr(server_module, "download_asset", download_asset)
         monkeypatch.setattr(server_module, "prepare", prepare)
         monkeypatch.setattr(server_module, "unpack", unpack)
 
         await service.install_server(STRATUM_VERSION, build=ServerBuild.STRATUM)
 
-        assert seen == [InstallationStage.EXTRACTING, InstallationStage.PREPARING]
+        assert seen == [
+            InstallationStage.DOWNLOADING,
+            InstallationStage.EXTRACTING,
+            InstallationStage.PREPARING,
+        ]
 
     @respx.mock
     async def test_a_data_folder_with_files_is_kept(
@@ -281,10 +298,16 @@ class TestFailuresLeaveTheInstalledServer:
 
     @respx.mock
     async def test_a_prepare_that_times_out_is_killed(
-        self, settings: Settings, service: ServerService, monkeypatch: pytest.MonkeyPatch
+        self,
+        settings: Settings,
+        service: ServerService,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
     ) -> None:
         monkeypatch.setattr("vintagestory_api.services.server.STRATUM_PREPARE_TIMEOUT_SECONDS", 0.5)
-        serve_release(build_zip(launcher_script("touch .started\nexec sleep 30")))
+        # Outside the staging folder, which the failure deletes; `exec` keeps the PID
+        pid_file = tmp_path / "prepare.pid"
+        serve_release(build_zip(launcher_script(f"echo $$ > '{pid_file}'\nexec sleep 30")))
 
         progress = await service.install_server(
             STRATUM_VERSION, build=ServerBuild.STRATUM, force=True
@@ -293,6 +316,9 @@ class TestFailuresLeaveTheInstalledServer:
         assert progress.error_code == ErrorCode.INSTALLATION_FAILED
         assert progress.error is not None and "took longer than" in progress.error
         assert_vanilla_untouched(settings, service)
+        pid = int(pid_file.read_text())
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)
 
     @pytest.mark.parametrize(
         "zip_bytes",
