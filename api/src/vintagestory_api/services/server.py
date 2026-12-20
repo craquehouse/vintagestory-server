@@ -1140,7 +1140,9 @@ class ServerService:
         async with client.stream("GET", url, timeout=timeout) as response:
             response.raise_for_status()
 
-            total = int(response.headers.get("content-length", 0))
+            # A missing or malformed length only means the progress is unknown
+            declared = response.headers.get("content-length", "")
+            total = int(declared) if declared.isascii() and declared.isdigit() else 0
             downloaded = 0
 
             with tarball_path.open("wb") as f:
