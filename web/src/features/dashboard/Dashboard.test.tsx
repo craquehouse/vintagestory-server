@@ -65,6 +65,10 @@ function createServerStatus(
   return {
     state: overrides.state,
     version: overrides.version ?? null,
+    build: overrides.build ?? null,
+    buildVersion: overrides.buildVersion ?? null,
+    updateVersion: overrides.updateVersion ?? null,
+    newerGameVersion: overrides.newerGameVersion ?? null,
     uptimeSeconds: overrides.uptimeSeconds ?? null,
     lastExitCode: overrides.lastExitCode ?? null,
     availableStableVersion: overrides.availableStableVersion ?? null,

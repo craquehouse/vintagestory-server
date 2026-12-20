@@ -62,7 +62,20 @@ export interface DiskSpaceData {
  */
 export interface ServerStatus {
   state: ServerState;
+  /** The base game version, with Stratum installed too */
   version: string | null;
+  /** Story 33.5: the installed build; null when nothing is installed */
+  build: ServerBuild | null;
+  /** Story 33.5: the build's own version (Stratum's `1.22.7-stratum.3`, else the game's) */
+  buildVersion: string | null;
+  /**
+   * Story 33.5 (Epic 33 ADR-4 decision 3): the installed build's newer release an update
+   * installs. Stratum: a newer release on the installed channel. Vanilla: the latest stable
+   * version when newer than `version`.
+   */
+  updateVersion: string | null;
+  /** Story 33.5: with Stratum, a stable Vintage Story newer than Stratum's newest base */
+  newerGameVersion: string | null;
   uptimeSeconds: number | null;
   lastExitCode: number | null;
   // Story 8.2: Version cache fields

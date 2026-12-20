@@ -71,6 +71,7 @@ from vintagestory_api.services.player_history import (
 )
 from vintagestory_api.services.player_lists import PLAYERDATA_DIRNAME
 from vintagestory_api.services.players import PlayerTracker
+from vintagestory_api.services.server_updates import server_update
 from vintagestory_api.services.stratum_install import (
     START_ARGUMENTS as STRATUM_START_ARGUMENTS,
 )
@@ -1732,7 +1733,8 @@ class ServerService:
 
         Returns:
             ServerStatus with current state, version, uptime, exit code,
-            latest available versions from cache (Story 8.2), and disk space (API-008).
+            latest available versions from cache (Story 8.2), disk space (API-008),
+            and the installed build, its version and its update (Story 33.5).
         """
         # Import here to avoid circular imports
         from vintagestory_api.routers.health import get_disk_space_data
@@ -1745,49 +1747,54 @@ class ServerService:
         # Get disk space data (API-008)
         disk_space = get_disk_space_data()
 
-        # Report active installation state for both fresh installs and upgrades
-        if self._install_state == ServerState.INSTALLING:
-            return ServerStatus(
-                state=ServerState.INSTALLING,
-                version=self.get_installed_version() if self.is_installed() else None,
-                available_stable_version=latest_versions.stable_version,
-                available_unstable_version=latest_versions.unstable_version,
-                version_last_checked=latest_versions.last_checked,
-                disk_space=disk_space,
-            )
-
-        # If not installed, report install error state if a fresh install failed, else not_installed
-        if not self.is_installed():
-            state = (
-                ServerState.ERROR
-                if self._install_state == ServerState.ERROR
-                else ServerState.NOT_INSTALLED
-            )
-            return ServerStatus(
-                state=state,
-                available_stable_version=latest_versions.stable_version,
-                available_unstable_version=latest_versions.unstable_version,
-                version_last_checked=latest_versions.last_checked,
-                disk_space=disk_space,
-            )
-
-        # Determine current runtime state
-        current_state = self._get_runtime_state()
-
-        uptime_seconds = None
-        if current_state == ServerState.RUNNING and self._server_start_time is not None:
-            uptime_seconds = int(time.time() - self._server_start_time)
-
-        return ServerStatus(
-            state=current_state,
-            version=self.get_installed_version(),
-            uptime_seconds=uptime_seconds,
-            last_exit_code=self._last_exit_code,
+        status = ServerStatus(
+            state=ServerState.NOT_INSTALLED,
             available_stable_version=latest_versions.stable_version,
             available_unstable_version=latest_versions.unstable_version,
             version_last_checked=latest_versions.last_checked,
             disk_space=disk_space,
         )
+
+        # Report active installation state for both fresh installs and upgrades
+        if self._install_state == ServerState.INSTALLING:
+            status.state = ServerState.INSTALLING
+            self._add_installed_build(status)
+            return status
+
+        # If not installed, report install error state if a fresh install failed, else not_installed
+        if not self.is_installed():
+            if self._install_state == ServerState.ERROR:
+                status.state = ServerState.ERROR
+            return status
+
+        # Determine current runtime state
+        status.state = self._get_runtime_state()
+        if status.state == ServerState.RUNNING and self._server_start_time is not None:
+            status.uptime_seconds = int(time.time() - self._server_start_time)
+        status.last_exit_code = self._last_exit_code
+        self._add_installed_build(status)
+        return status
+
+    def _add_installed_build(self, status: ServerStatus) -> None:
+        """Set the installed server's version, build, build version and update on `status`
+        (Story 33.5, Epic 33 ADR-4 decisions 2 and 3); nothing when not installed."""
+        from vintagestory_api.services.versions_cache import get_versions_cache
+
+        installed = self.get_installed_build()
+        if installed is None:
+            return
+        cache = get_versions_cache()
+        status.version = self.get_installed_version()
+        status.build = installed.build
+        status.build_version = installed.version
+        update = server_update(
+            installed,
+            status.version,
+            cache.get_latest_versions().stable_version,
+            cache.get_stratum_versions(),
+        )
+        status.update_version = update.update_version
+        status.newer_game_version = update.newer_game_version
 
     def _get_runtime_state(self) -> ServerState:
         """Get the current runtime state of the server process.
