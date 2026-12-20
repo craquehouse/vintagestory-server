@@ -12,6 +12,7 @@ import errno
 import os
 import signal
 import stat
+import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -34,18 +35,27 @@ from vintagestory_api.services.safe_open import (
 
 @contextmanager
 def within_seconds(seconds: float) -> Generator[None]:
-    """Fail instead of hanging when the block blocks (a FIFO opened without O_NONBLOCK)."""
+    """Fail instead of hanging when the block blocks (a FIFO opened without O_NONBLOCK).
+
+    The timer and handler in place before (pytest-timeout's, which also uses SIGALRM and
+    `ITIMER_REAL`) are put back afterwards, the timer with the time it had left, so the
+    rest of the test is still timed."""
 
     def expired(signum: int, frame: FrameType | None) -> None:
         raise TimeoutError("blocked")
 
     previous = signal.signal(signal.SIGALRM, expired)
-    signal.setitimer(signal.ITIMER_REAL, seconds)
+    started = time.monotonic()
+    previous_delay, previous_interval = signal.setitimer(signal.ITIMER_REAL, seconds)
     try:
         yield
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, previous)
+        if previous_delay > 0:
+            # Already past it: fire at once, as it would have
+            left = max(previous_delay - (time.monotonic() - started), 1e-6)
+            signal.setitimer(signal.ITIMER_REAL, left, previous_interval)
 
 
 def open_fds() -> int:
@@ -285,6 +295,26 @@ class TestRefusals:
     def test_a_file_needs_a_name(self, root: Path) -> None:
         with pytest.raises(ValueError), open_file_under(root, []):
             pass
+
+
+class TestWithinSeconds:
+    def test_puts_back_the_timer_and_handler_it_replaced(self) -> None:
+        # As pytest-timeout arms them around each test
+        def outer(signum: int, frame: FrameType | None) -> None:
+            raise AssertionError("the outer timer fired")
+
+        previous = signal.signal(signal.SIGALRM, outer)
+        previous_timer = signal.setitimer(signal.ITIMER_REAL, 60)
+        try:
+            with within_seconds(5):
+                pass
+
+            delay, _interval = signal.getitimer(signal.ITIMER_REAL)
+            assert 55 < delay <= 60
+            assert signal.getsignal(signal.SIGALRM) is outer
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, *previous_timer)
+            signal.signal(signal.SIGALRM, previous)
 
 
 class TestClosing:
