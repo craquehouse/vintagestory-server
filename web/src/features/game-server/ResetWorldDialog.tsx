@@ -7,12 +7,21 @@
  * the old save in BackupSaves" (checked), and enables Reset only once the world's name is
  * typed exactly. The request sends the world's id as `confirm`, and only the seed, play
  * style and options chosen. A refusal stays in the dialog with the API's reason.
+ *
+ * Story 33.3 (Epic 33 ADR-5 decision 1, ADR-1 decision 5): the section also has the World
+ * height, from this world's own, sent only when changed (a reset starts a new save, which
+ * takes it); shown whenever the world options answered, since the height needs no game.
+ * It also shows the settings this world's worldgen mods recommend (ADR-5 decision 3);
+ * Apply fills the fields, nothing is filled without it.
+ *
+ * Story 33.3 review: while the recommendations are read, or when they could not be, the
+ * section says so, and a broken operator file is named under the closed toggle.
  */
 
 import { useId, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
-import type { World } from '@/api/types';
+import type { World, WorldgenRecommendation } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -25,11 +34,20 @@ import {
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { useServerStatus } from '@/hooks/use-server-status';
-import { useResetWorld, useWorldOptions } from '@/hooks/use-worlds';
+import { useResetWorld, useWorldOptions, useWorldgenRecommendations } from '@/hooks/use-worlds';
 import { isServerActive } from '@/lib/server-utils';
+import { DialogRecommendations } from './RecommendationsPanel';
 import { WorldGenerationSection } from './WorldGenerationSection';
+import { applyRecommendation, closedRecommendationsNote } from './world-recommendations';
 import { resetRequestFrom, type SeedChoice } from './world-display';
 import { NO_CHOICE, hasWorldOptions, type GenerationChoice } from './world-generation';
+import {
+  NO_HEIGHT_CHOICE,
+  heightField,
+  heightProblem,
+  shownHeightText,
+  type HeightChoice,
+} from './world-height';
 
 const SEED_CHOICES: { value: SeedChoice; label: string }[] = [
   { value: 'keep', label: 'Keep the seed' },
@@ -42,7 +60,7 @@ const SEED_CHOICES: { value: SeedChoice; label: string }[] = [
  * options to its own (Epic 32 ADR-2 decision 4), so the note says so.
  */
 export const RESET_GENERATION_NOTE =
-  "Starts from this world's settings. Only what you change here is written to its config, except that choosing a play style, or its defaults, also sets the game's other options to that play style's. The game uses them when it makes the new save.";
+  "Starts from this world's settings. Only what you change here, the height included, is written to its config, except that choosing a play style, or its defaults, also sets the game's other options to that play style's. The game uses them when it makes the new save.";
 
 interface ResetWorldDialogProps {
   world: World;
@@ -57,15 +75,36 @@ export function ResetWorldDialog({ world, onClose }: ResetWorldDialogProps) {
   const [seedChoice, setSeedChoice] = useState<SeedChoice>('keep');
   const [seed, setSeed] = useState('');
   const [generation, setGeneration] = useState<GenerationChoice>(NO_CHOICE);
+  const [height, setHeight] = useState<HeightChoice>(NO_HEIGHT_CHOICE);
   const [keepOldSave, setKeepOldSave] = useState(true);
   const [typed, setTyped] = useState('');
   const [error, setError] = useState<string | null>(null);
   const ids = { seed: useId(), keep: useId(), confirm: useId(), running: useId() };
 
   const busy = reset.isPending;
-  const showGeneration = hasWorldOptions(worldOptions);
+  // Story 33.3: whenever the options answered; the play style and options when known
+  const showGeneration = worldOptions !== undefined;
+  const showOptions = hasWorldOptions(worldOptions);
+  const heightBlocked =
+    showGeneration && heightProblem(shownHeightText(worldOptions, height)) !== null;
+  // Story 33.3: the recommendations of the world being reset's own mods
+  const recommendationsQuery = useWorldgenRecommendations({
+    worldId: world.id,
+    enabled: showGeneration,
+  });
+  const recommendationsState = {
+    data: recommendationsQuery.data?.data,
+    isLoading: recommendationsQuery.isLoading,
+    isError: recommendationsQuery.isError,
+  };
+  const apply = (recommendation: WorldgenRecommendation) => {
+    if (!worldOptions) return;
+    const applied = applyRecommendation(worldOptions, generation, height, recommendation);
+    setGeneration(applied.generation);
+    setHeight(applied.height);
+  };
   const seedMissing = seedChoice === 'typed' && seed.trim() === '';
-  const canReset = typed === world.name && !seedMissing;
+  const canReset = typed === world.name && !seedMissing && !heightBlocked;
   // The API refuses the active world while its game runs; say so before it is asked
   const gameRuns = world.active && isServerActive(serverState);
 
@@ -77,7 +116,8 @@ export function ResetWorldDialog({ world, onClose }: ResetWorldDialogProps) {
       seedChoice,
       seed,
       keepOldSave,
-      generation: showGeneration ? generation : null,
+      generation: showOptions ? generation : null,
+      mapSizeY: showGeneration ? heightField(worldOptions, height) : undefined,
     });
     reset.mutate(
       { id: world.id, request, active: world.active },
@@ -183,7 +223,19 @@ export function ResetWorldDialog({ world, onClose }: ResetWorldDialogProps) {
               data={worldOptions}
               choice={generation}
               onChange={setGeneration}
+              height={height}
+              onHeightChange={setHeight}
               note={RESET_GENERATION_NOTE}
+              recommendations={
+                <DialogRecommendations
+                  query={recommendationsState}
+                  options={worldOptions}
+                  onApply={apply}
+                  disabled={busy}
+                />
+              }
+              recommendedBy={recommendationsState.data?.recommendations.map((r) => r.name)}
+              closedNote={closedRecommendationsNote(recommendationsState)}
               disabled={busy}
             />
           )}

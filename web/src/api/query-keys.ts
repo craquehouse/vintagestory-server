@@ -121,6 +121,11 @@ export const queryKeys = {
     all: ['world-options'] as const,
     forWorld: (worldId: string) => ['world-options', { world: worldId }] as const,
   },
+  // Story 33.3: the settings one world's worldgen mods recommend (`?world=`)
+  worldgenRecommendations: {
+    all: ['worldgen-recommendations'] as const,
+    forWorld: (worldId: string) => ['worldgen-recommendations', { world: worldId }] as const,
+  },
   // VSS-c9o: Debug logging toggle
   debug: {
     status: ['debug', 'status'] as const,

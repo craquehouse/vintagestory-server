@@ -108,6 +108,24 @@ describe('createRequestFrom', () => {
     });
   });
 
+  // Story 33.3
+  it('sends blank and mods worlds a changed height, and a copy none', () => {
+    expect(createRequestFrom({ ...form, mapSizeY: 448 })).toEqual({
+      name: 'Test',
+      startFrom: 'blank',
+      mapSizeY: 448,
+    });
+    expect(createRequestFrom({ ...form, startFrom: 'mods', mapSizeY: 448 })).toMatchObject({
+      startFrom: 'mods',
+      mapSizeY: 448,
+    });
+    expect(createRequestFrom({ ...form, startFrom: 'copy', mapSizeY: 448 })).toEqual({
+      name: 'Test',
+      startFrom: 'copy',
+      source: 'main',
+    });
+  });
+
   it('sends a blank world its seed, trimmed, and the players source when set', () => {
     expect(createRequestFrom({ ...form, seed: ' 42 ', copyPlayersFrom: 'main' })).toEqual({
       name: 'Test',
@@ -219,6 +237,21 @@ describe('resetRequestFrom', () => {
 
   it('leaves the seed out to keep it', () => {
     expect(resetRequestFrom(form)).toEqual({ keepOldSave: true });
+  });
+
+  // Story 33.3
+  it('sends a changed height, with or without the play style and options', () => {
+    expect(resetRequestFrom({ ...form, mapSizeY: 448 })).toEqual({
+      keepOldSave: true,
+      mapSizeY: 448,
+    });
+    expect(
+      resetRequestFrom({
+        ...form,
+        generation: { playStyle: null, changed: { daysPerMonth: '3' } },
+        mapSizeY: 448,
+      })
+    ).toEqual({ keepOldSave: true, worldOptions: { daysPerMonth: '3' }, mapSizeY: 448 });
   });
 
   it('sends null for a random seed and the typed seed trimmed', () => {

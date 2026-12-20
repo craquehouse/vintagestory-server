@@ -799,7 +799,120 @@ class TestPlayStyleAndWorldOptions:
             api, {"name": "Copy", "start_from": "copy", "source": "main", **extra}, 422
         )
 
-        assert "play style and world options" in json.dumps(answer)
+        assert "play style, world options and height" in json.dumps(answer)
 
     async def test_a_play_style_that_is_not_a_string_is_422(self, api: httpx.AsyncClient) -> None:
         await _create(api, {"name": "Bad", "start_from": "blank", "play_style": 3}, 422)
+
+
+class TestHeight:
+    """Story 33.1 AC 1 and 3 (Epic 33 ADR-1 decisions 1 to 3)."""
+
+    def _set_main_height(self, settings: Settings, top: object, world: object) -> None:
+        path = world_for(settings, "main").data_dir / "serverconfig.json"
+        config = json.loads(path.read_text())
+        config["MapSizeY"] = top
+        config["WorldConfig"]["MapSizeY"] = world
+        path.write_text(json.dumps(config))
+
+    @pytest.mark.parametrize("start_from", ["blank", "mods"])
+    async def test_a_world_takes_the_height_in_both_keys(
+        self, api: httpx.AsyncClient, settings: Settings, start_from: str
+    ) -> None:
+        # No game installed: the height is not a world option and needs none
+        self._set_main_height(settings, 256, None)
+        body: dict[str, Any] = {"name": "Tall", "start_from": start_from, "map_size_y": 448}
+        if start_from == "mods":
+            body["source"] = "main"
+
+        await _create(api, body)
+        await wait_for_creation()
+
+        assert _entry("tall").state == "ready"
+        config = _config(settings, "tall")
+        assert config["MapSizeY"] == 448
+        assert config["WorldConfig"]["MapSizeY"] == 448
+        # The primary's own config is not changed
+        assert _config(settings, "main")["MapSizeY"] == 256
+
+    @pytest.mark.parametrize(("top", "world"), [(256, None), (320, 384)])
+    async def test_left_out_the_primarys_height_is_kept(
+        self, api: httpx.AsyncClient, settings: Settings, top: int, world: int | None
+    ) -> None:
+        self._set_main_height(settings, top, world)
+
+        await _create(api, {"name": "Same", "start_from": "blank"})
+        await wait_for_creation()
+
+        config = _config(settings, "same")
+        assert config["MapSizeY"] == top
+        assert config["WorldConfig"]["MapSizeY"] == world
+
+    async def test_with_a_play_style_and_options(
+        self, api: httpx.AsyncClient, settings: Settings
+    ) -> None:
+        clear_cache()
+        mods = settings.server_dir / "Mods"
+        mods.mkdir(parents=True)
+        (mods / "VSSurvivalMod.dll").write_bytes(fake_assembly(SURVIVAL))
+
+        await _create(
+            api,
+            {
+                "name": "Shaped",
+                "start_from": "blank",
+                "play_style": "exploration",
+                "world_options": {"worldClimate": "patchy"},
+                "map_size_y": 512,
+            },
+        )
+        await wait_for_creation()
+        clear_cache()
+
+        config = _config(settings, "shaped")
+        world = config["WorldConfig"]
+        assert config["MapSizeY"] == 512
+        assert world["MapSizeY"] == 512
+        assert world["PlayStyle"] == "exploration"
+        assert world["WorldConfiguration"]["worldClimate"] == "patchy"
+
+    @pytest.mark.parametrize("height", [0, 16, 300, 16416])
+    async def test_a_height_outside_the_bounds_is_422_naming_it(
+        self, api: httpx.AsyncClient, height: int
+    ) -> None:
+        answer = await _create(
+            api, {"name": "Bad", "start_from": "blank", "map_size_y": height}, 422
+        )
+
+        assert answer["detail"]["code"] == "WORLD_OPTION_INVALID"
+        assert answer["detail"]["field"] == "map_size_y"
+        assert str(height) in answer["detail"]["message"]
+        registry = current_registry()
+        assert registry is not None
+        assert [w.id for w in registry.worlds] == ["main"]
+
+    async def test_a_full_copy_with_a_height_is_422(self, api: httpx.AsyncClient) -> None:
+        answer = await _create(
+            api, {"name": "Copy", "start_from": "copy", "source": "main", "map_size_y": 448}, 422
+        )
+
+        assert "play style, world options and height" in json.dumps(answer)
+
+    @pytest.mark.parametrize("height", ["448", 448.5, True])
+    async def test_a_height_that_is_not_an_integer_is_422(
+        self, api: httpx.AsyncClient, height: object
+    ) -> None:
+        await _create(api, {"name": "Bad", "start_from": "blank", "map_size_y": height}, 422)
+
+    async def test_a_null_height_is_left_out(
+        self, api: httpx.AsyncClient, settings: Settings
+    ) -> None:
+        # null is no height: the primary's heights are kept, not cleared
+        self._set_main_height(settings, 320, 384)
+
+        await _create(api, {"name": "Null", "start_from": "blank", "map_size_y": None})
+        await wait_for_creation()
+
+        config = _config(settings, "null")
+        assert config["MapSizeY"] == 320
+        assert config["WorldConfig"]["MapSizeY"] == 384

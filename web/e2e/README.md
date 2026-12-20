@@ -8,7 +8,7 @@ Playwright tests against a running Docker stack (the API serving the built web U
   everything it started afterwards, also after a failure. It never touches the dev stack,
   `./data` or `dev/`, and starts no game server.
   - First pass: the tests with no tag (440, of which 163 run in the `chromium-wide-font`
-    project: the width specs once more and the font check, below), then the `@worlds` tests (4) in a Playwright
+    project: the width specs once more and the font check, below), then the `@worlds` tests (5) in a Playwright
     run of their own with one worker (its report goes to `playwright-report-worlds/` and
     `test-results-worlds/`), then the API's E2E tests, against a throwaway
     container (`vintagestory-manager-e2e` on `127.0.0.1:18080`) from the image, seeded with
@@ -52,7 +52,7 @@ carries `@moddb-live`, `@install` or `@game-server`:
 | `@worlds` | to change the active world, so it runs alone, after the untagged tests, in the first container (runs in CI) | `worlds.spec.ts` |
 
 `@moddb-live` replaces `@moddb` on a test; the first pass's pattern `@moddb` leaves it out as
-well. Of the 478 tests, CI runs 471: 440 untagged, 4 `@worlds` and 27 `@moddb`. The seven that stay
+well. Of the 479 tests, CI runs 472: 440 untagged, 5 `@worlds` and 27 `@moddb`. The seven that stay
 local-only are the live test of `browse-game-version.spec.ts` (`@moddb-live`: on recorded
 answers and a stack with no game server its game version is null, so it would check
 nothing), the three `@install` tests in `installed-status.spec.ts` and
@@ -121,7 +121,9 @@ names the same container, so CI cannot skip it.
 
 `worlds.spec.ts` (Story 31.4, `@worlds`) creates worlds, switches the active world and
 deletes the worlds again; its reset test (Story 32.5) puts a save file into a new world's
-folder with `docker exec` and resets that world; after each test it makes the primary active and deletes every
+folder with `docker exec` and resets that world; its recommendation test (Story 33.3) puts a
+small `terraprety` mod archive into a new world's `Mods` folder with `docker exec` and applies
+Terra Prety's recommended height in the New world dialog; after each test it makes the primary active and deletes every
 world named `E2E world …` through the API, also after a failure. A switch changes what every
 other spec reads, and `just test-e2e-ci` runs the untagged tests in parallel, so these run
 in their own Playwright run with one worker, after the untagged tests. Like the

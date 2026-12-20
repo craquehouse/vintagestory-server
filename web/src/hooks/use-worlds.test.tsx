@@ -15,6 +15,11 @@ import type { ApiResponse, World, WorldsData } from '@/api/types';
 import { refusal, twoWorlds, world, worldsData, worldsResponse } from '../../tests/worlds';
 import { rawWorldOptions, worldOptionsData } from '../../tests/world-options';
 import {
+  rawRecommendations,
+  recommendationsData,
+  terraPrety,
+} from '../../tests/worldgen-recommendations';
+import {
   WORLDS_CREATING_POLL_INTERVAL,
   WORLDS_POLL_INTERVAL,
   useActivateWorld,
@@ -24,6 +29,7 @@ import {
   useResetWorld,
   useUpdateWorld,
   useWorldOptions,
+  useWorldgenRecommendations,
   useWorlds,
   worldsPollInterval,
 } from './use-worlds';
@@ -199,6 +205,7 @@ describe('the world changes', () => {
       ['a typed seed', { seed: '42' }],
       ['a play style', { playStyle: 'exploration' }],
       ['options', { worldOptions: { daysPerMonth: '3' } }],
+      ['a height (Story 33.3)', { mapSizeY: 448 }],
     ])(
       "a reset of another world with %s refetches the world options, not the config's",
       async (_, request) => {
@@ -414,6 +421,52 @@ describe('useWorldOptions', () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     renderHook(() => useWorldOptions({ enabled: false }), { wrapper: wrapperFor(appClient()) });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+// Story 33.3
+describe('useWorldgenRecommendations', () => {
+  beforeEach(() => {
+    import.meta.env.VITE_API_KEY = 'test-api-key';
+    import.meta.env.VITE_API_BASE_URL = '';
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("reads one world's recommendations under its own key, with the game keys as they are", async () => {
+    const data = recommendationsData([
+      terraPrety({ worldOptions: { landformScale: '3', upheavel_commonness: '0' } }),
+    ]);
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ status: 'ok', data: rawRecommendations(data) }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const queryClient = appClient();
+    const { result } = renderHook(() => useWorldgenRecommendations({ worldId: 'source' }), {
+      wrapper: wrapperFor(queryClient),
+    });
+
+    await waitFor(() => expect(result.current.data?.data).toEqual(data));
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1alpha1/worldgen-recommendations?world=source');
+    expect(queryClient.getQueryData(queryKeys.worldgenRecommendations.forWorld('source'))).toEqual({
+      status: 'ok',
+      data,
+    });
+  });
+
+  it.each<[string, { worldId: string | undefined; enabled?: boolean }]>([
+    ['without a world (a blank world has no mods)', { worldId: undefined }],
+    ['with an empty world id', { worldId: '' }],
+    ['while not enabled', { worldId: 'source', enabled: false }],
+  ])('reads nothing %s', (_, options) => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    renderHook(() => useWorldgenRecommendations(options), { wrapper: wrapperFor(appClient()) });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
