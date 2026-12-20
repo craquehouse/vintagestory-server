@@ -15,9 +15,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { ServerActiveNotice } from '@/components/ServerActiveNotice';
 import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { useInstallServer, useInstallStatus } from '@/hooks/use-server-status';
+import { buildOfVersion } from '@/lib/server-build';
 import { isServerActive } from '@/lib/server-utils';
 import { cn } from '@/lib/utils';
-import type { InstallStatus, ServerState } from '@/api/types';
+import type { InstallStatus, ServerBuild, ServerState } from '@/api/types';
 
 interface InstallErrorCardProps {
   /** On the Installation page: retry the same version (Admin only) instead of linking to the page */
@@ -49,7 +50,9 @@ export function InstallErrorCard({ showRetry = false, className }: InstallErrorC
 }
 
 interface UpdateErrorCardProps {
+  /** The installed server as shown: the version, or for Stratum its label (Story 33.6) */
   installedVersion: string | null;
+  installedBuild?: ServerBuild | null;
   serverState: ServerState;
   className?: string;
 }
@@ -60,6 +63,7 @@ interface UpdateErrorCardProps {
  */
 export function UpdateErrorCard({
   installedVersion,
+  installedBuild = null,
   serverState,
   className,
 }: UpdateErrorCardProps) {
@@ -72,9 +76,11 @@ export function UpdateErrorCard({
     <ErrorCard status={data.data} className={className}>
       <CardContent className="space-y-4">
         <p className="text-sm" data-testid="update-error-still-installed">
-          {installedVersion
-            ? `Version ${installedVersion} is still installed.`
-            : 'The earlier version is still installed.'}
+          {!installedVersion
+            ? 'The earlier version is still installed.'
+            : installedBuild === 'stratum'
+              ? `${installedVersion} is still installed.`
+              : `Version ${installedVersion} is still installed.`}
         </p>
         {isAdmin && (
           <RetryButton version={data.data.version} force disabled={isServerActive(serverState)} />
@@ -129,7 +135,7 @@ function RetryButton({ version, force, disabled = false }: RetryButtonProps) {
 
   const handleRetry = () => {
     install(
-      { version, force },
+      { version, force, build: buildOfVersion(version) },
       {
         onError: (error) => {
           toast.error('Installation failed', { description: error.message });
