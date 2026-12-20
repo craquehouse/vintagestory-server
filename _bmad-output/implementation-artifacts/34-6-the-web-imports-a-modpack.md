@@ -43,7 +43,7 @@ so that **I bring in packs from players and other servers**.
 - [x] Task 4: The web tests show no act(...) warnings, and their console output always shows + tests (AC 7)
   - [x] Find and fix each warning's cause in GameConfigPanel, ModsPage, ScheduledRestartsSetting, WorldBadge, EchoParent, BrowseTab and any other found
   - [x] Vitest shows passing tests' console output whatever the environment (config), CI output stays readable
-- [ ] Task 5: README "RiftLauncher modpacks" (AC 6)
+- [x] Task 5: README "RiftLauncher modpacks" (AC 6)
 - [ ] Task 6: E2E, validation and story to review (AC 8)
   - [ ] E2E: importing into the active world and creating a world from a pack, in the CI set, mod database answers from fixtures
   - [ ] Merge `story/34-4-a-new-world-from-a-modpack` if it moved past `4fc3ecc6`; `just check`, `just test-e2e-ci`, `just semgrep`; Dev Agent Record and File List; story to review
