@@ -35,10 +35,10 @@ so that **I can share the server's mods without touching the API**.
   - [x] "Include mod config files…": Admin only (`canIncludeConfigs`); a checkbox that reveals the `configFiles` list to tick, each with its size; skipped files with their reasons and the truncation note; the warning that config files can hold passwords or keys when any file is ticked; Monitor sees that only an Admin can include them.
   - [x] Download sends `bookmark=true` and the ticked `configs`.
   - [x] Tests for each state.
-- [ ] Task 4: "Public address" on the Settings page + tests (AC: 2)
-  - [ ] `ApiSettingsData.settings.publicHost`, `API_SETTING_DEFAULTS.public_host = ''`.
-  - [ ] `ApiSettingsPanel.tsx`, Server Behavior group: a `SettingField` (`public_host`, string), with the note; an invalid value shows the API's 400 message (SettingField's own error line); empty clears.
-  - [ ] Tests: renders the value, saves, shows the 400 message.
+- [x] Task 4: "Public address" on the Settings page + tests (AC: 2)
+  - [x] `ApiSettingsData.settings.publicHost`, `API_SETTING_DEFAULTS.public_host = ''`.
+  - [x] `ApiSettingsPanel.tsx`, Server Behavior group: a `SettingField` (`public_host`, string), with the note; an invalid value shows the API's 400 message (SettingField's own error line); empty clears.
+  - [x] Tests: renders the value, saves, shows the 400 message.
 - [ ] Task 5: E2E export in the CI set + guard (AC: 4)
   - [ ] `web/e2e/modpack-export.spec.ts`: in the throwaway container only (`E2E_CONTAINER`), tagged `@worlds` because it switches the active world (runs alone, one worker): creates a blank world, writes into it a mod database mod (its archive plus its `mods.json` entry with source `moddb`), a hand-added mod and a `ModConfig` file, records a game version (`current_version`), switches to it, sets `public_host`; exports from the dialog twice (plain; server variant with the bookmark and the config file), parses each download and checks the ADR-1 rules; a Monitor test sees the dialog without the config option. Restores `public_host`, the game version file and the active world, and deletes its world, also after a failure.
   - [ ] `scripts/tests/test-e2e-ci.sh`: the spec names the script's container.
@@ -108,3 +108,6 @@ Based on Story 34.1 at `14434cbe` (head of `story/34-1-the-api-exports-a-modpack
 - `web/src/lib/save-file.ts`, `web/src/lib/save-file.test.ts` (new)
 - `web/src/features/mods/ExportModpackDialog.tsx`, `web/src/features/mods/ExportModpackDialog.test.tsx` (new)
 - `web/src/features/mods/InstalledTab.tsx`, `web/src/features/mods/InstalledTab.test.tsx` (modified: "Export modpack…")
+- `web/src/api/config.ts`, `web/src/api/config.test.ts` (modified: `public_host` default)
+- `web/src/features/settings/ApiSettingsPanel.tsx`, `web/src/features/settings/ApiSettingsPanel.test.tsx` (modified: "Public address")
+- `web/src/hooks/use-api-settings.test.tsx` (modified: fixtures gain `publicHost`)

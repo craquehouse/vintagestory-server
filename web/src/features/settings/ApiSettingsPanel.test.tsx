@@ -58,6 +58,7 @@ const mockApiSettingsCamelCase = {
       backupKeepCount: 0,
       configHistoryKeepCount: 20,
       configHistoryMaxAgeDays: 0,
+      publicHost: '',
     },
   },
 };
@@ -1960,6 +1961,86 @@ describe('ApiSettingsPanel', () => {
       await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(refused));
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(toast.error).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // Story 34.5 (Epic 34 ADR-5 decision 2)
+  describe('Public address', () => {
+    const loaded = { ...mockApiSettingsCamelCase.data.settings, publicHost: 'play.example.org' };
+
+    it('is in the Server Behavior group with the saved value and what it is for', async () => {
+      serveSettings(loaded);
+      await renderPanel();
+
+      const input = screen.getByLabelText('Public address');
+      expect(input).toHaveValue('play.example.org');
+      expect(input).toHaveAttribute('type', 'text');
+      expect(
+        screen.getByText(/What players type to join this server/).closest('section, div')
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/Used only for the server bookmark of an exported modpack/)
+      ).toBeInTheDocument();
+      // In the server section, after Auto-Start Server
+      const labels = screen.getAllByText(/^(Auto-Start Server|Public address|Backups kept)$/);
+      expect(labels.map((el) => el.textContent)).toEqual([
+        'Auto-Start Server',
+        'Public address',
+        'Backups kept',
+      ]);
+    });
+
+    it('is empty when the setting is missing', async () => {
+      serveSettings({});
+      await renderPanel();
+      expect(screen.getByLabelText('Public address')).toHaveValue('');
+    });
+
+    it('saves a new address with one POST and one success toast', async () => {
+      const mockFetch = serveSettings(loaded);
+      await renderPanel();
+
+      const input = screen.getByLabelText('Public address');
+      fireEvent.change(input, { target: { value: 'mc.example.net' } });
+      fireEvent.blur(input);
+
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('public_host updated'));
+      const posts = postCalls(mockFetch);
+      expect(posts).toHaveLength(1);
+      expect(posts[0][0]).toMatch(/\/config\/api\/settings\/public_host$/);
+      expect(JSON.parse(String(posts[0][1]?.body))).toEqual({ value: 'mc.example.net' });
+    });
+
+    it('clears it with an empty value', async () => {
+      const mockFetch = serveSettings(loaded);
+      await renderPanel();
+
+      const input = screen.getByLabelText('Public address');
+      fireEvent.change(input, { target: { value: '' } });
+      fireEvent.blur(input);
+
+      await waitFor(() => expect(postCalls(mockFetch)).toHaveLength(1));
+      expect(JSON.parse(String(postCalls(mockFetch)[0][1]?.body))).toEqual({ value: '' });
+    });
+
+    it("shows the API's 400 message under the field for an invalid address", async () => {
+      const refused =
+        "Invalid value for 'public_host': Value error, must be a host name, an IPv4 or an IPv6 address, without a port";
+      serveSettings(loaded, async () => ({
+        ok: false,
+        status: 400,
+        statusText: 'Bad Request',
+        json: () => Promise.resolve({ detail: { code: 'API_SETTING_INVALID', message: refused } }),
+      }));
+      await renderPanel();
+
+      const input = screen.getByLabelText('Public address');
+      fireEvent.change(input, { target: { value: 'play.example.org:42420' } });
+      fireEvent.blur(input);
+
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(refused));
+      expect(toast.error).toHaveBeenCalledWith('Update failed', { description: refused });
+      expect(input).toHaveAttribute('aria-invalid', 'true');
     });
   });
 

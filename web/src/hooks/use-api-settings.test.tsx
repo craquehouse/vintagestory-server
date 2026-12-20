@@ -564,6 +564,7 @@ describe('useUpdateApiSetting and Scheduled Jobs (Story 17.6)', () => {
           backupKeepCount: 0,
           configHistoryKeepCount: 20,
           configHistoryMaxAgeDays: 0,
+          publicHost: '',
         },
       },
     });
@@ -604,6 +605,7 @@ describe('useUpdateApiSetting and Scheduled Jobs (Story 17.6)', () => {
           backupKeepCount: 0,
           configHistoryKeepCount: 20,
           configHistoryMaxAgeDays: 0,
+          publicHost: '',
         },
       },
     });

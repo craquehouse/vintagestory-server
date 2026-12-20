@@ -637,6 +637,11 @@ export interface ApiSettingsData {
     configHistoryKeepCount: number;
     /** Story 23.7: days an earlier version is kept; 0: any age */
     configHistoryMaxAgeDays: number;
+    /**
+     * Story 34.1: the address players type to join, without a port; '' while not set. Used
+     * only for the bookmark of an exported modpack (Story 34.5)
+     */
+    publicHost: string;
   };
 }
 
