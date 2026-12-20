@@ -14,17 +14,19 @@ import hashlib
 import json
 import os
 import stat
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 import structlog
 
+from vintagestory_api.config import Settings
 from vintagestory_api.models.moddb import ModDict, ReleaseDict
 from vintagestory_api.models.modpack import (
     MAX_MODPACK_BYTES,
     ModpackManifest,
     ModpackMod,
+    ModpackReadResult,
     ModpackSetting,
     text_utf8_bytes,
 )
@@ -36,7 +38,9 @@ from vintagestory_api.models.modpack_preview import (
     ModpackGameVersion,
     ModpackModChange,
     ModpackModdbLookup,
+    ModpackPreview,
     ModpackPreviewMod,
+    ModpackPreviewPack,
     ModpackPreviewSetting,
     ModpackSubstitute,
     PreviewTarget,
@@ -47,7 +51,9 @@ from vintagestory_api.services.config_files import CONFIG_FILE_MAX_BYTES
 from vintagestory_api.services.mod_api import ExternalApiError, ModApiClient, check_compatibility
 from vintagestory_api.services.mod_compatibility import compare_game_versions
 from vintagestory_api.services.mod_copy import (
+    MOD_CONFIG_DIRNAME,
     ActiveMod,
+    active_mods,
     copy_side,
     entry_fields,
     index_active,
@@ -55,6 +61,10 @@ from vintagestory_api.services.mod_copy import (
 )
 from vintagestory_api.services.mod_release_selection import has_file, select_install_release
 from vintagestory_api.services.mod_releases import is_newer
+from vintagestory_api.services.modpack_format import ModpackTooLargeError
+from vintagestory_api.services.mods import ModService
+from vintagestory_api.services.world_service import require_registry
+from vintagestory_api.services.worlds import world_for
 
 logger = structlog.get_logger()
 
@@ -537,3 +547,90 @@ def preview_settings(
         preview_setting(key, manifest.settings[key], mod_config, budget)
         for key in sorted(manifest.settings)
     ]
+
+
+# --- The whole preview (ADR-3 decisions 1 to 4, ADR-4 decision 2)
+
+
+async def read_body(chunks: AsyncIterator[bytes], declared_length: str | None) -> bytes:
+    """A request body of at most MAX_MODPACK_BYTES, refused by its `Content-Length` before
+    reading and counted while reading, as `POST /mods/upload` takes its body (Epic 28
+    ADR-3); kept in memory, since the preview keeps nothing (ADR-3 decision 1).
+
+    Raises:
+        ModpackTooLargeError: Over 8 MiB, declared or read.
+    """
+    if declared_length is not None and declared_length.isdigit():
+        if int(declared_length) > MAX_MODPACK_BYTES:
+            raise _too_large()
+    body = bytearray()
+    async for chunk in chunks:
+        body.extend(chunk)
+        if len(body) > MAX_MODPACK_BYTES:
+            raise _too_large()
+    return bytes(body)
+
+
+def _too_large() -> ModpackTooLargeError:
+    return ModpackTooLargeError(
+        f"The modpack file is larger than {MAX_MODPACK_BYTES // (1024 * 1024)} MiB"
+    )
+
+
+async def preview_modpack(
+    read: ModpackReadResult,
+    *,
+    against: PreviewTarget,
+    settings: Settings,
+    service: ModService,
+    show_text: bool,
+) -> ModpackPreview:
+    """What `read`'s pack would change in the active world (`against="active"`) or in an
+    empty one (`"empty"`, ADR-4 decision 2); reads, never writes, keeps nothing.
+
+    Everything local (the world's mod list, its `ModConfig`, the fingerprint) is read
+    before the first await, so the fingerprint describes the list the preview shows; the
+    mod database lookups come after.
+
+    Raises:
+        WorldsInvalidError: `worlds.json` cannot be used (`against="active"` only).
+    """
+    manifest = read.manifest
+    world_id: str | None = None
+    mine: list[ActiveMod] = []
+    mod_config: Path | None = None
+    if against == "active":
+        world_id = require_registry().active
+        mine = active_mods(service)
+        mod_config = world_for(settings, world_id).data_dir / MOD_CONFIG_DIRNAME
+    game_version = service.game_version()
+    comparison = compare_pack(manifest, mine)
+    fingerprint = preview_fingerprint(manifest, against, world_id, mine)
+    setting_rows = preview_settings(manifest, mod_config, show_text=show_text)
+
+    looked_up = await lookup_rows(service.api_client, comparison.rows, game_version)
+    logger.info(
+        "modpack_previewed",
+        against=against,
+        mods=len(manifest.mods),
+        lookups=len(looked_up),
+        settings=len(manifest.settings),
+    )
+    return ModpackPreview(
+        against=against,
+        world=world_id,
+        pack=ModpackPreviewPack(
+            name=manifest.name,
+            game_version=manifest.game_version,
+            mod_count=len(manifest.mods),
+            server_count=len(manifest.servers),
+            setting_count=len(manifest.settings),
+        ),
+        game_version=game_version_comparison(manifest.game_version, game_version),
+        mods=[preview_mod(row, looked_up.get(row.key)) for row in comparison.rows],
+        duplicate_mods=comparison.duplicates,
+        settings=setting_rows,
+        servers=list(manifest.servers),
+        dropped=read.report,
+        fingerprint=fingerprint,
+    )

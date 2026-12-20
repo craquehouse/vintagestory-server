@@ -13,9 +13,10 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from vintagestory_api.config import Settings
-from vintagestory_api.middleware.auth import get_current_user, get_settings
+from vintagestory_api.middleware.auth import UserRole, get_current_user, get_settings
 from vintagestory_api.middleware.permissions import RequireAdmin
 from vintagestory_api.models.errors import ErrorCode
+from vintagestory_api.models.modpack_preview import PreviewTarget
 from vintagestory_api.models.mods import ModBrowseItem, ModBrowseResponse, ModInfo, PaginationMeta
 from vintagestory_api.models.responses import ApiResponse
 from vintagestory_api.services.mod_api import (
@@ -65,6 +66,9 @@ from vintagestory_api.services.mod_upload import (
     safe_archive_name,
     write_limited,
 )
+from vintagestory_api.services.modpack_format import ModpackError, read_modpack
+from vintagestory_api.services.modpack_preview import preview_modpack
+from vintagestory_api.services.modpack_preview import read_body as read_modpack_body
 from vintagestory_api.services.mods import (
     ArchiveInstallResult,
     InvalidSlugError,
@@ -484,6 +488,72 @@ async def copy_mods_from(
     except _COPY_REFUSAL_TYPES as e:
         raise _copy_refusal(e) from None
     return ApiResponse(status="ok", data=result.model_dump(mode="json"))
+
+
+# --- Story 34.2: previewing a RiftLauncher modpack (Epic 34 ADR-3 decisions 1 to 4)
+
+
+def _modpack_refusal(error: ModpackError) -> HTTPException:
+    """422 with the reader's code and message, and the field when one caused it."""
+    detail: dict[str, str] = error.detail()
+    if error.field is not None:
+        detail["field"] = error.field
+    return HTTPException(status_code=422, detail=detail)
+
+
+@router.post(
+    "/modpack/preview", response_model=ApiResponse, summary="Preview a RiftLauncher modpack"
+)
+async def preview_modpack_import(
+    request: Request,
+    role: RequireAuth,
+    against: Annotated[
+        PreviewTarget,
+        Query(
+            description="Compare with the active world's mods (`active`), or with none "
+            "(`empty`, for a new world)"
+        ),
+    ] = "active",
+    settings: Settings = Depends(get_settings),
+    service: ModService = Depends(get_mod_service),
+) -> ApiResponse:
+    """What a RiftLauncher modpack would change, before anything does (Admin or Monitor).
+
+    Story 34.2 (Epic 34 ADR-3 decisions 1 to 4, ADR-4 decision 2; FR439, FR443). The body
+    is the pack file itself (any content type), at most 8 MiB, as `POST /mods/upload`
+    takes its body. Nothing is kept: the import sends the pack again, with `fingerprint`.
+
+    The pack is read as RiftLauncher reads it: bad server rows and a bad settings block
+    are dropped and reported in `dropped`, and the mods are still previewed. Each pack mod
+    is `added`, `version`, `enabled` or `same` against the active world (by mod ID,
+    ignoring case), each other installed mod `removed`; additions and version changes
+    carry the mod database's answer (`available`, `unavailable` with a `substitute`,
+    `not-on-moddb`, `lookup-failed`); `chosen` is the starting choice. Settings are `new`,
+    `differs`, `same` or `blocked` against the active world's `ModConfig` (the disk text
+    only for an Admin key). The full shape is in the Story 34.2 file.
+
+    Raises:
+        HTTPException: 422 MODPACK_INVALID (a pack RiftLauncher refuses; `field` names the
+            field when one did), 422 MODPACK_TOO_LARGE (over 8 MiB, or more than 2000
+            mods), 502 WORLDS_INVALID (`against=active` while worlds.json cannot be used).
+    """
+    try:
+        raw = await read_modpack_body(request.stream(), request.headers.get("content-length"))
+        read = read_modpack(raw)
+    except ModpackError as e:
+        logger.info("modpack_preview_refused", code=e.code, field=e.field)
+        raise _modpack_refusal(e) from None
+    try:
+        preview = await preview_modpack(
+            read,
+            against=against,
+            settings=settings,
+            service=service,
+            show_text=role == UserRole.ADMIN,
+        )
+    except WorldsInvalidError as e:
+        raise _copy_refusal(e) from None
+    return ApiResponse(status="ok", data=preview.model_dump(mode="json"))
 
 
 @router.get("/browse", response_model=ApiResponse, summary="Browse available mods")

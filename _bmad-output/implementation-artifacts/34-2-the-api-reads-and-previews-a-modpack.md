@@ -41,10 +41,10 @@ so that **I import only what I mean to**.
   - [x] Each settings key as `new`, `differs`, `same` or `blocked`, read safely: the path built from the key's segments under `ModConfig`, no symlinked folder on the way (as `mod_config_copy` checks), only a regular file read, never through a symlink.
   - [x] For the diff (Story 34.6): the disk file's sha256 and size, and its text for an Admin key when UTF-8 and within the size limits; never for a Monitor key (the config files API redacts secrets for Monitor). The pack digest's agreement with its text (`digest_matches`). All settings start unchosen.
   - [x] Tests: each status, symlinks (file and folder), a folder in the file's place, non-UTF-8, size limits, Monitor gets no text, `against=empty`.
-- [ ] Task 5: `POST /mods/modpack/preview` + tests (AC 1, 2, 4, 5)
-  - [ ] The body is the pack, at most 8 MiB (refused by `Content-Length` first, then counted while reading), as `POST /mods/upload` takes its body; `?against=active|empty`; Admin and Monitor; stateless.
-  - [ ] 422 `MODPACK_INVALID` / `MODPACK_TOO_LARGE` with the field named; 502 `WORLDS_INVALID` as `GET /mods/compare`.
-  - [ ] Tests: roles, refusals, drops reported with mods still previewed, `against=empty`, and every RiftLauncher fixture (packs and the v1.7.0-beta.16 exports) through the route, read as RiftLauncher reads it.
+- [x] Task 5: `POST /mods/modpack/preview` + tests (AC 1, 2, 4, 5)
+  - [x] The body is the pack, at most 8 MiB (refused by `Content-Length` first, then counted while reading), as `POST /mods/upload` takes its body; `?against=active|empty`; Admin and Monitor; stateless.
+  - [x] 422 `MODPACK_INVALID` / `MODPACK_TOO_LARGE` with the field named; 502 `WORLDS_INVALID` as `GET /mods/compare`.
+  - [x] Tests: roles, refusals, drops reported with mods still previewed, `against=empty`, and every RiftLauncher fixture (packs and the v1.7.0-beta.16 exports) through the route, read as RiftLauncher reads it.
 - [ ] Task 6: Validation and documentation (AC 7)
   - [ ] `just check` and `just semgrep` green; the preview response shape and fingerprint in Dev Notes; ADR changes recorded; Dev Agent Record and File List; story to review.
 
@@ -102,3 +102,5 @@ Claude Opus 5.5 (claude-opus-5-5).
 - `api/src/vintagestory_api/services/modpack_preview.py` (new, Tasks 2 to 5)
 - `api/src/vintagestory_api/services/mod_copy.py` (modified, Task 2: `_side` and `_entry_fields` made public as `copy_side` and `entry_fields`, for the preview)
 - `api/tests/test_modpack_preview.py` (new, Tasks 2 to 4)
+- `api/src/vintagestory_api/routers/mods.py` (modified, Task 5: `POST /mods/modpack/preview`)
+- `api/tests/test_modpack_preview_router.py` (new, Task 5)
