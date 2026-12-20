@@ -77,6 +77,28 @@ class TestTheCache:
         assert route.call_count == 1
         assert versions(first) == versions(second) == ["1.0.0"]
 
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_one_answer_is_kept_per_mod_id_whatever_its_spelling(
+        self, client: ModApiClient
+    ) -> None:
+        """Story 34.3 review: the mod database matches a mod ID ignoring case (checked
+        live: `/api/mod/CarryOn` and `/api/mod/carryon` answer the same entry), so a pack
+        that spells it otherwise shares the cached answer and is sent as spelled."""
+        mixed = respx.get(MOD_URL.format("Demo")).mock(return_value=OLD)
+        lower = respx.get(DEMO_URL).mock(return_value=NEW)
+
+        first = await client.get_mod("Demo")
+        second = await client.get_mod("demo")
+        third = await client.get_mod("DEMO")
+
+        assert (mixed.call_count, lower.call_count) == (1, 0)
+        assert versions(first) == versions(second) == versions(third) == ["1.0.0"]
+
+        # A fresh lookup in another spelling refreshes the one entry
+        assert versions(await client.get_mod("demo", fresh=True)) == ["1.1.0", "1.0.0"]
+        assert versions(await client.get_mod("Demo")) == ["1.1.0", "1.0.0"]
+
     def test_the_cache_lasts_as_long_as_the_browse_list(self) -> None:
         assert ModApiClient.BROWSE_CACHE_TTL == timedelta(minutes=5)
 

@@ -106,7 +106,8 @@ class ModDb:
         self.asked.append(request.url.path.rsplit("/", 1)[-1])
         if self.down:
             return Response(503)
-        # Matched ignoring case, so a pack may spell a mod ID as it likes
+        # Matched ignoring case, as the live mod database matches (checked 2026-12-20;
+        # agentdocs/vintagestory-modapi.md), so a pack may spell a mod ID as it likes
         modid = request.url.path.rsplit("/", 1)[-1].lower()
         found = {key.lower(): entry for key, entry in self.entries.items()}
         return Response(200, json=found.get(modid, {"statuscode": "404"}))
@@ -455,6 +456,23 @@ class TestImport:
         assert record is not None
         assert [r.modversion for r in record.releases] == ["2.0.0", "1.0.0"]
         assert update_service.store.get("carryon") is None
+
+    def test_a_mod_id_spelled_otherwise_than_the_mod_database_installs(
+        self, client: TestClient, service: ModService, moddb: ModDb
+    ) -> None:
+        """Story 34.3 review: the mod database answers any spelling; the request keeps
+        the pack's, the new entry takes the release's mod ID."""
+        moddb.serve("carryon", "1.0.0")
+        document = pack(("CarryOn", "1.0.0"))
+        data = preview(client, document)
+
+        response = do_import(client, document, data["fingerprint"], chosen(data))
+
+        assert response.json()["data"]["done"] == [
+            {"modid": "CarryOn", "change": "added", "version": "1.0.0"}
+        ]
+        assert moddb.asked == ["CarryOn", "CarryOn"]  # the preview's, then the import's
+        assert [m.slug for m in service.state_manager.list_mods()] == ["carryon"]
 
 
 class TestRefusals:
