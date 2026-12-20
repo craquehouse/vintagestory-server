@@ -1,0 +1,35 @@
+{
+  "status": "ok",
+  "data": {
+    "build": "stratum",
+    "versions": [
+      {
+        "version": "1.22.7-stratum.4-indev.1",
+        "base_version": "1.22.7",
+        "prerelease": true,
+        "published_at": "2026-12-19T15:00:00Z",
+        "channel": "unstable",
+        "is_latest": true
+      },
+      {
+        "version": "1.22.7-stratum.3",
+        "base_version": "1.22.7",
+        "prerelease": false,
+        "published_at": "2026-12-18T15:00:00Z",
+        "channel": "stable",
+        "is_latest": true
+      },
+      {
+        "version": "1.22.6-stratum.2",
+        "base_version": "1.22.6",
+        "prerelease": false,
+        "published_at": "2026-12-01T15:00:00Z",
+        "channel": "stable",
+        "is_latest": false
+      }
+    ],
+    "total": 3,
+    "cached": true,
+    "cached_at": "2026-12-20T15:00:00Z"
+  }
+}

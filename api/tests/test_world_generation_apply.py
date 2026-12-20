@@ -265,3 +265,63 @@ class TestBuildNewConfig:
         assert world["PlayStyle"] == "surviveandbuild"
         assert world["PlayStyleLangCode"] == "surviveandbuild-bands"
         assert world["WorldConfiguration"] == {"playerlives": "1"}
+
+
+class TestHeight:
+    """Story 33.1: a height goes into both `MapSizeY` keys (Epic 33 ADR-1 decision 2)."""
+
+    def test_both_keys_take_the_height(self) -> None:
+        # A non-null WorldConfig.MapSizeY wins at the game's start, so it must change too
+        config = primary_config()
+        config["MapSizeY"] = 256
+
+        apply_world_generation(config, WorldGeneration(play_style=None, map_size_y=448))
+
+        assert config["MapSizeY"] == 448
+        assert world_of(config)["MapSizeY"] == 448
+
+    def test_a_null_or_missing_world_key_is_set(self) -> None:
+        # Vanilla writes null; Stratum leaves null keys out (Epic 33 ADR-3 decision 10)
+        nulled: dict[str, object] = {
+            "MapSizeY": 256,
+            "WorldConfig": {"MapSizeY": None, "Seed": "1"},
+        }
+        missing: dict[str, object] = {"MapSizeY": 256, "WorldConfig": {"Seed": "1"}}
+
+        for config in (nulled, missing):
+            apply_world_generation(config, WorldGeneration(play_style=None, map_size_y=512))
+
+            assert config == {"MapSizeY": 512, "WorldConfig": {"MapSizeY": 512, "Seed": "1"}}
+
+    def test_a_config_without_world_config_gets_one(self) -> None:
+        config: dict[str, object] = {"ServerName": "Craque"}
+
+        apply_world_generation(config, WorldGeneration(play_style=None, map_size_y=384))
+
+        assert config == {"ServerName": "Craque", "MapSizeY": 384, "WorldConfig": {"MapSizeY": 384}}
+
+    def test_no_height_touches_neither_key(self) -> None:
+        config = primary_config({"playerlives": "1"})
+        config["MapSizeY"] = 320
+
+        apply_world_generation(config, choose(None, {"playerlives": "-1"}))
+
+        assert config["MapSizeY"] == 320
+        assert world_of(config)["MapSizeY"] == 256
+
+    def test_with_a_play_style_and_options(self) -> None:
+        config = primary_config({"mymod": 5})
+        generation = check_world_generation(GAME, "exploration", {"worldClimate": "patchy"}, 448)
+        assert generation is not None
+
+        apply_world_generation(config, generation)
+
+        world = world_of(config)
+        assert config["MapSizeY"] == 448
+        assert world["MapSizeY"] == 448
+        assert world["PlayStyle"] == "exploration"
+        assert world["WorldConfiguration"] == {
+            "gameMode": "survival",
+            "worldClimate": "patchy",
+            "mymod": 5,
+        }

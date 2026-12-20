@@ -16,9 +16,15 @@
  *
  * Installing, updating and removing the server is Admin-only: another key sees the versions
  * with a note in place of the controls.
+ *
+ * Story 33.6: the installed build shows ("Stratum 1.22.7-stratum.3 (Vintage Story 1.22.7)"),
+ * and the update offer is the status's `updateVersion` (Epic 33 ADR-4 decision 3): with
+ * Stratum installed, a newer Vintage Story is shown as information, not as an update.
+ * The version list offers Vintage Story or Stratum, starting at the installed build, and
+ * the install dialog starts at the build and version picked there.
  */
 
-import { useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { AlertCircle, Loader2, RefreshCw, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -31,13 +37,17 @@ import { VersionTable } from '@/components/VersionTable';
 import { InstallVersionDialog } from '@/components/InstallVersionDialog';
 import { UninstallConfirmDialog } from '@/components/UninstallConfirmDialog';
 import { QuickInstallButton } from '@/components/QuickInstallButton';
+import { ServerBuildChoice } from '@/components/ServerBuildChoice';
 import { useIsAdmin } from '@/api/hooks/use-auth-me';
 import { useServerStatus, useInstallStatus, useUninstallServer } from '@/hooks/use-server-status';
-import { useVersions } from '@/hooks/use-versions';
+import { useStratumVersions, useVersions } from '@/hooks/use-versions';
 import { adminOnlyNote } from '@/lib/admin-only-note';
 import { isServerInstalled } from '@/lib/server-utils';
-import { compareVersions } from '@/lib/version-compare';
-import type { ServerState, VersionInfo } from '@/api/types';
+import { buildVersionLabel, installedBuildLabel } from '@/lib/server-build';
+import type { ServerBuild, ServerState, StratumVersionInfo, VersionInfo } from '@/api/types';
+
+const NO_VERSIONS: VersionInfo[] = [];
+const NO_STRATUM_RELEASES: StratumVersionInfo[] = [];
 
 /**
  * Version/Installation page for the Game Server section.
@@ -56,29 +66,69 @@ export function VersionPage() {
   const isInstalling = serverState === 'installing';
   const isInstalled = isServerInstalled(serverState);
   const installedVersion = serverStatus?.version ?? null;
+  const installedBuild = serverStatus?.build ?? null;
+  const installedLabel = serverStatus
+    ? installedBuildLabel({
+        build: installedBuild,
+        buildVersion: serverStatus.buildVersion ?? null,
+        version: installedVersion,
+      })
+    : null;
 
   // Channel filter state for version list
   const [channel, setChannel] = useState<ChannelFilterValue>(undefined);
+  // Story 33.6: the build the list shows; until one is chosen, the installed build
+  const [chosenBuild, setChosenBuild] = useState<ServerBuild | null>(null);
+  const listBuild: ServerBuild = chosenBuild ?? installedBuild ?? 'vanilla';
 
   // Fetch versions for both installed AND not_installed states
   // Only disable when actively installing to avoid UI flickering
+  const vanillaVersions = useVersions({
+    channel,
+    enabled: !isInstalling && listBuild === 'vanilla',
+  });
+  const stratumVersions = useStratumVersions({
+    channel,
+    enabled: !isInstalling && listBuild === 'stratum',
+  });
+  // Every Stratum release, whatever the channel filter: the list's "newer" highlight compares
+  // by their order. With no filter it is the same query as the list.
+  const allStratumVersions = useStratumVersions({
+    enabled: !isInstalling && listBuild === 'stratum',
+  });
+  const listQuery = listBuild === 'stratum' ? stratumVersions : vanillaVersions;
   const {
     data: versionsResponse,
     isLoading: isLoadingVersions,
     isFetching: isFetchingVersions,
     error: versionsError,
     refetch: refetchVersions,
-  } = useVersions({
-    channel,
-    enabled: !isInstalling,
-  });
-  const versions = versionsResponse?.data?.versions ?? [];
+  } = listQuery;
+  // The shared empty lists keep these stable while nothing has loaded, as the Select handler
+  // below depends on them
+  const versions = vanillaVersions.data?.data?.versions ?? NO_VERSIONS;
+  const stratumReleases = stratumVersions.data?.data?.versions ?? NO_STRATUM_RELEASES;
+  const stratumOrder = allStratumVersions.data?.data?.versions.map((release) => release.version);
+  // "Installed" and "newer" only in the installed build's list, by that build's own version
+  const listInstalledVersion =
+    serverStatus && (installedBuild ?? 'vanilla') === listBuild
+      ? listBuild === 'stratum'
+        ? (serverStatus.buildVersion ?? null)
+        : installedVersion
+      : null;
 
-  // The install/update button offers the latest stable version whatever the list shows
-  const stableVersions = useVersions({ channel: 'stable', enabled: isAdmin && !isInstalling });
+  // The install button offers the latest stable version whatever the list shows; an update
+  // is the status's own `updateVersion`, so the list is needed only once the status says
+  // nothing is installed
+  const stableVersions = useVersions({
+    channel: 'stable',
+    enabled: isAdmin && !isInstalling && serverStatus !== undefined && installedVersion === null,
+  });
 
   // Dialog state for install/upgrade confirmation
-  const [selectedVersion, setSelectedVersion] = useState<VersionInfo | null>(null);
+  const [selectedVersion, setSelectedVersion] = useState<VersionInfo | StratumVersionInfo | null>(
+    null
+  );
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   // The progress view replaces the dialog; left open, it would come back after the
   // installation and offer to reinstall the new version
@@ -111,13 +161,21 @@ export function VersionPage() {
     if (stableVersions.isError) void stableVersions.refetch();
   }
 
-  function handleVersionClick(version: string): void {
-    const versionInfo = versions.find((v) => v.version === version);
-    if (versionInfo) {
-      setSelectedVersion(versionInfo);
-      setIsDialogOpen(true);
-    }
-  }
+  // Stable while the list is unchanged: the table builds its columns from it, and a new
+  // handler on each render (a status poll) would remount every cell, Select buttons included
+  const handleVersionClick = useCallback(
+    (version: string): void => {
+      const versionInfo =
+        listBuild === 'stratum'
+          ? stratumReleases.find((v) => v.version === version)
+          : versions.find((v) => v.version === version);
+      if (versionInfo) {
+        setSelectedVersion(versionInfo);
+        setIsDialogOpen(true);
+      }
+    },
+    [listBuild, stratumReleases, versions]
+  );
 
   const pageTitle = isInstalled ? 'Server Version' : 'Server Installation';
 
@@ -161,6 +219,8 @@ export function VersionPage() {
     <QuickInstallButton
       versions={stableVersions.data?.data?.versions ?? []}
       installedVersion={installedVersion}
+      updateVersion={serverStatus?.updateVersion ?? null}
+      installedBuild={installedBuild}
       isLoadingVersions={stableVersions.isLoading}
       serverState={serverState}
       className={isInstalled ? 'mb-0' : undefined}
@@ -180,8 +240,9 @@ export function VersionPage() {
       {/* A failed update leaves the earlier version installed, so only the install status tells */}
       {isInstalled && (
         <UpdateErrorCard
-          key={installedVersion}
-          installedVersion={installedVersion}
+          key={installedLabel}
+          installedVersion={installedLabel}
+          installedBuild={installedBuild}
           serverState={serverState}
           className="mb-6"
         />
@@ -200,9 +261,11 @@ export function VersionPage() {
       {/* Installed state: Show current version info */}
       {isInstalled ? (
         <InstalledVersionCard
-          version={installedVersion ?? 'Unknown'}
+          version={installedLabel ?? 'Unknown'}
           state={serverState}
-          availableStableVersion={serverStatus?.availableStableVersion ?? null}
+          build={installedBuild ?? 'vanilla'}
+          updateVersion={serverStatus?.updateVersion ?? null}
+          newerGameVersion={serverStatus?.newerGameVersion ?? null}
           canRemove={isAdmin}
           onRemoveClick={() => setIsUninstallDialogOpen(true)}
           isRemovePending={uninstallMutation.isPending}
@@ -215,7 +278,13 @@ export function VersionPage() {
       {/* Available Versions Section */}
       <div className={isInstalled ? 'mt-8' : undefined} data-testid="available-versions-section">
         <h2 className="text-xl font-semibold mb-4">Available Versions</h2>
-        <div className="mb-4">
+        <div className="mb-4 flex flex-wrap items-start gap-x-6 gap-y-3">
+          <ServerBuildChoice
+            value={listBuild}
+            onChange={setChosenBuild}
+            testIdPrefix="version-list-build"
+            className="max-w-xl"
+          />
           <ChannelFilter value={channel} onChange={setChannel} />
         </div>
         {versionsError && !versionsResponse ? (
@@ -226,9 +295,12 @@ export function VersionPage() {
           />
         ) : (
           <VersionTable
-            versions={versions}
+            key={listBuild}
+            {...(listBuild === 'stratum'
+              ? { build: 'stratum' as const, versions: stratumReleases, releaseOrder: stratumOrder }
+              : { build: 'vanilla' as const, versions })}
             isLoading={isLoadingVersions}
-            installedVersion={installedVersion}
+            installedVersion={listInstalledVersion}
             onVersionSelect={isAdmin ? handleVersionClick : undefined}
           />
         )}
@@ -237,8 +309,11 @@ export function VersionPage() {
       {/* Install/Upgrade Dialog */}
       {selectedVersion && (
         <InstallVersionDialog
+          key={`${'baseVersion' in selectedVersion ? 'stratum' : 'vanilla'}:${selectedVersion.version}`}
           version={selectedVersion}
           installedVersion={installedVersion}
+          installedBuild={installedBuild}
+          installedBuildVersion={serverStatus?.buildVersion ?? null}
           serverState={serverState}
           open={isDialogOpen}
           onOpenChange={setIsDialogOpen}
@@ -302,9 +377,14 @@ function VersionsError({ message, isRetrying, onRetry }: VersionsErrorProps) {
 }
 
 interface InstalledVersionCardProps {
+  /** The installed server as shown: the build and its version (Story 33.6) */
   version: string;
   state: ServerState;
-  availableStableVersion: string | null;
+  build: ServerBuild;
+  /** The installed build's newer release (the status's `updateVersion`) */
+  updateVersion: string | null;
+  /** With Stratum, a newer stable Vintage Story Stratum has not caught up with */
+  newerGameVersion: string | null;
   /** Whether the key may remove the server (Admin); hides the button otherwise */
   canRemove: boolean;
   /** Story 13.7: Callback when Remove Server button clicked */
@@ -321,29 +401,35 @@ interface InstalledVersionCardProps {
  * Shows:
  * - Current installed version prominently
  * - Server state badge (running/stopped)
- * - Update available indicator when newer version exists
+ * - Update available indicator when the status names an update (Story 33.6: the API
+ *   decides it for both builds), and, with Stratum, a newer Vintage Story as information
  * - The update button, then Story 13.7's Remove Server button
  */
 function InstalledVersionCard({
   version,
   state,
-  availableStableVersion,
+  build,
+  updateVersion,
+  newerGameVersion,
   canRemove,
   onRemoveClick,
   isRemovePending = false,
   updateButton,
 }: InstalledVersionCardProps) {
-  // An update is available only when the latest stable version is newer (Story 21.5)
-  const hasUpdate =
-    version && availableStableVersion && compareVersions(availableStableVersion, version) > 0;
-
   // Story 13.7: Disable remove button during transitional states
   const isTransitional = ['starting', 'stopping', 'installing'].includes(state);
 
   return (
     <div className="space-y-4" data-testid="installed-version-card">
       {/* Update Available Banner */}
-      {hasUpdate && <UpdateAvailableBanner newVersion={availableStableVersion} />}
+      {updateVersion && <UpdateAvailableBanner build={build} newVersion={updateVersion} />}
+
+      {/* ADR-4 decision 3: information, not an update; Stratum installs Stratum's releases */}
+      {build === 'stratum' && newerGameVersion && (
+        <p role="status" className="text-sm text-muted-foreground" data-testid="newer-game-version">
+          Vintage Story {newerGameVersion} is out; Stratum has not caught up yet.
+        </p>
+      )}
 
       {/* Version and Status */}
       <div className="flex items-center gap-4">
@@ -378,22 +464,27 @@ function InstalledVersionCard({
 }
 
 interface UpdateAvailableBannerProps {
+  build: ServerBuild;
   newVersion: string;
 }
 
 /**
  * Banner indicating a newer version is available.
  */
-function UpdateAvailableBanner({ newVersion }: UpdateAvailableBannerProps) {
+function UpdateAvailableBanner({ build, newVersion }: UpdateAvailableBannerProps) {
   return (
     <div
       className="rounded-lg border border-primary/20 bg-primary/10 p-4"
       role="alert"
       data-testid="update-available-banner"
     >
-      <p className="text-sm font-medium text-primary">Update Available: {newVersion}</p>
+      <p className="text-sm font-medium text-primary">
+        Update Available: {buildVersionLabel(build, newVersion)}
+      </p>
       <p className="text-xs text-muted-foreground mt-1">
-        A newer version of VintageStory server is available.
+        {build === 'stratum'
+          ? 'A newer version of Stratum is available.'
+          : 'A newer version of VintageStory server is available.'}
       </p>
     </div>
   );

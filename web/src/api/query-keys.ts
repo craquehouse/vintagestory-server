@@ -97,6 +97,11 @@ export const queryKeys = {
     all: (channel?: string) =>
       channel ? (['versions', channel] as const) : (['versions'] as const),
     detail: (version: string) => ['versions', 'detail', version] as const,
+    // Story 33.6: Stratum's releases (`?build=stratum`), under the prefix an install invalidates
+    stratum: (channel?: string) =>
+      channel
+        ? (['versions', 'build', 'stratum', channel] as const)
+        : (['versions', 'build', 'stratum'] as const),
   },
   // Story 12.4: Dashboard metrics
   metrics: {
@@ -115,6 +120,11 @@ export const queryKeys = {
   worldOptions: {
     all: ['world-options'] as const,
     forWorld: (worldId: string) => ['world-options', { world: worldId }] as const,
+  },
+  // Story 33.3: the settings one world's worldgen mods recommend (`?world=`)
+  worldgenRecommendations: {
+    all: ['worldgen-recommendations'] as const,
+    forWorld: (worldId: string) => ['worldgen-recommendations', { world: worldId }] as const,
   },
   // VSS-c9o: Debug logging toggle
   debug: {

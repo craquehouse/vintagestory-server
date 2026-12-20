@@ -34,8 +34,10 @@ SEEDED_DIR="Logs/Archive"
 # Tests that need the live mod database, a game server, or install real mods, and the
 # @worlds tests, which run alone after the untagged ones (web/e2e/README.md)
 TAGS='@moddb|@game-server|@install|@worlds'
-# Every external host the API calls; pointed at loopback so a call to one fails at once
-BLOCKED_HOSTS=(mods.vintagestory.at api.vintagestory.at cdn.vintagestory.at moddbcdn.vintagestory.at)
+# Every external host the API calls; pointed at loopback so a call to one fails at once.
+# GitHub: the Stratum release list and the GitHub release mods (api.github.com) and their
+# downloads (github.com)
+BLOCKED_HOSTS=(mods.vintagestory.at api.vintagestory.at cdn.vintagestory.at moddbcdn.vintagestory.at api.github.com github.com)
 
 # The second pass: the @moddb tests on recorded answers (Story 20.6, Epic 20 ADR-9)
 REPLAY_CONTAINER="vintagestory-moddb-replay-e2e"

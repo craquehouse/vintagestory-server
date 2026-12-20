@@ -378,6 +378,26 @@ describe('Dashboard', () => {
       });
     });
 
+    it('displays Stratum with its base game version (Story 33.6)', async () => {
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        mockServerStatus(
+          createServerStatus({
+            state: 'running',
+            version: '1.22.7',
+            build: 'stratum',
+            buildVersion: '1.22.7-stratum.3',
+          })
+        )
+      );
+
+      const queryClient = createTestQueryClient();
+      render(<Dashboard />, { wrapper: createWrapper(queryClient) });
+
+      expect(await screen.findByTestId('server-status-card-version')).toHaveTextContent(
+        'Stratum 1.22.7-stratum.3 (Vintage Story 1.22.7)'
+      );
+    });
+
     it('enables Stop/Restart buttons and disables Start when running', async () => {
       const mockFetch = vi.fn().mockResolvedValue(
         mockServerStatus(

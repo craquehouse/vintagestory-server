@@ -73,6 +73,7 @@ describe('starting values', () => {
         playStyleLangCode: null,
         worldType: 'standard',
         worldConfiguration: { daysPerMonth: '3' },
+        mapSizeY: 256,
       },
     });
     expect(startingWorld(reset).worldId).toBe('test');

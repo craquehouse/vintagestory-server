@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -15,7 +15,17 @@ import {
   unavailableWorldOptions,
   worldOptionsData,
 } from '../../../tests/world-options';
+import {
+  rawRecommendations,
+  recommendationsData,
+  terraPrety,
+} from '../../../tests/worldgen-recommendations';
 import { RESET_GENERATION_NOTE, ResetWorldDialog } from './ResetWorldDialog';
+import {
+  OVERRIDE_ERROR_HINT,
+  RECOMMENDATIONS_FAILED,
+  RECOMMENDATIONS_LOADING,
+} from './world-recommendations';
 
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
@@ -26,6 +36,14 @@ let optionsUrls: string[];
 let resetAnswer: () => unknown;
 let optionsAnswer: () => unknown;
 let state: ServerState;
+let recsAnswer: () => unknown;
+let recsUrls: string[];
+
+const recsOk = (data = recommendationsData([])) => ({
+  ok: true,
+  status: 200,
+  json: () => Promise.resolve({ status: 'ok', data: rawRecommendations(data) }),
+});
 
 const optionsOk = (data = worldOptionsData()) => ({
   ok: true,
@@ -37,6 +55,10 @@ function renderDialog(target: World) {
   vi.stubGlobal(
     'fetch',
     vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url.includes('/worldgen-recommendations')) {
+        recsUrls.push(url);
+        return Promise.resolve(recsAnswer());
+      }
       if (url.endsWith('/reset') && init?.method === 'POST') {
         posts.push({ url, body: JSON.parse(String(init.body)) });
         return Promise.resolve(resetAnswer());
@@ -77,6 +99,7 @@ async function settled(queryClient: QueryClient) {
 }
 const [MAIN, TEST] = twoWorlds();
 const submit = () => screen.getByTestId('reset-world-submit');
+const heightInput = () => screen.getByRole('spinbutton', { name: 'World height' });
 const confirmField = (name: string) => screen.getByLabelText(`Type ${name} to confirm`);
 
 async function confirmAndReset(user: ReturnType<typeof userEvent.setup>, name: string) {
@@ -93,6 +116,8 @@ describe('ResetWorldDialog', () => {
     optionsUrls = [];
     state = 'installed';
     optionsAnswer = () => optionsOk(unavailableWorldOptions());
+    recsAnswer = () => recsOk();
+    recsUrls = [];
     resetAnswer = () =>
       worldsResponse(twoWorlds(), {
         world_id: 'test',
@@ -190,10 +215,157 @@ describe('ResetWorldDialog', () => {
     }
   );
 
-  it('has no World generation section when the options are not available', async () => {
+  // Story 33.3: the height needs no game
+  it('offers only the height when the options are not available, and sends it changed', async () => {
+    const user = userEvent.setup();
     renderDialog(TEST);
-    await waitFor(() => expect(screen.getByRole('radio', { name: 'Keep the seed' })).toBeVisible());
+    await user.click(await screen.findByRole('button', { name: 'World generation' }));
+    expect(screen.queryByRole('combobox', { name: 'Play style' })).not.toBeInTheDocument();
+    await user.clear(heightInput());
+    await user.type(heightInput(), '448');
+    await confirmAndReset(user, 'Test world');
+
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body).toEqual({ confirm: 'test', keep_old_save: true, map_size_y: 448 });
+  });
+
+  it('has no World generation section when the options cannot be read', async () => {
+    optionsAnswer = () => refusal(500, 'INTERNAL_ERROR', 'Broken');
+    const { queryClient } = renderDialog(TEST);
+    await settled(queryClient);
     expect(screen.queryByRole('button', { name: 'World generation' })).not.toBeInTheDocument();
+  });
+
+  // Story 33.3 (Epic 33 ADR-5 decision 1, ADR-1 decision 5)
+  describe('World height', () => {
+    const tall = () => {
+      const base = worldOptionsData();
+      return worldOptionsData({
+        world: { ...base.primary, worldId: 'test', mapSizeY: 448 },
+      });
+    };
+
+    it("starts from this world's own height, not the primary's, and sends none unchanged", async () => {
+      optionsAnswer = () => optionsOk(tall());
+      const user = userEvent.setup();
+      renderDialog(TEST);
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      expect(heightInput()).toHaveValue(448);
+      expect(screen.getByTestId('world-height-warning')).toHaveTextContent("you've selected 448.");
+      await confirmAndReset(user, 'Test world');
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0].body).toEqual({ confirm: 'test', keep_old_save: true });
+    });
+
+    it('sends a changed height with the seed and options', async () => {
+      optionsAnswer = () => optionsOk(tall());
+      const user = userEvent.setup();
+      renderDialog(TEST);
+      await user.click(screen.getByRole('radio', { name: 'New random seed' }));
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      await user.clear(heightInput());
+      await user.type(heightInput(), '256');
+      await user.click(screen.getByRole('switch', { name: 'Gravity' }));
+      await confirmAndReset(user, 'Test world');
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0].body).toEqual({
+        confirm: 'test',
+        keep_old_save: true,
+        seed: null,
+        world_options: { allowFallingBlocks: false },
+        map_size_y: 256,
+      });
+    });
+
+    // Story 33.3 (ADR-5 decision 3, ADR-2 decision 6): asked with the world being reset
+    it("shows the world's own recommendations and applies one only on Apply", async () => {
+      recsAnswer = () => recsOk(recommendationsData([terraPrety()], { world: 'test' }));
+      const user = userEvent.setup();
+      renderDialog(TEST);
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      expect(await screen.findByTestId('recommendation-terraprety')).toHaveTextContent(
+        'Recommended by Terra Prety'
+      );
+      expect(recsUrls).toEqual(['/api/v1alpha1/worldgen-recommendations?world=test']);
+      expect(heightInput()).toHaveValue(256);
+      await user.click(screen.getByRole('button', { name: "Apply Terra Prety's settings" }));
+      expect(heightInput()).toHaveValue(448);
+      await confirmAndReset(user, 'Test world');
+
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0].body).toEqual({ confirm: 'test', keep_old_save: true, map_size_y: 448 });
+    });
+
+    // Story 33.3 review: the recommendations' trouble is said, not hidden as "none"
+    it('says the recommendations could not be read, closed and open', async () => {
+      recsAnswer = () => refusal(500, 'INTERNAL_ERROR', 'Something went wrong');
+      const user = userEvent.setup();
+      const { queryClient } = renderDialog(TEST);
+      expect(await screen.findByTestId('world-generation-closed-note')).toHaveTextContent(
+        RECOMMENDATIONS_FAILED
+      );
+      await settled(queryClient);
+      await user.click(screen.getByRole('button', { name: 'World generation' }));
+      expect(screen.getByTestId('recommendations-failed')).toHaveTextContent(
+        RECOMMENDATIONS_FAILED
+      );
+    });
+
+    it('says the recommendations are being read, in the open section', async () => {
+      recsAnswer = () => new Promise(() => {});
+      const user = userEvent.setup();
+      renderDialog(TEST);
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      expect(await screen.findByTestId('recommendations-loading')).toHaveTextContent(
+        RECOMMENDATIONS_LOADING
+      );
+    });
+
+    it('names a broken operator file under the closed section, with no recommendation', async () => {
+      recsAnswer = () =>
+        recsOk(
+          recommendationsData([], { world: 'test', overrideError: 'line 3: Expecting value' })
+        );
+      const user = userEvent.setup();
+      const { queryClient } = renderDialog(TEST);
+      expect(await screen.findByTestId('world-generation-closed-note')).toHaveTextContent(
+        OVERRIDE_ERROR_HINT
+      );
+      await settled(queryClient);
+      await user.click(screen.getByRole('button', { name: 'World generation' }));
+      expect(screen.getByTestId('recommendations-override-error')).toHaveTextContent(
+        'line 3: Expecting value'
+      );
+    });
+
+    it("shows a disabled mod's recommendation as disabled, still applicable", async () => {
+      recsAnswer = () =>
+        recsOk(recommendationsData([terraPrety({ enabled: false })], { world: 'test' }));
+      const user = userEvent.setup();
+      renderDialog(TEST);
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      const card = await screen.findByTestId('recommendation-terraprety');
+      expect(card).toHaveTextContent('Recommended by Terra Prety (disabled in this world)');
+      await user.click(within(card).getByRole('button', { name: "Apply Terra Prety's settings" }));
+      expect(heightInput()).toHaveValue(448);
+      expect(screen.getByTestId('world-height-status')).toHaveTextContent(
+        'Recommended by Terra Prety'
+      );
+    });
+
+    it('blocks Reset on a height the API would refuse', async () => {
+      optionsAnswer = () => optionsOk(tall());
+      const user = userEvent.setup();
+      renderDialog(TEST);
+      await user.type(confirmField('Test world'), 'Test world');
+      await user.click(await screen.findByRole('button', { name: 'World generation' }));
+      await user.clear(heightInput());
+      await user.type(heightInput(), '1000');
+      expect(submit()).toBeDisabled();
+      expect(screen.getByTestId('world-height-problem')).toHaveTextContent('multiple of 32');
+    });
   });
 
   it('sends the play style and options chosen in World generation', async () => {
@@ -228,6 +400,7 @@ describe('ResetWorldDialog', () => {
           playStyleLangCode: 'preset-exploration',
           worldType: 'standard',
           worldConfiguration: { daysPerMonth: '3' },
+          mapSizeY: 256,
         },
       });
 
