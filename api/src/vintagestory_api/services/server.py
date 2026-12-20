@@ -37,6 +37,7 @@ from vintagestory_api.services.console_replies import ConsoleReplyWatcher
 from vintagestory_api.services.entity_spawning import EntitySpawningWatcher
 from vintagestory_api.services.install_errors import (
     DownloadServerError,
+    InstallRecordsMismatchError,
     ServerNotPutBackError,
     StratumChecksumError,
     install_failure_reason,
@@ -50,7 +51,6 @@ from vintagestory_api.services.install_recovery import (
     discard_failed_staging,
     discard_leftovers,
     has_required_server_files,
-    read_build_record,
     read_installed_build,
     read_installed_version,
     save_installed_build,
@@ -1246,36 +1246,43 @@ class ServerService:
 
         The version is recorded, then the build (`None` or vanilla removes the build record,
         Epic 33 ADR-3 decision 5). If replacing an existing installation fails partway
-        through, rolls back to the backed-up live server directory and the records it had,
-        so an existing working server is never lost.
+        through, rolls back to the backed-up live server directory and the version it had on
+        record, so an existing working server is never lost. The build record needs no
+        rollback: it is written last, atomically, so a failure leaves it as it was.
 
         Raises:
-            ServerNotPutBackError: If that failed too. The backup stays where it is, for
-                `recover_interrupted_install` at the next start.
+            ServerNotPutBackError: The previous server could not be moved back. The backup
+                stays where it is, for `recover_interrupted_install` at the next start.
+            InstallRecordsMismatchError: The files are back but the version on record could
+                not be put back, or there was no previous server and the new one could not
+                be moved out again. The records may not match the files: the caller keeps
+                the staging directory, so `recover_interrupted_install` sets them from the
+                live server's markers at the next start.
         """
         live_dir = self._settings.server_dir
         previous_version = self.get_installed_version()
-        previous_build = read_build_record(self._settings)
         backed_up = False
         swapped = False
-        recorded = False
+        version_saved = False
         try:
             if live_dir.exists():
                 live_dir.rename(backup_dir)
                 backed_up = True
             staged_server_dir.rename(live_dir)
             swapped = True
-            recorded = True
             self._save_installed_version(version)
+            version_saved = True
             save_installed_build(self._settings, build)
         except Exception as e:
+            # Each flag is cleared once its rename back succeeds, so it says what is still out
+            # of place if a later step fails
             try:
                 if swapped:
                     live_dir.rename(staged_server_dir)
+                    swapped = False
                 if backed_up:
                     backup_dir.rename(live_dir)
-                if recorded:
-                    self._restore_records(previous_version, previous_build)
+                    backed_up = False
             except OSError as restore_err:
                 logger.error(
                     "install_rollback_failed",
@@ -1286,15 +1293,30 @@ class ServerService:
                 )
                 if backed_up:
                     raise ServerNotPutBackError from e
+                # Nothing was installed before: the new server stays in place
+                raise InstallRecordsMismatchError from e
+            if version_saved:
+                try:
+                    self._restore_version_record(previous_version)
+                except OSError as record_err:
+                    logger.error(
+                        "install_version_record_not_restored",
+                        version_on_record=version,
+                        previous_version=previous_version,
+                        install_error=str(e),
+                        error=str(record_err),
+                        hint="The previous server is back in place. The next start corrects "
+                        "the version on record from its files",
+                    )
+                    raise InstallRecordsMismatchError from e
             raise
 
-    def _restore_records(self, version: str | None, build: InstalledBuild | None) -> None:
-        """Put the version and build on record back as they were before a failed swap."""
+    def _restore_version_record(self, version: str | None) -> None:
+        """Put the version on record back as it was before a failed swap."""
         if version is None:
             (self._settings.vsmanager_dir / "current_version").unlink(missing_ok=True)
         else:
             self._save_installed_version(version)
-        save_installed_build(self._settings, build)
 
     async def install_server(
         self, version: str, *, force: bool = False, build: ServerBuild = ServerBuild.VANILLA
@@ -1557,6 +1579,11 @@ class ServerService:
             logger.info("installation_complete", version=version)
             return self.get_install_progress()
 
+        except InstallRecordsMismatchError as e:
+            # The staging directory stays, so the next start records the live server's version
+            kept, staging_dir = staging_dir, None
+            logger.error("install_staging_kept", directory=kept.name if kept else None)
+            return self._install_crashed(e, None, version)
         except Exception as e:
             return self._install_crashed(e, staging_dir, version)
         finally:
@@ -1683,6 +1710,11 @@ class ServerService:
             return self._fail_staged_install(
                 staging_dir, release.version, str(e), ErrorCode.CHECKSUM_MISMATCH
             )
+        except InstallRecordsMismatchError as e:
+            # The staging directory stays, so the next start records the live server's build
+            kept, staging_dir = staging_dir, None
+            logger.error("install_staging_kept", directory=kept.name if kept else None)
+            return self._install_crashed(e, None, release.version)
         except Exception as e:
             return self._install_crashed(e, staging_dir, release.version)
         finally:

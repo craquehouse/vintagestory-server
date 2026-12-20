@@ -22,12 +22,14 @@ from vintagestory_api.models.server import InstallProgress, ServerState
 from vintagestory_api.services import server as server_module
 from vintagestory_api.services.install_errors import (
     DownloadServerError,
+    InstallRecordsMismatchError,
     ServerNotPutBackError,
     install_failure_reason,
 )
 from vintagestory_api.services.install_recovery import (
     REQUIRED_SERVER_FILES,
     recover_interrupted_install,
+    write_version_marker,
 )
 from vintagestory_api.services.server import (
     VS_CDN_BASE,
@@ -216,6 +218,7 @@ class TestFailureReasons:
             (OSError(errno.EIO, "Input/output error", PATH), "(Input/output error)"),
             (OSError(), "(OSError)"),
             (ServerNotPutBackError(), "restart the manager"),
+            (InstallRecordsMismatchError(), "Restart the manager to correct it"),
             (DownloadServerError("Told."), "Told."),
             (ValueError(PATH), "(ValueError)"),
             (KeyError(), "(KeyError)"),
@@ -343,6 +346,46 @@ class TestLeftoversOfOtherInstalls:
         recover_interrupted_install(settings)
 
         assert ServerService(settings).get_installed_version() == NEW
+        assert staging_dirs(settings) == []
+
+    async def test_a_version_that_cannot_be_put_back_on_record_keeps_the_staging(
+        self, service: ServerService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The build record fails, the old server is moved back, and then the old version
+        cannot be written again: the reason says so (the old server is not lost), and the
+        next start puts the version of the files back on record."""
+        settings, rename = service.settings, os.rename
+        write_version_marker(settings.server_dir, OLD)
+        version_file = settings.vsmanager_dir / "current_version"
+        writes: list[Path] = []
+
+        def refuse_second_version_write(source: Path, target: Path) -> None:
+            if Path(target) == version_file:
+                writes.append(Path(target))
+                if len(writes) > 1:
+                    raise OSError(errno.EIO, "Input/output error")
+            rename(source, target)
+
+        def disk_full(*_args: object) -> None:
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "rename", refuse_second_version_write)
+            patch.setattr(server_module, "save_installed_build", disk_full)
+            progress = await service.install_server(NEW, force=True)
+        await service.close()
+
+        reason = assert_readable(progress, settings)
+        assert "Restart the manager" in reason
+        assert "previous server could not be put back" not in reason
+        assert (settings.server_dir / "VintagestoryLib.dll").read_text() == OLD
+        [name] = staging_dirs(settings)
+        assert not (settings.data_dir / name / "backup").exists()
+        assert ServerService(settings).get_installed_version() == NEW
+
+        recover_interrupted_install(settings)
+
+        assert ServerService(settings).get_installed_version() == OLD
         assert staging_dirs(settings) == []
 
     async def test_a_successful_install_removes_what_earlier_ones_left(

@@ -23,6 +23,16 @@ class ServerNotPutBackError(Exception):
     """An install failed, and the server it was replacing could not be put back."""
 
 
+class InstallRecordsMismatchError(Exception):
+    """An install failed, and the version on record may not match the server's files.
+
+    The files are back as they were but the version could not be put back on record, or
+    there was no previous server and the new one could not be moved out again. The staging
+    directory is kept, so the recovery at the next start records the live server's version
+    and build from its markers.
+    """
+
+
 _DISK_FULL = (errno.ENOSPC, errno.EDQUOT)
 _NOT_WRITABLE = (errno.EACCES, errno.EPERM, errno.EROFS)
 
@@ -36,6 +46,11 @@ def install_failure_reason(error: Exception) -> str:
             return (
                 "The new version could not be put in place, and the previous server could not "
                 "be put back. Its files are kept: restart the manager to recover it."
+            )
+        case InstallRecordsMismatchError():
+            return (
+                "The new version could not be put in place, and the version on record could "
+                "not be corrected. Restart the manager to correct it."
             )
         case httpx.ConnectTimeout() | httpx.ConnectError():
             return (

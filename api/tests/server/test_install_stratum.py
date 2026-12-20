@@ -5,7 +5,9 @@ that prepares as Stratum does, served by respx. No test reaches GitHub or the vi
 hosts.
 """
 
+import errno
 import json
+import os
 from collections.abc import AsyncGenerator
 from pathlib import Path
 
@@ -21,6 +23,7 @@ from vintagestory_api.services.install_recovery import (
     BUILD_RECORD,
     VERSION_MARKER,
     InstalledBuild,
+    recover_interrupted_install,
     write_version_marker,
 )
 from vintagestory_api.services.server import ServerService
@@ -327,6 +330,45 @@ class TestFailuresLeaveTheInstalledServer:
 
         assert progress.error_code == ErrorCode.INSTALLATION_FAILED
         assert progress.error is not None and "HTTP 502" in progress.error
+        assert_vanilla_untouched(settings, service)
+
+    @respx.mock
+    async def test_a_version_that_cannot_be_put_back_on_record(
+        self, settings: Settings, service: ServerService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The build record fails after the version was written, vanilla is moved back, and
+        the old version cannot be written again: the staging folder is kept, and the next
+        start puts vanilla's version and build back on record from its markers."""
+        serve_release()
+        version_file = settings.vsmanager_dir / "current_version"
+        real_rename = os.rename
+        writes: list[Path] = []
+
+        def refuse_second_version_write(source: Path, target: Path) -> None:
+            if Path(target) == version_file:
+                writes.append(Path(target))
+                if len(writes) > 1:
+                    raise OSError(errno.EIO, "Input/output error")
+            real_rename(source, target)
+
+        def disk_full(*_args: object) -> None:
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "rename", refuse_second_version_write)
+            patch.setattr("vintagestory_api.services.server.save_installed_build", disk_full)
+            progress = await service.install_server(
+                STRATUM_VERSION, build=ServerBuild.STRATUM, force=True
+            )
+
+        assert progress.error_code == ErrorCode.INSTALLATION_FAILED
+        assert progress.error is not None and "Restart the manager" in progress.error
+        assert (settings.server_dir / "VintagestoryLib.dll").read_text() == "vanilla 1.22.6"
+        assert len(staging_left(settings)) == 1
+        assert service.get_installed_version() == BASE_VERSION
+
+        recover_interrupted_install(settings)
+
         assert_vanilla_untouched(settings, service)
 
 

@@ -8,12 +8,18 @@ vanilla. The record follows the server through installs, failures, recovery and 
 import json
 import os
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from vintagestory_api.config import Settings
 from vintagestory_api.models.server import ServerBuild
+from vintagestory_api.services.install_errors import (
+    InstallRecordsMismatchError,
+    ServerNotPutBackError,
+    install_failure_reason,
+)
 from vintagestory_api.services.install_recovery import (
     BUILD_MARKER,
     BUILD_RECORD,
@@ -163,29 +169,22 @@ class TestService:
         assert read_installed_build(settings) == InstalledBuild(ServerBuild.VANILLA, "1.22.8")
         assert not (settings.vsmanager_dir / BUILD_RECORD).exists()
 
-    def test_a_failed_build_record_puts_back_files_and_both_records(
+    def test_a_failed_build_record_puts_back_the_files_and_the_version(
         self, settings: Settings, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         make_server(settings.server_dir, "1.22.6", OLD_STRATUM)
         record(settings, "1.22.6", OLD_STRATUM)
         staging = settings.data_dir / ".server-staging-aaaa"
         new = make_server(staging / "server", BASE, STRATUM)
-        real_save = save_installed_build
-        calls: list[InstalledBuild | None] = []
+        monkeypatch.setattr("vintagestory_api.services.server.save_installed_build", _disk_full)
 
-        def failing_once(s: Settings, build: InstalledBuild | None) -> None:
-            calls.append(build)
-            if len(calls) == 1:
-                raise OSError(28, "No space left on device")
-            real_save(s, build)
-
-        monkeypatch.setattr("vintagestory_api.services.server.save_installed_build", failing_once)
-
-        with pytest.raises(OSError):
+        with pytest.raises(OSError) as raised:
             ServerService(settings)._swap_and_record_version(new, staging / "backup", BASE, STRATUM)
 
+        assert type(raised.value) is OSError
         assert (settings.server_dir / "VintagestoryLib.dll").read_text() == "1.22.6"
         assert ServerService(settings).get_installed_version() == "1.22.6"
+        # Written last and atomically, the build record was never changed
         assert read_installed_build(settings) == OLD_STRATUM
         assert (new / "VintagestoryLib.dll").read_text() == BASE
 
@@ -206,6 +205,115 @@ class TestService:
 
         assert not (settings.vsmanager_dir / "current_version").exists()
         assert not ServerService(settings).is_installed()
+
+    def test_a_version_that_cannot_be_put_back_says_so_and_is_recovered(
+        self, settings: Settings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The previous server is back, so this is no ServerNotPutBackError; the version on
+        record still names the new one until the next start corrects it from the files."""
+        make_server(settings.server_dir, "1.22.6", OLD_STRATUM)
+        record(settings, "1.22.6", OLD_STRATUM)
+        staging = settings.data_dir / ".server-staging-aaaa"
+        new = make_server(staging / "server", BASE, STRATUM)
+        monkeypatch.setattr("vintagestory_api.services.server.save_installed_build", _disk_full)
+        _refuse_renames_onto_the_version_after(monkeypatch, settings, 1)
+
+        with pytest.raises(InstallRecordsMismatchError):
+            ServerService(settings)._swap_and_record_version(new, staging / "backup", BASE, STRATUM)
+
+        assert (settings.server_dir / "VintagestoryLib.dll").read_text() == "1.22.6"
+        assert not (staging / "backup").exists()
+        assert ServerService(settings).get_installed_version() == BASE
+
+        monkeypatch.undo()
+        recover_interrupted_install(settings)
+
+        assert ServerService(settings).get_installed_version() == "1.22.6"
+        assert read_installed_build(settings) == OLD_STRATUM
+        assert (settings.server_dir / "VintagestoryLib.dll").read_text() == "1.22.6"
+        assert leftovers(settings) == []
+
+    def test_a_backup_that_cannot_be_moved_back_is_not_put_back(
+        self, settings: Settings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        make_server(settings.server_dir, "1.22.6", OLD_STRATUM)
+        record(settings, "1.22.6", OLD_STRATUM)
+        staging = settings.data_dir / ".server-staging-aaaa"
+        new = make_server(staging / "server", BASE, STRATUM)
+        monkeypatch.setattr("vintagestory_api.services.server.save_installed_build", _disk_full)
+        _refuse_renames(monkeypatch, lambda source, _target: Path(source).name == "backup")
+
+        with pytest.raises(ServerNotPutBackError):
+            ServerService(settings)._swap_and_record_version(new, staging / "backup", BASE, STRATUM)
+
+        assert (staging / "backup" / "VintagestoryLib.dll").read_text() == "1.22.6"
+        assert (new / "VintagestoryLib.dll").read_text() == BASE
+
+        monkeypatch.undo()
+        recover_interrupted_install(settings)
+
+        assert ServerService(settings).get_installed_version() == "1.22.6"
+        assert read_installed_build(settings) == OLD_STRATUM
+        assert (settings.server_dir / "VintagestoryLib.dll").read_text() == "1.22.6"
+
+    def test_a_new_server_that_cannot_be_moved_out_leaves_the_backup_where_it_is(
+        self, settings: Settings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        make_server(settings.server_dir, "1.22.6", OLD_STRATUM)
+        record(settings, "1.22.6", OLD_STRATUM)
+        staging = settings.data_dir / ".server-staging-aaaa"
+        new = make_server(staging / "server", BASE, STRATUM)
+        monkeypatch.setattr("vintagestory_api.services.server.save_installed_build", _disk_full)
+        _refuse_renames(monkeypatch, lambda _source, target: Path(target) == new)
+
+        with pytest.raises(ServerNotPutBackError):
+            ServerService(settings)._swap_and_record_version(new, staging / "backup", BASE, STRATUM)
+
+        assert (staging / "backup" / "VintagestoryLib.dll").read_text() == "1.22.6"
+        assert (settings.server_dir / "VintagestoryLib.dll").read_text() == BASE
+
+    def test_a_first_install_that_cannot_be_moved_out_is_recorded_at_the_next_start(
+        self, settings: Settings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        shutil.rmtree(settings.server_dir)
+        staging = settings.data_dir / ".server-staging-aaaa"
+        new = make_server(staging / "server", BASE, STRATUM)
+        monkeypatch.setattr("vintagestory_api.services.server.save_installed_build", _disk_full)
+        _refuse_renames(monkeypatch, lambda _source, target: Path(target) == new)
+
+        with pytest.raises(InstallRecordsMismatchError):
+            ServerService(settings)._swap_and_record_version(new, staging / "backup", BASE, STRATUM)
+
+        assert read_build_marker(settings.server_dir) == STRATUM
+        assert read_build_record(settings) is None
+
+        monkeypatch.undo()
+        recover_interrupted_install(settings)
+
+        assert ServerService(settings).get_installed_version() == BASE
+        assert read_installed_build(settings) == STRATUM
+        assert leftovers(settings) == []
+
+    async def test_an_install_whose_version_cannot_be_put_back_keeps_its_staging(
+        self, settings: Settings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Through `_put_staged_in_place`, as both install paths reach it: the staging
+        directory is kept for the recovery, and the reason says to restart."""
+        make_server(settings.server_dir, "1.22.6", OLD_STRATUM)
+        record(settings, "1.22.6", OLD_STRATUM)
+        staging = settings.data_dir / ".server-staging-aaaa"
+        new = make_server(staging / "server", BASE, STRATUM)
+        monkeypatch.setattr("vintagestory_api.services.server.save_installed_build", _disk_full)
+        _refuse_renames_onto_the_version_after(monkeypatch, settings, 1)
+        service = ServerService(settings)
+        try:
+            with pytest.raises(InstallRecordsMismatchError) as raised:
+                await service._put_staged_in_place(staging, new, BASE, STRATUM)
+        finally:
+            await close_service(service)
+
+        assert "Restart the manager" in install_failure_reason(raised.value)
+        assert leftovers(settings) == [staging.name]
 
     async def test_uninstall_removes_the_build_record(self, settings: Settings) -> None:
         make_server(settings.server_dir, BASE, STRATUM)
@@ -385,3 +493,39 @@ class TestEveryKillPoint:
 
 _REAL_RENAME = os.rename
 _REAL_WRITE_TEXT = Path.write_text
+
+
+def _disk_full(_settings: Settings, _build: InstalledBuild | None) -> None:
+    raise OSError(28, "No space left on device")
+
+
+type _PathArg = str | os.PathLike[str]
+
+
+def _refuse_renames(
+    monkeypatch: pytest.MonkeyPatch, refused: Callable[[_PathArg, _PathArg], bool]
+) -> None:
+    real_rename = os.rename
+
+    def rename(source: _PathArg, target: _PathArg) -> None:
+        if refused(source, target):
+            raise OSError(5, "Input/output error")
+        real_rename(source, target)
+
+    monkeypatch.setattr(os, "rename", rename)
+
+
+def _refuse_renames_onto_the_version_after(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings, allowed: int
+) -> None:
+    """Let the first `allowed` writes of `current_version` through, then refuse them."""
+    version_file = settings.vsmanager_dir / "current_version"
+    seen: list[_PathArg] = []
+
+    def refused(_source: _PathArg, target: _PathArg) -> bool:
+        if Path(target) != version_file:
+            return False
+        seen.append(target)
+        return len(seen) > allowed
+
+    _refuse_renames(monkeypatch, refused)
