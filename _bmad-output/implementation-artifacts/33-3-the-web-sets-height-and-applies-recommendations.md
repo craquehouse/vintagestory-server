@@ -39,10 +39,10 @@ so that **I set up a modded world in one go**.
 - [x] Task 4: A Monitor sees each world's recommendations, read-only + tests (AC 5)
   - [x] The Worlds page shows, under each ready world's row, that world's recommendations with the same panel and no Apply, for every role (a Monitor cannot open the dialogs, ADR-5 decision 6); nothing while loading, on failure or when there are none. No button is added for a Monitor.
   - [x] Tests (`WorldsPage.test.tsx`, `key-roles.test.tsx`): a Monitor sees "Recommended by Terra Prety" with no Apply and still no button on the page; an Admin's row shows it too; a world without recommendations shows nothing.
-- [ ] Task 5: E2E: applying a recommendation in the New world dialog, in the CI set + updated specs (AC 6)
-  - [ ] `worlds.spec.ts` (`@worlds`, run by `just test-e2e-ci`): a blank world created through the API gets a small `terraprety` mod archive in its `Mods/` (`docker exec`, as `copy-mod-list.spec.ts` plants one); the New world dialog with Mods from… that world shows "Recommended by Terra Prety" (height 448; with no game installed its options are listed as not applied), nothing is filled before Apply, Apply sets the height to 448 with the game's large-height warning and "Recommended by Terra Prety", Create; the new world's config has `MapSizeY` and `WorldConfig.MapSizeY` 448. The existing reset test now sees the World generation section with only the height.
-  - [ ] `layout-widths.spec.ts`: the world dialogs' stub answers `/worldgen-recommendations` too (with a conflict), so the width check covers the panel. `web/e2e/README.md` counts and descriptions.
-  - [ ] Run with `just test-e2e-ci web/e2e/worlds.spec.ts` (after checking no `vintagestory-manager-e2e*` container exists).
+- [x] Task 5: E2E: applying a recommendation in the New world dialog, in the CI set + updated specs (AC 6)
+  - [x] `worlds.spec.ts` (`@worlds`, run by `just test-e2e-ci`): a blank world created through the API gets a small `terraprety` mod archive in its `Mods/` (`docker exec`, as `copy-mod-list.spec.ts` plants one); the New world dialog with Mods from… that world shows "Recommended by Terra Prety" (height 448; with no game installed its options are listed as not applied), nothing is filled before Apply, Apply sets the height to 448 with the game's large-height warning and "Recommended by Terra Prety", Create; the new world's config has `MapSizeY` and `WorldConfig.MapSizeY` 448. The existing reset test now sees the World generation section with only the height.
+  - [x] `layout-widths.spec.ts`: the world dialogs' stub answers `/worldgen-recommendations` too (with a conflict), so the width check covers the panel. `web/e2e/README.md` counts and descriptions.
+  - [x] Run with `just test-e2e-ci web/e2e/worlds.spec.ts` (after checking no `vintagestory-manager-e2e*` container exists).
 - [ ] Task 6: Validation (AC 6)
   - [ ] `just check` green (record counts); `just test-e2e-ci` (the whole CI set) recorded; Dev Agent Record and File List; move the story to review.
 
@@ -117,6 +117,8 @@ so that **I set up a modded world in one go**.
 
 ### Debug Log References
 
+- **E2E for Task 5** (2026-12-20, about 12:30 PM ET): `just test-e2e-ci e2e/worlds.spec.ts e2e/layout-widths.spec.ts` (no `vintagestory-manager-e2e*` container existed before): exit 0. Untagged 308 passed (`layout-widths.spec.ts` in both projects, the world dialogs with the stubbed recommendations among them), `@worlds` 5 passed (the new recommendation test and the reset test with the height-only section), API E2E 4 passed, the `@moddb` run found no test in these specs. The script removed its containers and network; it rebuilt its own `vintagestory-server:e2e` tag.
+
 ### Completion Notes List
 
 ### File List
@@ -135,3 +137,6 @@ so that **I set up a modded world in one go**.
 - `web/src/features/game-server/RecommendationsPanel.tsx`, `RecommendationsPanel.test.tsx` (created)
 - `web/src/features/game-server/WorldsPage.tsx`, `WorldsPage.test.tsx` (modified: each ready world's recommendations, read-only)
 - `web/src/features/key-roles.test.tsx` (modified: a Monitor sees the recommendations and no button)
+- `web/e2e/worlds.spec.ts` (modified: the recommendation test; the reset test sees the height-only section)
+- `web/e2e/layout-widths.spec.ts` (modified: the world dialogs with the height and two disagreeing recommendations)
+- `web/e2e/README.md` (modified: the counts and the recommendation test)

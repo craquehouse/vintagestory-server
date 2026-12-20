@@ -60,7 +60,9 @@ import {
  * Story 32.5 (FR424; VSS-wshu, Epic 32 ADR-5 decision 5):
  * - The New world and Reset dialogs at 320 and 390px, with the World generation section open
  *   (the world options stubbed with long labels), have no sideways overflow, in the dialog
- *   or the document. The `chromium-wide-font` project runs this spec and
+ *   or the document; since Story 33.3 with the World height, its warning, and two disagreeing
+ *   worldgen recommendations (stubbed, with long names) in Mods from… and Reset. The
+ *   `chromium-wide-font` project runs this spec and
  *   version-sort-and-close-buttons.spec.ts once more with a wide font forced (wide-font.ts).
  *
  * Reads only. The installed mods, their update status and the compatibility lookups are
@@ -1694,6 +1696,62 @@ const WORLD_OPTIONS = {
   },
 };
 
+/**
+ * Story 33.3: two worldgen mods with long names that disagree on the height, with ignored
+ * options, as GET /worldgen-recommendations?world= answers them (any world).
+ */
+const LONG_SOURCE = 'https://example.com/a/very/long/path/to/the/mod/page/of/a/worldgen/mod';
+const WORLDGEN_RECOMMENDATIONS = {
+  game_version: '1.22.7',
+  override_error: null,
+  recommendations: [
+    {
+      modid: 'terraprety',
+      name: 'Terra Prety With An Unusually Long Display Name',
+      source_url: 'https://mods.vintagestory.at/terraprety',
+      checked_version: '7.11.2-pre.1',
+      map_size_y: 448,
+      world_options: {},
+      note: 'The game warns that this height is not optimized; the mod says to ignore it.',
+      origin: 'shipped',
+      installed_version: '7.11.2-pre.1',
+      enabled: true,
+      ignored: [
+        {
+          code: 'landformScaleWithAVeryLongOptionCodeThatDoesNotBreak',
+          reason: 'The installed game does not list this option, so it is left out',
+        },
+      ],
+    },
+    {
+      modid: 'otherworldgen',
+      name: 'Other Worldgen',
+      source_url: LONG_SOURCE,
+      checked_version: '1.0.0',
+      map_size_y: 384,
+      world_options: {},
+      note: null,
+      origin: 'operator',
+      installed_version: '1.0.0',
+      enabled: false,
+      ignored: [],
+    },
+  ],
+  conflicts: [
+    {
+      code: 'map_size_y',
+      values: [
+        {
+          modid: 'terraprety',
+          name: 'Terra Prety With An Unusually Long Display Name',
+          value: 448,
+        },
+        { modid: 'otherworldgen', name: 'Other Worldgen', value: 384 },
+      ],
+    },
+  ],
+};
+
 test.describe('World dialogs on phones (Story 32.5, AC 5)', () => {
   /** The dialog and the document do not scroll sideways, and the dialog is inside the viewport. */
   async function expectNoOverflow(page: Page, width: number, what: string) {
@@ -1715,6 +1773,13 @@ test.describe('World dialogs on phones (Story 32.5, AC 5)', () => {
         const values = world === null ? null : { ...WORLD_OPTIONS.primary, world_id: world };
         return route.fulfill({ json: { status: 'ok', data: { ...WORLD_OPTIONS, world: values } } });
       });
+      // Story 33.3: every world has the two disagreeing recommendations
+      await page.route(/\/api\/v1alpha1\/worldgen-recommendations(\?|$)/, (route) => {
+        const world = new URL(route.request().url()).searchParams.get('world');
+        return route.fulfill({
+          json: { status: 'ok', data: { ...WORLDGEN_RECOMMENDATIONS, world } },
+        });
+      });
       await openPage(page, width, false, '/game-server/worlds');
       const worldsPage = page.getByTestId('worlds-page');
       await expect(worldsPage.getByRole('button', { name: 'New world', exact: true })).toBeEnabled({
@@ -1723,8 +1788,13 @@ test.describe('World dialogs on phones (Story 32.5, AC 5)', () => {
 
       await worldsPage.getByRole('button', { name: 'New world', exact: true }).click();
       await page.getByRole('dialog').getByLabel('Name').fill('A Rather Long New World Name');
+      // Story 33.3: Mods from… shows the source world's recommendations
+      await page.getByRole('dialog').getByRole('radio', { name: 'Mods from…' }).check();
       await page.getByRole('button', { name: 'World generation' }).click();
       await expect(page.getByRole('combobox', { name: 'Play style' })).toBeVisible();
+      await expect(page.getByRole('dialog').getByTestId('recommendation-conflicts')).toBeVisible();
+      await page.getByRole('button', { name: /^Apply Terra Prety/ }).click();
+      await expect(page.getByTestId('world-height-warning')).toBeVisible();
       await expectNoOverflow(page, width, 'New world');
       await page.getByRole('button', { name: 'Cancel' }).click();
       await expect(page.getByRole('dialog')).toBeHidden();
@@ -1734,6 +1804,7 @@ test.describe('World dialogs on phones (Story 32.5, AC 5)', () => {
       await page.getByRole('radio', { name: 'This seed:' }).check();
       await page.getByRole('button', { name: 'World generation' }).click();
       await expect(page.getByRole('combobox', { name: 'Play style' })).toBeVisible();
+      await expect(page.getByRole('dialog').getByTestId('recommendation-conflicts')).toBeVisible();
       await expectNoOverflow(page, width, 'Reset');
     });
   }
