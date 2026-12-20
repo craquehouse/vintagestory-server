@@ -119,18 +119,18 @@ _CHANGED = (
     "previewed); preview again"
 )
 
-_FETCH_FAILURE_CODES: dict[type[Exception], str] = {
+FETCH_FAILURE_CODES: dict[type[Exception], str] = {
     DownloadError: ErrorCode.DOWNLOAD_FAILED,
     ModValidationError: ErrorCode.MOD_VALIDATION_FAILED,
     ModReleaseNotDownloadableError: ErrorCode.MOD_RELEASE_NOT_DOWNLOADABLE,
     OSError: ErrorCode.MOD_FILE_WRITE_FAILED,
 }
 """What a failed download answers, as a single install or version change would."""
-_FETCH_FAILURES = tuple(_FETCH_FAILURE_CODES)
+FETCH_FAILURES = tuple(FETCH_FAILURE_CODES)
 
 
 @dataclass(frozen=True)
-class _Chosen:
+class ChosenRow:
     """One chosen row, checked against the comparison."""
 
     row: PackRow
@@ -142,7 +142,7 @@ class _Chosen:
 
 
 @dataclass(frozen=True)
-class _Release:
+class ChosenRelease:
     """The release an `added` or `version` row installs, as looked up now."""
 
     release: StoredRelease
@@ -151,11 +151,11 @@ class _Release:
 
 
 @dataclass
-class _Planned:
+class PlannedChange:
     """One change to make, in mod ID order."""
 
-    chosen: _Chosen
-    release: _Release | None = None
+    chosen: ChosenRow
+    release: ChosenRelease | None = None
     archive: Path | None = None
 
     def step(self) -> ModpackImportStep:
@@ -198,7 +198,7 @@ def read_import_request(raw: bytes) -> tuple[ModpackReadResult, ModpackImportCho
     return parse_modpack(pack), choices
 
 
-def _check_choices(rows: Sequence[PackRow], mods: Sequence[ModpackModChoice]) -> list[_Chosen]:
+def check_choices(rows: Sequence[PackRow], mods: Sequence[ModpackModChoice]) -> list[ChosenRow]:
     """The chosen rows in mod ID order, each a change the preview offers.
 
     Raises:
@@ -208,7 +208,7 @@ def _check_choices(rows: Sequence[PackRow], mods: Sequence[ModpackModChoice]) ->
     """
     by_key = {row.key: row for row in rows}
     seen: set[str] = set()
-    chosen: list[_Chosen] = []
+    chosen: list[ChosenRow] = []
     problems: list[str] = []
     for choice in mods:
         key = mod_key(choice.modid)
@@ -231,14 +231,14 @@ def _check_choices(rows: Sequence[PackRow], mods: Sequence[ModpackModChoice]) ->
                 "version is not changed from the mod database"
             )
         else:
-            chosen.append(_Chosen(row, choice))
+            chosen.append(ChosenRow(row, choice))
         seen.add(key)
     if problems:
         raise ModpackChoiceError("Not a choice the preview offers: " + "; ".join(problems))
     return sorted(chosen, key=lambda c: c.row.key)
 
 
-def _check_setting_keys(manifest: ModpackManifest, keys: Sequence[str]) -> None:
+def check_setting_keys(manifest: ModpackManifest, keys: Sequence[str]) -> None:
     """Raises ModpackChoiceError for a key chosen twice or not in the pack (or dropped)."""
     problems: list[str] = []
     seen: set[str] = set()
@@ -252,9 +252,9 @@ def _check_setting_keys(manifest: ModpackManifest, keys: Sequence[str]) -> None:
         raise ModpackChoiceError("Not a choice the preview offers: " + "; ".join(problems))
 
 
-async def _look_up(
-    service: ModService, chosen: Sequence[_Chosen], game_version: str | None
-) -> dict[str, _Release]:
+async def look_up_releases(
+    service: ModService, chosen: Sequence[ChosenRow], game_version: str | None
+) -> dict[str, ChosenRelease]:
     """Look up each chosen `added` and `version` row afresh and judge it as the preview
     does; the release to install by mod key.
 
@@ -265,7 +265,7 @@ async def _look_up(
     """
     limit = asyncio.Semaphore(LOOKUP_CONCURRENCY)
 
-    async def one(item: _Chosen) -> tuple[str, _Release]:
+    async def one(item: ChosenRow) -> tuple[str, ChosenRelease]:
         row, choice = item.row, item.choice
         assert row.pack_mod is not None
         mod: ModDict | None = None
@@ -303,7 +303,7 @@ async def _look_up(
             raise ModpackChangedError(
                 f"The mod database no longer offers {row.modid!r} {target}; preview again"
             )
-        return row.key, _Release(
+        return row.key, ChosenRelease(
             release=StoredRelease.from_api(selection.release),
             releases=mod["releases"],
             asset_id=mod["assetid"],
@@ -313,7 +313,7 @@ async def _look_up(
     return dict(answers)
 
 
-def _copy_step(planned: _Planned, now: datetime) -> ModCopyStep:
+def copy_step(planned: PlannedChange, now: datetime) -> ModCopyStep:
     """The change as the apply path makes it, from the fetched archive for `added` and
     `version` (source `moddb` with the entry's asset ID, as an install records it)."""
     row = planned.chosen.row
@@ -340,7 +340,7 @@ def _copy_step(planned: _Planned, now: datetime) -> ModCopyStep:
     return ModCopyStep(row.modid, row.change, entry, planned.archive, from_download=True)
 
 
-def _record_key(planned: _Planned) -> str:
+def _record_key(planned: PlannedChange) -> str:
     """The mod ID an update record is stored under (`ModUpdateStore` compares it exactly):
     the installed entry's spelling for a version change, which keeps it (as
     `ModService.change_version` records it), the release's for an addition, whose new
@@ -405,7 +405,7 @@ def _settings_outcome(record: SettingsWriteRecord) -> ModpackSettingsOutcome:
 
 
 def _result(
-    plan: Sequence[_Planned],
+    plan: Sequence[PlannedChange],
     applied: ModCopyResult | None,
     fetch_failure: tuple[int, ModpackImportFailure] | None,
     record: SettingsWriteRecord,
@@ -487,8 +487,8 @@ async def import_modpack(
     if preview_fingerprint(manifest, "active", world_id, mine) != choices.fingerprint:
         raise ModpackChangedError(_CHANGED)
     comparison = compare_pack(manifest, mine)
-    chosen = _check_choices(comparison.rows, choices.mods)
-    _check_setting_keys(manifest, choices.settings)
+    chosen = check_choices(comparison.rows, choices.mods)
+    check_setting_keys(manifest, choices.settings)
     mod_config = world_for(settings, world_id).data_dir / MOD_CONFIG_DIRNAME
     files: list[tuple[str, ModpackSetting]] = check_settings(
         mod_config, manifest.settings, choices.settings
@@ -501,7 +501,7 @@ async def import_modpack(
         settings=len(files),
     )
 
-    plan = [_Planned(c) for c in chosen]
+    plan = [PlannedChange(c) for c in chosen]
     record = SettingsWriteRecord()
     # The fetched archives stay in the cache until they are copied in: each download's
     # eviction pass would otherwise delete earlier ones past the cache's size limit
@@ -509,7 +509,7 @@ async def import_modpack(
     with service.cache_eviction.pinned() as pins:
         # No await before this: nothing can start between the checks and the hold
         with service.hold_every_mod():
-            releases = await _look_up(service, chosen, service.game_version())
+            releases = await look_up_releases(service, chosen, service.game_version())
             for index, planned in enumerate(plan):
                 planned.release = releases.get(planned.chosen.row.key)
                 if planned.release is None:
@@ -518,8 +518,8 @@ async def import_modpack(
                     planned.archive = await service.fetch_release(
                         planned.chosen.row.modid, planned.release.release, pins=pins
                     )
-                except _FETCH_FAILURES as error:
-                    code = next(c for k, c in _FETCH_FAILURE_CODES.items() if isinstance(error, k))
+                except FETCH_FAILURES as error:
+                    code = next(c for k, c in FETCH_FAILURE_CODES.items() if isinstance(error, k))
                     logger.warning(
                         "modpack_import_download_failed",
                         modid=planned.chosen.row.modid,
@@ -538,7 +538,7 @@ async def import_modpack(
             raise ModpackChangedError(_CHANGED)
         stamp = now()
         applied = service.apply_changes(
-            [_copy_step(p, stamp) for p in plan],
+            [copy_step(p, stamp) for p in plan],
             operation="modpack_import",
             restart_reason=f"Mods or mod settings were imported from modpack '{manifest.name}'",
             write_settings=(lambda: write_settings(mod_config, files, now=stamp, record=record))
