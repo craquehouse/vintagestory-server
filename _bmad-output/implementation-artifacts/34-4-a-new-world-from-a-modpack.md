@@ -1,6 +1,6 @@
 # Story 34.4: A New World From a Modpack
 
-Status: review
+Status: done
 
 <!-- Implements Epic 34 ADR-4. FR442. Branch story/34-4-a-new-world-from-a-modpack, from f8d97cc8 (the head of story/34-3-the-api-imports-a-modpack-into-the-active-world, in re-check review): see Dev Notes. API, plus the Worlds page's source text and failure text for the new kind; Story 34.6 adds the New world dialog's "From a modpack…". -->
 
@@ -118,6 +118,14 @@ Small items found earlier in the epic, each in its own commit (`refactor`/`test`
 5. **`WatchedBuffer` watches `+=`** (`3988eaf3`): `__iadd__` is overridden as `extend` is.
 
 Two more `refactor(story-34.4/task-N)` changes to Story 34.3's code: the import's helpers the new world shares are public now (`check_choices`, `check_setting_keys`, `look_up_releases`, `copy_step`, `PlannedChange`, `ChosenRow`, `ChosenRelease`, `FETCH_FAILURES`; renames only, `b9a552be`), and `check_settings` takes `None` for an empty world (`89593c7b`).
+
+## Review (2026-12-20, `57107dc3..4fc3ecc6`): PASS WITH NITS
+
+The reviewer agreed that keeping a failed world's registry entry (marked `failed`, with `error_message`) while removing its folders matches FR414, Epic 31 and ADR-4 decision 3. Remaining, carried to the epic's join branch (`chore/epic-34-done`), which is reviewed:
+
+- [ ] (Low) `WorldCreateRequest.mods` and `settings` (`routers/worlds.py` ~166-175) have no length bounds, unlike `ModpackImportChoices`; a 10 MiB body of repeated entries builds a very large 400 message. Bound them as the import does.
+- [ ] (Nit) An oversized non-modpack `POST /worlds` body answers `MODPACK_TOO_LARGE`.
+- [ ] (Nit) Commit `127ec99d` (cache pins for single installs) fixes a bug users can notice but is typed `refactor`, so it will not appear in the release notes. History is not rewritten; the maintainer may mention it in the release.
 
 ## Dev Agent Record
 
