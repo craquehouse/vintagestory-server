@@ -1,6 +1,6 @@
 # Story 33.3: The Web Sets Height and Applies Recommendations
 
-Status: review
+Status: done
 
 <!-- Implements Epic 33 ADR-5 decisions 1 to 3 and 6 (decisions 1 and 2 updated by Story 33.0), with ADR-1 decision 3's bounds and ADR-2's route. FR425, FR426, FR428 to FR430. Branch story/33-3-the-web-sets-height-and-applies-recommendations, from story/33-2-the-api-serves-worldgen-mods-recommended-settings (7ce98e7d; Story 33.2 in review, its later fixes are merged in, never rebased). Web only, plus E2E. -->
 
