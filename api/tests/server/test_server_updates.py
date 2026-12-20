@@ -18,16 +18,26 @@ from vintagestory_api.services.install_recovery import (
     save_installed_build,
     save_installed_version,
 )
-from vintagestory_api.services.server import ServerService, get_server_service
+from vintagestory_api.services.server import (
+    MIN_SUPPORTED_VERSION,
+    ServerService,
+    get_server_service,
+)
 from vintagestory_api.services.server_updates import ServerUpdate, server_update
-from vintagestory_api.services.stratum_releases import parse_releases
+from vintagestory_api.services.stratum_releases import base_version_key, parse_releases
 from vintagestory_api.services.stratum_versions import to_version_infos
 from vintagestory_api.services.versions_cache import get_versions_cache, reset_versions_cache
 
 from .conftest import TEST_ADMIN_KEY, TEST_MONITOR_KEY, close_service
 from .stratum_helpers import GITHUB_LIST, listed_release
 
-LISTED = to_version_infos(parse_releases(GITHUB_LIST), is_supported=lambda b: b >= "1.22")
+
+def supported(base_version: str) -> bool:
+    """At least the minimum supported release, compared as numbers (as the service does)."""
+    return base_version_key(base_version)[:2] >= MIN_SUPPORTED_VERSION
+
+
+LISTED = to_version_infos(parse_releases(GITHUB_LIST), is_supported=supported)
 """0 1.22.7-stratum.3, 1 1.22.7-stratum.3-indev.1 (pre), 2 1.22.7-stratum.2-indev.2 (pre),
 3 1.22.7-stratum.2, 4 1.22.3-stratum.10, 5 1.22.1-stratum.1 (pre)."""
 

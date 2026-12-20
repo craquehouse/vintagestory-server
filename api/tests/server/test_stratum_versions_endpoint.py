@@ -93,12 +93,14 @@ def versions(answer: JsonAnswer) -> list[str]:
 
 
 class TestFromTheCache:
+    """Every request runs under respx.mock: one that asked GitHub would fail the test."""
+
     async def test_lists_newest_first_with_the_fields(
         self, service: ServerService, client: TestClient
     ) -> None:
         await fill_cache(service)
 
-        with respx.mock:  # any request to GitHub would fail the test
+        with respx.mock:
             answer = client.get(URL, params={"build": "stratum"}, headers=ADMIN)
 
         assert answer.status_code == 200
@@ -122,7 +124,8 @@ class TestFromTheCache:
     ) -> None:
         await fill_cache(service)
 
-        listed = versions(client.get(URL, params={"build": "stratum"}, headers=ADMIN))
+        with respx.mock:
+            listed = versions(client.get(URL, params={"build": "stratum"}, headers=ADMIN))
 
         assert "1.21.6-stratum.1" not in listed
         assert "1.22.3-stratum.5" not in listed
@@ -149,7 +152,8 @@ class TestFromTheCache:
     ) -> None:
         await fill_cache(service)
 
-        answer = client.get(URL, params={"build": "stratum", "channel": channel}, headers=ADMIN)
+        with respx.mock:
+            answer = client.get(URL, params={"build": "stratum", "channel": channel}, headers=ADMIN)
 
         assert versions(answer) == expected
         assert answer.json()["data"]["total"] == len(expected)
@@ -157,15 +161,18 @@ class TestFromTheCache:
     async def test_monitor_reads_it(self, service: ServerService, client: TestClient) -> None:
         await fill_cache(service)
 
-        answer = client.get(
-            URL, params={"build": "stratum"}, headers={"X-API-Key": TEST_MONITOR_KEY}
-        )
+        with respx.mock:
+            answer = client.get(
+                URL, params={"build": "stratum"}, headers={"X-API-Key": TEST_MONITOR_KEY}
+            )
 
         assert answer.status_code == 200
 
+    @respx.mock
     def test_no_key_401(self, client: TestClient) -> None:
         assert client.get(URL, params={"build": "stratum"}).status_code == 401
 
+    @respx.mock
     def test_unknown_build_422(self, client: TestClient) -> None:
         assert client.get(URL, params={"build": "forge"}, headers=ADMIN).status_code == 422
 
