@@ -470,8 +470,9 @@ def _read(assemblies: list[Path], lang: Path, game_version: str | None) -> World
 class WorldValues(BaseModel):
     """What a world's `serverconfig.json` says now, for the web to prefill.
 
-    These are the config's values. The game reads `WorldConfiguration` only when it makes
-    a new save and keeps the result in the save, so a world that runs may differ.
+    These are the config's values. The game reads `WorldConfiguration` and the height
+    only when it makes a new save and keeps the result in the save, so a world that runs
+    may differ.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -481,16 +482,32 @@ class WorldValues(BaseModel):
     play_style_lang_code: str | None
     world_type: str | None
     world_configuration: dict[str, JsonValue] | None
+    map_size_y: int | None
+    """The height the world's next new save takes (Story 33.1, Epic 33 ADR-1 decision 4)."""
 
 
 def _text(value: object) -> str | None:
     return value if isinstance(value, str) else None
 
 
+def _integer(value: object) -> int | None:
+    # bool is an int in Python, but true is no height
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def map_size_y(config: dict[str, object], world_config: dict[str, object]) -> int | None:
+    """The height a new save takes, as the game decides it (Story 33.0's research): a
+    non-null `WorldConfig.MapSizeY` replaces the top-level `MapSizeY` at start, so it wins;
+    otherwise the top-level key. A missing key reads as null (Stratum leaves null keys out,
+    Epic 33 ADR-3 decision 10), as does a value that is not an integer."""
+    world = _integer(world_config.get("MapSizeY"))
+    return world if world is not None else _integer(config.get("MapSizeY"))
+
+
 def world_values(settings: Settings, world_id: str) -> WorldValues:
-    """The world's `PlayStyle`, `PlayStyleLangCode`, `WorldType` and `WorldConfiguration`,
-    read leniently; nulls when the file is missing or odd. `world_id` must be a known world
-    (see `known_world`): it names a folder."""
+    """The world's `PlayStyle`, `PlayStyleLangCode`, `WorldType`, `WorldConfiguration` and
+    height (`map_size_y`), read leniently; nulls when the file is missing or odd.
+    `world_id` must be a known world (see `known_world`): it names a folder."""
     path = world_for(settings, world_id).data_dir / "serverconfig.json"
     try:
         parsed = parse_config_text(path.read_text(encoding="utf-8-sig"))
@@ -508,6 +525,7 @@ def world_values(settings: Settings, world_id: str) -> WorldValues:
         world_configuration=(
             cast(dict[str, JsonValue], configuration) if isinstance(configuration, dict) else None
         ),
+        map_size_y=map_size_y(config, world_config),
     )
 
 

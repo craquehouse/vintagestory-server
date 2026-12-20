@@ -269,7 +269,8 @@ def _config_change(
     current: tuple[dict[str, object], bytes] | None,
     request: ResetRequest,
 ) -> _ConfigChange | None:
-    """The seed and options written into the config (ADR-3 decisions 2 and 5).
+    """The seed, options and height written into the config (ADR-3 decisions 2 and 5;
+    Epic 33 ADR-1 decision 6).
 
     A world with no config gets the one its first start would write (`main` the template
     with its `VS_CFG_*` overrides, another world the primary's), with the changes. When the
@@ -427,6 +428,7 @@ async def _reset(server: ServerService, settings: Settings, request: ResetReques
         kept_old_save=request.keep_old_save,
         seed_changed=request.seed_given,
         generation=request.generation is not None,
+        map_size_y=request.generation.map_size_y if request.generation is not None else None,
     )
     return ResetResult(world_id=plan.world.id, old_save=old_save)
 

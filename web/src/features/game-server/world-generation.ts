@@ -34,6 +34,13 @@ export interface GenerationChoice {
 
 export const NO_CHOICE: GenerationChoice = { playStyle: null, changed: {} };
 
+/**
+ * What the person did in the section to change the play style and options: chose a play
+ * style, used the play style's defaults, or changed one option. The section says it with
+ * each change, so a dialog need not guess it from the choice (Story 33.3 fourth review).
+ */
+export type GenerationChange = 'play-style' | 'defaults' | 'option';
+
 /** The fields of a create or reset request; empty when nothing was chosen. */
 export interface GenerationFields {
   playStyle?: string;

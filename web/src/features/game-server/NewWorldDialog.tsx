@@ -10,12 +10,31 @@
  * generation" section, the play style and the game's options prefilled from the primary,
  * when the installed game's options are known; only what is chosen there is sent. Copy of…
  * keeps the source's, so it has none.
+ *
+ * Story 33.3 (Epic 33 ADR-5 decision 1): the section also has the World height, from the
+ * primary's, sent only when changed; the section is shown whenever the world options
+ * answered, since the height needs no game. A height the API would refuse blocks Create.
+ * Mods from… also shows the settings the source world's worldgen mods recommend
+ * (ADR-5 decision 3, ADR-2 decision 6); Apply fills the fields, nothing is filled without
+ * it. A blank world has no mods, so it has none.
+ *
+ * Story 33.3 review: what Apply set belongs to the source world it came from. When the
+ * source world or the kind changes, it is undone (`undoRecommendations`): the height and
+ * each applied option go back to what they were before the first Apply, unless the Admin
+ * edited them since. The recommendations' loading and failure are said in the section.
+ * Second review: options applied under a play style chosen after an earlier Apply are
+ * undone too, and while a world switch reads the world options again the height is put
+ * back at once and the options once they are known (`leaveSource`).
+ * Third review: a play style chosen (or its defaults used) forgets the options Apply set
+ * (`forgetAppliedOptions`), so a value the Admin sets after it is never undone.
+ * Fourth review: the section says when a play style or its defaults made the change; a
+ * change of one option never forgets them, even one that leaves no change.
  */
 
 import { useId, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
-import type { World } from '@/api/types';
+import type { World, WorldgenRecommendation } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -35,23 +54,42 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { useServerStatus } from '@/hooks/use-server-status';
-import { useCreateWorld, useWorldOptions } from '@/hooks/use-worlds';
+import { useCreateWorld, useWorldOptions, useWorldgenRecommendations } from '@/hooks/use-worlds';
 import { isServerActive } from '@/lib/server-utils';
 import { createRequestFrom, worldNameProblem, type NewWorldForm } from './world-display';
+import { DialogRecommendations } from './RecommendationsPanel';
 import { WorldGenerationSection } from './WorldGenerationSection';
+import {
+  applyRecommendation,
+  closedRecommendationsNote,
+  forgetAppliedOptions,
+  hasApplyToUndo,
+  leaveSource,
+  recordApply,
+  restartsOptions,
+  type AppliedRecommendations,
+} from './world-recommendations';
 import {
   NO_CHOICE,
   generationFields,
   hasWorldOptions,
+  type GenerationChange,
   type GenerationChoice,
 } from './world-generation';
+import {
+  NO_HEIGHT_CHOICE,
+  heightField,
+  heightProblem,
+  shownHeightText,
+  type HeightChoice,
+} from './world-height';
 
 /**
  * What the section starts from and writes, in the New world dialog. A chosen play style also
  * resets the game's other options to its own (Epic 32 ADR-2 decision 4), so the note says so.
  */
 export const NEW_WORLD_GENERATION_NOTE =
-  "Starts from the primary world's settings. Only what you change here is written to the new world's config, except that choosing a play style, or its defaults, also sets the game's other options to that play style's. The game uses them when it makes the world at its first start.";
+  "Starts from the primary world's settings. Only what you change here, the height included, is written to the new world's config, except that choosing a play style, or its defaults, also sets the game's other options to that play style's. The game uses them when it makes the world at its first start.";
 
 /** The "None" item: a value no world id can have (ids are `[a-z0-9-]`). */
 const NO_WORLD = '@none';
@@ -93,6 +131,9 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
   const [copyModConfig, setCopyModConfig] = useState(true);
   const [copyPlayersFrom, setCopyPlayersFrom] = useState('');
   const [generation, setGeneration] = useState<GenerationChoice>(NO_CHOICE);
+  const [height, setHeight] = useState<HeightChoice>(NO_HEIGHT_CHOICE);
+  // Story 33.3 review: what Apply set, and for which source world, so it can be undone
+  const [applied, setApplied] = useState<AppliedRecommendations | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const ready = worlds.filter((w) => w.state === 'ready');
@@ -114,9 +155,51 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
   const shownNameProblem = nameProblem && (nameTouched || name !== '') ? nameProblem : null;
   const trimmedName = name.trim();
   const busy = create.isPending;
-  const canCreate = nameProblem === null && (startFrom === 'blank' || source !== '');
-  // Story 32.5: only when the game's options are known; a copy keeps the source's
-  const showGeneration = startFrom !== 'copy' && hasWorldOptions(worldOptions);
+  // Story 33.3: shown whenever the world options answered (the height needs no game); the
+  // play style and options only when the game's are known. A copy keeps the source's
+  const showGeneration = startFrom !== 'copy' && worldOptions !== undefined;
+  const showOptions = showGeneration && hasWorldOptions(worldOptions);
+  const heightBlocked =
+    showGeneration && heightProblem(shownHeightText(worldOptions, height)) !== null;
+  const canCreate =
+    nameProblem === null && (startFrom === 'blank' || source !== '') && !heightBlocked;
+  // Story 33.3: the source world's mods' recommendations, for Mods from… only
+  const recommendationsSource = startFrom === 'mods' ? source : '';
+  const recommendationsQuery = useWorldgenRecommendations({
+    worldId: recommendationsSource || undefined,
+    enabled: open && showGeneration,
+  });
+  const recommendationsState = {
+    data: recommendationsQuery.data?.data,
+    isLoading: recommendationsQuery.isLoading,
+    isError: recommendationsQuery.isError,
+  };
+
+  // Story 33.3 review: another source world (or kind) undoes what Apply set for the last,
+  // however the source changed (a pick, a kind, or the active world it defaulted to). The
+  // options wait for the world options when a world switch is reading them again
+  if (hasApplyToUndo(applied, recommendationsSource, worldOptions)) {
+    const left = leaveSource(worldOptions, { generation, height }, applied);
+    setGeneration(left.fields.generation);
+    setHeight(left.fields.height);
+    setApplied(left.applied);
+  }
+
+  const apply = (recommendation: WorldgenRecommendation) => {
+    if (!worldOptions) return;
+    const current = { generation, height };
+    const next = applyRecommendation(worldOptions, generation, height, recommendation);
+    setApplied(recordApply(worldOptions, applied, current, recommendationsSource, recommendation));
+    setGeneration(next.generation);
+    setHeight(next.height);
+  };
+
+  // Story 33.3 third review: a play style replaces the applied options, so they are forgotten.
+  // Fourth review: only when the section says a play style or its defaults made the change
+  const changeGeneration = (next: GenerationChoice, change: GenerationChange) => {
+    if (restartsOptions(change)) setApplied(forgetAppliedOptions(applied));
+    setGeneration(next);
+  };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -129,7 +212,8 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
       seed,
       copyModConfig,
       copyPlayersFrom,
-      generation: showGeneration ? generationFields(generation) : undefined,
+      generation: showOptions ? generationFields(generation) : undefined,
+      mapSizeY: showGeneration ? heightField(worldOptions, height) : undefined,
     });
     create.mutate(body, {
       onSuccess: () => {
@@ -327,8 +411,24 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
             <WorldGenerationSection
               data={worldOptions}
               choice={generation}
-              onChange={setGeneration}
+              onChange={changeGeneration}
+              height={height}
+              onHeightChange={setHeight}
               note={NEW_WORLD_GENERATION_NOTE}
+              recommendations={
+                startFrom === 'mods' && (
+                  <DialogRecommendations
+                    query={recommendationsState}
+                    options={worldOptions}
+                    onApply={apply}
+                    disabled={busy}
+                  />
+                )
+              }
+              recommendedBy={recommendationsState.data?.recommendations.map((r) => r.name)}
+              closedNote={
+                startFrom === 'mods' ? closedRecommendationsNote(recommendationsState) : null
+              }
               disabled={busy}
             />
           )}

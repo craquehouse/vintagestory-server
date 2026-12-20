@@ -97,6 +97,7 @@ export function worldOptionsData(overrides: Partial<WorldOptionsData> = {}): Wor
       playStyleLangCode: 'preset-surviveandbuild',
       worldType: 'standard',
       worldConfiguration: { daysPerMonth: '12' },
+      mapSizeY: 256,
     },
     world: null,
     ...overrides,
@@ -157,5 +158,6 @@ function rawWorldValues(values: WorldValues) {
     play_style_lang_code: values.playStyleLangCode,
     world_type: values.worldType,
     world_configuration: values.worldConfiguration,
+    map_size_y: values.mapSizeY,
   };
 }

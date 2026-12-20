@@ -8,6 +8,9 @@ answer says so with `available: false` and a reason instead of failing (decision
 
 Story 32.5: `?world=<id>` also answers that world's own values, so the Reset dialog starts
 from the world it resets (maintainer, 2026-12-19).
+
+Story 33.1: each world's values include `map_size_y`, its current height, so the dialogs
+can prefill it (Epic 33 ADR-1 decision 4).
 """
 
 from __future__ import annotations
@@ -56,6 +59,10 @@ async def get_world_options(
 ) -> ApiResponse:
     """The installed game's play styles and options in its order, with English labels,
     values and defaults, and the primary world's current values (ADR-1 decisions 2, 6).
+
+    Each world's values include `map_size_y`, the height its next new save takes:
+    `WorldConfig.MapSizeY` when it is set, otherwise the top-level `MapSizeY`; a missing
+    key reads as null, and null when neither is set (Epic 33 ADR-1 decision 4).
 
     `available` is false, with a `reason`, when no game is installed or its assemblies
     hold no world options; `primary` is answered either way. With `?world=<id>`, `world`

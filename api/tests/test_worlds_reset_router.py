@@ -1,5 +1,7 @@
 """`POST /worlds/{id}/reset` (Story 32.3 Task 4, Epic 32 ADR-3; AC 3, 4 and 6).
 
+Story 33.1 Task 3: `map_size_y` (Epic 33 ADR-1 decisions 2, 3, 5 and 6).
+
 The service's steps are tested in `test_world_resetting.py`.
 """
 
@@ -25,6 +27,7 @@ import vintagestory_api.services.world_reset as reset_module
 from vintagestory_api.config import Settings
 from vintagestory_api.main import app
 from vintagestory_api.middleware.auth import get_settings
+from vintagestory_api.services.config_files import ConfigFilesService
 from vintagestory_api.services.server import ServerService, get_server_service
 from vintagestory_api.services.world_options import clear_cache
 from vintagestory_api.services.world_registry import (
@@ -282,3 +285,106 @@ async def test_monitor_is_403_and_no_key_401(api: httpx.AsyncClient, settings: S
     assert monitor.status_code == 403
     assert nobody.status_code == 401
     assert (world_for(settings, "test").data_dir / "Saves" / "default.vcdbs").exists()
+
+
+class TestHeight:
+    """Story 33.1 AC 2 and 3: the height goes into both keys through the config history."""
+
+    def _history(self, settings: Settings) -> ConfigFilesService:
+        return ConfigFilesService(settings, world=world_for(settings, "test"))
+
+    def _set_height(self, settings: Settings, top: object, world: object) -> bytes:
+        path = world_for(settings, "test").data_dir / "serverconfig.json"
+        config = json.loads(path.read_text())
+        config["MapSizeY"] = top
+        config["WorldConfig"]["MapSizeY"] = world
+        path.write_text(json.dumps(config))
+        return path.read_bytes()
+
+    async def test_a_new_height_in_both_keys_through_the_history(
+        self, api: httpx.AsyncClient, settings: Settings
+    ) -> None:
+        # The old WorldConfig.MapSizeY would win at the next start if it were left
+        before = self._set_height(settings, 256, 256)
+
+        answer = await _reset(api, "test", {"confirm": "test", "map_size_y": 448}, 200)
+
+        config = _config(settings)
+        assert config["MapSizeY"] == 448
+        assert config["WorldConfig"]["MapSizeY"] == 448
+        assert config["WorldConfig"]["Seed"] == "123"
+        # The save is gone, so the next start makes a new one, which takes the height
+        assert answer["data"]["old_save"] == BACKUP
+        assert not (world_for(settings, "test").data_dir / "Saves" / "default.vcdbs").exists()
+        history = self._history(settings).history
+        revisions = history.list("serverconfig.json")
+        assert len(revisions) == 1
+        assert revisions[0].saved_by == "admin"
+        assert history.read("serverconfig.json", revisions[0].id)[1] == before
+
+    async def test_a_height_alone_needs_no_game(
+        self, api: httpx.AsyncClient, settings: Settings
+    ) -> None:
+        for name in ("VSSurvivalMod.dll", "VSCreativeMod.dll"):
+            (settings.server_dir / "Mods" / name).unlink()
+        clear_cache()
+        # Stratum's shape: no WorldConfig.MapSizeY key at all
+        self._set_height(settings, 256, None)
+        path = world_for(settings, "test").data_dir / "serverconfig.json"
+        config = json.loads(path.read_text())
+        del config["WorldConfig"]["MapSizeY"]
+        path.write_text(json.dumps(config))
+
+        await _reset(api, "test", {"confirm": "test", "map_size_y": 512}, 200)
+
+        assert _config(settings)["MapSizeY"] == 512
+        assert _config(settings)["WorldConfig"]["MapSizeY"] == 512
+
+    async def test_with_a_seed_and_a_play_style(
+        self, api: httpx.AsyncClient, settings: Settings
+    ) -> None:
+        body = {
+            "confirm": "test",
+            "seed": "42",
+            "play_style": "surviveandbuild",
+            "map_size_y": 384,
+        }
+
+        await _reset(api, "test", body, 200)
+
+        world = _config(settings)["WorldConfig"]
+        assert world["Seed"] == "42"
+        assert world["PlayStyle"] == "surviveandbuild"
+        assert world["MapSizeY"] == 384
+        assert _config(settings)["MapSizeY"] == 384
+
+    async def test_the_height_it_has_is_no_change(
+        self, api: httpx.AsyncClient, settings: Settings
+    ) -> None:
+        before = self._set_height(settings, 448, 448)
+
+        await _reset(api, "test", {"confirm": "test", "map_size_y": 448}, 200)
+
+        path = world_for(settings, "test").data_dir / "serverconfig.json"
+        assert path.read_bytes() == before
+        assert self._history(settings).history.list("serverconfig.json") == []
+
+    @pytest.mark.parametrize("height", [0, 100, 300, 20000])
+    async def test_a_height_outside_the_bounds_changes_nothing(
+        self, api: httpx.AsyncClient, settings: Settings, height: int
+    ) -> None:
+        before = self._set_height(settings, 256, None)
+
+        answer = await _reset(api, "test", {"confirm": "test", "map_size_y": height}, 422)
+
+        assert answer["detail"]["code"] == "WORLD_OPTION_INVALID"
+        assert answer["detail"]["field"] == "map_size_y"
+        world = world_for(settings, "test")
+        assert (world.data_dir / "Saves" / "default.vcdbs").exists()
+        assert (world.data_dir / "serverconfig.json").read_bytes() == before
+
+    @pytest.mark.parametrize("height", ["448", 448.5, True])
+    async def test_a_height_that_is_not_an_integer_is_422(
+        self, api: httpx.AsyncClient, height: object
+    ) -> None:
+        await _reset(api, "test", {"confirm": "test", "map_size_y": height}, 422)
