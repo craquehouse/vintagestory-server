@@ -1763,7 +1763,7 @@ test.describe('World dialogs on phones (Story 32.5, AC 5)', () => {
   }
 
   for (const width of [320, 390]) {
-    test(`the New world and Reset dialogs fit with World generation open at ${width}px`, async ({
+    test(`the Worlds page's recommendations and the New world and Reset dialogs fit at ${width}px`, async ({
       page,
     }) => {
       // Before openPage: its read-only route passes a GET on to this one. With or without
@@ -1785,6 +1785,13 @@ test.describe('World dialogs on phones (Story 32.5, AC 5)', () => {
       await expect(worldsPage.getByRole('button', { name: 'New world', exact: true })).toBeEnabled({
         timeout: 30_000,
       });
+      // Story 33.3 review: each ready world's row shows its recommendations, read-only
+      const rowRecommendations = worldsPage.locator('[data-testid^="world-recommendations-"]');
+      await expect(rowRecommendations.first()).toBeVisible();
+      expect(await documentOverflow(page), 'Worlds page: the document scrolls sideways').toBe(0);
+      for (const row of await rowRecommendations.all()) {
+        await expectInsideViewport(page, row, width);
+      }
 
       await worldsPage.getByRole('button', { name: 'New world', exact: true }).click();
       await page.getByRole('dialog').getByLabel('Name').fill('A Rather Long New World Name');
