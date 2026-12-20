@@ -1125,7 +1125,21 @@ export interface PlayerNoteData {
 export type WorldState = 'creating' | 'ready' | 'failed';
 
 /** How a world was made: the one found at the first start, or a new one (Story 31.3). */
-export type WorldStartFrom = 'existing' | 'blank' | 'mods' | 'copy';
+export type WorldStartFrom = 'existing' | 'blank' | 'mods' | 'copy' | 'modpack';
+
+/**
+ * Story 34.4: a mod a world made from a modpack lacks: what one of its installed mods
+ * declares in its modinfo.json `dependencies` and the world does not have enabled, as a
+ * modpack import reports it (information only).
+ */
+export interface WorldMissingDependency {
+  modid: string;
+  /** As declared; '' or '*' is any version */
+  version: string;
+  /** The installed mod that declares it */
+  requiredBy: string;
+  status: 'missing' | 'disabled';
+}
 
 /** Story 31.2: one world, as `GET /worlds` lists it. Times are ISO 8601 UTC. */
 export interface World {
@@ -1138,14 +1152,21 @@ export interface World {
   state: WorldState;
   /** A code when `failed` (`copy_failed`, `no_space`, ...), else null */
   error: string | null;
+  /** Story 34.4: what failed, in a sentence naming the mod (a world from a modpack), or null */
+  errorMessage: string | null;
   createdAt: string;
-  /** `worldId` is the source world for `mods` and `copy`, else null */
-  source: { startFrom: WorldStartFrom; worldId: string | null };
+  /**
+   * `worldId` is the source world for `mods` and `copy`, else null; `name` (Story 34.4) is
+   * the modpack's name for `modpack`, else null
+   */
+  source: { startFrom: WorldStartFrom; worldId: string | null; name: string | null };
   /** Measured in the background; null until then */
   sizeBytes: number | null;
   sizeAt: string | null;
   /** Story 32.3: when the world was last reset; null if never */
   resetAt: string | null;
+  /** Story 34.4: for a world made from a modpack, what its mods lack; null for other worlds */
+  missingDependencies: WorldMissingDependency[] | null;
 }
 
 /** Story 31.2: the worlds; every change answers with this too. */

@@ -54,7 +54,7 @@ function WorldState({ world }: { world: World }) {
   if (world.state === 'failed') {
     return (
       <span className="block text-sm break-words text-destructive" data-testid="world-state">
-        Failed: {worldErrorText(world.error)}
+        Failed: {worldErrorText(world.error, world.errorMessage)}
       </span>
     );
   }
@@ -88,7 +88,9 @@ function useWorldStateToasts(worlds: World[]) {
       if (before !== 'creating') continue;
       if (world.state === 'ready') toast.success(`World "${world.name}" is ready`);
       if (world.state === 'failed') {
-        toast.error(`World "${world.name}" could not be created: ${worldErrorText(world.error)}`);
+        toast.error(
+          `World "${world.name}" could not be created: ${worldErrorText(world.error, world.errorMessage)}`
+        );
       }
     }
   }, [worlds]);

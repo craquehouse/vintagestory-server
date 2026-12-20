@@ -34,10 +34,19 @@ function stubFetch() {
                 state: 'ready',
                 error: null,
                 created_at: '2026-12-01T10:00:00Z',
-                source: { start_from: 'existing', world_id: null },
+                source: { start_from: 'existing', world_id: null, name: null },
                 size_bytes: 2048,
                 size_at: '2026-12-01T10:05:00Z',
                 reset_at: null,
+                error_message: null,
+                missing_dependencies: [
+                  {
+                    modid: 'carryonlib',
+                    version: '1.0.0',
+                    required_by: 'carryon',
+                    status: 'missing',
+                  },
+                ],
               },
             ],
           },
@@ -72,9 +81,14 @@ describe('worlds API', () => {
     expect(call(fetchMock)).toEqual({ url: BASE, method: 'GET', body: undefined });
     expect(response.data.worlds[0]).toMatchObject({
       createdAt: '2026-12-01T10:00:00Z',
-      source: { startFrom: 'existing', worldId: null },
+      source: { startFrom: 'existing', worldId: null, name: null },
       sizeBytes: 2048,
       sizeAt: '2026-12-01T10:05:00Z',
+      errorMessage: null,
+      // Story 34.4
+      missingDependencies: [
+        { modid: 'carryonlib', version: '1.0.0', requiredBy: 'carryon', status: 'missing' },
+      ],
     });
   });
 

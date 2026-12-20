@@ -34,9 +34,12 @@ export function serverNameWithoutWorld(serverName: string, worldName: string | u
   return base.trim() ? base : serverName;
 }
 
-/** Where a world came from: "Blank", "Mods from Main", "Copy of Main", "Existing world". */
+/**
+ * Where a world came from: "Blank", "Mods from Main", "Copy of Main", "Existing world",
+ * "From modpack Friends" (Story 34.4).
+ */
 export function worldSourceText(world: World, worlds: World[]): string {
-  const { startFrom, worldId } = world.source;
+  const { startFrom, worldId, name } = world.source;
   // A source that was deleted since is named by its id
   const sourceName = worlds.find((w) => w.id === worldId)?.name ?? worldId ?? 'another world';
   switch (startFrom) {
@@ -48,6 +51,8 @@ export function worldSourceText(world: World, worlds: World[]): string {
       return `Mods from ${sourceName}`;
     case 'copy':
       return `Copy of ${sourceName}`;
+    case 'modpack':
+      return name ? `From modpack ${name}` : 'From a modpack';
   }
 }
 
@@ -58,12 +63,22 @@ const WORLD_ERRORS: Record<string, string> = {
     "The source world's mods changed during the copy. Delete this entry and try again.",
   paths_shared: "Its serverconfig.json would have pointed into another world's folder.",
   interrupted: 'The manager stopped while the world was being created.',
+  // Story 34.4: a world from a modpack; its message names the mod or the file
+  mod_download_failed: 'A mod could not be downloaded. Nothing was left behind.',
+  mod_install_failed: 'A mod could not be installed. Nothing was left behind.',
+  mod_settings_failed: 'A mod settings file could not be written. Nothing was left behind.',
 };
 
-/** Why a world failed, from its `error` code. */
-export function worldErrorText(code: string | null): string {
-  if (code !== null && Object.hasOwn(WORLD_ERRORS, code)) return WORLD_ERRORS[code];
-  return `Failed (${code ?? 'unknown'}).`;
+/**
+ * Why a world failed, from its `error` code, followed by its `errorMessage` when the API
+ * gives one (Story 34.4: the mod a world from a modpack could not download or install).
+ */
+export function worldErrorText(code: string | null, message?: string | null): string {
+  const text =
+    code !== null && Object.hasOwn(WORLD_ERRORS, code)
+      ? WORLD_ERRORS[code]
+      : `Failed (${code ?? 'unknown'}).`;
+  return message ? `${text} ${message}` : text;
 }
 
 /** A world name's limit, as the API's (Story 31.2). */
