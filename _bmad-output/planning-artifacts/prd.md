@@ -11,8 +11,10 @@ documentCounts:
   research: 0
   brainstorming: 1
   projectDocs: 1
-lastUpdated: '2026-12-18'
+lastUpdated: '2026-12-20'
 updates:
+  - date: '2026-12-20'
+    description: 'Added FR425-FR434 for Epic 33 (World Height and Stratum), scope named by the maintainer in conversation (VSS-i9jx, VSS-qr73)'
   - date: '2026-12-18'
     description: 'Added FR415-FR424 for Epic 32 (Making and Remaking Worlds), scope named by the maintainer in conversation (VSS-ic59, VSS-hnt1, VSS-wshu)'
   - date: '2026-12-17'
@@ -1142,3 +1144,21 @@ These complete FR25 and FR26.
 - FR422: An Admin can copy chosen differences from another world onto the active world, optionally with its mod settings; nothing changes if either list changed since the comparison
 - FR423: Changing mods while the game is stopped never shows a restart notice
 - FR424: Layouts at their supported widths do not overflow when the browser's font is wider than usual
+
+### Epic 33: World Height and Stratum
+
+#### World Height and Recommended Settings (Matt, 2026-12-20)
+
+- FR425: An Admin can set a world's height when creating a blank or mods world and when resetting a world; it starts from the primary's height for a new world and the world's own for a reset
+- FR426: A height that is not a positive multiple of 32 or is outside what the game accepts is refused; a height the game only warns about is accepted, and the web shows the game's warning
+- FR427: The manager ships recommended world settings (height and world options) for known worldgen mods, starting with Terra Prety; an operator can add or replace entries with a file in the data volume, without a release
+- FR428: When creating a world from another's mods, or resetting a world, the settings its mods recommend are shown with each mod's name and are applied only when the Admin chooses; they can still be edited
+- FR429: When a world's mods recommend different values for the same setting, every value is shown with its mod under a warning, and none is chosen
+- FR430: A recommended option or value the installed game does not list is left out and reported, and a broken operator file is reported, without hiding the other recommendations
+
+#### Stratum (Matt, 2026-12-20)
+
+- FR431: An Admin can choose the server build, Vintage Story or Stratum, and install any supported release of it; every world runs the installed build
+- FR432: A Stratum install is downloaded, checked against its published digest and fully prepared before it replaces the installed server, and starting the game needs no network
+- FR433: The status and version pages show the build and its version with the base game version; mod compatibility and world options use the base game version
+- FR434: A newer release of the installed build is reported as an update; switching between Vintage Story and Stratum keeps every world, mod and config, and the Admin is told first if a save cannot move back

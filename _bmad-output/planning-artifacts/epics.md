@@ -4,8 +4,10 @@ inputDocuments:
   - '_bmad-output/planning-artifacts/prd.md'
   - '_bmad-output/planning-artifacts/architecture.md'
   - '_bmad-output/planning-artifacts/ux-design-specification.md'
-lastUpdated: '2026-12-18'
+lastUpdated: '2026-12-20'
 updates:
+  - date: '2026-12-20'
+    description: 'Added Epic 33 (7 stories) for World Height and Stratum; FR425-FR434, scope named by the maintainer in conversation (VSS-i9jx, VSS-qr73)'
   - date: '2026-12-18'
     description: 'Added Epic 32 (6 stories) for Making and Remaking Worlds; FR415-FR424, scope named by the maintainer in conversation (VSS-ic59, VSS-hnt1, VSS-wshu)'
   - date: '2026-12-17'
@@ -662,6 +664,16 @@ This document provides the complete epic and story breakdown for vintagestory-se
 | FR422 | Epic 32 | Copy a mod list onto the active world |
 | FR423 | Epic 32 | No restart notice while stopped |
 | FR424 | Epic 32 | Layouts take a wide font |
+| FR425 | Epic 33 | Set a world's height |
+| FR426 | Epic 33 | Heights are checked |
+| FR427 | Epic 33 | Recommended settings for worldgen mods |
+| FR428 | Epic 33 | Recommendations shown and applied on request |
+| FR429 | Epic 33 | Conflicting recommendations are shown |
+| FR430 | Epic 33 | Bad recommendations are reported |
+| FR431 | Epic 33 | Choose Vintage Story or Stratum |
+| FR432 | Epic 33 | Stratum installs are checked and prepared |
+| FR433 | Epic 33 | The build and base version are shown |
+| FR434 | Epic 33 | Stratum updates and switching builds |
 
 ## Epic List
 
@@ -9589,3 +9601,104 @@ As an administrator, I want to see how another world's mods differ from the acti
 3. **Given** a Monitor key, **then** the comparison shows but nothing can be copied.
 4. **Given** the game stopped, **then** enabling, disabling or removing a mod never shows the restart banner, not even briefly; running, it shows as the API answers (FR423; ADR-5 decision 4; closes `VSS-hnt1`).
 5. `just check` green; E2E for copying a mod list in the CI set.
+
+## Epic 33: World Height and Stratum
+
+**Goal:** An admin sets a new world's height, with the settings its worldgen mods recommend a click away, and can run the server on Stratum instead of vanilla Vintage Story.
+
+**Architecture:** `architecture/epic-33-world-height-and-stratum.md` (ADR-1 to ADR-5, with the facts checked at `4b07ce45`, in the installed game 1.22.7 and in Stratum `v1.22.7-stratum.3`). Story 33.0 answers the questions about the game's height rules and Stratum in the image before any code.
+
+**Decided by the maintainer (Matt, 2026-12-20):** the scope: a world's height on create and reset with worldgen mods' recommended settings (`VSS-i9jx`), and Stratum support (`VSS-qr73`); recommendations ship in the repo and an operator file in the data volume adds or replaces entries; conflicting recommendations are shown with a warning; whether a reset takes a new height is researched first. The other design decisions are the planner's, listed for review in `sprint-change-proposal-2026-12-20-epic-33.md`, section 5.
+
+**FRs:** FR425 to FR434. Order: 33.0 first; then two tracks that can run in parallel: 33.1, 33.2, 33.3 (height), and 33.4, 33.5, 33.6 (Stratum). Each PR to `main`.
+
+### Story 33.0: Epic 33 Technical Preparation
+
+As the team, we want the game's height rules and Stratum's behaviour in our image found out first, so that the stories build on facts. Ships nothing a user sees.
+
+**Acceptance criteria:**
+
+1. **Given** game 1.22.7, **then** the story records which of top-level `MapSizeY` and `WorldConfig.MapSizeY` decides a new save's height, the heights the client offers, the bounds the server accepts, and what the server does with a height outside them (ADR-1 decisions 2 and 3).
+2. **Given** a world reset with a new height, **then** the story records whether the new save takes it everywhere and whether anything kept in the world's folder holds the old height; **given** `MapSizeY` changed on a world whose save is kept, **then** it records what the game does (ADR-1 decision 5).
+3. **Given** Stratum `v1.22.7-stratum.3` in the manager's image, **then** the story records: that `StratumServer` runs on the image's runtime as `vsmanager`; the prepared folder's size and whether `.vanilla-cache/` can go; that a start with `--stratum-skip-bootstrap` reaches no network; the console lines readiness and player tracking need, and whether Stratum prints them; the world option catalogue read from its patched mods; where `stratum*.json` are written for `--dataPath worlds/<id>`; and whether a save moves from vanilla to Stratum and back (ADR-3 decision 7).
+4. Each surprise is raised with the maintainer, and the ADRs are updated where a finding changes a decision.
+
+### Story 33.1: The API Sets a World's Height
+
+As an administrator, I want to set a world's height when I create or reset it, so that worldgen mods built for taller worlds get the room they need.
+
+**Acceptance criteria:**
+
+1. **Given** `POST /worlds` with `blank` or `mods` and `map_size_y`, **then** the new world's config has it where ADR-1 decision 2 says; left out, the primary's height is kept; `copy` with it answers 422 (FR425).
+2. **Given** `POST /worlds/{id}/reset` with `map_size_y`, **then** the config has it through the config history, unless Story 33.0 found that a reset cannot take it, in which case the field is refused with the reason (ADR-1 decisions 5 and 6).
+3. **Given** a height that is not a positive multiple of 32 or is outside the bounds Story 33.0 found, **then** 422 `WORLD_OPTION_INVALID` naming `map_size_y` (FR426).
+4. **Given** `GET /world-options`, with or without `?world`, **then** it answers that world's current height (ADR-1 decision 4).
+5. **Given** a world created with height 448, **then** the game starts it and reports a world height of 448 (Docker check, recorded in the story).
+6. `just check` green.
+
+### Story 33.2: The API Serves Worldgen Mods' Recommended Settings
+
+As an administrator, I want the manager to know what worldgen mods recommend, so that I do not have to dig the settings out of mod pages.
+
+**Acceptance criteria:**
+
+1. **Given** the shipped `templates/worldgen-recommendations.json`, **then** it has Terra Prety's entry as ADR-2 decision 1 shows, and a test checks the file against its schema (FR427).
+2. **Given** an operator file at `/data/vsmanager/worldgen-recommendations.json`, **then** its entries are added and an entry with a shipped modid replaces it whole; **given** a file that does not parse, **then** `override_error` says so and the shipped entries are still served (FR427, FR430; ADR-2 decisions 2 and 3).
+3. **Given** `GET /worldgen-recommendations?world=<id>`, **then** it answers the recommendations for that world's installed mods with their installed versions; without `?world`, the whole list; for Admin and Monitor (FR428; ADR-2 decision 4).
+4. **Given** two of a world's mods that recommend different values for one setting, **then** `conflicts` lists each value with its mod (FR429; ADR-2 decision 5).
+5. **Given** an entry with an option or value the installed game does not list, **then** that option is left out of the entry and listed under `ignored` with the reason (FR430).
+6. `just check` green.
+
+### Story 33.3: The Web Sets Height and Applies Recommendations
+
+As an administrator, I want the New world and Reset dialogs to take a height and offer my mods' recommended settings, so that I set up a modded world in one go.
+
+**Acceptance criteria:**
+
+1. **Given** the New world dialog with Blank or Mods from…, or the Reset dialog, **then** World generation has a World height input prefilled from the API, stepping by 32 (FR425; ADR-5 decision 1).
+2. **Given** a height other than 256, **then** the game's warning shows, and "Recommended by <mod>" when a recommendation set it (FR426; ADR-5 decision 2).
+3. **Given** Mods from… a world with Terra Prety, or a reset of one, **then** "Recommended by Terra Prety" shows its height and options in words with a link to its page, and Apply fills the fields, which stay editable; nothing is filled without Apply (FR428; ADR-5 decision 3).
+4. **Given** conflicting recommendations, **then** each value shows with its mod under a warning and Apply is per mod; ignored options show in muted text (FR429, FR430).
+5. **Given** a Monitor key, **then** the recommendations show and nothing can be applied (ADR-5 decision 6).
+6. `just check` green; E2E for applying a recommendation in the New world dialog in the CI set.
+
+### Story 33.4: The API Installs and Starts Stratum
+
+As an administrator, I want to install Stratum instead of vanilla Vintage Story, so that a busy server runs on the faster fork.
+
+**Acceptance criteria:**
+
+1. **Given** `POST /server/install` with `build: "stratum"` and a Stratum version or alias, **then** the linux-x64 asset is downloaded and checked against the release's sha256 digest, prepared in staging with `--stratum-prepare-only`, checked, and swapped in as ADR-3 decisions 3 and 4 say; without `build`, the install is vanilla as today (FR431, FR432).
+2. **Given** a missing or wrong digest, a prepare that exits non-zero or times out, or missing files after prepare, **then** the install fails with `CHECKSUM_MISMATCH` or `INSTALLATION_FAILED` and the installed server is untouched.
+3. **Given** a Stratum install, **then** `current_version` holds the base game version and `server_build.json` and `.vsmanager-build` record the build, and an install interrupted at any step is recovered at API start as today (ADR-3 decision 5).
+4. **Given** Stratum installed, **then** start runs `StratumServer --stratum-skip-bootstrap --stratum-no-banner --dataPath <world>`, and stop, restart, console, readiness and player tracking work as with vanilla (ADR-3 decision 6; the lines Story 33.0 found).
+5. **Given** a switch from Stratum to vanilla or back, **then** it is an install with `force`, and every world, mod and config is kept (FR434; ADR-3 decision 8).
+6. Unit tests use a fake `StratumServer` and a zip built in the test; the E2E question is settled as ADR-3 decision 9 says.
+7. **Given** the dev stack, **then** a Stratum install starts the primary world, and `/stratum` answers in the console (Docker check, recorded in the story).
+8. `just check` green.
+
+### Story 33.5: Stratum Versions, Updates and Compatibility
+
+As an administrator, I want to see Stratum's releases and know when a newer one is out, so that I keep the fork up to date.
+
+**Acceptance criteria:**
+
+1. **Given** `GET /versions?build=stratum`, **then** it lists Stratum releases newest first with base version, prerelease flag and date, from the job's cache, leaving out bases below the minimum (ADR-4 decision 1).
+2. **Given** `GET /server/status` with Stratum installed, **then** it answers `build` and `build_version` beside `version` (FR433; ADR-4 decision 2).
+3. **Given** a newer Stratum release on the installed channel, **then** it is reported as an update; a newer vanilla release than Stratum's newest base is reported as information, not as an update (FR434; ADR-4 decision 3).
+4. **Given** Stratum installed, **then** mod compatibility and world options use the base game version (FR433; ADR-4 decision 4).
+5. **Given** GitHub unreachable or rate limited, **then** the job logs it and keeps the last list, as for vanilla.
+6. `just check` green.
+
+### Story 33.6: The Web Chooses the Server Build
+
+As an administrator, I want to pick Vintage Story or Stratum when I install, and see which one is running, so that I always know what my players are on.
+
+**Acceptance criteria:**
+
+1. **Given** the Version page's install dialog, **then** it offers Vintage Story or Stratum with a description of Stratum and a link to its site, and the version list follows the choice (FR431; ADR-5 decision 4).
+2. **Given** Stratum installed, **then** the Version page and the dashboard's server card read "Stratum <version> (Vintage Story <base>)", and update notices follow ADR-4 decision 3 (FR433, FR434; ADR-5 decision 5).
+3. **Given** a switch between builds, **then** the dialog says that worlds, mods and configs are kept, and warns first if Story 33.0 found a save cannot move back (FR434).
+4. **Given** a Monitor key, **then** the build shows and nothing can be installed (ADR-5 decision 6).
+5. The README gains world height, recommended settings (with the operator file) and Stratum.
+6. `just check` green; E2E for the build choice in the install dialog in the CI set, with the version lists from fixtures.
