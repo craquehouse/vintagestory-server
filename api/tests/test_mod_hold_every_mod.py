@@ -291,3 +291,58 @@ class TestApplyChanges:
         assert result.pending_restart is True
         assert service.restart_state.pending_restart is True
         assert "Mods were imported from modpack 'Friends'" in service.restart_state.pending_changes
+
+
+class TestForFolders:
+    """Story 34.4: a service bound to a new world's folders installs there, sharing the
+    download cache, its eviction and the mod database client with the active world's."""
+
+    async def test_installs_into_its_own_folders_only(
+        self, service: ModService, tmp_path: Path
+    ) -> None:
+        install(service, "a.zip", "a")
+        bound = service.for_folders(tmp_path / "new" / "state", tmp_path / "new" / "Mods")
+        with respx.mock:
+            respx.get(DOWNLOAD, params={"fileid": "502"}).mock(
+                return_value=Response(200, content=zip_bytes("b", "1.0.0"))
+            )
+            with service.cache_eviction.pinned() as pins:
+                archive = await bound.fetch_release("b", release("b", "1.0.0", 502), pins=pins)
+                assert service.cache_eviction.pinned_files  # one eviction for both
+                entry = ModState(
+                    filename=archive.name,
+                    slug="b",
+                    version="1.0.0",
+                    enabled=True,
+                    installed_at=T0,
+                    source="moddb",
+                    asset_id=7,
+                )
+                result = bound.apply_changes(
+                    [ModCopyStep("b", "added", entry, archive, from_download=True)],
+                    operation="modpack_world",
+                    restart_reason="x",
+                )
+
+        assert result.failed is None
+        assert files(bound) == ["b_1.0.0.zip"]
+        assert files(service) == ["a.zip"]
+        saved = json.loads((tmp_path / "new" / "state" / "mods.json").read_text())
+        assert {name: (e["slug"], e["asset_id"]) for name, e in saved.items()} == {
+            "b_1.0.0.zip": ("b", 7)
+        }
+        assert [m.slug for m in service.state_manager.list_mods()] == ["a"]
+
+    def test_shares_the_cache_and_client_but_not_locks_or_restarts(
+        self, service: ModService, tmp_path: Path
+    ) -> None:
+        service.set_server_running(True)
+        bound = service.for_folders(tmp_path / "s", tmp_path / "m")
+
+        assert bound.cache_eviction is service.cache_eviction
+        assert bound.api_client is service.api_client
+        assert bound.cache_dir == service.cache_dir
+        assert bound.game_version() == "1.22.7"
+        assert bound.restart_state is not service.restart_state
+        with service.hold_every_mod():
+            assert not bound.operation_running

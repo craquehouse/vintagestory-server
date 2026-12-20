@@ -61,6 +61,38 @@ def tree(folder: Path) -> dict[str, str]:
     }
 
 
+class TestCheckForAnEmptyWorld:
+    """Story 34.4: a new world from a modpack has no `ModConfig` yet; its settings are
+    checked as the preview against an empty world reads them, touching no disk."""
+
+    def test_keys_are_sorted_and_nothing_is_read(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def no_open(*args: object, **kwargs: object) -> int:
+            raise AssertionError("opened a file")
+
+        monkeypatch.setattr(os, "open", no_open)
+
+        chosen = check_settings(
+            None, {"b.json": setting("1"), "a/c.json": setting("2")}, ["b.json", "a/c.json"]
+        )
+
+        assert [key for key, _ in chosen] == ["a/c.json", "b.json"]
+
+    def test_a_digest_mismatch_is_refused(self) -> None:
+        bad = ModpackSetting(sha256="0" * 64, text="{}")
+
+        with pytest.raises(ModpackSettingMismatchError):
+            check_settings(None, {"a.json": bad}, ["a.json"])
+
+    @pytest.mark.parametrize(
+        "key", ["../a.json", "a//b.json", ".modpack-backup-20261220T220230Z/carryon.json"]
+    )
+    def test_a_key_outside_mod_config_or_in_a_backup_folder_is_refused(self, key: str) -> None:
+        with pytest.raises(ModpackSettingPathError):
+            check_settings(None, {key: setting("{}")}, [key])
+
+
 class TestCheck:
     """Refused before anything changes (AC 3)."""
 

@@ -102,9 +102,13 @@ def backup_key_reason(key: str) -> str | None:
 
 
 def check_settings(
-    mod_config: Path, settings: Mapping[str, ModpackSetting], keys: Sequence[str]
+    mod_config: Path | None, settings: Mapping[str, ModpackSetting], keys: Sequence[str]
 ) -> list[tuple[str, ModpackSetting]]:
     """The chosen settings files, sorted by key, once each is safe to write.
+
+    `mod_config` None checks them for an empty world, as the preview against an empty
+    world reads none (Story 34.4): the key rules, the backup folders and the digests, and
+    nothing on disk.
 
     The keys must be in `settings` (the caller refuses others). Each key is checked again
     with RiftLauncher's key rules (relative, `/`-separated, no `.`, `..` or empty segment,
@@ -138,6 +142,9 @@ def check_settings(
                 f"The sha256 of the settings file {key} is not the digest of its text",
                 field=_field(key),
             )
+        if mod_config is None:
+            chosen.append((key, setting))
+            continue
         try:
             with open_file_under(mod_config.parent, [mod_config.name, *key.split("/")]):
                 pass

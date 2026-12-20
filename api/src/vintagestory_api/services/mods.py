@@ -569,6 +569,31 @@ class ModService:
         self._every_mod_held = False
         """A modpack import holds every mod's lock (`hold_every_mod`, Story 34.3)."""
 
+    def for_folders(self, state_dir: Path, mods_dir: Path) -> ModService:
+        """A service on another world's `mods.json` (in `state_dir`) and `Mods/` folder:
+        a new world from a modpack, put together in its `.incoming-<id>` folders (Story
+        34.4, Epic 34 ADR-4 decision 3).
+
+        It shares this service's download cache, its cache eviction (so the pins either
+        holds keep a file from the other's eviction passes), its mod database client (and
+        the lookups it caches) and its game version. It has its own mod locks and its own
+        restart state, never the shared one: the world it works on is not the one the game
+        runs. Its state starts as read from `state_dir` (empty when there is no
+        `mods.json`). Never close it: the client is this service's.
+        """
+        bound = ModService(
+            state_dir=state_dir,
+            mods_dir=mods_dir,
+            restart_state=PendingRestartState(),
+            cache_dir=self._cache_dir,
+            game_version_provider=self._game_version_provider,
+            mod_db_url=self._mod_db_url,
+        )
+        bound._cache_eviction = self._cache_eviction
+        bound._mod_api_client = self.api_client
+        bound._state_manager.load()
+        return bound
+
     @staticmethod
     def _lock_key(mod_id: str) -> str:
         """Mod IDs that differ only in case share a lock, as `_archive_matches` compares them."""
