@@ -1,0 +1,41 @@
+{
+  "status": "ok",
+  "data": {
+    "build": "vanilla",
+    "versions": [
+      {
+        "version": "1.22.8-rc.1",
+        "filename": "vs_server_linux-x64_1.22.8-rc.1.tar.gz",
+        "filesize": "41.0 MB",
+        "md5": "00000000000000000000000000000001",
+        "cdn_url": "https://cdn.example.invalid/unstable/vs_server_linux-x64_1.22.8-rc.1.tar.gz",
+        "local_url": "/local/unstable/vs_server_linux-x64_1.22.8-rc.1.tar.gz",
+        "is_latest": true,
+        "channel": "unstable"
+      },
+      {
+        "version": "1.22.7",
+        "filename": "vs_server_linux-x64_1.22.7.tar.gz",
+        "filesize": "40.8 MB",
+        "md5": "00000000000000000000000000000002",
+        "cdn_url": "https://cdn.example.invalid/stable/vs_server_linux-x64_1.22.7.tar.gz",
+        "local_url": "/local/stable/vs_server_linux-x64_1.22.7.tar.gz",
+        "is_latest": true,
+        "channel": "stable"
+      },
+      {
+        "version": "1.22.6",
+        "filename": "vs_server_linux-x64_1.22.6.tar.gz",
+        "filesize": "40.7 MB",
+        "md5": "00000000000000000000000000000003",
+        "cdn_url": "https://cdn.example.invalid/stable/vs_server_linux-x64_1.22.6.tar.gz",
+        "local_url": "/local/stable/vs_server_linux-x64_1.22.6.tar.gz",
+        "is_latest": false,
+        "channel": "stable"
+      }
+    ],
+    "total": 3,
+    "cached": false,
+    "cached_at": null
+  }
+}
