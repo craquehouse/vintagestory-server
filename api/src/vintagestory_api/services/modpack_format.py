@@ -108,6 +108,14 @@ class ModpackSettingMismatchError(ModpackError):
     code = ErrorCode.MODPACK_SETTING_MISMATCH
 
 
+class ModpackSettingPathError(ModpackError):
+    """A settings key whose file cannot be written safely inside `ModConfig`: a symlink
+    or something other than a folder on the way, or a symlink or folder in the file's
+    place (`MODPACK_SETTING_PATH`, Story 34.3)."""
+
+    code = ErrorCode.MODPACK_SETTING_PATH
+
+
 # --- Reading
 
 

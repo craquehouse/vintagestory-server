@@ -136,6 +136,8 @@ class ErrorCode:
     MODPACK_INVALID = "MODPACK_INVALID"
     MODPACK_TOO_LARGE = "MODPACK_TOO_LARGE"
     MODPACK_SETTING_MISMATCH = "MODPACK_SETTING_MISMATCH"
+    # Story 34.3 (Epic 34 ADR-3 decision 7): a settings key whose path leaves ModConfig
+    MODPACK_SETTING_PATH = "MODPACK_SETTING_PATH"
 
     # Server installation
     INVALID_VERSION = "INVALID_VERSION"
