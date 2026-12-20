@@ -1,6 +1,6 @@
 # Story 34.1: The API Exports a Modpack
 
-Status: review
+Status: done
 
 <!-- Implements Epic 34 ADR-1 (the modpack file) and ADR-2 (exporting). FR435 to FR438. Branch story/34-1-the-api-exports-a-modpack, from plan/epic-34 (36104458). API only; Story 34.5 adds the web's export dialog and the "Public address" setting's field. The story is done in two parts: part A (Tasks 1 to 3, ADR-1) is the modpack format model, which Story 34.2 also builds on (its branch starts from part A's last commit); part B (Tasks 4 to 6, ADR-2) is the export routes, on this branch after part A. -->
 
@@ -149,6 +149,12 @@ The review (2026-12-20) passed the story with nits; each finding was checked aga
 - [x] **6 (Nit): a symlinked `ModConfig` listed nothing without a reason.** True. `list_configs` reports it in `config_files_skipped` as path `.` with read_config's reason, "the world's ModConfig folder is a symlink". Test: `TestListConfigs::test_a_symlinked_mod_config_folder_is_reported` (renamed from `..._lists_nothing`; also checks the reason equals `read_config`'s).
 
 No `nosemgrep` or other suppression was added.
+
+**Second review (2026-12-20, `14434cbe..2a1cf525`): PASS WITH NITS.** All six findings confirmed fixed. Three nits remain, none a security issue, carried to the epic's consolidation of the safe `ModConfig` open helpers (34.1's export and 34.2's preview each have one; they are merged into one when the tracks join):
+
+- [ ] `list_configs` checks the `ModConfig` root by path before `os.fwalk`; if it is removed in between, `FileNotFoundError` escapes (a swapped symlink is still not followed). Open the root through the folder-descriptor helper, or catch the error.
+- [ ] `list_configs` leaves symlinked folders it has reported in `dirnames`, so `os.fwalk` still opens them briefly before rejecting them; prune them in place.
+- [ ] "Implementation decisions (part B)" still says the bookmark name is always cut to 64 units; since review finding 5 it is cut only when longer.
 
 ## Dev Agent Record
 
