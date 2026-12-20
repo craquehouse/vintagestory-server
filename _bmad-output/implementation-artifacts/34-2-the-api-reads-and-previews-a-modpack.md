@@ -26,12 +26,12 @@ so that **I import only what I mean to**.
   - [x] `ModApiClient.get_mod(slug, *, fresh=False)`: answers from an in-memory cache for `BROWSE_CACHE_TTL` (5 minutes), a "not found" answer included; failures are not cached; the cache is bounded. `fresh=True` asks the mod database and stores the answer.
   - [x] Fresh callers: `resolve_install` (install), `ModService._prepare_version_change` (version change, update, update all), `ModUpdateService._check_one` (manual and scheduled "Check for updates"). Cached callers: `GET /mods/lookup/{slug}` and the modpack preview.
   - [x] Tests: a second lookup within 5 minutes sends no request; after 5 minutes it does; `fresh=True` sends one and refreshes the cache; a failure is not cached; install, version change and an update check each send a request although the mod is cached.
-- [ ] Task 2: Compare a pack's mods with a world's, and the fingerprint + tests (AC 2, 4)
-  - [ ] `models/modpack_preview.py`: the preview answer's models (shape in Dev Notes).
-  - [ ] `services/modpack_preview.py`: each pack mod against the active world's list by mod ID ignoring case (`added`, `version`, `enabled`, `same`), each active mod the pack does not list `removed`, sorted by mod key; a mod ID the pack lists twice keeps its first entry and the others are reported; against an empty list everything is `added`. Reuses `mod_copy` (`mod_key`, `index_active`, `active_mods`, the side model and the entry fields of its fingerprint).
-  - [ ] Fingerprint over the pack's canonical JSON, the comparison target (`active` with the world id, or `empty`) and the active world's list, as `mod_copy.fingerprint` covers it.
-  - [ ] The game version comparison (pack vs installed base version, `compare_game_versions`), servers and the read report.
-  - [ ] Tests: each change kind, case-insensitive matching, duplicates, sorting, fingerprint stability and what changes it.
+- [x] Task 2: Compare a pack's mods with a world's, and the fingerprint + tests (AC 2, 4)
+  - [x] `models/modpack_preview.py`: the preview answer's models (shape in Dev Notes).
+  - [x] `services/modpack_preview.py`: each pack mod against the active world's list by mod ID ignoring case (`added`, `version`, `enabled`, `same`), each active mod the pack does not list `removed`, sorted by mod key; a mod ID the pack lists twice keeps its first entry and the others are reported; against an empty list everything is `added`. Reuses `mod_copy` (`mod_key`, `index_active`, `active_mods`, the side model and the entry fields of its fingerprint).
+  - [x] Fingerprint over the pack's canonical JSON, the comparison target (`active` with the world id, or `empty`) and the active world's list, as `mod_copy.fingerprint` covers it.
+  - [x] The game version comparison (pack vs installed base version, `compare_game_versions`), servers and the read report.
+  - [x] Tests: each change kind, case-insensitive matching, duplicates, sorting, fingerprint stability and what changes it.
 - [ ] Task 3: Mod database lookups, substitutes and the starting choice + tests (AC 3)
   - [ ] Each `added` or `version` entry looked up (cached, concurrently, bounded): `available` (the pack's release has a file), `unavailable` (no such release, or no file) with the newest compatible release with a file offered (compatible first, then not verified), `not-on-moddb` (no entry, or an entry whose releases are another mod ID), `lookup-failed` (the mod database did not answer).
   - [ ] Upgrade or downgrade: the mod database's release order when both versions are listed (as version changes and update checks order them), else `is_newer`; also for the substitute.
@@ -98,3 +98,7 @@ Claude Opus 5.5 (claude-opus-5-5).
 - `api/src/vintagestory_api/services/mod_updates.py` (modified, Task 1)
 - `api/tests/test_mod_lookup_cache.py` (new, Task 1)
 - `api/tests/test_mod_operation_lock.py`, `api/tests/test_mod_operation_lock_router.py`, `api/tests/test_mod_updates.py`, `api/tests/test_mod_upload.py` (modified, Task 1: their `get_mod` stand-ins accept `fresh`)
+- `api/src/vintagestory_api/models/modpack_preview.py` (new, Task 2)
+- `api/src/vintagestory_api/services/modpack_preview.py` (new, Task 2)
+- `api/src/vintagestory_api/services/mod_copy.py` (modified, Task 2: `_side` and `_entry_fields` made public as `copy_side` and `entry_fields`, for the preview)
+- `api/tests/test_modpack_preview.py` (new, Task 2)
