@@ -432,10 +432,12 @@ describe('VersionPage', () => {
         wrapper: createWrapper(queryClient),
       });
 
-      // Wait for versions to load
+      // Wait for versions to load, and for the install button, whose stable versions are
+      // fetched once the status says nothing is installed
       await waitFor(() => {
         expect(screen.getByTestId('version-table-row-1.21.6')).toBeInTheDocument();
       });
+      expect(await screen.findByTestId('quick-install-button')).toBeInTheDocument();
 
       // Click Select button for a version
       await user.click(screen.getByTestId('version-table-select-1.21.6'));
@@ -698,6 +700,18 @@ describe('VersionPage', () => {
 
         expect(await screen.findByTestId('installed-version')).toHaveTextContent('1.21.5');
         expect(screen.queryByTestId('update-available-banner')).not.toBeInTheDocument();
+      });
+
+      it('does not fetch the stable versions for an installed server', async () => {
+        stubStatus({ version: '1.21.5', update_version: '1.21.6' });
+        render(<VersionPage />, { wrapper: createWrapper(createTestQueryClient()) });
+
+        expect(await screen.findByTestId('quick-install-button')).toHaveTextContent(
+          'Update to 1.21.6'
+        );
+        expect(await screen.findByTestId('version-table-row-1.21.6')).toBeInTheDocument();
+        const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+        expect(urls.some((url) => url.includes('channel=stable'))).toBe(false);
       });
 
       it('shows Stratum with its base game version and offers its newer release', async () => {

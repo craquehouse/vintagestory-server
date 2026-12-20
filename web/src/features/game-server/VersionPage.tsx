@@ -112,8 +112,13 @@ export function VersionPage() {
         : installedVersion
       : null;
 
-  // The install/update button offers the latest stable version whatever the list shows
-  const stableVersions = useVersions({ channel: 'stable', enabled: isAdmin && !isInstalling });
+  // The install button offers the latest stable version whatever the list shows; an update
+  // is the status's own `updateVersion`, so the list is needed only once the status says
+  // nothing is installed
+  const stableVersions = useVersions({
+    channel: 'stable',
+    enabled: isAdmin && !isInstalling && serverStatus !== undefined && installedVersion === null,
+  });
 
   // Dialog state for install/upgrade confirmation
   const [selectedVersion, setSelectedVersion] = useState<VersionInfo | StratumVersionInfo | null>(
