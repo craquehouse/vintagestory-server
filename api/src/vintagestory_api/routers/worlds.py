@@ -174,6 +174,13 @@ class WorldResetRequest(BaseModel):
             "string, a bool as true or false"
         ),
     )
+    map_size_y: StrictInt | None = Field(
+        default=None,
+        description=(
+            f"{MAP_SIZE_Y_DESCRIPTION}; left out keeps the world's. The new save takes it "
+            "(Epic 33 ADR-1 decision 5)"
+        ),
+    )
     keep_old_save: StrictBool = Field(
         default=True, description="Move the old save into BackupSaves (true) or delete it"
     )
@@ -387,8 +394,10 @@ async def post_world_reset(
     The save and its `-wal`, `-shm` and `-journal` files move into the world's
     `BackupSaves/` as `<name>-before-reset-<UTC time>.vcdbs` (deleted with
     `keep_old_save: false`) and `Cache/` is emptied; mods, mod settings, the config's other
-    keys, `Playerdata/`, logs and player history are kept. A `seed`, `play_style` and
-    `world_options` are checked as for a new world and written through the config history.
+    keys, `Playerdata/`, logs and player history are kept. A `seed`, `play_style`,
+    `world_options` and `map_size_y` are checked as for a new world and written through the
+    config history; the height goes into both `MapSizeY` keys, and the new save takes it
+    (Epic 33 ADR-1 decisions 2, 5 and 6).
 
     Refusals: 404 `WORLD_NOT_FOUND`; 422 `WORLD_OPTION_INVALID` or
     `WORLD_OPTIONS_UNAVAILABLE`; 409 `WORLD_RESET_BLOCKED` with the `reason`; 422
@@ -401,7 +410,9 @@ async def post_world_reset(
     try:
         if require_registry().get(world_id) is None:
             raise WorldNotFoundError(world_id)
-        generation = await resolve_world_generation(settings, body.play_style, body.world_options)
+        generation = await resolve_world_generation(
+            settings, body.play_style, body.world_options, body.map_size_y
+        )
         result = await reset_world(
             ResetRequest(
                 world_id=world_id,
