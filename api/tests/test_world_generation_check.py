@@ -13,9 +13,11 @@ import pytest
 from world_options_helpers import CREATIVE, SURVIVAL, fake_assembly, option
 
 from vintagestory_api.config import Settings
+from vintagestory_api.services import world_generation
 from vintagestory_api.services.world_generation import (
     WorldOptionInvalidError,
     WorldOptionsUnavailableError,
+    check_map_size_y,
     check_world_generation,
     resolve_world_generation,
 )
@@ -230,6 +232,15 @@ class TestHeight:
         assert str(height) in str(caught.value)
         assert "multiple of 32 from 32 to 16384" in str(caught.value)
 
+    @pytest.mark.parametrize("height", [448.0, 448.5, "448", True, False, None, [448]])
+    def test_a_height_that_is_not_an_integer_is_refused_naming_it(self, height: object) -> None:
+        # The HTTP models are strict; a caller reading JSON (Story 33.2) calls this directly
+        with pytest.raises(WorldOptionInvalidError) as caught:
+            check_map_size_y(height)
+
+        assert caught.value.field == "map_size_y"
+        assert "whole number" in str(caught.value)
+
     def test_a_height_alone_needs_no_catalogue(self) -> None:
         generation = check_world_generation(UNAVAILABLE, None, None, 448)
 
@@ -271,3 +282,17 @@ class TestHeight:
         with pytest.raises(WorldOptionsUnavailableError):
             await resolve_world_generation(settings, None, {"gameMode": "creative"}, 448)
         clear_cache()
+
+    async def test_resolve_refuses_a_bad_height_before_reading_the_game(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The first read after an install parses about 10 MB of assemblies
+        reads: list[Settings] = []
+        monkeypatch.setattr(world_generation, "read_catalogue", reads.append)
+        settings = Settings(data_dir=tmp_path)
+
+        with pytest.raises(WorldOptionInvalidError) as caught:
+            await resolve_world_generation(settings, "exploration", {"worldClimate": "patchy"}, 300)
+
+        assert caught.value.field == "map_size_y"
+        assert reads == []

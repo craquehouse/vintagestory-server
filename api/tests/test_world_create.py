@@ -841,7 +841,9 @@ class TestHeight:
         await wait_for_creation()
         clear_cache()
 
-        world = _config(settings, "shaped")["WorldConfig"]
+        config = _config(settings, "shaped")
+        world = config["WorldConfig"]
+        assert config["MapSizeY"] == 512
         assert world["MapSizeY"] == 512
         assert world["PlayStyle"] == "exploration"
         assert world["WorldConfiguration"]["worldClimate"] == "patchy"
@@ -877,7 +879,12 @@ class TestHeight:
     async def test_a_null_height_is_left_out(
         self, api: httpx.AsyncClient, settings: Settings
     ) -> None:
+        # null is no height: the primary's heights are kept, not cleared
+        self._set_main_height(settings, 320, 384)
+
         await _create(api, {"name": "Null", "start_from": "blank", "map_size_y": None})
         await wait_for_creation()
 
-        assert "MapSizeY" not in _config(settings, "null")
+        config = _config(settings, "null")
+        assert config["MapSizeY"] == 320
+        assert config["WorldConfig"]["MapSizeY"] == 384

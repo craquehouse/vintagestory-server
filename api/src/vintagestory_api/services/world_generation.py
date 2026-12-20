@@ -118,12 +118,21 @@ def option_value(option: WorldOption, value: JsonValue) -> str | bool:
     )
 
 
-def check_map_size_y(map_size_y: int) -> int:
+def check_map_size_y(map_size_y: object) -> int:
     """The height, or WorldOptionInvalidError naming `map_size_y` (Epic 33 ADR-1 decision 3).
 
     Every multiple of 32 from 32 to 16384 is accepted, including heights the game's client
     warns about or does not offer: the web warns, the API refuses only what breaks the game.
+    Anything but an `int` is refused, `448.0` and `True` too: the HTTP models are strict,
+    but a caller reading JSON (Story 33.2's recommendations) is not.
     """
+    # bool is an int in Python, but true is no height
+    if not isinstance(map_size_y, int) or isinstance(map_size_y, bool):
+        raise WorldOptionInvalidError(
+            MAP_SIZE_Y_FIELD,
+            f"World height {map_size_y!r} is not allowed; it is a whole number, a multiple "
+            f"of {MAP_SIZE_Y_STEP} from {MAP_SIZE_Y_MIN} to {MAP_SIZE_Y_MAX}",
+        )
     if (
         map_size_y < MAP_SIZE_Y_MIN
         or map_size_y > MAP_SIZE_Y_MAX
@@ -208,13 +217,16 @@ async def resolve_world_generation(
 
     The catalogue is read only when a play style or options are given, in a worker thread
     (the first read after an install parses about 10 MB of assemblies), so a world made
-    without either, with or without a height, needs no game installed.
+    without either, with or without a height, needs no game installed. A bad height is
+    refused before the catalogue is read in every case.
 
     Raises:
         WorldOptionsUnavailableError, WorldOptionInvalidError.
     """
     if play_style is None and world_options is None:
         return _height_only(map_size_y)
+    if map_size_y is not None:
+        check_map_size_y(map_size_y)
     catalogue = await asyncio.to_thread(read_catalogue, settings)
     return check_world_generation(catalogue, play_style, world_options, map_size_y)
 
