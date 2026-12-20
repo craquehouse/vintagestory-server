@@ -275,6 +275,27 @@ class TestReadConfig:
 
         assert "NUL" in self.refused(mod_config, "zero.json").reason
 
+    @pytest.mark.parametrize(
+        "key",
+        [
+            ".modpack-backup-20261220T220230Z/carryon.json",
+            ".MODPACK-BACKUP-20261220T220230Z-2/sub/a.json",
+        ],
+    )
+    def test_a_file_in_a_recovery_backup_folder(self, mod_config: Path, key: str) -> None:
+        # Story 34.4: an import refuses such keys and the preview blocks them, so a pack
+        # never carries one
+        (mod_config / key).parent.mkdir(parents=True)
+        (mod_config / key).write_text("{}")
+
+        assert "recovery backup folder" in self.refused(mod_config, key).reason
+
+    def test_a_folder_named_as_a_backup_deeper_down_is_included(self, mod_config: Path) -> None:
+        (mod_config / "sub" / ".modpack-backup-x").mkdir(parents=True)
+        (mod_config / "sub" / ".modpack-backup-x" / "a.json").write_text("{}")
+
+        assert read_config(mod_config, "sub/.modpack-backup-x/a.json").text == "{}"
+
     def test_a_symlinked_file(self, mod_config: Path, tmp_path: Path) -> None:
         outside = tmp_path / "secret.json"
         outside.write_text('{"password": "hunter2"}')
@@ -449,6 +470,38 @@ class TestListConfigs:
         # Each listed file is one read_config accepts
         for entry in listing.files:
             read_config(mod_config, entry.key)
+
+    def test_recovery_backup_folders_are_reported_and_never_opened(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Story 34.4: the copies an import kept are not offered for export
+        backup = mod_config / ".modpack-backup-20261220T220230Z"
+        (backup / "sub").mkdir(parents=True)
+        (backup / "carryon.json").write_text("{}")
+        (backup / "sub" / "a.json").write_text("{}")
+        (mod_config / ".Modpack-Backup-20261221T080000Z").mkdir()
+        (mod_config / "sub" / ".modpack-backup-x").mkdir(parents=True)
+        (mod_config / "sub" / ".modpack-backup-x" / "b.json").write_text("{}")
+        (mod_config / "carryon.json").write_text("{}")
+        real_open = os.open
+        opened: list[Any] = []
+
+        def recording_open(file: Any, flags: int, *args: Any, **kwargs: Any) -> int:
+            opened.append(file)
+            return real_open(file, flags, *args, **kwargs)
+
+        monkeypatch.setattr(os, "open", recording_open)
+
+        listing = list_configs(mod_config)
+
+        # A folder of that name deeper down is an ordinary folder, as the import treats it
+        assert [f.key for f in listing.files] == ["carryon.json", "sub/.modpack-backup-x/b.json"]
+        assert [s.path for s in listing.skipped] == [
+            ".modpack-backup-20261220T220230Z",
+            ".Modpack-Backup-20261221T080000Z",
+        ]
+        assert all("recovery backup folder" in s.reason for s in listing.skipped)
+        assert backup.name not in opened
 
     def test_no_mod_config_folder(self, settings: Settings) -> None:
         listing = list_configs(mod_config_dir(settings))

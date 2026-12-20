@@ -77,6 +77,12 @@ def _field(key: str) -> str:
     return f'settings["{key}"]'
 
 
+def is_backup_folder(name: str) -> bool:
+    """Whether a folder directly in `ModConfig` named `name` is a recovery backup folder
+    (`.modpack-backup-*`, compared ignoring case as a case-insensitive file system would)."""
+    return name.casefold().startswith(BACKUP_PREFIX)
+
+
 def backup_key_reason(key: str) -> str | None:
     """Why the settings key `key` is never written: it is inside a recovery backup folder
     (`ModConfig/.modpack-backup-*`, compared ignoring case as a case-insensitive file
@@ -84,7 +90,7 @@ def backup_key_reason(key: str) -> str | None:
     review); None for any other key. The preview blocks such a file and the import
     refuses it."""
     first = key.split("/", 1)[0]
-    if first.casefold().startswith(BACKUP_PREFIX):
+    if is_backup_folder(first):
         return (
             f"{first} is a recovery backup folder ({BACKUP_PREFIX}<timestamp>), which an "
             "import never writes into"
