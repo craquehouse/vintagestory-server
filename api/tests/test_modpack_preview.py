@@ -9,10 +9,10 @@ from __future__ import annotations
 import errno
 import hashlib
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, SupportsIndex
 
 import pytest
 import respx
@@ -930,14 +930,27 @@ class TestReadBody:
         assert len(await read_body(chunks_of(half, half), None)) == MAX_MODPACK_BYTES
 
     @pytest.mark.asyncio
-    async def test_a_chunk_past_the_limit_is_refused_before_it_is_kept(self) -> None:
-        kept: list[bytes] = []
+    async def test_a_chunk_past_the_limit_is_refused_before_it_is_kept(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The body's buffer is observed: it never holds more than the limit, so a chunk
+        # that would take it past is refused before it is added
+        peak: list[int] = [0]
+
+        class WatchedBuffer(bytearray):
+            def extend(self, iterable_of_ints: Iterable[SupportsIndex], /) -> None:
+                super().extend(iterable_of_ints)
+                peak[0] = max(peak[0], len(self))
+
+        monkeypatch.setattr(preview_module, "bytearray", WatchedBuffer, raising=False)
+        sent: list[bytes] = []
 
         async def parts() -> AsyncIterator[bytes]:
             for part in (b"x" * MAX_MODPACK_BYTES, b"y"):
-                kept.append(part)
+                sent.append(part)
                 yield part
 
         with pytest.raises(ModpackTooLargeError):
             await read_body(parts(), None)
-        assert len(kept) == 2
+        assert len(sent) == 2
+        assert peak[0] == MAX_MODPACK_BYTES
