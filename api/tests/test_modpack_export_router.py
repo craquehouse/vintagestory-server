@@ -292,7 +292,19 @@ class TestExport:
 
         message = refusal(export(client), 422, "MODPACK_INVALID")
 
-        assert "game_version" in message
+        assert "game version is longer than 128" in message
+
+    def test_a_name_riftlauncher_would_refuse_refuses_the_export(
+        self, client: TestClient, service: ModService
+    ) -> None:
+        # The registry does not check a name it loads, so a hand-edited one can be long:
+        # 248 units fit, and with " (Server)" they are 257
+        set_registry(new_registry(T0, "W" * 248))
+
+        assert export(client).status_code == 200
+        message = refusal(export(client, variant="server"), 422, "MODPACK_INVALID")
+
+        assert "name is longer than 256" in message
 
 
 # --- AC 2: mods not from the mod database
@@ -411,6 +423,35 @@ class TestBookmark:
         set_public_host(settings, HOST)
 
         assert read_back(export(client)).servers == []
+
+    @pytest.mark.parametrize(
+        ("server_name", "kept"),
+        [
+            # Short: RiftLauncher keeps a trailing lone high surrogate, so the row keeps it
+            ("Craque\ud83d", "Craque\ud83d"),
+            # Past 64 units: cut there, without the half pair left at the cut
+            ("x" * 63 + "\U0001f600 tail", "x" * 63),
+        ],
+    )
+    def test_the_name_is_the_one_riftlauncher_keeps(
+        self, client: TestClient, settings: Settings, server_name: str, kept: str
+    ) -> None:
+        set_public_host(settings, HOST)
+        write_server_config(settings, {"ServerName": server_name, "Port": 42420})
+
+        # read_back reads the pack with RiftLauncher's rules: the row is not dropped
+        assert [s.name for s in read_back(export(client, bookmark="true")).servers] == [kept]
+
+    def test_a_name_with_a_control_character_is_refused(
+        self, client: TestClient, settings: Settings
+    ) -> None:
+        # RiftLauncher would drop the row; the export refuses rather than lose it silently
+        set_public_host(settings, HOST)
+        write_server_config(settings, {"ServerName": "Craque\x07house", "Port": 42420})
+
+        message = refusal(export(client, bookmark="true"), 422, "MODPACK_BOOKMARK_UNAVAILABLE")
+
+        assert "control character" in message
 
 
 # --- AC 4: the config files
@@ -593,6 +634,37 @@ class TestPreview:
         message = refusal(preview(client), 422, "MODPACK_INVALID")
 
         assert "longer than 256" in message
+
+    def test_a_name_the_export_would_refuse_is_refused(
+        self, client: TestClient, service: ModService
+    ) -> None:
+        set_registry(new_registry(T0, "W" * 248))
+
+        assert preview(client).status_code == 200
+        preview_message = refusal(preview(client, variant="server"), 422, "MODPACK_INVALID")
+        export_message = refusal(export(client, variant="server"), 422, "MODPACK_INVALID")
+
+        assert "name is longer than 256" in preview_message
+        assert preview_message == export_message
+
+    def test_a_game_version_the_export_would_refuse_is_refused(
+        self, client: TestClient, game_version: list[str | None]
+    ) -> None:
+        game_version[0] = "1" * 129
+
+        preview_message = refusal(preview(client), 422, "MODPACK_INVALID")
+        export_message = refusal(export(client), 422, "MODPACK_INVALID")
+
+        assert "game version is longer than 128" in preview_message
+        assert preview_message == export_message
+
+    def test_a_game_version_at_the_limit_is_previewed(
+        self, client: TestClient, game_version: list[str | None]
+    ) -> None:
+        game_version[0] = "1" * 128
+
+        assert preview(client).json()["data"]["game_version"] == "1" * 128
+        read_back(export(client))
 
     def test_needs_a_key(self, client: TestClient) -> None:
         assert preview(client, headers={}).status_code == 401

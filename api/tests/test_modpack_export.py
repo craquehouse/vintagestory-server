@@ -10,6 +10,7 @@ import json
 import os
 import uuid
 from pathlib import Path
+from typing import Any, NoReturn
 
 import pytest
 
@@ -163,12 +164,53 @@ class TestBookmarkName:
         with pytest.raises(ModpackRuleError):
             bookmark_name(" \t ")
 
+    @pytest.mark.parametrize(
+        "name",
+        ["Craque\ud83d", "x" * 63 + "\ud83d", "\ud83d", "Craque\udc00house"],
+    )
+    def test_a_name_within_64_units_is_kept_whole(self, name: str) -> None:
+        # RiftLauncher's checkServerBookmark keeps a lone surrogate (not \p{Cc}) and cuts
+        # nothing: only a name past 64 units is cut, so only then is a half pair dropped
+        assert bookmark_name(name) == name
+
+    def test_a_lone_high_surrogate_at_the_cut_is_dropped(self) -> None:
+        assert bookmark_name("x" * 63 + "\ud83d" + "tail") == "x" * 63
+
+    @pytest.mark.parametrize("control", ["\x00", "\x07", "\x1b", "\x7f", "\x85", "\x9f"])
+    def test_a_control_character_is_refused_not_dropped_by_riftlauncher(self, control: str) -> None:
+        # checkServerBookmark drops a row whose trimmed name matches \p{Cc} (Cc is
+        # U+0000-U+001F and U+007F-U+009F); refusing it means no pack holds such a row
+        with pytest.raises(ModpackRuleError) as exc_info:
+            bookmark_name(f"Craque{control}house")
+
+        assert exc_info.value.reason == "control-character"
+
+    def test_a_control_character_past_the_cut_is_cut_away(self) -> None:
+        assert bookmark_name("x" * 64 + "\x07") == "x" * 64
+
 
 # --- The config files (AC 4)
 
 
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def swap_before_open(monkeypatch: pytest.MonkeyPatch, name: str, path: Path, target: Path) -> None:
+    """Replace `path` by a symlink to `target` just before the export opens `name`, as a
+    local user racing the export could: whatever was checked before is now stale."""
+    real_open = os.open
+    swapped = False
+
+    def racing_open(file: Any, flags: int, *args: Any, **kwargs: Any) -> int:
+        nonlocal swapped
+        if file == name and not swapped:
+            swapped = True
+            path.rename(path.with_name(path.name + ".moved"))
+            path.symlink_to(target, target_is_directory=target.is_dir())
+        return real_open(file, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", racing_open)
 
 
 class TestReadConfig:
@@ -272,6 +314,61 @@ class TestReadConfig:
 
         assert "larger than 8 MiB" in self.refused(mod_config, "big.json").reason
 
+    @pytest.mark.parametrize("folder", ["ModConfig", "sub"])
+    def test_a_folder_swapped_for_a_symlink_while_it_is_read_is_not_followed(
+        self, mod_config: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder: str
+    ) -> None:
+        # The folder is real when the export starts and a symlink by the time it is opened
+        (mod_config / "sub").mkdir()
+        (mod_config / "sub" / "a.json").write_text("{}")
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "a.json").write_text('{"password": "hunter2"}')
+        (outside / "sub").mkdir()
+        (outside / "sub" / "a.json").write_text('{"password": "hunter2"}')
+        path = mod_config if folder == "ModConfig" else mod_config / folder
+        swap_before_open(monkeypatch, folder, path, outside)
+
+        reason = self.refused(mod_config, "sub/a.json").reason
+
+        assert "symlink" in reason
+
+    def test_a_file_swapped_for_a_symlink_after_its_check_is_not_followed(
+        self, mod_config: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (mod_config / "a.json").write_text("{}")
+        outside = tmp_path / "secret.json"
+        outside.write_text('{"password": "hunter2"}')
+        swap_before_open(monkeypatch, "a.json", mod_config / "a.json", outside)
+
+        assert self.refused(mod_config, "a.json").reason == "is a symlink"
+
+    def test_every_descriptor_is_closed(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (mod_config / "sub").mkdir()
+        (mod_config / "sub" / "a.json").write_text("{}")
+        (mod_config / "sub" / "zero.json").write_bytes(b"\x00")
+        opened: list[int] = []
+        real_open = os.open
+
+        def tracking_open(*args: Any, **kwargs: Any) -> int:
+            fd = real_open(*args, **kwargs)
+            opened.append(fd)
+            return fd
+
+        monkeypatch.setattr(os, "open", tracking_open)
+
+        read_config(mod_config, "sub/a.json")
+        self.refused(mod_config, "sub/zero.json")
+        self.refused(mod_config, "sub/missing.json")
+        self.refused(mod_config, "nowhere/a.json")
+
+        assert opened
+        for fd in opened:
+            with pytest.raises(OSError):
+                os.fstat(fd)
+
     @pytest.mark.parametrize(
         "key",
         [
@@ -356,7 +453,7 @@ class TestListConfigs:
 
         assert (listing.files, listing.skipped, listing.truncated) == ([], [], False)
 
-    def test_a_symlinked_mod_config_folder_lists_nothing(
+    def test_a_symlinked_mod_config_folder_is_reported(
         self, settings: Settings, tmp_path: Path
     ) -> None:
         outside = tmp_path / "outside"
@@ -366,7 +463,16 @@ class TestListConfigs:
         folder.parent.mkdir(parents=True)
         folder.symlink_to(outside, target_is_directory=True)
 
-        assert list_configs(folder).files == []
+        listing = list_configs(folder)
+
+        assert listing.files == []
+        assert [(s.path, s.reason) for s in listing.skipped] == [
+            (".", "the world's ModConfig folder is a symlink")
+        ]
+        # The reason is the one read_config gives for the same folder
+        with pytest.raises(ModpackConfigError) as exc_info:
+            read_config(folder, "a.json")
+        assert exc_info.value.reason == listing.skipped[0].reason
 
     def test_past_the_entry_limit_it_is_truncated(
         self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
@@ -379,3 +485,63 @@ class TestListConfigs:
 
         assert len(listing.files) == 3
         assert listing.truncated is True
+
+    def test_a_further_file_that_would_be_skipped_does_not_truncate(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("vintagestory_api.services.modpack_export.MAX_MODPACK_ENTRIES", 3)
+        for index in range(3):
+            (mod_config / f"{index}.json").write_text("{}")
+        (mod_config / "9.json").write_bytes("Café".encode("latin-1"))
+
+        listing = list_configs(mod_config)
+
+        assert [f.key for f in listing.files] == ["0.json", "1.json", "2.json"]
+        assert [s.path for s in listing.skipped] == ["9.json"]
+        assert listing.truncated is False
+
+    def test_exactly_the_limit_is_not_truncated(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("vintagestory_api.services.modpack_export.MAX_MODPACK_ENTRIES", 3)
+        for index in range(3):
+            (mod_config / f"{index}.json").write_text("{}")
+
+        assert list_configs(mod_config).truncated is False
+
+    def test_files_are_checked_without_computing_a_digest(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The preview reads every file to check it; it keeps neither the text nor a digest
+        def no_digest(*_args: object) -> NoReturn:
+            raise AssertionError("list_configs computed a settings entry")
+
+        monkeypatch.setattr(
+            "vintagestory_api.services.modpack_export.setting_from_bytes", no_digest
+        )
+        monkeypatch.setattr("vintagestory_api.models.modpack.sha256_of_text", no_digest)
+        data = '{"Café": "😀"}'.encode()
+        (mod_config / "a.json").write_bytes(data)
+        (mod_config / "bom.json").write_bytes(b"\xef\xbb\xbf{}")
+
+        listing = list_configs(mod_config)
+
+        assert [(f.key, f.size) for f in listing.files] == [
+            ("a.json", len(data)),
+            ("bom.json", 5),
+        ]
+
+    def test_a_folder_swapped_for_a_symlink_while_it_is_walked_is_not_followed(
+        self, mod_config: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (mod_config / "sub").mkdir()
+        (mod_config / "sub" / "a.json").write_text("{}")
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "secret.json").write_text('{"password": "hunter2"}')
+        swap_before_open(monkeypatch, "sub", mod_config / "sub", outside)
+
+        listing = list_configs(mod_config)
+
+        assert "sub/secret.json" not in [f.key for f in listing.files]
+        assert listing.files == []

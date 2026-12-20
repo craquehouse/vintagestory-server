@@ -542,8 +542,8 @@ async def preview_modpack_export(
     `bookmark` (`available`, `host`, `name`, `port`, `reason`).
 
     Raises:
-        HTTPException: 422 MODPACK_INVALID (a mod RiftLauncher's reader would refuse, as
-            the export would answer).
+        HTTPException: 422 MODPACK_INVALID (a mod, the pack's name or the installed game
+            version RiftLauncher's reader would refuse, as the export would answer).
     """
     try:
         preview = preview_export(
@@ -594,7 +594,8 @@ async def export_modpack_file(
             usable ServerName or Port), 422 MODPACK_CONFIG_INVALID (a named file is
             missing, not UTF-8 text, a symlink or under one, or its path breaks
             RiftLauncher's rules), 422 MODPACK_TOO_LARGE (over 8 MiB or 2000 entries),
-            422 MODPACK_INVALID (a mod RiftLauncher's reader would refuse).
+            422 MODPACK_INVALID (a mod, the pack's name or the game version RiftLauncher's
+            reader would refuse).
     """
     if configs and role != UserRole.ADMIN:
         raise HTTPException(

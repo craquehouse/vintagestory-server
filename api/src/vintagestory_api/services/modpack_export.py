@@ -23,6 +23,7 @@ RiftLauncher's reader (ADR-1 decision 1).
 
 from __future__ import annotations
 
+import errno
 import os
 import stat
 import unicodedata
@@ -38,10 +39,12 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from vintagestory_api.config import Settings
 from vintagestory_api.models.errors import ErrorCode
 from vintagestory_api.models.modpack import (
+    MAX_GAME_VERSION_LENGTH,
     MAX_MOD_ID_LENGTH,
     MAX_MOD_VERSION_LENGTH,
     MAX_MODPACK_BYTES,
     MAX_MODPACK_ENTRIES,
+    MAX_PACK_NAME_LENGTH,
     MAX_SERVER_NAME_LENGTH,
     NEVER_LAUNCHED,
     ModpackManifest,
@@ -53,6 +56,7 @@ from vintagestory_api.models.modpack import (
     check_server_port,
     check_setting_key,
     find_case_collision,
+    js_length,
     js_trim,
     normalize_server_name,
 )
@@ -67,6 +71,7 @@ from vintagestory_api.services.modpack_format import (
     build_modpack_json,
     clamp_modpack_mod_name,
     setting_from_bytes,
+    validate_setting_bytes,
 )
 from vintagestory_api.services.mods import ModService
 from vintagestory_api.services.worlds import active_world
@@ -224,6 +229,27 @@ def pack_name(world_name: str, variant: ModpackVariant) -> str:
     return world_name + SERVER_VARIANT_SUFFIX if variant == "server" else world_name
 
 
+def check_pack_identity(name: str, game_version: str | None) -> None:
+    """The pack's name and game version checked by the rule functions `ModpackManifest`
+    runs on them, so the preview refuses what the export would (a world name past 256
+    UTF-16 code units once ` (Server)` is added, a game version past 128). A game version
+    of None (no game server installed) is not checked: the export answers 409 for it.
+
+    Raises:
+        ModpackInvalidError: either breaks RiftLauncher's rules; the message names it.
+    """
+    checks = [(name, "modpack name", MAX_PACK_NAME_LENGTH, "name")]
+    if game_version is not None:
+        checks.append(
+            (game_version, "modpack game version", MAX_GAME_VERSION_LENGTH, "gameVersion")
+        )
+    for value, what, max_length, field in checks:
+        try:
+            check_required_string(value, what, max_length)
+        except ModpackRuleError as e:
+            raise ModpackInvalidError(f"{e.message} ({field})", field=field) from None
+
+
 def installed_game_version(service: ModService) -> str:
     """The installed base game version, the pack's `gameVersion`.
 
@@ -267,7 +293,7 @@ class ConfigListing(BaseModel):
     files: list[ConfigFileEntry]
     skipped: list[SkippedConfigFile]
     truncated: bool
-    """True when there were more than `MAX_MODPACK_ENTRIES` files: only the first are listed."""
+    """True when more than `MAX_MODPACK_ENTRIES` files could be listed: only the first are."""
 
 
 def mod_config_dir(settings: Settings) -> Path:
@@ -279,17 +305,45 @@ class _ConfigRefused(Exception):
     """A config file the pack cannot carry; the reason is said to the user."""
 
 
-def _read_config_bytes(path: Path) -> bytes:
-    """A regular file's bytes, at most `MAX_MODPACK_BYTES`. A symlink is never read
-    through, and a FIFO or device never opened for reading (as `worldgen_recommendations`
-    reads the operator's file).
+_FOLDER_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+"""Opening a folder on a key's path: never through a symlink."""
+
+_FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+"""Opening a config file: never through a symlink, never waiting on a FIFO."""
+
+_NOT_FOUND = frozenset({errno.ENOENT, errno.ENOTDIR})
+
+NO_SUCH_FILE = "the world's ModConfig folder has no such file"
+MOD_CONFIG_IS_SYMLINK = "the world's ModConfig folder is a symlink"
+
+
+def _is_symlink_at(dir_fd: int, name: str) -> bool:
+    """Whether `name` in the folder open as `dir_fd` is a symlink (for the message only:
+    what is opened is opened with `O_NOFOLLOW`)."""
+    try:
+        return stat.S_ISLNK(os.stat(name, dir_fd=dir_fd, follow_symlinks=False).st_mode)
+    except OSError:
+        return False
+
+
+def _unreadable(error: OSError) -> _ConfigRefused:
+    return _ConfigRefused(f"cannot be read ({error.strerror or type(error).__name__})")
+
+
+def _config_bytes_at(dir_fd: int, name: str) -> bytes:
+    """The bytes of the regular file `name` in the folder open as `dir_fd`, at most
+    `MAX_MODPACK_BYTES`. A symlink is never read through, and a FIFO or device never
+    opened for reading (as `worldgen_recommendations` reads the operator's file).
 
     Raises:
-        FileNotFoundError: there is no file.
-        _ConfigRefused: a symlink, not a regular file, or too large.
-        OSError: it cannot be read.
+        _ConfigRefused: missing, a symlink, not a regular file, too large or unreadable.
     """
-    info = path.lstat()
+    try:
+        info = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+    except OSError as e:
+        if e.errno in _NOT_FOUND:
+            raise _ConfigRefused(NO_SUCH_FILE) from None
+        raise _unreadable(e) from None
     if stat.S_ISLNK(info.st_mode):
         raise _ConfigRefused("is a symlink")
     if not stat.S_ISREG(info.st_mode):
@@ -297,28 +351,60 @@ def _read_config_bytes(path: Path) -> bytes:
     too_large = f"is larger than {MAX_MODPACK_BYTES >> 20} MiB, more than a modpack holds"
     if info.st_size > MAX_MODPACK_BYTES:
         raise _ConfigRefused(too_large)
-    # It may change between the check and the read: no following a symlink put there
+    # It may change between the check and the open: no following a symlink put there
     # since, no waiting on a FIFO, and no more than the limit read
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, "rb") as f:
-        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
-            raise _ConfigRefused("is not a regular file")
-        data = f.read(MAX_MODPACK_BYTES + 1)
+    try:
+        fd = os.open(name, _FILE_FLAGS, dir_fd=dir_fd)
+    except OSError as e:
+        if e.errno == errno.ELOOP:
+            raise _ConfigRefused("is a symlink") from None
+        if e.errno in _NOT_FOUND:
+            raise _ConfigRefused(NO_SUCH_FILE) from None
+        raise _unreadable(e) from None
+    try:
+        with os.fdopen(fd, "rb") as f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                raise _ConfigRefused("is not a regular file")
+            data = f.read(MAX_MODPACK_BYTES + 1)
+    except OSError as e:
+        raise _unreadable(e) from None
     if len(data) > MAX_MODPACK_BYTES:
         raise _ConfigRefused(too_large)
     return data
 
 
-def _setting_from(path: Path) -> ModpackSetting:
+def _not_text(error: SettingNotTextError) -> _ConfigRefused:
+    return _ConfigRefused(error.message[0].lower() + error.message[1:])
+
+
+def _setting_at(dir_fd: int, name: str) -> ModpackSetting:
     """The settings entry for a file, the reason as `_ConfigRefused` otherwise."""
     try:
-        return setting_from_bytes(_read_config_bytes(path))
+        return setting_from_bytes(_config_bytes_at(dir_fd, name))
     except SettingNotTextError as e:
-        raise _ConfigRefused(e.message[0].lower() + e.message[1:]) from None
-    except FileNotFoundError:
-        raise _ConfigRefused("the world's ModConfig folder has no such file") from None
+        raise _not_text(e) from None
+
+
+def _size_at(dir_fd: int, name: str) -> int:
+    """The size of a file `_setting_at` accepts, without computing its digest (the
+    preview lists files, it does not carry them); the reason as `_ConfigRefused`."""
+    try:
+        return validate_setting_bytes(_config_bytes_at(dir_fd, name))
+    except SettingNotTextError as e:
+        raise _not_text(e) from None
+
+
+def _open_folder(name: str, dir_fd: int, *, symlink: str, missing: str) -> int:
+    """The folder `name` in the folder open as `dir_fd`, opened without following a
+    symlink; a refusal with `symlink` or `missing` as its reason otherwise."""
+    try:
+        return os.open(name, _FOLDER_FLAGS, dir_fd=dir_fd)
     except OSError as e:
-        raise _ConfigRefused(f"cannot be read ({e.strerror or type(e).__name__})") from None
+        if e.errno == errno.ELOOP or _is_symlink_at(dir_fd, name):
+            raise _ConfigRefused(symlink) from None
+        if e.errno in _NOT_FOUND:
+            raise _ConfigRefused(missing) from None
+        raise _unreadable(e) from None
 
 
 def read_config(mod_config: Path, key: str) -> ModpackSetting:
@@ -328,7 +414,9 @@ def read_config(mod_config: Path, key: str) -> ModpackSetting:
     absolute path or empty segment and the path is built from its segments only, as
     Story 34.3 writes them. `ModConfig` itself and every folder on the way must be real
     folders, not symlinks, as `copy_mod_config` requires; the file must be a regular file
-    that is UTF-8 text with no NUL.
+    that is UTF-8 text with no NUL. The path is walked one segment at a time from the
+    world's folder, each opened relative to the last with `O_NOFOLLOW`, so a folder
+    swapped for a symlink while it is read is refused rather than followed.
 
     Raises:
         ModpackConfigError: any of these does not hold; the message names the key.
@@ -337,22 +425,36 @@ def read_config(mod_config: Path, key: str) -> ModpackSetting:
         check_setting_key(key)
     except ModpackRuleError as e:
         raise ModpackConfigError(key, e.message) from None
-    if mod_config.is_symlink():
-        raise ModpackConfigError(key, "the world's ModConfig folder is a symlink")
-    if not mod_config.is_dir():
-        raise ModpackConfigError(key, "the world has no ModConfig folder")
     *folders, file_name = key.split("/")
-    path = mod_config
-    for folder in folders:
-        path = path / folder
-        if path.is_symlink():
-            raise ModpackConfigError(key, f"the folder {folder!r} on its path is a symlink")
-        if not path.is_dir():
-            raise ModpackConfigError(key, "the world's ModConfig folder has no such file")
+    fds: list[int] = []
     try:
-        return _setting_from(path / file_name)
+        try:
+            fds.append(os.open(mod_config.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC))
+        except OSError:
+            raise _ConfigRefused("the world has no ModConfig folder") from None
+        fds.append(
+            _open_folder(
+                mod_config.name,
+                fds[-1],
+                symlink=MOD_CONFIG_IS_SYMLINK,
+                missing="the world has no ModConfig folder",
+            )
+        )
+        for folder in folders:
+            fds.append(
+                _open_folder(
+                    folder,
+                    fds[-1],
+                    symlink=f"the folder {folder!r} on its path is a symlink",
+                    missing=NO_SUCH_FILE,
+                )
+            )
+        return _setting_at(fds[-1], file_name)
     except _ConfigRefused as e:
         raise ModpackConfigError(key, str(e)) from None
+    finally:
+        for fd in fds:
+            os.close(fd)
 
 
 def read_configs(mod_config: Path, keys: list[str]) -> dict[str, ModpackSetting]:
@@ -374,42 +476,48 @@ def read_configs(mod_config: Path, keys: list[str]) -> dict[str, ModpackSetting]
 def list_configs(mod_config: Path) -> ConfigListing:
     """The `.json` files under `mod_config` the export can include, and those it cannot.
 
-    Folders are walked without following symlinks; a symlinked folder or file is listed
-    as skipped. Files whose name does not end in `.json` are not settings files and are
-    not mentioned. Each file is read once to check it is UTF-8 text, so what is listed
-    is what `read_config` accepts.
+    Folders are walked without following symlinks (`os.fwalk`, which checks each folder
+    it opens is the one it listed); a symlinked folder or file is listed as skipped, and
+    a symlinked `ModConfig` as skipped with the path `.`. Files whose name does not end in
+    `.json` are not settings files and are not mentioned. Each file is read once and
+    checked as `read_config` checks it, without computing its digest, so what is listed
+    is what `read_config` accepts. At most `MAX_MODPACK_ENTRIES` files are listed;
+    `truncated` says a further one that would have been listed was left out.
     """
     files: list[ConfigFileEntry] = []
     skipped: list[SkippedConfigFile] = []
     truncated = False
-    if mod_config.is_symlink() or not mod_config.is_dir():
+    if mod_config.is_symlink():
+        skipped.append(SkippedConfigFile(path=".", reason=MOD_CONFIG_IS_SYMLINK))
         return ConfigListing(files=files, skipped=skipped, truncated=truncated)
-    for folder, dirnames, filenames in os.walk(mod_config):
+    if not mod_config.is_dir():
+        return ConfigListing(files=files, skipped=skipped, truncated=truncated)
+    # Breaking out of the loop releases the walk, which closes its folder descriptors
+    for folder, dirnames, filenames, dir_fd in os.fwalk(mod_config):
         here = Path(folder)
         for name in sorted(dirnames):
-            if (here / name).is_symlink():
+            if _is_symlink_at(dir_fd, name):
                 key = (here / name).relative_to(mod_config).as_posix()
                 skipped.append(SkippedConfigFile(path=key, reason="is a symlinked folder"))
         dirnames.sort()
         for name in sorted(filenames):
             if not name.casefold().endswith(".json"):
                 continue
-            path = here / name
-            key = path.relative_to(mod_config).as_posix()
-            if len(files) >= MAX_MODPACK_ENTRIES:
-                truncated = True
-                break
+            key = (here / name).relative_to(mod_config).as_posix()
             try:
                 check_setting_key(key)
             except ModpackRuleError as e:
                 skipped.append(SkippedConfigFile(path=key, reason=e.message))
                 continue
             try:
-                setting = _setting_from(path)
+                size = _size_at(dir_fd, name)
             except _ConfigRefused as e:
                 skipped.append(SkippedConfigFile(path=key, reason=str(e)))
                 continue
-            size = len(setting.text.encode("utf-8", "surrogatepass"))
+            # Only a file that would have been listed makes the listing truncated
+            if len(files) >= MAX_MODPACK_ENTRIES:
+                truncated = True
+                break
             files.append(ConfigFileEntry(key=key, size=size))
         if truncated:
             break
@@ -444,17 +552,24 @@ def bookmark_id(host: str, port: int) -> str:
 
 
 def bookmark_name(server_name: str) -> str:
-    """`ServerName` as a bookmark's name: trimmed (JavaScript's `trim`), cut to the 64
-    UTF-16 code units RiftLauncher allows without splitting a surrogate pair, trimmed
-    again, then checked as RiftLauncher checks it (`normalize_server_name`).
+    """`ServerName` as a bookmark's name: trimmed (JavaScript's `trim`), and when longer
+    than the 64 UTF-16 code units RiftLauncher allows, cut to them without splitting a
+    surrogate pair (as `clamp_modpack_mod_name` cuts a mod's name); then checked and
+    trimmed again as RiftLauncher checks it (`normalize_server_name`, `checkServerBookmark`
+    in `rift:src/domain/servers/bookmarks.ts:76-79`), so the name written is exactly the
+    one RiftLauncher keeps.
 
     Raises:
-        ModpackRuleError: the name is empty or holds a control character.
+        ModpackRuleError: the name is empty or holds a control character, a row
+            RiftLauncher's reader would drop.
     """
-    units = js_trim(server_name).encode("utf-16-le", "surrogatepass")[: MAX_SERVER_NAME_LENGTH * 2]
-    if len(units) >= 2 and 0xD800 <= int.from_bytes(units[-2:], "little") <= 0xDBFF:
-        units = units[:-2]
-    return normalize_server_name(units.decode("utf-16-le", "surrogatepass"))
+    trimmed = js_trim(server_name)
+    if js_length(trimmed) > MAX_SERVER_NAME_LENGTH:
+        units = trimmed.encode("utf-16-le", "surrogatepass")[: MAX_SERVER_NAME_LENGTH * 2]
+        if 0xD800 <= int.from_bytes(units[-2:], "little") <= 0xDBFF:
+            units = units[:-2]
+        trimmed = units.decode("utf-16-le", "surrogatepass")
+    return normalize_server_name(trimmed)
 
 
 def _server_name_and_port(settings: Settings) -> tuple[object, object]:
@@ -604,7 +719,8 @@ def export_modpack(
 
     Raises:
         GameNotInstalledError: no game server is installed (no game version).
-        ModpackInvalidError: a mod's ID or version breaks RiftLauncher's rules.
+        ModpackInvalidError: a mod's ID or version, the pack's name or the game version
+            breaks RiftLauncher's rules.
         ModpackBookmarkUnavailableError: `bookmark` with no usable public host, name or port.
         ModpackConfigError: a named config file cannot be included.
         ModpackTooLargeError: more than 2000 entries or 8 MiB.
@@ -618,8 +734,9 @@ def export_modpack(
         raise ModpackTooLargeError(
             f"A modpack holds at most {MAX_MODPACK_ENTRIES} mods, servers and settings files"
         )
-    settings_entries = read_configs(mod_config_dir(settings), keys)
     name = pack_name(active_world(settings).name, variant)
+    check_pack_identity(name, game_version)
+    settings_entries = read_configs(mod_config_dir(settings), keys)
     try:
         manifest = ModpackManifest(
             name=name,
@@ -629,7 +746,7 @@ def export_modpack(
             settings=settings_entries,
         )
     except ValidationError as e:
-        # Each part was checked above; what is left is the name or the game version
+        # Each part was checked above, so this is not expected; refuse rather than fail
         first = e.errors()[0]
         raise ModpackInvalidError(
             f"{first['msg']} ({'.'.join(str(part) for part in first['loc'])})"
@@ -688,15 +805,23 @@ def preview_export(
     variant: ModpackVariant = "all",
     can_include_configs: bool,
 ) -> ModpackExportPreview:
-    """What `export_modpack` would export for `variant`, and the extras it can add."""
+    """What `export_modpack` would export for `variant`, and the extras it can add.
+
+    Raises:
+        ModpackInvalidError: what `export_modpack` refuses as such: a mod's ID or
+            version, the pack's name or the installed game version breaks RiftLauncher's
+            rules.
+    """
     selection = select_mods(service, variant)
     name = pack_name(active_world(settings).name, variant)
+    game_version = service.game_version() or None
+    check_pack_identity(name, game_version)
     listing = list_configs(mod_config_dir(settings))
     return ModpackExportPreview(
         variant=variant,
         name=name,
         file_name=file_stem(name) + ".json",
-        game_version=service.game_version() or None,
+        game_version=game_version,
         mods=selection.included,
         left_out=selection.left_out,
         client_only=selection.client_only,
