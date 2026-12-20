@@ -1,0 +1,52 @@
+{
+  "accepted": true,
+  "manifest": {
+    "name": "N",
+    "gameVersion": "1.22.7",
+    "servers": [
+      {
+        "id": "a",
+        "name": "A",
+        "host": "a.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "b",
+        "name": "B",
+        "host": "b.example.com",
+        "port": 1,
+        "lastLaunched": 1734430000000
+      },
+      {
+        "id": "c",
+        "name": "C",
+        "host": "c.example.com",
+        "port": 2,
+        "lastLaunched": 12345678901234567000
+      },
+      {
+        "id": "d",
+        "name": "D",
+        "host": "d.example.com",
+        "port": 3,
+        "lastLaunched": 0
+      },
+      {
+        "id": "i",
+        "name": "I",
+        "host": "i.example.com",
+        "port": 4,
+        "lastLaunched": -1
+      },
+      {
+        "id": "j",
+        "name": "J",
+        "host": "j.example.com",
+        "port": 5,
+        "lastLaunched": 1e+300
+      }
+    ],
+    "mods": []
+  }
+}

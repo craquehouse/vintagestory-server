@@ -1,0 +1,1 @@
+{"name":"My Modpack","gameVersion":"1.20.0","mods":[{"modid":"a","version":"1.0.0"}],"servers":[{"id":"s-2","name":"Broken","host":"not a host","port":1},{"id":"s-1","name":"Stratum","host":"play.example.com","port":42420,"lastLaunched":-1},"a string"]}

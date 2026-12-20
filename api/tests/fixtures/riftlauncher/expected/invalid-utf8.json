@@ -1,0 +1,14 @@
+{
+  "accepted": true,
+  "manifest": {
+    "name": "Caf�",
+    "gameVersion": "1",
+    "mods": [
+      {
+        "modid": "a",
+        "version": "1",
+        "name": "x��"
+      }
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "accepted": true,
+  "manifest": {
+    "name": "Second",
+    "gameVersion": "1.22.7",
+    "mods": [
+      {
+        "modid": "a",
+        "version": "2"
+      }
+    ]
+  }
+}

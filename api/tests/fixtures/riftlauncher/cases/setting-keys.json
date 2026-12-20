@@ -1,0 +1,552 @@
+[
+  {
+    "key": "RoomSize.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:8",
+    "riftlauncherAccepts": true
+  },
+  {
+    "key": "ConfigureEverything/Client/RoomSize.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:8",
+    "riftlauncherAccepts": true
+  },
+  {
+    "key": "ROOM.JSON",
+    "source": "tests/domain/mods/modConfigs.test.ts:8",
+    "riftlauncherAccepts": true
+  },
+  {
+    "key": "a-b_c.1.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:8",
+    "riftlauncherAccepts": true
+  },
+  {
+    "key": ".json",
+    "source": "tests/domain/mods/modConfigs.test.ts:8",
+    "riftlauncherAccepts": true
+  },
+  {
+    "key": "config.txt",
+    "source": "tests/domain/mods/modConfigs.test.ts:16",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "what?.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:21",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "a*b.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:21",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "a:b.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:21",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "a<b.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:21",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "a|b.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:21",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "a\"b.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:21",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "nul.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:21",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "NUL.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:21",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/nul/room.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:21",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "com1.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:21",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "COM¹.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:21",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "CLOCK$.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:21",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "aux.txt.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:21",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "trailing .json",
+    "source": "tests/domain/mods/modConfigs.test.ts:21",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "trailing..json",
+    "source": "tests/domain/mods/modConfigs.test.ts:21",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "ConfigureEverything/Client/RoomSize.json\u0000",
+    "source": "tests/domain/mods/modConfigs.test.ts:21",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "..\\clientsettings.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:46",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:46",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:46",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "a\u0001Ab.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:46",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "ab.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:46",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "safe‮gnp.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:55",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "‮evil.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:55",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "folder‪/config.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:55",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "bidi؜.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:55",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "isolate⁦.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:55",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "zero​width.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:55",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "non‌joiner.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:55",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "joiner‍.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:55",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "word⁠joiner.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:55",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "bom﻿.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:55",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "mongolian᠎space.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:55",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/config͏.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/Sub͏/config.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/configᅟ.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/Subᅟ/config.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/config឴.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/Sub឴/config.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/config᠋.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/Sub᠋/config.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/config᠏.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/Sub᠏/config.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/config⁥.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/Sub⁥/config.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/configㅤ.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/Subㅤ/config.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/config️.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/Sub️/config.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/configﾠ.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/Subﾠ/config.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/config￰.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/Sub￰/config.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/config󠀀.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/Sub󠀀/config.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/config󠂀.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/Sub󠂀/config.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/config󠄀.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/Sub󠄀/config.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/config󠿿.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/Sub󠿿/config.json",
+    "source": "tests/domain/mods/modConfigs.test.ts:76",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": true
+  },
+  {
+    "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": true
+  },
+  {
+    "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": true
+  },
+  {
+    "key": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀/😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀/b.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "/a.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "a//b.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "a/.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": true
+  },
+  {
+    "key": "./a.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "../a.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "a/../b.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "a.json/",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "A.Json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": true
+  },
+  {
+    "key": "a.JSON",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": true
+  },
+  {
+    "key": "dir.json/x.txt",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/con.d/a.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "Client/conx/a.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": true
+  },
+  {
+    "key": "lpt¹.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "lpt0.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "com.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": true
+  },
+  {
+    "key": "con",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "clocK$.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": true
+  },
+  {
+    "key": "aK.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": true
+  },
+  {
+    "key": "con. .json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": true
+  },
+  {
+    "key": "x.json ",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "x .json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "x/ y/a.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": true
+  },
+  {
+    "key": "x/y./a.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "ab.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": true
+  },
+  {
+    "key": "a­b.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "a؀b.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "a𑂽b.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "a𓐰b.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "a𝅳b.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "\ud800.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": true
+  },
+  {
+    "key": "a\udc00/b.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": true
+  },
+  {
+    "key": "é/ü.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": true
+  },
+  {
+    "key": "日本/設定.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": true
+  },
+  {
+    "key": "a b/c d.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": true
+  },
+  {
+    "key": "a\tb.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": false
+  },
+  {
+    "key": "a#b.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": true
+  },
+  {
+    "key": "a%b.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": true
+  },
+  {
+    "key": "a'b.json",
+    "source": "generated (Story 34.1)",
+    "riftlauncherAccepts": true
+  }
+]

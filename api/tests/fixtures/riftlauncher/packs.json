@@ -1,0 +1,249 @@
+[
+  {
+    "name": "valid-manifest",
+    "source": "tests/ipc/modsHandlers.test.ts:771",
+    "test": "imports a valid modpack manifest"
+  },
+  {
+    "name": "named-mods",
+    "source": "tests/ipc/modsHandlers.test.ts:726",
+    "test": "imports a manifest that carries a display name per mod (#379)"
+  },
+  {
+    "name": "mod-name-at-cap",
+    "source": "tests/ipc/modsHandlers.test.ts:755",
+    "test": "imports a manifest whose mod name sits at the 256-character cap the export clamp emits"
+  },
+  {
+    "name": "mod-name-over-cap",
+    "source": "tests/ipc/modsHandlers.test.ts:529",
+    "test": "still refuses a mod name one character over that cap, so raising it silently could not go unnoticed",
+    "code": "MODPACK_INVALID"
+  },
+  {
+    "name": "mod-name-not-string",
+    "source": "tests/ipc/modsHandlers.test.ts:740",
+    "test": "refuses a manifest whose mod name is not a string",
+    "code": "MODPACK_INVALID"
+  },
+  {
+    "name": "mod-entry-not-object",
+    "source": "tests/ipc/modsHandlers.test.ts:700",
+    "test": "returns success: false when a mod entry inside an otherwise well-shaped manifest is not an object",
+    "code": "MODPACK_INVALID"
+  },
+  {
+    "name": "not-a-modpack",
+    "source": "tests/ipc/modsHandlers.test.ts:687",
+    "test": "returns success: false with a generic error when the picked file is not a valid modpack manifest",
+    "code": "MODPACK_INVALID"
+  },
+  {
+    "name": "not-json",
+    "source": "tests/ipc/modsHandlers.test.ts:713",
+    "test": "returns success: false with a generic error when the picked file is not even valid JSON",
+    "code": "MODPACK_INVALID"
+  },
+  {
+    "name": "empty-pack-name",
+    "source": "tests/ipc/modsHandlers.test.ts:243",
+    "test": "returns success: false when the manifest itself is invalid, before ever opening the dialog (the export runs the reader first)",
+    "code": "MODPACK_INVALID"
+  },
+  {
+    "name": "refused-configs",
+    "source": "tests/ipc/modsHandlers.test.ts:661",
+    "test": "imports the Mods of a pack whose mod configs cannot be read, and says so rather than dropping it"
+  },
+  {
+    "name": "with-servers",
+    "source": "tests/ipc/modsHandlers.test.ts:582",
+    "test": "reads a pack's server list back"
+  },
+  {
+    "name": "mixed-servers",
+    "source": "tests/ipc/modsHandlers.test.ts:592",
+    "test": "drops a malformed server entry without failing the pack, so one bad row costs one row"
+  },
+  {
+    "name": "junk-servers",
+    "source": "tests/ipc/modsHandlers.test.ts:602",
+    "test": "refuses nothing and carries no field when the servers value is junk outright"
+  },
+  {
+    "name": "many-servers",
+    "source": "tests/ipc/modsHandlers.test.ts:621",
+    "test": "caps what one pack can contribute, so a hostile file cannot fill the list"
+  },
+  {
+    "name": "settings-not-a-block-1",
+    "source": "tests/ipc/modConfigs.test.ts:242",
+    "test": "refuses a settings value that is not a block of records instead of throwing",
+    "wrapped": "the settings block from the test, wrapped in the test file's validManifest() (tests/ipc/modsHandlers.test.ts:97-99)"
+  },
+  {
+    "name": "settings-not-a-block-2",
+    "source": "tests/ipc/modConfigs.test.ts:242",
+    "test": "refuses a settings value that is not a block of records instead of throwing",
+    "wrapped": "the settings block from the test, wrapped in the test file's validManifest() (tests/ipc/modsHandlers.test.ts:97-99)"
+  },
+  {
+    "name": "settings-not-a-block-3",
+    "source": "tests/ipc/modConfigs.test.ts:242",
+    "test": "refuses a settings value that is not a block of records instead of throwing",
+    "wrapped": "the settings block from the test, wrapped in the test file's validManifest() (tests/ipc/modsHandlers.test.ts:97-99)"
+  },
+  {
+    "name": "settings-not-a-block-4",
+    "source": "tests/ipc/modConfigs.test.ts:242",
+    "test": "refuses a settings value that is not a block of records instead of throwing",
+    "wrapped": "the settings block from the test, wrapped in the test file's validManifest() (tests/ipc/modsHandlers.test.ts:97-99)"
+  },
+  {
+    "name": "settings-bad-key",
+    "source": "tests/ipc/modConfigs.test.ts:257",
+    "test": "refuses a bad key and names it, and a bad value without dropping the whole pack's mods",
+    "wrapped": "the settings block from the test, wrapped in the test file's validManifest() (tests/ipc/modsHandlers.test.ts:97-99)"
+  },
+  {
+    "name": "settings-bad-value",
+    "source": "tests/ipc/modConfigs.test.ts:257",
+    "test": "refuses a bad key and names it, and a bad value without dropping the whole pack's mods",
+    "wrapped": "the settings block from the test, wrapped in the test file's validManifest() (tests/ipc/modsHandlers.test.ts:97-99)"
+  },
+  {
+    "name": "settings-good",
+    "source": "tests/ipc/modConfigs.test.ts:257",
+    "test": "refuses a bad key and names it, and a bad value without dropping the whole pack's mods",
+    "wrapped": "the settings block from the test, wrapped in the test file's validManifest() (tests/ipc/modsHandlers.test.ts:97-99)"
+  },
+  {
+    "name": "settings-bidi-key",
+    "source": "tests/ipc/modConfigs.test.ts:273",
+    "test": "refuses a pack carrying bidi controls or zero-width characters in a key and names it",
+    "wrapped": "the settings block from the test, wrapped in the test file's validManifest() (tests/ipc/modsHandlers.test.ts:97-99)"
+  },
+  {
+    "name": "settings-zero-width-key",
+    "source": "tests/ipc/modConfigs.test.ts:273",
+    "test": "refuses a pack carrying bidi controls or zero-width characters in a key and names it",
+    "wrapped": "the settings block from the test, wrapped in the test file's validManifest() (tests/ipc/modsHandlers.test.ts:97-99)"
+  },
+  {
+    "name": "settings-case-collision",
+    "source": "tests/ipc/modConfigs.test.ts:285",
+    "test": "refuses two keys that are one file on a case-insensitive filesystem",
+    "wrapped": "the settings block from the test, wrapped in the test file's validManifest() (tests/ipc/modsHandlers.test.ts:97-99)"
+  },
+  {
+    "name": "numbers",
+    "source": "generated (Story 34.1)",
+    "test": "integral float port, huge and fractional lastLaunched, an int past 2^53, 1e400"
+  },
+  {
+    "name": "duplicate-json-keys",
+    "source": "generated (Story 34.1)",
+    "test": "a key written twice keeps the last value, as JSON.parse does"
+  },
+  {
+    "name": "nan-literal",
+    "source": "generated (Story 34.1)",
+    "test": "NaN is not JSON",
+    "code": "MODPACK_INVALID"
+  },
+  {
+    "name": "byte-order-mark",
+    "source": "generated (Story 34.1)",
+    "test": "a UTF-8 byte order mark: JSON.parse refuses it",
+    "code": "MODPACK_INVALID"
+  },
+  {
+    "name": "mod-name-null",
+    "source": "generated (Story 34.1)",
+    "test": "a null mod name is a wrong type, not a missing one",
+    "code": "MODPACK_INVALID"
+  },
+  {
+    "name": "mods-missing",
+    "source": "generated (Story 34.1)",
+    "test": "no mods list",
+    "code": "MODPACK_INVALID"
+  },
+  {
+    "name": "emoji-lengths",
+    "source": "generated (Story 34.1)",
+    "test": "lengths count UTF-16 code units: 128 emoji are 256 units"
+  },
+  {
+    "name": "emoji-over",
+    "source": "generated (Story 34.1)",
+    "test": "129 emoji are 258 units, over 256",
+    "code": "MODPACK_INVALID"
+  },
+  {
+    "name": "nul-in-name",
+    "source": "generated (Story 34.1)",
+    "test": "a NUL in a required string",
+    "code": "MODPACK_INVALID"
+  },
+  {
+    "name": "unknown-fields",
+    "source": "generated (Story 34.1)",
+    "test": "fields the reader does not know are ignored"
+  },
+  {
+    "name": "settings-empty-block",
+    "source": "generated (Story 34.1)",
+    "test": "an empty settings block is no block"
+  },
+  {
+    "name": "settings-empty-text",
+    "source": "generated (Story 34.1)",
+    "test": "an empty text is a file"
+  },
+  {
+    "name": "settings-nul-text",
+    "source": "generated (Story 34.1)",
+    "test": "a NUL in a text drops the block"
+  },
+  {
+    "name": "settings-upper-digest",
+    "source": "generated (Story 34.1)",
+    "test": "an upper-case digest drops the block"
+  },
+  {
+    "name": "settings-wrong-digest",
+    "source": "generated (Story 34.1)",
+    "test": "a digest of the wrong text still reads (checked at the apply)"
+  },
+  {
+    "name": "settings-entry-not-object",
+    "source": "generated (Story 34.1)",
+    "test": "an entry that is not an object drops the block"
+  },
+  {
+    "name": "settings-key-order",
+    "source": "generated (Story 34.1)",
+    "test": "the block keeps the file's key order, and the first bad key is named"
+  },
+  {
+    "name": "settings-lone-surrogate",
+    "source": "generated (Story 34.1)",
+    "test": "a lone surrogate in a text reads; its digest is over U+FFFD's bytes"
+  },
+  {
+    "name": "servers-null",
+    "source": "generated (Story 34.1)",
+    "test": "servers: null is ignored"
+  },
+  {
+    "name": "servers-empty",
+    "source": "generated (Story 34.1)",
+    "test": "an empty servers list is no list"
+  },
+  {
+    "name": "invalid-utf8",
+    "source": "generated (Story 34.1)",
+    "test": "invalid UTF-8 bytes are replaced, as Node reads them"
+  }
+]

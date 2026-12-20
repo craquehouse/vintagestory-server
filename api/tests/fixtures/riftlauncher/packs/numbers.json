@@ -1,0 +1,12 @@
+{"name":"N","gameVersion":"1.22.7","mods":[],"servers":[
+{"id":"a","name":"A","host":"a.example.com","port":42420.0,"lastLaunched":1e400},
+{"id":"b","name":"B","host":"b.example.com","port":1,"lastLaunched":1734430000000.0},
+{"id":"c","name":"C","host":"c.example.com","port":2,"lastLaunched":12345678901234567890},
+{"id":"d","name":"D","host":"d.example.com","port":3,"lastLaunched":-0},
+{"id":"e","name":"E","host":"e.example.com","port":1e400},
+{"id":"f","name":"F","host":"f.example.com","port":true},
+{"id":"g","name":"G","host":"g.example.com","port":"42420"},
+{"id":"h","name":"H","host":"h.example.com","port":65535.5},
+{"id":"i","name":"I","host":"i.example.com","port":4,"lastLaunched":true},
+{"id":"j","name":"J","host":"j.example.com","port":5,"lastLaunched":1e300}
+]}

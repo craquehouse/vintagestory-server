@@ -1,0 +1,365 @@
+{
+  "accepted": true,
+  "manifest": {
+    "name": "My Modpack",
+    "gameVersion": "1.20.0",
+    "servers": [
+      {
+        "id": "s-0",
+        "name": "Stratum",
+        "host": "h0.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-1",
+        "name": "Stratum",
+        "host": "h1.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-2",
+        "name": "Stratum",
+        "host": "h2.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-3",
+        "name": "Stratum",
+        "host": "h3.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-4",
+        "name": "Stratum",
+        "host": "h4.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-5",
+        "name": "Stratum",
+        "host": "h5.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-6",
+        "name": "Stratum",
+        "host": "h6.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-7",
+        "name": "Stratum",
+        "host": "h7.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-8",
+        "name": "Stratum",
+        "host": "h8.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-9",
+        "name": "Stratum",
+        "host": "h9.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-10",
+        "name": "Stratum",
+        "host": "h10.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-11",
+        "name": "Stratum",
+        "host": "h11.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-12",
+        "name": "Stratum",
+        "host": "h12.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-13",
+        "name": "Stratum",
+        "host": "h13.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-14",
+        "name": "Stratum",
+        "host": "h14.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-15",
+        "name": "Stratum",
+        "host": "h15.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-16",
+        "name": "Stratum",
+        "host": "h16.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-17",
+        "name": "Stratum",
+        "host": "h17.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-18",
+        "name": "Stratum",
+        "host": "h18.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-19",
+        "name": "Stratum",
+        "host": "h19.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-20",
+        "name": "Stratum",
+        "host": "h20.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-21",
+        "name": "Stratum",
+        "host": "h21.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-22",
+        "name": "Stratum",
+        "host": "h22.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-23",
+        "name": "Stratum",
+        "host": "h23.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-24",
+        "name": "Stratum",
+        "host": "h24.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-25",
+        "name": "Stratum",
+        "host": "h25.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-26",
+        "name": "Stratum",
+        "host": "h26.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-27",
+        "name": "Stratum",
+        "host": "h27.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-28",
+        "name": "Stratum",
+        "host": "h28.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-29",
+        "name": "Stratum",
+        "host": "h29.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-30",
+        "name": "Stratum",
+        "host": "h30.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-31",
+        "name": "Stratum",
+        "host": "h31.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-32",
+        "name": "Stratum",
+        "host": "h32.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-33",
+        "name": "Stratum",
+        "host": "h33.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-34",
+        "name": "Stratum",
+        "host": "h34.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-35",
+        "name": "Stratum",
+        "host": "h35.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-36",
+        "name": "Stratum",
+        "host": "h36.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-37",
+        "name": "Stratum",
+        "host": "h37.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-38",
+        "name": "Stratum",
+        "host": "h38.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-39",
+        "name": "Stratum",
+        "host": "h39.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-40",
+        "name": "Stratum",
+        "host": "h40.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-41",
+        "name": "Stratum",
+        "host": "h41.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-42",
+        "name": "Stratum",
+        "host": "h42.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-43",
+        "name": "Stratum",
+        "host": "h43.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-44",
+        "name": "Stratum",
+        "host": "h44.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-45",
+        "name": "Stratum",
+        "host": "h45.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-46",
+        "name": "Stratum",
+        "host": "h46.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-47",
+        "name": "Stratum",
+        "host": "h47.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-48",
+        "name": "Stratum",
+        "host": "h48.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-49",
+        "name": "Stratum",
+        "host": "h49.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "mods": [
+      {
+        "modid": "a",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

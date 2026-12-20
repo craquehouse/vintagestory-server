@@ -1,0 +1,2189 @@
+[
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:27-73",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "nas",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:27-73",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "nas",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "192.168.1.20",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:27-73",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "192.168.1.20",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "[2001:db8::1]",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:27-73",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "2001:db8::1",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "2001:db8::1",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:27-73",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "2001:db8::1",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com:42420",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:27-73",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "192.168.1.20:42420",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:27-73",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "abcd:42420",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:27-73",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:27-73",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com/join",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:27-73",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "user@play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:27-73",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "--connect",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:27-73",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com?a=b",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:27-73",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "\"play.example.com\"",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:27-73",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:27-73",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play..example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:27-73",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": ".example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:27-73",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "example.com.",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:27-73",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "-example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:27-73",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "example.com-",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:27-73",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:27-73",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "  play.example.com  ",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:27-73",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 1,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:77-89",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 1,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 443,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:77-89",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 443,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 65535,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:77-89",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 65535,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 0,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:77-89",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": -1,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:77-89",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 65536,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:77-89",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420.5,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:77-89",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:91-110",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "   ",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:91-110",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:91-110",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:91-110",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Ho\u0007me",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:91-110",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Ho\nme",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:91-110",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home\u001b[2J",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:91-110",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "  Home  ",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:91-110",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-9",
+        "name": "Home",
+        "host": "Play.Example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-1",
+        "name": "Another name",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:114",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-9",
+        "name": "Home",
+        "host": "Play.Example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-9",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42421,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:119",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-9",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42421,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": 5
+      },
+      {
+        "id": "s-2",
+        "name": "Home",
+        "host": "other.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:211",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": 5
+      },
+      {
+        "id": "s-2",
+        "name": "Home",
+        "host": "other.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      null,
+      "a string",
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420
+      },
+      {
+        "id": "",
+        "name": "No id",
+        "host": "a.example.com",
+        "port": 1
+      },
+      {
+        "id": "s-3",
+        "name": "",
+        "host": "b.example.com",
+        "port": 1
+      },
+      {
+        "id": "s-4",
+        "name": "Bad host",
+        "host": "not a host",
+        "port": 1
+      },
+      {
+        "id": "s-5",
+        "name": "Bad port",
+        "host": "c.example.com",
+        "port": 0
+      },
+      {
+        "id": "s-6",
+        "name": "Same address",
+        "host": "play.example.com",
+        "port": 42420
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:220",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "a.example.com",
+        "port": 1
+      },
+      {
+        "id": "s-2",
+        "name": "Away",
+        "host": "b.example.com",
+        "port": 1,
+        "lastLaunched": "yesterday"
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:238",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "a.example.com",
+        "port": 1,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-2",
+        "name": "Away",
+        "host": "b.example.com",
+        "port": 1,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-0",
+        "name": "Home",
+        "host": "h0.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "h1.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-2",
+        "name": "Home",
+        "host": "h2.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-3",
+        "name": "Home",
+        "host": "h3.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-4",
+        "name": "Home",
+        "host": "h4.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-5",
+        "name": "Home",
+        "host": "h5.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-6",
+        "name": "Home",
+        "host": "h6.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-7",
+        "name": "Home",
+        "host": "h7.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-8",
+        "name": "Home",
+        "host": "h8.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-9",
+        "name": "Home",
+        "host": "h9.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-10",
+        "name": "Home",
+        "host": "h10.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-11",
+        "name": "Home",
+        "host": "h11.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-12",
+        "name": "Home",
+        "host": "h12.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-13",
+        "name": "Home",
+        "host": "h13.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-14",
+        "name": "Home",
+        "host": "h14.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-15",
+        "name": "Home",
+        "host": "h15.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-16",
+        "name": "Home",
+        "host": "h16.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-17",
+        "name": "Home",
+        "host": "h17.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-18",
+        "name": "Home",
+        "host": "h18.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-19",
+        "name": "Home",
+        "host": "h19.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-20",
+        "name": "Home",
+        "host": "h20.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-21",
+        "name": "Home",
+        "host": "h21.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-22",
+        "name": "Home",
+        "host": "h22.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-23",
+        "name": "Home",
+        "host": "h23.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-24",
+        "name": "Home",
+        "host": "h24.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-25",
+        "name": "Home",
+        "host": "h25.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-26",
+        "name": "Home",
+        "host": "h26.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-27",
+        "name": "Home",
+        "host": "h27.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-28",
+        "name": "Home",
+        "host": "h28.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-29",
+        "name": "Home",
+        "host": "h29.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-30",
+        "name": "Home",
+        "host": "h30.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-31",
+        "name": "Home",
+        "host": "h31.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-32",
+        "name": "Home",
+        "host": "h32.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-33",
+        "name": "Home",
+        "host": "h33.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-34",
+        "name": "Home",
+        "host": "h34.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-35",
+        "name": "Home",
+        "host": "h35.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-36",
+        "name": "Home",
+        "host": "h36.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-37",
+        "name": "Home",
+        "host": "h37.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-38",
+        "name": "Home",
+        "host": "h38.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-39",
+        "name": "Home",
+        "host": "h39.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-40",
+        "name": "Home",
+        "host": "h40.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-41",
+        "name": "Home",
+        "host": "h41.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-42",
+        "name": "Home",
+        "host": "h42.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-43",
+        "name": "Home",
+        "host": "h43.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-44",
+        "name": "Home",
+        "host": "h44.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-45",
+        "name": "Home",
+        "host": "h45.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-46",
+        "name": "Home",
+        "host": "h46.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-47",
+        "name": "Home",
+        "host": "h47.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-48",
+        "name": "Home",
+        "host": "h48.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-49",
+        "name": "Home",
+        "host": "h49.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-50",
+        "name": "Home",
+        "host": "h50.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-51",
+        "name": "Home",
+        "host": "h51.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-52",
+        "name": "Home",
+        "host": "h52.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-53",
+        "name": "Home",
+        "host": "h53.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-54",
+        "name": "Home",
+        "host": "h54.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-55",
+        "name": "Home",
+        "host": "h55.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-56",
+        "name": "Home",
+        "host": "h56.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-57",
+        "name": "Home",
+        "host": "h57.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-58",
+        "name": "Home",
+        "host": "h58.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-59",
+        "name": "Home",
+        "host": "h59.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:250",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-0",
+        "name": "Home",
+        "host": "h0.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "h1.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-2",
+        "name": "Home",
+        "host": "h2.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-3",
+        "name": "Home",
+        "host": "h3.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-4",
+        "name": "Home",
+        "host": "h4.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-5",
+        "name": "Home",
+        "host": "h5.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-6",
+        "name": "Home",
+        "host": "h6.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-7",
+        "name": "Home",
+        "host": "h7.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-8",
+        "name": "Home",
+        "host": "h8.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-9",
+        "name": "Home",
+        "host": "h9.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-10",
+        "name": "Home",
+        "host": "h10.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-11",
+        "name": "Home",
+        "host": "h11.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-12",
+        "name": "Home",
+        "host": "h12.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-13",
+        "name": "Home",
+        "host": "h13.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-14",
+        "name": "Home",
+        "host": "h14.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-15",
+        "name": "Home",
+        "host": "h15.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-16",
+        "name": "Home",
+        "host": "h16.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-17",
+        "name": "Home",
+        "host": "h17.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-18",
+        "name": "Home",
+        "host": "h18.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-19",
+        "name": "Home",
+        "host": "h19.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-20",
+        "name": "Home",
+        "host": "h20.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-21",
+        "name": "Home",
+        "host": "h21.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-22",
+        "name": "Home",
+        "host": "h22.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-23",
+        "name": "Home",
+        "host": "h23.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-24",
+        "name": "Home",
+        "host": "h24.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-25",
+        "name": "Home",
+        "host": "h25.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-26",
+        "name": "Home",
+        "host": "h26.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-27",
+        "name": "Home",
+        "host": "h27.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-28",
+        "name": "Home",
+        "host": "h28.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-29",
+        "name": "Home",
+        "host": "h29.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-30",
+        "name": "Home",
+        "host": "h30.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-31",
+        "name": "Home",
+        "host": "h31.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-32",
+        "name": "Home",
+        "host": "h32.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-33",
+        "name": "Home",
+        "host": "h33.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-34",
+        "name": "Home",
+        "host": "h34.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-35",
+        "name": "Home",
+        "host": "h35.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-36",
+        "name": "Home",
+        "host": "h36.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-37",
+        "name": "Home",
+        "host": "h37.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-38",
+        "name": "Home",
+        "host": "h38.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-39",
+        "name": "Home",
+        "host": "h39.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-40",
+        "name": "Home",
+        "host": "h40.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-41",
+        "name": "Home",
+        "host": "h41.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-42",
+        "name": "Home",
+        "host": "h42.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-43",
+        "name": "Home",
+        "host": "h43.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-44",
+        "name": "Home",
+        "host": "h44.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-45",
+        "name": "Home",
+        "host": "h45.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-46",
+        "name": "Home",
+        "host": "h46.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-47",
+        "name": "Home",
+        "host": "h47.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-48",
+        "name": "Home",
+        "host": "h48.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-49",
+        "name": "Home",
+        "host": "h49.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "same",
+        "name": "One",
+        "host": "a.example.com",
+        "port": 42420
+      },
+      {
+        "id": "same",
+        "name": "Two",
+        "host": "b.example.com",
+        "port": 42420
+      },
+      {
+        "id": "other",
+        "name": "Three",
+        "host": "c.example.com",
+        "port": 42420
+      }
+    ],
+    "source": "tests/domain/servers/bookmarks.test.ts:260",
+    "riftlauncherKeeps": [
+      {
+        "id": "same",
+        "name": "One",
+        "host": "a.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "other",
+        "name": "Three",
+        "host": "c.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "﻿Home　",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "\u001cHome",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home ",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": " ",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "ab",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "a b",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "a b",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": [
+      {
+        "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": [
+      {
+        "id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": 7,
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "a\u0000b",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": [
+      {
+        "id": "a\u0000b",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "[play.example.com]",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "[::1",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "::1",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "::1",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "1:2",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": ":::",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": ":::",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "0000000000000000000000000000000000000000000000:",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "a-b.c-d",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "a-b.c-d",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "a.-b",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "a.-b",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "é.example",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com\n",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "\tplay.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": 5,
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": null,
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": null,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      [
+        "s-1",
+        "Home"
+      ]
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": []
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": null
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": 1.5
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": 1.5
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-2",
+        "name": "Home",
+        "host": "PLAY.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  {
+    "servers": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      },
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "other.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ],
+    "source": "generated (Story 34.1)",
+    "riftlauncherKeeps": [
+      {
+        "id": "s-1",
+        "name": "Home",
+        "host": "play.example.com",
+        "port": 42420,
+        "lastLaunched": -1
+      }
+    ]
+  }
+]

@@ -1,0 +1,14 @@
+{
+  "accepted": true,
+  "manifest": {
+    "name": "My Modpack",
+    "gameVersion": "1.20.0",
+    "mods": [
+      {
+        "modid": "tradie",
+        "version": "1.4.0",
+        "name": "Traders Expansion"
+      }
+    ]
+  }
+}
