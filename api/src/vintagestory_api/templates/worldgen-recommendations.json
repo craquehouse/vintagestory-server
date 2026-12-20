@@ -1,0 +1,13 @@
+{
+  "terraprety": {
+    "name": "Terra Prety",
+    "source_url": "https://mods.vintagestory.at/terraprety",
+    "checked_version": "7.11.2-pre.1",
+    "map_size_y": 448,
+    "world_options": {
+      "landformScale": "3",
+      "upheavelCommonness": "0"
+    },
+    "note": "The game warns that this height is not optimized; the mod says to ignore it."
+  }
+}

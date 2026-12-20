@@ -1,0 +1,209 @@
+"""Worldgen mods' recommended world settings (Epic 33 ADR-2).
+
+Story 33.2: The API Serves Worldgen Mods' Recommended Settings (FR427 to FR430)
+
+A recommendation is what a worldgen mod's page asks for: a height (`map_size_y`) and world
+options, as the game writes them. The mods say so only in prose on their pages, so the
+manager ships what it knows (`templates/worldgen-recommendations.json`, decision 2).
+Nothing here is applied: create and reset take only what a request sends (decision 7).
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from functools import cache
+from pathlib import Path
+from typing import Literal, cast
+from urllib.parse import urlsplit
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    StrictStr,
+    field_validator,
+    model_validator,
+)
+
+SHIPPED_PATH = Path(__file__).parent.parent / "templates" / "worldgen-recommendations.json"
+"""The recommendations that ship with the manager (ADR-2 decision 2)."""
+
+type OptionValue = str | bool
+"""A world option's value as the game writes it: a dropdown's as a string, a bool's as a
+boolean (Story 32.1's research)."""
+
+type Origin = Literal["shipped", "operator"]
+
+
+class RecommendationEntry(BaseModel):
+    """One mod's recommendation as the files hold it, keyed by modid (ADR-2 decision 1).
+
+    This model is the files' schema: the shipped file is checked against it by a test.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str = Field(min_length=1)
+    """The mod's display name."""
+    source_url: str
+    """The mod page the recommendation was read from."""
+    checked_version: str = Field(min_length=1)
+    """The mod version the recommendation was checked against: mods change their advice."""
+    map_size_y: StrictInt | None = None
+    """The recommended world height."""
+    world_options: dict[str, StrictStr | StrictBool] = Field(
+        default_factory=dict[str, StrictStr | StrictBool]
+    )
+    """Option code to value, as the game writes it."""
+    note: str | None = None
+    """Anything an administrator should know, in a sentence."""
+
+    @field_validator("source_url")
+    @classmethod
+    def _http_url(cls, value: str) -> str:
+        # The web renders it as a link, so only a web page will do (no `javascript:`)
+        parts = urlsplit(value)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError("source_url must be an http or https URL")
+        return value
+
+    @model_validator(mode="after")
+    def _recommends_something(self) -> RecommendationEntry:
+        if self.map_size_y is None and not self.world_options:
+            raise ValueError("an entry recommends map_size_y, world_options or both")
+        return self
+
+
+class IgnoredSetting(BaseModel):
+    """A recommended setting the installed game would not take, and why (ADR-2 decision 3)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    code: str
+    """`map_size_y` for the height, otherwise the option code."""
+    reason: str
+
+
+class Recommendation(BaseModel):
+    """One mod's recommendation as the API answers it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    modid: str
+    name: str
+    source_url: str
+    checked_version: str
+    map_size_y: int | None
+    world_options: dict[str, OptionValue]
+    note: str | None
+    origin: Origin
+    """Where it came from: the manager's own file or the operator's."""
+    installed_version: str | None = None
+    """The world's installed version of the mod; null without `?world`."""
+    enabled: bool | None = None
+    """Whether the mod is enabled in the world; null without `?world`."""
+    ignored: list[IgnoredSetting] = Field(default_factory=list[IgnoredSetting])
+    """Settings left out of this answer because the installed game would not take them."""
+
+
+class ConflictValue(BaseModel):
+    """One mod's value for a setting on which the world's mods disagree."""
+
+    model_config = ConfigDict(frozen=True)
+
+    modid: str
+    name: str
+    value: int | OptionValue
+
+
+class Conflict(BaseModel):
+    """A setting on which two or more of a world's mods disagree (ADR-2 decision 5)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    code: str
+    """`map_size_y` for the height, otherwise the option code."""
+    values: list[ConflictValue]
+
+
+class WorldgenRecommendations(BaseModel):
+    """The answer of `GET /worldgen-recommendations`."""
+
+    model_config = ConfigDict(frozen=True)
+
+    world: str | None
+    """The world asked for with `?world`, or null for the whole list."""
+    game_version: str | None
+    """The installed game the entries were checked against."""
+    recommendations: list[Recommendation]
+    conflicts: list[Conflict]
+    override_error: str | None
+    """What is wrong with the operator's file, or null."""
+
+
+def recommendation_key(modid: str) -> str:
+    """Mod IDs match ignoring case, as the mod list compares them."""
+    return modid.lower()
+
+
+def parse_entries(data: object) -> dict[str, RecommendationEntry]:
+    """A whole recommendations file's JSON, every entry valid, or ValueError.
+
+    Raises:
+        ValueError: It is not an object, or an entry does not fit the schema
+            (pydantic's ValidationError is a ValueError).
+    """
+    if not isinstance(data, dict):
+        raise ValueError("the file is not a JSON object of modid to recommendation")
+    return {
+        modid: RecommendationEntry.model_validate(entry)
+        for modid, entry in cast(dict[str, object], data).items()
+    }
+
+
+def _refuse_constant(name: str) -> object:
+    """`NaN` and `Infinity` are not JSON."""
+    raise ValueError(f"not a JSON value: {name}")
+
+
+def load_json(text: str) -> object:
+    """Strict JSON, refusing `NaN` and `Infinity`."""
+    return json.loads(text, parse_constant=_refuse_constant)
+
+
+@cache
+def load_shipped() -> Mapping[str, RecommendationEntry]:
+    """The shipped recommendations, read once per process.
+
+    A test checks the file, so a failure here is a packaging error and is raised.
+    """
+    return parse_entries(load_json(SHIPPED_PATH.read_text(encoding="utf-8")))
+
+
+def _answer(modid: str, entry: RecommendationEntry, origin: Origin) -> Recommendation:
+    return Recommendation(
+        modid=modid,
+        name=entry.name,
+        source_url=entry.source_url,
+        checked_version=entry.checked_version,
+        map_size_y=entry.map_size_y,
+        world_options=dict(entry.world_options),
+        note=entry.note,
+        origin=origin,
+    )
+
+
+def recommendations() -> WorldgenRecommendations:
+    """Every recommendation, sorted by name, then modid."""
+    answered = [_answer(modid, entry, "shipped") for modid, entry in load_shipped().items()]
+    answered.sort(key=lambda r: (r.name.casefold(), recommendation_key(r.modid)))
+    return WorldgenRecommendations(
+        world=None,
+        game_version=None,
+        recommendations=answered,
+        conflicts=[],
+        override_error=None,
+    )
