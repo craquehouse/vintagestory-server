@@ -1305,8 +1305,9 @@ class TestBackupKeepCountService:
 
 WEB_CONFIG = Path(__file__).resolve().parents[2] / "web" / "src" / "api" / "config.ts"
 WEB_DEFAULTS_START = "export const API_SETTING_DEFAULTS = {"
-# A default is a boolean, an integer or (Story 22.6) the empty list; nothing else.
-WEB_DEFAULT_LINE = re.compile(r"^\s*([a-z_]+): (true|false|\d[\d_]*|\[\]),$")
+# A default is a boolean, an integer, (Story 22.6) the empty list or (Story 34.5) the empty
+# string; nothing else.
+WEB_DEFAULT_LINE = re.compile(r"^\s*([a-z_]+): (true|false|\d[\d_]*|\[\]|''),$")
 WEB_MAX_INTERVAL = re.compile(r"^export const MAX_INTERVAL_SECONDS = (\d[\d_]*);$", re.MULTILINE)
 WEB_BOUNDS = {
     "MAX_RESTART_TIMES": MAX_RESTART_TIMES,
@@ -1327,10 +1328,11 @@ WEB_DEFAULT_KEYS = {
     "backup_keep_count",
     "config_history_keep_count",
     "config_history_max_age_days",
+    "public_host",
 }
 
 
-def _web_defaults() -> dict[str, bool | int | list[str]]:
+def _web_defaults() -> dict[str, bool | int | list[str] | str]:
     """Parse `API_SETTING_DEFAULTS` in the web's config.ts; fail on any unexpected line."""
     text = WEB_CONFIG.read_text()
     start = text.find(WEB_DEFAULTS_START)
@@ -1339,7 +1341,7 @@ def _web_defaults() -> dict[str, bool | int | list[str]]:
     end = text.find("}", body_start)
     assert end != -1, f"API_SETTING_DEFAULTS in {WEB_CONFIG} has no closing brace"
 
-    defaults: dict[str, bool | int | list[str]] = {}
+    defaults: dict[str, bool | int | list[str] | str] = {}
     for line in text[body_start:end].splitlines():
         if not line.strip():
             continue
@@ -1353,6 +1355,8 @@ def _web_defaults() -> dict[str, bool | int | list[str]]:
             defaults[key] = literal == "true"
         elif literal == "[]":
             defaults[key] = []
+        elif literal == "''":
+            defaults[key] = ""
         else:
             defaults[key] = int(literal.replace("_", ""))
     return defaults
