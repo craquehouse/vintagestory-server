@@ -1,6 +1,6 @@
 # Story 34.3: The API Imports a Modpack Into the Active World
 
-Status: review
+Status: done
 
 <!-- Implements Epic 34 ADR-3 decisions 5 to 9. FR440, FR441, FR444. Branch story/34-3-the-api-imports-a-modpack-into-the-active-world, from adba4c76 (the head of story/34-2-the-api-reads-and-previews-a-modpack, in review): see Dev Notes. API only; Story 34.6 adds the web's import dialog, Story 34.4 a new world from a pack. -->
 
@@ -176,6 +176,16 @@ The review (verdict CHANGES REQUIRED) gave 12 findings. Each was checked against
 **Dependency report (ADR-3 decision 9).** `ModMetadata.dependencies` reads `modinfo.json`'s `dependencies` (top-level key in any case, as the rest of modinfo; anything but an object declares nothing; a non-string version means any). `modpack_import.missing_dependencies` reads the archives of the `added` and `version` steps that were made, while they are still pinned, and compares with the world's mods after the apply; the answer's `missing_dependencies` is documented above. Base game IDs (`BASE_GAME_MOD_IDS`: `game`, `creative`, `survival`) come from the Docker check's log, since the repo had no list. Tests: `test_modpack_import_router.py::TestMissingDependencies` (3), `test_mod_state.py` (dependencies read, 4 malformed shapes). ADR-3 decisions 5, 6 and 9 updated (marked "Story 34.3 review").
 
 **Not changed, for follow-up (outside this story's scope):** (a) a single install or version change has the same eviction exposure as finding 1 (its own download's eviction pass can delete the archive it just downloaded when access times tie or the archive alone is over the limit); `fetch_release`'s pins could serve `_acquire_release_archive` too. (b) Story 34.1's export lists files under `ModConfig/.modpack-backup-*` as config files it can include; such files now show as `blocked` when the pack is imported, so the export might skip those folders.
+
+### Second review (2026-12-20, `ce6c32cf..f8d97cc8`): PASS WITH NITS
+
+All eleven fixed findings confirmed; keeping finding 9 agreed; the merge of Story 34.2 at `eccbf652` confirmed clean. Remaining nits, none blocking, carried to a later story of the epic:
+
+- [ ] `CacheEvictionService.evict_all()` ignores pins (no caller in `api/src/` today): skip pinned files or say so in its docstring.
+- [ ] `pinned()` runs `evict_if_needed()` on exit even when nothing was pinned.
+- [ ] No test for `_remove_own`'s branch where this write's working file was swapped for another before cleanup.
+- [ ] `backup_key_reason` also refuses a top-level file named `.modpack-backup-*.json`, with a message that calls it a folder.
+- [ ] `ModApiClient` logs `slug` with the caller's spelling on a cache hit and the lower-cased key on `mod_cache_kept_newer`.
 
 ## Dev Agent Record
 
