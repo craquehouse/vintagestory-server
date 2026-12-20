@@ -9,6 +9,7 @@ from vintagestory_api.models.errors import ErrorCode
 from vintagestory_api.models.responses import ApiResponse
 from vintagestory_api.models.server import (
     InstallRequest,
+    ServerBuild,
     ServerState,
 )
 from vintagestory_api.services.install_errors import DownloadServerError
@@ -18,6 +19,7 @@ from vintagestory_api.services.server import (
     StartPathsSharedError,
     get_server_service,
 )
+from vintagestory_api.services.stratum_releases import STRATUM_ALIASES, is_stratum_version
 
 logger = structlog.get_logger()
 
@@ -31,6 +33,54 @@ def _download_server_failed(error: DownloadServerError) -> HTTPException:
     )
 
 
+def _refuse_install_now(service: ServerService) -> None:
+    """409 while an install runs or the game is active."""
+    if service.is_installing:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": ErrorCode.INSTALLATION_IN_PROGRESS,
+                "message": "Server installation is already in progress",
+            },
+        )
+
+    # Server must be stopped before installing or upgrading
+    if service.is_server_active:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": ErrorCode.SERVER_RUNNING,
+                "message": "Server must be stopped before installing.",
+            },
+        )
+
+
+def _refuse_installed_without_force(service: ServerService, force: bool) -> None:
+    """409 when a server is installed and the request does not force a reinstall."""
+    if service.is_installed() and not force:
+        installed_version = service.get_installed_version()
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": ErrorCode.SERVER_ALREADY_INSTALLED,
+                "message": f"Server version {installed_version} is already installed",
+            },
+        )
+
+
+def _installing(version: str, build: ServerBuild) -> ApiResponse:
+    return ApiResponse(
+        status="ok",
+        data={
+            "state": ServerState.INSTALLING.value,
+            "stage": "downloading",
+            "version": version,
+            "build": build.value,
+            "message": f"Starting installation of version {version}",
+        },
+    )
+
+
 @router.post("/install", response_model=ApiResponse)
 async def install_server(
     request: InstallRequest,
@@ -38,7 +88,7 @@ async def install_server(
     _: RequireAdmin,
     service: ServerService = Depends(get_server_service),
 ) -> ApiResponse:
-    """Install VintageStory server with specified version.
+    """Install the game server, Vintage Story or Stratum, with the specified version.
 
     Downloads, extracts, and configures the server. This is a long-running
     operation that runs in the background. Use GET /install/status to
@@ -48,7 +98,9 @@ async def install_server(
         request: Installation request with version number. Can be a specific
             version (e.g., "1.21.3") or an alias ("stable" or "unstable") to
             install the latest version from that channel. Set force=true to
-            reinstall, upgrade, or downgrade an existing installation.
+            reinstall, upgrade, or downgrade an existing installation, or to switch
+            builds. With build="stratum" the version is a Stratum version (e.g.,
+            "1.22.7-stratum.3") or an alias (Story 33.4).
 
     Returns:
         ApiResponse with initial installation status
@@ -58,8 +110,12 @@ async def install_server(
         HTTPException: 409 if already installed (without force), install in progress,
             or server is running/starting/stopping
         HTTPException: 404 if version not found
-        HTTPException: 502 if the VintageStory servers could not be asked for the version
+        HTTPException: 502 if the VintageStory servers (or, for Stratum, GitHub) could not
+            be asked for the version
     """
+    if request.build == ServerBuild.STRATUM:
+        return await _install_stratum(request, background_tasks, service)
+
     version = request.version
 
     # Handle version aliases (e.g., "stable", "unstable")
@@ -89,46 +145,10 @@ async def install_server(
         )
 
     if not service.is_version_supported(version):
-        raise HTTPException(
-            status_code=422,
-            detail={
-                "code": ErrorCode.VERSION_NOT_SUPPORTED,
-                "message": (
-                    f"Version {version} is not supported: "
-                    f"{MIN_SUPPORTED_VERSION_TEXT} or newer is required"
-                ),
-            },
-        )
+        raise _version_not_supported(version)
 
-    # Check if installation already in progress
-    if service.is_installing:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "code": ErrorCode.INSTALLATION_IN_PROGRESS,
-                "message": "Server installation is already in progress",
-            },
-        )
-
-    # Server must be stopped before installing or upgrading
-    if service.is_server_active:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "code": ErrorCode.SERVER_RUNNING,
-                "message": "Server must be stopped before installing.",
-            },
-        )
-
-    if service.is_installed() and not request.force:
-        installed_version = service.get_installed_version()
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "code": ErrorCode.SERVER_ALREADY_INSTALLED,
-                "message": f"Server version {installed_version} is already installed",
-            },
-        )
+    _refuse_install_now(service)
+    _refuse_installed_without_force(service, request.force)
 
     # Check version availability before starting background task
     try:
@@ -145,37 +165,84 @@ async def install_server(
         )
 
     # Re-check conflicts after awaiting network availability check
-    if service.is_installing:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "code": ErrorCode.INSTALLATION_IN_PROGRESS,
-                "message": "Server installation is already in progress",
-            },
-        )
-
-    if service.is_server_active:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "code": ErrorCode.SERVER_RUNNING,
-                "message": "Server must be stopped before installing.",
-            },
-        )
+    _refuse_install_now(service)
 
     logger.debug("router_install_server_start", version=version, force=request.force)
     background_tasks.add_task(service.install_server, version, force=request.force)
 
     # Return initial progress
-    return ApiResponse(
-        status="ok",
-        data={
-            "state": ServerState.INSTALLING.value,
-            "stage": "downloading",
-            "version": version,
-            "message": f"Starting installation of version {version}",
+    return _installing(version, ServerBuild.VANILLA)
+
+
+def _version_not_supported(version: str) -> HTTPException:
+    return HTTPException(
+        status_code=422,
+        detail={
+            "code": ErrorCode.VERSION_NOT_SUPPORTED,
+            "message": (
+                f"Version {version} is not supported: {MIN_SUPPORTED_VERSION_TEXT} or newer "
+                "is required"
+            ),
         },
     )
+
+
+async def _install_stratum(
+    request: InstallRequest, background_tasks: BackgroundTasks, service: ServerService
+) -> ApiResponse:
+    """`POST /install` with `build: "stratum"` (Story 33.4, Epic 33 ADR-3 decision 2)."""
+    version = request.version
+    if version.lower() not in STRATUM_ALIASES and not is_stratum_version(version):
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": ErrorCode.INVALID_VERSION,
+                "message": (
+                    "A Stratum version looks like 1.22.7-stratum.3 (or use stable or "
+                    f"unstable), got: {version}"
+                ),
+            },
+        )
+
+    _refuse_install_now(service)
+    _refuse_installed_without_force(service, request.force)
+
+    try:
+        release = await service.resolve_stratum_release(version)
+    except DownloadServerError as e:
+        raise _download_server_failed(e) from e
+    if release is None or release.asset is None:
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "code": ErrorCode.VERSION_NOT_FOUND,
+                "message": (
+                    f"Stratum release '{version}' not found"
+                    if release is None
+                    else f"Stratum {release.version} has no linux-x64 download"
+                ),
+            },
+        )
+    if not service.is_version_supported(release.base_version):
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": ErrorCode.VERSION_NOT_SUPPORTED,
+                "message": (
+                    f"Stratum {release.version} runs Vintage Story {release.base_version}, "
+                    f"which is not supported: {MIN_SUPPORTED_VERSION_TEXT} or newer is required"
+                ),
+            },
+        )
+
+    # Re-check conflicts after awaiting GitHub
+    _refuse_install_now(service)
+
+    logger.debug("router_install_stratum_start", version=release.version, force=request.force)
+    background_tasks.add_task(
+        service.install_server, release.version, force=request.force, build=ServerBuild.STRATUM
+    )
+    return _installing(release.version, ServerBuild.STRATUM)
 
 
 @router.get("/install/status", response_model=ApiResponse)

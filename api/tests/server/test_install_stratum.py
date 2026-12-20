@@ -37,8 +37,6 @@ from .stratum_helpers import (
     serve_release,
 )
 
-# pyright: reportPrivateUsage=false
-
 STRATUM = InstalledBuild(ServerBuild.STRATUM, STRATUM_VERSION)
 
 

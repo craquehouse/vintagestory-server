@@ -33,8 +33,6 @@ from vintagestory_api.services.server import ServerService
 from .conftest import close_service
 from .test_install_recovery import run_killed
 
-# pyright: reportPrivateUsage=false
-
 BASE = "1.22.7"
 STRATUM = InstalledBuild(ServerBuild.STRATUM, "1.22.7-stratum.3")
 OLD_STRATUM = InstalledBuild(ServerBuild.STRATUM, "1.22.6-stratum.1")

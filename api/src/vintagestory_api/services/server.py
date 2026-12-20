@@ -86,6 +86,7 @@ from vintagestory_api.services.stratum_install import (
 )
 from vintagestory_api.services.stratum_releases import (
     STRATUM_ALIASES,
+    StratumRelease,
     is_stratum_version,
     resolve_stratum_release,
 )
@@ -808,6 +809,14 @@ class ServerService:
                 "The VintageStory version list could not be read. Check the network "
                 "connection and try again."
             ) from e
+
+    async def resolve_stratum_release(self, version: str) -> StratumRelease | None:
+        """The Stratum release a Stratum version or alias names, or None (Story 33.4).
+
+        Raises:
+            DownloadServerError: GitHub gave no usable answer.
+        """
+        return await resolve_stratum_release(await self._get_http_client(), version)
 
     async def get_available_versions(self, channel: str = "stable") -> dict[str, VersionInfo]:
         """Fetch available versions from VintageStory API.
@@ -1590,7 +1599,7 @@ class ServerService:
             return self.get_install_progress()
 
         try:
-            release = await resolve_stratum_release(await self._get_http_client(), version)
+            release = await self.resolve_stratum_release(version)
         except DownloadServerError as e:
             self._set_install_error(str(e), ErrorCode.EXTERNAL_API_ERROR)
             return self.get_install_progress()

@@ -44,15 +44,25 @@ class InstallRequest(BaseModel):
 
     # Accepts either:
     # - Specific version: 1.21.3, 1.22.0-rc, 1.22.0-pre.1, 1.21.3+build.123
+    # - A Stratum version: 1.22.7-stratum.3, 1.22.7-stratum.3.1, 1.22.7-stratum.4-indev.2
     # - Channel alias: "stable" or "unstable" (resolved to latest version)
     version: str = Field(
         ...,
-        pattern=r"^(\d+\.\d+\.\d+(?:-[a-zA-Z0-9]+(?:\.\d+)?)?(?:\+[a-zA-Z0-9.]+)?|stable|unstable)$",
+        pattern=(
+            r"^(\d+\.\d+\.\d+(?:-[a-zA-Z0-9]+(?:\.\d+)?)?(?:\+[a-zA-Z0-9.]+)?"
+            r"|\d+\.\d+\.\d+-stratum\.\d+(?:\.\d+)?(?:-indev\.\d+)?"
+            r"|stable|unstable)$"
+        ),
     )
     force: bool = Field(
         default=False,
         description="Force installation even if a server version is already installed. "
-        "Use for upgrades, downgrades, or reinstalls.",
+        "Use for upgrades, downgrades, or reinstalls, and to switch builds.",
+    )
+    build: ServerBuild = Field(
+        default=ServerBuild.VANILLA,
+        description="The server to install: Vintage Story (vanilla) or the Stratum fork. "
+        "For Stratum, version is a Stratum version such as 1.22.7-stratum.3, or an alias.",
     )
 
 
