@@ -14,8 +14,10 @@ import hashlib
 import shutil
 import stat
 import zipfile
+import zlib
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
+from typing import IO
 
 import httpx
 import structlog
@@ -55,6 +57,8 @@ ASSET_FILE_NAME = "stratum-linux-x64.zip"
 MAX_UNPACKED_BYTES = 1024**3
 """The zip unpacks to about 20 MB; anything near this is not a Stratum release."""
 
+UNPACK_CHUNK_BYTES = 1024 * 1024
+
 SERVER_ROLES_FILE = "serverroles.json"
 SERVER_ROLES_BACKUP = "serverroles.json.bak"
 
@@ -88,7 +92,9 @@ async def download_asset(
         "GET", asset.download_url, headers=GITHUB_HEADERS, timeout=timeout, follow_redirects=True
     ) as response:
         response.raise_for_status()
-        total = int(response.headers.get("content-length", 0))
+        # A missing or malformed length only means the progress is unknown
+        declared = response.headers.get("content-length", "")
+        total = int(declared) if declared.isascii() and declared.isdigit() else 0
         downloaded = 0
         with path.open("wb") as f:
             async for chunk in response.aiter_bytes(chunk_size=65536):
@@ -126,8 +132,10 @@ def verify_digest(actual_sha256: str, digest: str | None) -> None:
 def unpack(zip_path: Path, server_dir: Path) -> None:
     """Unpack the zip into `server_dir`, member by member, and make the launcher runnable.
 
-    Refuses absolute names, `..`, links and a zip that unpacks to more than
-    MAX_UNPACKED_BYTES; the zip is deleted afterwards.
+    Refuses absolute names, `..`, links, encrypted members and a zip that unpacks to more
+    than MAX_UNPACKED_BYTES: the sizes the zip declares are checked first, and the bytes
+    actually written are counted as well, so a zip that lies about its sizes is stopped
+    too. The zip is deleted afterwards.
 
     Raises:
         StratumInstallError: The zip is damaged or unsafe, or holds no launcher.
@@ -135,10 +143,12 @@ def unpack(zip_path: Path, server_dir: Path) -> None:
     damaged = StratumInstallError("The downloaded Stratum archive is damaged. Try again.")
     server_dir.mkdir(parents=True, exist_ok=True)
     root = server_dir.resolve()
+    written = 0
     try:
         with zipfile.ZipFile(zip_path) as archive:
             members = archive.infolist()
             if sum(m.file_size for m in members) > MAX_UNPACKED_BYTES:
+                logger.warning("stratum_archive_too_large", declared=True)
                 raise damaged
             for member in members:
                 target = _member_target(member, root)
@@ -150,8 +160,13 @@ def unpack(zip_path: Path, server_dir: Path) -> None:
                     continue
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with archive.open(member) as source, target.open("wb") as out:
-                    shutil.copyfileobj(source, out)
-    except (zipfile.BadZipFile, zipfile.LargeZipFile, EOFError) as e:
+                    written += copy_bounded(source, out, MAX_UNPACKED_BYTES - written)
+                if written > MAX_UNPACKED_BYTES:
+                    logger.warning("stratum_archive_too_large", declared=False)
+                    raise damaged
+    # RuntimeError: an encrypted member; zlib.error: a damaged compressed stream
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, EOFError, RuntimeError, zlib.error) as e:
+        logger.warning("stratum_archive_damaged", error_type=type(e).__name__, error=str(e))
         raise damaged from e
     zip_path.unlink()
     launcher = server_dir / STRATUM_LAUNCHER
@@ -160,6 +175,21 @@ def unpack(zip_path: Path, server_dir: Path) -> None:
             f"The Stratum download holds no {STRATUM_LAUNCHER}, so it cannot be installed."
         )
     launcher.chmod(launcher.stat().st_mode | stat.S_IXUSR)
+
+
+def copy_bounded(source: IO[bytes], out: IO[bytes], limit: int) -> int:
+    """Copy `source` to `out` in chunks, writing at most `limit` bytes.
+
+    Returns:
+        The bytes read: above `limit` when the copy stopped because there was more.
+    """
+    copied = 0
+    while chunk := source.read(UNPACK_CHUNK_BYTES):
+        copied += len(chunk)
+        if copied > limit:
+            break
+        out.write(chunk)
+    return copied
 
 
 def _member_target(member: zipfile.ZipInfo, root: Path) -> Path | None:
