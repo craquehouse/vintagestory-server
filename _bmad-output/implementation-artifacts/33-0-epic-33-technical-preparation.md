@@ -107,13 +107,14 @@ How it was found (2026-12-20, about 10:40 to 11:00 AM ET): the game's code decom
 
 **2. The heights the client offers** (`GuiScreenWorldCustomize.updateWorldHeightSlider`, `GuiScreenSingleplayerNewWorld.OnCreate`, macOS client 1.22.7):
 
-- A slider, step 64, default 256 (`WorldConfig.MapsizeY = 256`): **128 to 512** for every play style but Creative Building, **128 to 2048** for Creative Building. Disabled for an existing world (`!wcu.IsNewWorld`).
+- **Which play styles count as creative:** the client tests the play style's code only. `wcu.CurrentPlayStyle.Code == "creativebuilding"` (Creative Building) takes the creative rules; every other code takes the survival rules (`if (... == "creativebuilding") { ... } else { ... }` in `OnCreate`, `if (... != "creativebuilding")` in `updateWorldHeightSlider`). In 1.22.7 that is `surviveandbuild`, `exploration`, `wildernesssurvival` and `homosapiens` (Story 32.1's play style list), and any play style a mod adds. Below, "survival" means every play style but `creativebuilding`.
+- A slider, step 64, default 256 (`WorldConfig.MapsizeY = 256`): **128 to 512** for every play style but Creative Building, **128 to 2048** for Creative Building (`SetValues(wcu.MapsizeY, 128, 512, 64, ...)` and `SetValues(wcu.MapsizeY, 128, 2048, 64, ...)`). So **128 is the least the client offers, for every play style**: the client never makes a world 32 to 96 high, and has no warning for those heights under Creative Building (the survival small-height warning covers them only because they are below 256). Disabled for an existing world (`!wcu.IsNewWorld`).
 - The slider's tooltip adds "Slow chunk loading at this height" (`createworld-worldheight-warning`) above 384 (survival) or above 1024 (creative).
 - On Create, a confirmation is asked only when: survival and height **above 384** (`createworld-surviveandbuild-warning-largeworldheight`: "The recommended world height for survival is 256 blocks, you've selected {0}. This will slow down certain parts of the game. Also World generation is not well adapted to large heights yet. Continue?"), survival and height **below 256** (`...-smallworldheight`: "...You might not get the full survival experience at that height. Continue?"), or creative and height **above 1024** (`createworld-creativebuilding-warning-largeworldheight`: "The recommended world height for creative building is 128-1024 blocks..."). **320 and 384 are not warned about.** Terra Prety's 448 gets the survival large-height confirmation.
 
 **3. The bounds the server accepts: any integer, capped silently at 16384. It checks nothing else.** No lower bound and no multiple-of-32 check exist in the server: `CreateNew` only takes `Math.Min(..., 16384)`, and `ServerWorldMap.Init` divides by 32 with truncation (`chunkMapSizeY = sizey / 32`).
 
-**4. What the server does outside them** (runs h4 to h10; every one reached "Dedicated Server now running", so none is refused):
+**4. What the server does outside them** (runs h4 to h10; none is refused: h4 to h8 and h10 reached "Dedicated Server now running", and h9 was accepted past world creation, capped at 16384, and killed while still loading its spawn chunks):
 
 | World | top-level | Result |
 |---|---|---|
@@ -129,13 +130,13 @@ How it was found (2026-12-20, about 10:40 to 11:00 AM ET): the game's code decom
 
 - **Decision 2 holds.** Writing the same value to both keys is right: `WorldConfig.MapSizeY` wins when not null, so a reset or create that wrote only the top-level key would be overridden by an old non-null `WorldConfig.MapSizeY`. The game reads both, so the ADR's fallback ("if it is only one of them, write that one and set the other to `null`") does not apply. Under Stratum, a null `WorldConfig.MapSizeY` key is dropped from the file when the game rewrites it (Task 4), so a reader must treat a missing key as null.
 - **Decision 3 needs bounds:** a positive multiple of 32 is required in practice (300 and 1000 break worldgen, 0 breaks startup), which the ADR already asks; the upper bound is **16384**, above which the game silently uses 16384 while the config says otherwise. The lower bound the game accepts without error is 32. Recommended: refuse anything that is not a multiple of 32 in **32 to 16384**. Heights far above the client's 2048 are impractical (16384 did not finish loading its spawn area in four minutes); the game does not refuse them, so the web warns rather than the API refusing (FR426).
-- **ADR-5 decision 2 differs:** the game warns for survival play styles below 256 or above 384, and for Creative Building above 1024; "a height other than 256" over-warns at 320 and 384 and never mentions creative's own limit.
+- **ADR-5 decision 2 differs:** the game warns for survival play styles (every code but `creativebuilding`) below 256 or above 384, and for Creative Building above 1024; "a height other than 256" over-warns at 320 and 384 and never mentions creative's own limit. The API's range also reaches past the client's at both ends (32 to 96 below its 128, above its 2048), so the web adds a warning at each end (review fix: the lower one was missing, leaving Creative Building at 32 to 96 unwarned).
 
 ### Task 2: a new height on a reset, and on a kept save (AC 2)
 
 **1. A reset takes the new height everywhere** (world r1, 10:51 to 10:53 AM ET):
 
-- Made at 256 (`World size = 1024000 256 1024000`, 1800 chunks written, stopped). Reset as `world_reset.py` does: `Saves/default.vcdbs` (no companions were left) moved by rename into `BackupSaves/default-reset-test.vcdbs`, `Cache/` emptied, then top-level `MapSizeY` set to 448 in `serverconfig.json` (`WorldConfig.MapSizeY` stayed null).
+- Made at 256 (`World size = 1024000 256 1024000`, 1800 chunks written, stopped). Reset as `world_reset.py` does: `Saves/default.vcdbs` (no companions were left) moved by rename into `BackupSaves/default-reset-test.vcdbs`, `Cache/` emptied, then top-level `MapSizeY` set to 448 in `serverconfig.json` (`WorldConfig.MapSizeY` stayed null). This run wrote only the top-level key; ADR-1 decision 2 writes both. The both-keys case is covered by runs h2 and h3 (a new save takes a non-null `WorldConfig.MapSizeY`, written back to the top-level key) and k1 and k2 (both keys set, on a kept save).
 - Next start: `Create new save game data. Playstyle: surviveandbuild`, `World size = 1024000 448 1024000`, `Loading 7x7x14 spawn chunks...`, `/info mapsize` answered `1024000x448x1024000`, no worldgen errors. The new save holds 3150 chunks in 225 columns, 14 per column: the whole new world is 448 high.
 - The game reads the height only when it creates the save, so once the save is gone nothing else can carry the old height into the new world, except the config keys themselves (point 2).
 
@@ -143,7 +144,7 @@ How it was found (2026-12-20, about 10:40 to 11:00 AM ET): the game's code decom
 
 | Kept | Height? |
 |---|---|
-| `serverconfig.json` | **Yes: `MapSizeY` and `WorldConfig.MapSizeY`.** A reset must write both (Task 1, decision 2), or a non-null `WorldConfig.MapSizeY` left from before brings the old height back. It also keeps the roles' `DefaultSpawn`/`ForcedSpawn` coordinates (`/player ... role ... setspawn`, `CmdPlayer.cs:314`), which a reset already carries over today with a new seed; a lower height can leave such a spawn above the new world's top. Not new with height; noted for the README. |
+| `serverconfig.json` | **Yes: `MapSizeY` and `WorldConfig.MapSizeY`.** A reset must write both (Task 1, decision 2), or a non-null `WorldConfig.MapSizeY` left from before brings the old height back. It also keeps the roles' `DefaultSpawn`/`ForcedSpawn` coordinates (`/player ... role ... setspawn`, `CmdPlayer.cs:314`), which a reset already carries over today with a new seed; a lower height can leave such a spawn above the new world's top. Not new with height; noted for the README (Story 33.6 AC 5). |
 | `Playerdata/playerdata.json`, `playergroups.json`, `playersbanned.json`, `playerswhitelisted.json` | No. A player's entry holds role, privileges, groups, join dates and land claim allowance (`AllowInvite`, `CustomPlayerData`, `DeniedPrivileges`, `ExtraLandClaimAllowance`, `ExtraLandClaimAreas`, `FirstJoinDate`, `LastCharacterSelectionDate`, `LastJoinDate`, `LastKnownPlayername`, `PermaPrivileges`, `PlayerGroupMemberShips`, `PlayerUID`, `RoleCode`). Positions and inventories are in the save's own `playerdata` table (`SQLiteDbConnectionv2.cs:443`), so they go with the save. No player could join these headless runs; the file's fields were read from the maintainer's real `playerdata.json`. |
 | `servermagicnumbers.json` | No (tick, chunk queue and thread settings). |
 | `ModConfig/` | Not by the game. Each mod's own settings (the dev data has `AutoMapMarkers/settings.json`, `CarryOnConfig.json`, `SmithingPlus.json`); a worldgen mod could keep something height-related there, which only that mod knows. |
@@ -195,6 +196,7 @@ Stratum: prepare complete
   - `Could not get blocked mods from api: Resource temporarily unavailable (cdn.vintagestory.at:443)`, three times. Vanilla does the same (three times in run h1), so it is not Stratum's.
   - `[Stratum] update check failed: Resource temporarily unavailable (api.github.com:443)`: Stratum's own update checker (`stratum.json` `UpdateChecker`: `Enabled: true`, `CheckOnStartup: true`, every 12 hours, `LatestReleaseUrl` `https://api.github.com/repos/StratumServer/Stratum/releases/latest`).
   - `[Stratum] anonymous server stats reporting is on (player count and version only, nothing identifying). Turn it off with ServerStats.Enabled=false in worlds/s1/stratum.json`: `ServerStats` `Enabled: true`, `ReportUrl` `https://my.stratumvs.dev/stratum-stats.php`, every 30 minutes, with a `ServerId` generated per world. **On by default**; raised for the maintainer (Task 6).
+  - What a report sends (review fix; read at the tag in `sources/VintagestoryLib/Vintagestory.Server/StratumServerStats.cs`, `BuildPayload` and `StatsPayload`, and `StratumConfig.cs`, `StratumServerStatsConfig`): an HTTP POST of JSON (`application/json`, `User-Agent: StratumServer/<version>`) to `ReportUrl` with these fields: `serverId` (`ServerId`, a random GUID kept in `stratum.json`), `stratumVersion` (`StratumVersion`, e.g. `1.22.7-stratum.3`), `gameVersion` (`GameVersion`, the base game version), `players` (`Players`, the online player count), `playerCounts` (`PlayerCounts`: `apiOnline` (`ApiOnline`, the same count) and `admittedClients` (`AdmittedClients`, connected clients past admission)), `maxPlayers` (`MaxPlayers`, the config's `MaxClients`), `os` (`Os`: `linux`, `windows`, `macos` or `other`) and `reportedAtUtc` (`ReportedAtUtc`, an ISO 8601 UTC time). The JSON names are camelCase (`[JsonProperty]`). Nothing else is in the body: no player names, IP addresses, server name or address. The first report goes on the first server tick after start (`lastReportMs` starts at `long.MinValue`), then one every `IntervalMinutes` (default 30, kept between 5 and 1440); `TimeoutSeconds` 10; the response is ignored. The `ServerId` is generated and saved on the first start **even when `Enabled` is false** (`Start` saves it before it checks `Enabled`). The endpoint also sees the server's public IP address, as any HTTP request shows it; the code does not put it in the body.
 - **Without `--stratum-skip-bootstrap`, also offline**, from the moved folder (`/data/elsewhere/server`): ready after 20.6 s, and a listing of every file's modification time and size in the server folder before and after was identical. On x64 the bootstrap returns at once when `.stratum-base` matches, and the overlay writes nothing when its marker and manifest match. So `--stratum-skip-bootstrap` is a guarantee (no download, no rewrite of the install even if a marker went stale), not a requirement; ADR-3 decision 6 keeps it.
 - At run time Stratum also creates a Unix socket `/tmp/CoreFxPipe_stratum-metrics-<pid>` (its "metrics pipe", logged as `\\.\pipe\stratum-metrics-7`), beside the .NET diagnostic pipes every .NET process makes in `/tmp`. Harmless in the image (`/tmp` is writable); it would matter only with a read-only root file system.
 
@@ -239,7 +241,7 @@ So readiness, the console, entity spawning, the player commands and player track
 - m1 under vanilla: `suplayer`'s `LandClaimAllowance` changed from 262144 to 777777 in `serverconfig.json` (as a hand edit or a vanilla `/role` command would). `serverroles.json`, left from the earlier Stratum run, still said 262144.
 - m1 on Stratum again: Stratum loads the roles from `serverroles.json` (262144) and writes them over `serverconfig.json` at its next config save; after this run `serverroles.json` still said 262144, so the vanilla-side change is not used and will be overwritten.
 - The other way round is safe: Stratum writes its roles into `serverconfig.json` on every config save, so vanilla starts with the roles Stratum last used (m1 and s1 after their vanilla runs: 4 roles, `DefaultRoleCode` `suplayer`).
-- Fix for Story 33.4 (ADR-3 decision 8): on a switch to Stratum, the install renames each world's leftover `serverroles.json` to `serverroles.json.bak` (replacing an older one), so Stratum rebuilds it from `serverconfig.json`, which holds the roles vanilla last used. The 33.6 switch dialog needs no warning for it then. The README tells file-manager users that, under Stratum, roles are edited in `serverroles.json`.
+- Fix for Story 33.4 (ADR-3 decision 8): on a switch from vanilla to Stratum (only then: not on a Stratum-to-Stratum upgrade or reinstall, where the file holds roles edited under Stratum), the install renames each world's leftover `serverroles.json` to `serverroles.json.bak` (replacing an older one), so Stratum rebuilds it from `serverconfig.json`, which holds the roles vanilla last used. The 33.6 switch dialog needs no warning for it then. The README tells file-manager users that, under Stratum, roles are edited in `serverroles.json`.
 
 ### Task 6: decisions, ADR and acceptance criteria changes (AC 4)
 
@@ -247,7 +249,7 @@ So readiness, the console, entity spawning, the player commands and player track
 
 **Surprises, raised for the maintainer** (in this story and the coordinator's report; this story has no channel to the maintainer of its own):
 
-1. **Stratum reports anonymous stats and checks GitHub for updates, both on by default** (`stratum.json` `ServerStats.Enabled`, to `https://my.stratumvs.dev/stratum-stats.php` every 30 minutes with a per-world `ServerId`; `UpdateChecker.Enabled`, `api.github.com` at start and every 12 hours). The plan leaves `stratum.json` alone, so a manager-run Stratum server reports by default. Open: should the manager turn the stats reporting off (for example in each world's `stratum.json` before Stratum's first start), or only document it (Story 33.6's README, as now planned)?
+1. **Stratum reports anonymous stats and checks GitHub for updates, both on by default** (`stratum.json` `ServerStats.Enabled`, a POST to `https://my.stratumvs.dev/stratum-stats.php` at start and every 30 minutes with `serverId` (per world), `stratumVersion`, `gameVersion`, `players`, `playerCounts` (`apiOnline`, `admittedClients`), `maxPlayers`, `os` and `reportedAtUtc`, Task 3 point 4; `UpdateChecker.Enabled`, `api.github.com` at start and every 12 hours). The plan leaves `stratum.json` alone, so a manager-run Stratum server reports by default. Open: should the manager turn the stats reporting off (for example in each world's `stratum.json` before Stratum's first start), or only document it (Story 33.6's README, as now planned)?
 2. **Stratum moves the roles into `serverroles.json`**, which wins over `serverconfig.json`; roles changed under vanilla are lost on the next switch to Stratum unless the install sets the leftover file aside (now ADR-3 decision 8 and Story 33.4 AC 5).
 3. **The game accepts heights that break it.** It refuses nothing: 300 or 1000 give worldgen errors, 0 a world with no terrain, and above 16384 it silently uses 16384. The API's bounds (32 to 16384, multiples of 32) keep all of these out.
 4. **The client warns only below 256 or above 384** (survival) and above 1024 (creative), not at every height but 256 as ADR-5 assumed; 448 is warned about, 320 and 384 are not.
@@ -258,23 +260,24 @@ So readiness, the console, entity spawning, the player commands and player track
 |---|---|---|
 | ADR-1 decision 2 | Kept (both keys); the fallback removed; a missing `WorldConfig.MapSizeY` reads as null | Both keys are read, `WorldConfig.MapSizeY` winning when not null (Task 1); Stratum drops null keys (Task 4) |
 | ADR-1 decision 3 | Bounds: multiples of 32 from 32 to 16384 | Task 1, runs h4 to h10 |
+| ADR-1 decision 4 | A missing `WorldConfig.MapSizeY` reads as null (review fix) | Task 4 (Stratum drops null keys), as decision 2 and ADR-3 decision 10 |
 | ADR-1 decision 5 | Answered: the reset offers height; a kept save ignores `MapSizeY` | Task 2 |
 | ADR-3 decision 4 | Delete `.vanilla-cache/` and the empty `Data/` after a good prepare (345 MB left) | Task 3 |
-| ADR-3 decision 6 | "a start never reaches the network" corrected: it needs none, but the game tries the blocked-mods list, Stratum's update check and stats; the stats question opened for the maintainer | Task 3 |
+| ADR-3 decision 6 | "a start never reaches the network" corrected: it needs none, but the game tries the blocked-mods list, Stratum's update check and stats; the stats question opened for the maintainer, with the exact fields a report sends (review fix) | Task 3 |
 | ADR-3 decision 7 | Answered; world creation and copying do not carry Stratum's files | Tasks 3 and 4 |
-| ADR-3 decision 8 | No move-back warning; on a switch to Stratum, rename each world's `serverroles.json` to `.bak` | Task 5 |
+| ADR-3 decision 8 | No move-back warning; on a switch from vanilla to Stratum (not a Stratum upgrade or reinstall), rename each world's `serverroles.json` to `.bak` | Task 5 |
 | ADR-3 decision 9 | Notes that a real prepare also needs the vanilla hosts the E2E set blocks | Task 3 |
 | ADR-3 decision 10 (new) | Readers of `serverconfig.json` treat a missing key as null, since Stratum rewrites the file without null keys | Task 4 |
 | ADR-5 decision 1 | Bounds 32 to 16384 | ADR-1 decision 3 |
-| ADR-5 decision 2 | The game's warnings at the game's thresholds, plus one above 2048 | Task 1 |
+| ADR-5 decision 2 | The game's warnings at the game's thresholds (`creativebuilding` against every other play style), plus one below 128 and one above 2048, the client's own range (review fix: the heights that warn are listed per play style) | Task 1 |
 | Deferred | Copying a world's Stratum settings into new worlds | Task 4 |
 
 **Acceptance criteria corrected in `epics.md`:**
 
 - Story 33.1 AC 2: the reset takes `map_size_y` into both keys (the "unless a reset cannot take it" branch removed); AC 3: bounds 32 to 16384; AC 4: a missing `WorldConfig.MapSizeY` reads as null.
-- Story 33.3 AC 1: the input runs from 32 to 16384; AC 2: the warning follows the game's thresholds, plus one above 2048.
-- Story 33.4 AC 1: `.vanilla-cache/` and `Data/` removed after prepare; AC 5: `serverroles.json` renamed on a switch to Stratum.
-- Story 33.6 AC 3: no move-back warning (saves move both ways); AC 5: the README also covers the kept-save height warning, each world's Stratum files, roles in `serverroles.json`, and Stratum's update check and stats reporting.
+- Story 33.3 AC 1: the input runs from 32 to 16384; AC 2: the warning follows the game's thresholds, per play style, plus one below 128 and one above 2048.
+- Story 33.4 AC 1: `.vanilla-cache/` and `Data/` removed after prepare; AC 5: `serverroles.json` renamed on a switch from vanilla to Stratum only.
+- Story 33.6 AC 3: no move-back warning (saves move both ways); AC 5: the README also covers the kept-save height warning, each world's Stratum files, roles in `serverroles.json`, Stratum's update check and stats reporting, and the roles' spawn points that a reset to a lower height can leave above the world.
 
 Unchanged: Story 33.2 (recommendations; Terra Prety's 448 is inside the bounds, and its `landformScale` `"3"` and `upheavelCommonness` `"0"` are values the catalogue lists, Stratum's included), Story 33.5 (the base version and catalogue hold under Stratum). The sprint change proposal is left as the record of the plan; the ADR is where the decisions now stand.
 
@@ -291,6 +294,7 @@ Claude Opus 5.5 (claude-opus-5-5), as the coordinator's implementation sub-agent
 - Tools: the driver script, `drive.py` (start the server, wait for "Dedicated Server now running", send commands, `/stop`), and small shell wrappers, all in the scratchpad, not in the repo. The world option comparison used the repo's own `services/world_options.py` through `uv run --no-sync python -I` in `api/`.
 - `just install` was run first (a fresh worktree has no web dependencies).
 - `just check` (11:04 AM ET, after Task 6's commit `971f2bfc`): exit 0. API 5491 passed, web 4965 passed (193 files), script tests all passed, lint, format and type checks clean. This story changes no code, so these are the existing tests.
+- `just check` after the review fixes (about 11:16 AM ET): exit 0. API 5491 passed, web 4965 passed (193 files), script tests all passed, lint, format and type checks clean.
 
 ### Completion Notes List
 
@@ -300,8 +304,19 @@ Claude Opus 5.5 (claude-opus-5-5), as the coordinator's implementation sub-agent
 - AC 4 (Task 6): no stop condition; four surprises listed for the maintainer (Stratum's default stats reporting and update check above all); ADR-1, ADR-3 and ADR-5 updated and Stories 33.1, 33.3, 33.4 and 33.6's acceptance criteria corrected, each change listed in Task 6.
 - No bead was changed. Found outside Epic 33's stories: nothing.
 
+### Review fixes
+
+2026-12-20, after an independent review (six findings, all fixed; documentation only):
+
+1. Task 1 point 4: h9 did not reach the ready line; the intro now says h4 to h8 and h10 did, and h9 was capped and killed while loading its spawn chunks.
+2. Task 1 point 2: the client's play style test recorded (`Code == "creativebuilding"` or not; read again from the decompiled `GuiScreenSingleplayerNewWorld.OnCreate` and `GuiScreenWorldCustomize.updateWorldHeightSlider` that the research run left, no new container), and that 128 is the client's least height for every play style. ADR-5 decision 2 now lists, per play style, which heights warn, adding a warning below 128 (the API takes 32 to 96); Story 33.3 AC 2 follows. ADR-1 decision 3's bounds are unchanged.
+3. ADR-3 decision 8, Story 33.4 AC 5 and Task 5: `serverroles.json` is renamed only on a switch from vanilla to Stratum, never on a Stratum upgrade or reinstall.
+4. Story 33.6 AC 5: the README covers the roles' spawn points a reset to a lower height can leave above the world.
+5. Task 3 point 4, ADR-3 decision 6 and surprise 1: the exact fields a stats report sends, read from `StratumServerStats.cs` and `StratumConfig.cs` at `v1.22.7-stratum.3` on GitHub. The stats question stays open for the maintainer.
+6. Task 2 point 1: r1 wrote only the top-level key; the both-keys case is runs h2, h3, k1 and k2. ADR-1 decision 4: a missing `WorldConfig.MapSizeY` reads as null.
+
 ### File List
 
 - `_bmad-output/implementation-artifacts/33-0-epic-33-technical-preparation.md` (created)
-- `_bmad-output/planning-artifacts/architecture/epic-33-world-height-and-stratum.md` (modified: Facts, ADR-1 decisions 2, 3, 5; ADR-3 decisions 4, 6 to 9, new 10; ADR-5 decisions 1, 2; Deferred)
-- `_bmad-output/planning-artifacts/epics.md` (modified: Stories 33.1, 33.3, 33.4, 33.6 acceptance criteria)
+- `_bmad-output/planning-artifacts/architecture/epic-33-world-height-and-stratum.md` (modified: Facts, ADR-1 decisions 2 to 5; ADR-3 decisions 4, 6 to 9, new 10; ADR-5 decisions 1, 2; Deferred)
+- `_bmad-output/planning-artifacts/epics.md` (modified: Stories 33.1, 33.3, 33.4, 33.6 acceptance criteria; review fixes to 33.3 AC 2, 33.4 AC 5, 33.6 AC 5)
