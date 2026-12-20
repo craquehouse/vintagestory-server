@@ -31,6 +31,8 @@ from pydantic import (
 )
 
 from vintagestory_api.config import Settings
+from vintagestory_api.services.mod_copy import SourceMod, mod_key, read_world_mods
+from vintagestory_api.services.worlds import world_for
 
 logger = structlog.get_logger()
 
@@ -154,8 +156,8 @@ class WorldgenRecommendations(BaseModel):
 
 
 def recommendation_key(modid: str) -> str:
-    """Mod IDs match ignoring case, as the mod list compares them."""
-    return modid.lower()
+    """Mod IDs match ignoring case, as the mod list compares them (`mod_copy.mod_key`)."""
+    return mod_key(modid)
 
 
 def parse_entries(data: object) -> dict[str, RecommendationEntry]:
@@ -272,16 +274,50 @@ def _answer(modid: str, entry: RecommendationEntry, origin: Origin) -> Recommend
     )
 
 
-def recommendations(settings: Settings) -> WorldgenRecommendations:
-    """Every recommendation, the operator's file merged over the shipped one, sorted by
+def installed_mods(settings: Settings, world_id: str) -> dict[str, SourceMod]:
+    """The world's mods, enabled or not, by `recommendation_key`: what a rescan would list
+    (its `mods.json` and its `Mods/` folder), read without writing anything, for the
+    active world or any other. `world_id` must be a known world: it names a folder.
+
+    Raises:
+        SourceModsUnreadableError: Its `mods.json` cannot be used, or its `Mods/` folder
+            cannot be listed; never read as "no mods".
+    """
+    world = world_for(settings, world_id)
+    mods = read_world_mods(world_id, world.data_dir, world.state_dir)
+    return {recommendation_key(m.entry.slug): m for m in mods}
+
+
+def recommendations(settings: Settings, world_id: str | None = None) -> WorldgenRecommendations:
+    """The recommendations, the operator's file merged over the shipped one, sorted by
     name, then modid. The operator's file is read on every call, so an edit shows at once.
+
+    With `world_id`, only those for the world's installed mods, enabled or not, each with
+    the mod's installed version and whether it is enabled (ADR-2 decision 4). Blocking:
+    it may open mod archives.
+
+    Raises:
+        SourceModsUnreadableError: With `world_id`, the world's mod list cannot be read.
     """
     operator, override_error = load_operator(operator_path(settings))
     merged = merge(load_shipped(), operator)
-    answered = [_answer(modid, entry, origin) for modid, entry, origin in merged.values()]
+    answered: list[Recommendation] = []
+    if world_id is None:
+        answered = [_answer(modid, entry, origin) for modid, entry, origin in merged.values()]
+    else:
+        mods = installed_mods(settings, world_id)
+        for key, (modid, entry, origin) in merged.items():
+            mod = mods.get(key)
+            if mod is None:
+                continue
+            answered.append(
+                _answer(modid, entry, origin).model_copy(
+                    update={"installed_version": mod.entry.version, "enabled": mod.entry.enabled}
+                )
+            )
     answered.sort(key=lambda r: (r.name.casefold(), recommendation_key(r.modid)))
     return WorldgenRecommendations(
-        world=None,
+        world=world_id,
         game_version=None,
         recommendations=answered,
         conflicts=[],

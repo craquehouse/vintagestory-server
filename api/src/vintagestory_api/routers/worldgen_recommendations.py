@@ -8,13 +8,18 @@ Any role may read them. The route is not under `/worlds/`, as `GET /world-option
 
 from __future__ import annotations
 
+import asyncio
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from vintagestory_api.config import Settings
 from vintagestory_api.middleware.auth import get_current_user, get_settings
+from vintagestory_api.models.errors import ErrorCode
 from vintagestory_api.models.responses import ApiResponse
+from vintagestory_api.services.mod_copy import SourceModsUnreadableError
+from vintagestory_api.services.world_options import known_world
+from vintagestory_api.services.world_service import WorldNotFoundError
 from vintagestory_api.services.worldgen_recommendations import recommendations
 
 router = APIRouter(prefix="/worldgen-recommendations", tags=["Worlds"])
@@ -22,9 +27,26 @@ router = APIRouter(prefix="/worldgen-recommendations", tags=["Worlds"])
 RequireAuth = Annotated[str, Depends(get_current_user)]
 
 
+def _require_known(world: str | None) -> None:
+    """404 `WORLD_NOT_FOUND` for a `?world=` the registry does not list."""
+    if world is not None and not known_world(world):
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "code": ErrorCode.WORLD_NOT_FOUND,
+                "message": str(WorldNotFoundError(world)),
+            },
+        )
+
+
 @router.get("", response_model=ApiResponse, summary="Worldgen mods' recommended world settings")
 async def get_worldgen_recommendations(
-    _: RequireAuth, settings: Annotated[Settings, Depends(get_settings)]
+    _: RequireAuth,
+    settings: Annotated[Settings, Depends(get_settings)],
+    world: Annotated[
+        str | None,
+        Query(description="Answer only the recommendations for this world's installed mods"),
+    ] = None,
 ) -> ApiResponse:
     """The world settings worldgen mods recommend: each mod's height (`map_size_y`) and
     world options, as the game writes them, with the mod page they came from and the mod
@@ -35,6 +57,21 @@ async def get_worldgen_recommendations(
     (`origin` says which). When that file cannot be used, `override_error` says why and the
     shipped entries are still answered; an entry of it that does not fit is left out and
     named there, and its other entries are still answered.
+
+    With `?world=<id>`, only the recommendations for that world's installed mods, enabled
+    or not, each with `installed_version` and `enabled`; without it, every recommendation,
+    with both null. An unknown world answers 404 `WORLD_NOT_FOUND`; a world whose mod list
+    cannot be read answers 409 `MODS_SOURCE_UNREADABLE`.
     """
-    data = recommendations(settings).model_dump(mode="json")
-    return ApiResponse(status="ok", data=data)
+    _require_known(world)
+    try:
+        # The world's mods may be read from their archives: off the event loop
+        answer = await asyncio.to_thread(recommendations, settings, world)
+    except SourceModsUnreadableError as e:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": ErrorCode.MODS_SOURCE_UNREADABLE, "message": str(e)},
+        ) from None
+    # Again after the read: the world may have been deleted meanwhile
+    _require_known(world)
+    return ApiResponse(status="ok", data=answer.model_dump(mode="json"))
