@@ -288,6 +288,244 @@ describe('ExportModpackDialog (Story 34.5)', () => {
     });
   });
 
+  describe('bookmark (AC1, AC2)', () => {
+    const AVAILABLE = {
+      available: true,
+      host: 'play.example.org',
+      name: 'Craquehouse',
+      port: 42420,
+      reason: null,
+    };
+
+    it('is disabled with a link to Settings while the public address is not set', async () => {
+      stubApi();
+      renderDialog();
+      await previewShown();
+      expect(screen.getByTestId('export-modpack-bookmark')).toBeDisabled();
+      expect(screen.getByTestId('export-modpack-bookmark-hint')).toHaveTextContent(
+        "Set the server's public address in Settings first: it is what players type to join."
+      );
+      expect(screen.getByTestId('export-modpack-settings-link')).toHaveAttribute(
+        'href',
+        '/settings?tab=api-settings'
+      );
+    });
+
+    it('tells a Monitor that an Admin sets the address, with no link', async () => {
+      stubApi();
+      renderDialog('monitor');
+      await previewShown();
+      expect(screen.getByTestId('export-modpack-bookmark')).toBeDisabled();
+      expect(screen.getByTestId('export-modpack-bookmark-hint')).toHaveTextContent(
+        "An Admin sets the server's public address in Settings first"
+      );
+      expect(screen.queryByTestId('export-modpack-settings-link')).toBeNull();
+    });
+
+    it("is disabled with the API's reason when the server config gives no bookmark", async () => {
+      stubApi({
+        preview: (variant) =>
+          ok(
+            preview(variant, {
+              bookmark: {
+                available: false,
+                host: 'play.example.org',
+                name: null,
+                port: null,
+                reason: 'the Port in serverconfig.json is not between 1 and 65535',
+              },
+            })
+          ),
+      });
+      renderDialog();
+      await previewShown();
+      expect(screen.getByTestId('export-modpack-bookmark')).toBeDisabled();
+      expect(screen.getByTestId('export-modpack-bookmark-hint')).toHaveTextContent(
+        'the Port in serverconfig.json is not between 1 and 65535'
+      );
+    });
+
+    it('shows the row it adds and downloads with bookmark=true when ticked', async () => {
+      const user = userEvent.setup();
+      const { downloads } = stubApi({
+        preview: (variant) => ok(preview(variant, { bookmark: AVAILABLE })),
+      });
+      renderDialog();
+      await previewShown();
+      expect(screen.getByTestId('export-modpack-bookmark-hint')).toHaveTextContent(
+        "Adds “Craquehouse” at play.example.org:42420 to the players' server list."
+      );
+
+      await user.click(screen.getByTestId('export-modpack-bookmark'));
+      await user.click(screen.getByTestId('export-modpack-download'));
+
+      await waitFor(() => expect(downloads).toHaveLength(1));
+      expect(downloads[0].toString()).toBe('variant=all&bookmark=true');
+    });
+
+    it('shows an IPv6 address in brackets', async () => {
+      stubApi({
+        preview: (variant) =>
+          ok(preview(variant, { bookmark: { ...AVAILABLE, host: '2001:db8::1' } })),
+      });
+      renderDialog();
+      await previewShown();
+      expect(screen.getByTestId('export-modpack-bookmark-hint')).toHaveTextContent(
+        '[2001:db8::1]:42420'
+      );
+    });
+
+    it("shows the bookmark's refusal", async () => {
+      const user = userEvent.setup();
+      stubApi({
+        preview: (variant) => ok(preview(variant, { bookmark: AVAILABLE })),
+        download: () =>
+          refusal(422, 'MODPACK_BOOKMARK_UNAVAILABLE', "set the server's public address first"),
+      });
+      renderDialog();
+      await previewShown();
+      await user.click(screen.getByTestId('export-modpack-bookmark'));
+      await user.click(screen.getByTestId('export-modpack-download'));
+      expect(await screen.findByTestId('export-modpack-error')).toHaveTextContent(
+        "set the server's public address first"
+      );
+    });
+  });
+
+  describe('config files (AC1, AC3)', () => {
+    const WITH_CONFIGS = {
+      config_files: [
+        { key: 'carryon.json', size: 8 },
+        { key: 'sub/dir/other.json', size: 2048 },
+      ],
+      config_files_skipped: [{ path: 'latin1.json', reason: 'the file is not UTF-8 text' }],
+    };
+
+    it('lists the files to tick once included, with sizes and the files skipped', async () => {
+      const user = userEvent.setup();
+      stubApi({ preview: (variant) => ok(preview(variant, WITH_CONFIGS)) });
+      renderDialog();
+      await previewShown();
+      expect(screen.queryByTestId('export-modpack-config-files')).toBeNull();
+
+      await user.click(screen.getByTestId('export-modpack-configs'));
+
+      const files = screen.getByTestId('export-modpack-config-files');
+      expect(within(files).getByRole('checkbox', { name: 'carryon.json' })).not.toBeChecked();
+      expect(files).toHaveTextContent('sub/dir/other.json');
+      expect(files).toHaveTextContent('2.0 KiB');
+      expect(screen.getByTestId('export-modpack-configs-skipped')).toHaveTextContent(
+        'latin1.json: the file is not UTF-8 text'
+      );
+      expect(screen.queryByTestId('export-modpack-configs-truncated')).toBeNull();
+      // Nothing is ticked yet, so no warning
+      expect(screen.queryByTestId('export-modpack-config-warning')).toBeNull();
+    });
+
+    it('warns that config files can hold passwords or keys once one is ticked (AC3)', async () => {
+      const user = userEvent.setup();
+      stubApi({ preview: (variant) => ok(preview(variant, WITH_CONFIGS)) });
+      renderDialog();
+      await previewShown();
+      await user.click(screen.getByTestId('export-modpack-configs'));
+
+      await user.click(screen.getByRole('checkbox', { name: 'carryon.json' }));
+
+      expect(screen.getByTestId('export-modpack-config-warning')).toHaveTextContent(
+        'Config files can hold passwords or keys. Anyone with the modpack can read this file'
+      );
+      await user.click(screen.getByRole('checkbox', { name: 'sub/dir/other.json' }));
+      expect(screen.getByTestId('export-modpack-config-warning')).toHaveTextContent(
+        'these 2 files'
+      );
+    });
+
+    it('downloads with the ticked files only while they are included', async () => {
+      const user = userEvent.setup();
+      const { downloads } = stubApi({ preview: (variant) => ok(preview(variant, WITH_CONFIGS)) });
+      const { onOpenChange } = renderDialog();
+      await previewShown();
+      await user.click(screen.getByTestId('export-modpack-configs'));
+      await user.click(screen.getByRole('checkbox', { name: 'sub/dir/other.json' }));
+      await user.click(screen.getByRole('checkbox', { name: 'carryon.json' }));
+
+      await user.click(screen.getByTestId('export-modpack-download'));
+      await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+
+      expect(downloads[0].getAll('configs')).toEqual(['carryon.json', 'sub/dir/other.json']);
+    });
+
+    it('sends no file once the option is unticked again', async () => {
+      const user = userEvent.setup();
+      const { downloads } = stubApi({ preview: (variant) => ok(preview(variant, WITH_CONFIGS)) });
+      renderDialog();
+      await previewShown();
+      await user.click(screen.getByTestId('export-modpack-configs'));
+      await user.click(screen.getByRole('checkbox', { name: 'carryon.json' }));
+      await user.click(screen.getByTestId('export-modpack-configs'));
+      expect(screen.queryByTestId('export-modpack-config-warning')).toBeNull();
+
+      await user.click(screen.getByTestId('export-modpack-download'));
+
+      await waitFor(() => expect(downloads).toHaveLength(1));
+      expect(downloads[0].getAll('configs')).toEqual([]);
+    });
+
+    it("shows a config file's refusal, naming it", async () => {
+      const user = userEvent.setup();
+      stubApi({
+        preview: (variant) => ok(preview(variant, WITH_CONFIGS)),
+        download: () =>
+          refusal(422, 'MODPACK_CONFIG_INVALID', 'carryon.json: the file is not in ModConfig'),
+      });
+      renderDialog();
+      await previewShown();
+      await user.click(screen.getByTestId('export-modpack-configs'));
+      await user.click(screen.getByRole('checkbox', { name: 'carryon.json' }));
+      await user.click(screen.getByTestId('export-modpack-download'));
+      expect(await screen.findByTestId('export-modpack-error')).toHaveTextContent(
+        'carryon.json: the file is not in ModConfig'
+      );
+    });
+
+    it('says when the list was cut short', async () => {
+      const user = userEvent.setup();
+      stubApi({
+        preview: (variant) =>
+          ok(preview(variant, { ...WITH_CONFIGS, config_files_truncated: true })),
+      });
+      renderDialog();
+      await previewShown();
+      await user.click(screen.getByTestId('export-modpack-configs'));
+      expect(screen.getByTestId('export-modpack-configs-truncated')).toHaveTextContent(
+        'Only the first 3 files are listed.'
+      );
+    });
+
+    it('is disabled when the world has no config files', async () => {
+      stubApi();
+      renderDialog();
+      await previewShown();
+      expect(screen.getByTestId('export-modpack-configs')).toBeDisabled();
+      expect(screen.getByTestId('export-modpack-configs-hint')).toHaveTextContent(
+        'The active world has no mod config files.'
+      );
+    });
+
+    it('is disabled for a Monitor, saying only an Admin can include them (ADR-5 decision 5)', async () => {
+      stubApi({
+        preview: (variant) => ok(preview(variant, { ...WITH_CONFIGS, can_include_configs: false })),
+      });
+      renderDialog('monitor');
+      await previewShown();
+      expect(screen.getByTestId('export-modpack-configs')).toBeDisabled();
+      expect(screen.getByTestId('export-modpack-configs-hint')).toHaveTextContent(
+        'Only an Admin can include mod config files: they can hold passwords or keys.'
+      );
+      expect(screen.queryByTestId('export-modpack-config-files')).toBeNull();
+    });
+  });
+
   it('is shown to a Monitor too, who can download (ADR-5 decision 5)', async () => {
     const user = userEvent.setup();
     const { downloads } = stubApi();

@@ -30,11 +30,11 @@ so that **I can share the server's mods without touching the API**.
   - [x] `web/src/features/mods/ExportModpackDialog.tsx`, mounted content only while open (as `CopyModsDialog`): variant radios; loading, error and empty states; game version null says a game server must be installed and disables Download; the mods included (name, mod ID, version) and the mods left out, each with its reason (source `upload`, `url`, `folder`; `client_only` as client-side only for the server variant); Download; a refusal's message inline (`role="alert"`); success toast with the file name.
   - [x] "Export modpack…" button on `InstalledTab.tsx` for every role.
   - [x] Tests: role visibility, variant change re-reads, lists, download call and file name, refusal messages, no game version.
-- [ ] Task 3: Bookmark and config file options + tests (AC: 1, 2, 3)
-  - [ ] Bookmark checkbox: shows the row it adds (name, host:port) when available; disabled with a hint and a link to Settings (`/settings?tab=api-settings`) while `bookmark.host` is null (Admin; Monitor is told that an Admin sets it); disabled with the API's `reason` for another cause.
-  - [ ] "Include mod config files…": Admin only (`canIncludeConfigs`); a checkbox that reveals the `configFiles` list to tick, each with its size; skipped files with their reasons and the truncation note; the warning that config files can hold passwords or keys when any file is ticked; Monitor sees that only an Admin can include them.
-  - [ ] Download sends `bookmark=true` and the ticked `configs`.
-  - [ ] Tests for each state.
+- [x] Task 3: Bookmark and config file options + tests (AC: 1, 2, 3)
+  - [x] Bookmark checkbox: shows the row it adds (name, host:port) when available; disabled with a hint and a link to Settings (`/settings?tab=api-settings`) while `bookmark.host` is null (Admin; Monitor is told that an Admin sets it); disabled with the API's `reason` for another cause.
+  - [x] "Include mod config files…": Admin only (`canIncludeConfigs`); a checkbox that reveals the `configFiles` list to tick, each with its size; skipped files with their reasons and the truncation note; the warning that config files can hold passwords or keys when any file is ticked; Monitor sees that only an Admin can include them.
+  - [x] Download sends `bookmark=true` and the ticked `configs`.
+  - [x] Tests for each state.
 - [ ] Task 4: "Public address" on the Settings page + tests (AC: 2)
   - [ ] `ApiSettingsData.settings.publicHost`, `API_SETTING_DEFAULTS.public_host = ''`.
   - [ ] `ApiSettingsPanel.tsx`, Server Behavior group: a `SettingField` (`public_host`, string), with the note; an invalid value shows the API's 400 message (SettingField's own error line); empty clears.

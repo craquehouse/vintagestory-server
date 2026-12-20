@@ -7,10 +7,16 @@
  * change. It shows the mods the pack lists and the mods left out, with why, before
  * anything is downloaded, then saves the file under the name the server gives. A refusal's
  * message shows in the dialog. Any role can export (ADR-5 decision 5).
+ *
+ * The extras are opt-in (ADR-2 decisions 4 and 6): this server as a bookmark, disabled with
+ * a hint linking to Settings while the public address is not set (ADR-5 decision 2); and
+ * chosen ModConfig files, Admin only, with a warning that config files can hold passwords
+ * or keys.
  */
 
 import { useId, useState, type ReactNode } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Link } from 'react-router';
+import { AlertTriangle, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   Dialog,
@@ -21,8 +27,17 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { useIsAdmin } from '@/api/hooks/use-auth-me';
+import { formatFileSize } from '@/lib/file-size';
 import { useExportModpack, useModpackExportPreview } from '@/hooks/use-mods';
-import type { ModpackExportedMod, ModpackLeftOutMod, ModpackVariant, ModSource } from '@/api/types';
+import type {
+  ModpackBookmarkStatus,
+  ModpackExportPreview,
+  ModpackExportedMod,
+  ModpackLeftOutMod,
+  ModpackVariant,
+  ModSource,
+} from '@/api/types';
 
 interface ExportModpackDialogProps {
   open: boolean;
@@ -127,13 +142,225 @@ function LeftOutMods({
   );
 }
 
+/** Where an Admin sets the server's public address (ADR-5 decision 2). */
+const PUBLIC_ADDRESS_SETTINGS = '/settings?tab=api-settings';
+
+/** The address a bookmark joins: an IPv6 host in brackets, as players type it. */
+function joinAddress(host: string, port: number | null): string {
+  const shown = host.includes(':') ? `[${host}]` : host;
+  return port === null ? shown : `${shown}:${port}`;
+}
+
+function BookmarkOption({
+  id,
+  bookmark,
+  checked,
+  disabled,
+  isAdmin,
+  onChange,
+}: {
+  id: string;
+  bookmark: ModpackBookmarkStatus;
+  checked: boolean;
+  disabled: boolean;
+  isAdmin: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  let hint: ReactNode;
+  if (bookmark.available && bookmark.host !== null) {
+    hint = `Adds “${bookmark.name ?? ''}” at ${joinAddress(bookmark.host, bookmark.port)} to the players' server list.`;
+  } else if (bookmark.host === null) {
+    hint = isAdmin ? (
+      <>
+        Set the server&apos;s public address in{' '}
+        <Link
+          to={PUBLIC_ADDRESS_SETTINGS}
+          className="underline underline-offset-2"
+          data-testid="export-modpack-settings-link"
+        >
+          Settings
+        </Link>{' '}
+        first: it is what players type to join.
+      </>
+    ) : (
+      "An Admin sets the server's public address in Settings first: it is what players type to join."
+    );
+  } else {
+    hint = bookmark.reason ?? 'This server cannot be added as a bookmark.';
+  }
+  return (
+    <div className="min-w-0 space-y-1 text-sm">
+      <label htmlFor={id} className="flex min-w-0 items-start gap-2">
+        <input
+          id={id}
+          type="checkbox"
+          className="mt-0.5 h-4 w-4 shrink-0"
+          checked={checked && bookmark.available}
+          disabled={disabled || !bookmark.available}
+          onChange={(e) => onChange(e.target.checked)}
+          data-testid="export-modpack-bookmark"
+        />
+        <span className="min-w-0 break-words">Add this server as a bookmark</span>
+      </label>
+      <p
+        className="break-words pl-6 text-muted-foreground"
+        data-testid="export-modpack-bookmark-hint"
+      >
+        {hint}
+      </p>
+    </div>
+  );
+}
+
+function ConfigFilesOption({
+  id,
+  data,
+  isIncluded,
+  chosen,
+  disabled,
+  onIncludedChange,
+  onChosenChange,
+}: {
+  id: string;
+  data: ModpackExportPreview;
+  isIncluded: boolean;
+  chosen: ReadonlySet<string>;
+  disabled: boolean;
+  onIncludedChange: (included: boolean) => void;
+  onChosenChange: (key: string, chosen: boolean) => void;
+}) {
+  const hasFiles = data.configFiles.length > 0;
+  const canInclude = data.canIncludeConfigs && (hasFiles || data.configFilesSkipped.length > 0);
+  let hint: string | null = null;
+  if (!data.canIncludeConfigs) {
+    hint = 'Only an Admin can include mod config files: they can hold passwords or keys.';
+  } else if (!canInclude) {
+    hint = 'The active world has no mod config files.';
+  } else if (!isIncluded) {
+    hint = 'Pick files from the ModConfig folder; players get them with the mods.';
+  }
+  const chosenCount = data.configFiles.filter((file) => chosen.has(file.key)).length;
+  return (
+    <div className="min-w-0 space-y-1 text-sm">
+      <label htmlFor={id} className="flex min-w-0 items-start gap-2">
+        <input
+          id={id}
+          type="checkbox"
+          className="mt-0.5 h-4 w-4 shrink-0"
+          checked={isIncluded && canInclude}
+          disabled={disabled || !canInclude}
+          onChange={(e) => onIncludedChange(e.target.checked)}
+          data-testid="export-modpack-configs"
+        />
+        <span className="min-w-0 break-words">Include mod config files…</span>
+      </label>
+      {hint && (
+        <p
+          className="break-words pl-6 text-muted-foreground"
+          data-testid="export-modpack-configs-hint"
+        >
+          {hint}
+        </p>
+      )}
+      {isIncluded && canInclude && (
+        <div className="min-w-0 space-y-2 pl-6" data-testid="export-modpack-config-files">
+          {hasFiles ? (
+            <ul className="max-h-48 space-y-1 overflow-y-auto">
+              {data.configFiles.map((file) => (
+                <li key={file.key}>
+                  <label className="flex min-w-0 cursor-pointer items-start gap-2">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 h-4 w-4 shrink-0"
+                      aria-label={file.key}
+                      checked={chosen.has(file.key)}
+                      disabled={disabled}
+                      onChange={(e) => onChosenChange(file.key, e.target.checked)}
+                      data-testid={`export-modpack-config-${file.key}`}
+                    />
+                    <span className="min-w-0 break-all font-mono text-xs">{file.key}</span>
+                    <span className="shrink-0 text-muted-foreground">
+                      {formatFileSize(file.size)}
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-muted-foreground">No config file can be included.</p>
+          )}
+          {data.configFilesTruncated && (
+            <p className="text-muted-foreground" data-testid="export-modpack-configs-truncated">
+              Only the first {data.configFiles.length + data.configFilesSkipped.length} files are
+              listed.
+            </p>
+          )}
+          {data.configFilesSkipped.length > 0 && (
+            <div data-testid="export-modpack-configs-skipped">
+              <p className="text-muted-foreground">Cannot be included:</p>
+              <ul className="space-y-1">
+                {data.configFilesSkipped.map((skipped) => (
+                  <li key={skipped.path} className="min-w-0 break-words">
+                    <span className="break-all font-mono text-xs">{skipped.path}</span>:{' '}
+                    <span className="text-muted-foreground">{skipped.reason}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {chosenCount > 0 && (
+            <p
+              className="flex min-w-0 items-start gap-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-2"
+              data-testid="export-modpack-config-warning"
+            >
+              <AlertTriangle
+                className="mt-0.5 h-4 w-4 shrink-0 text-amber-600"
+                aria-hidden="true"
+              />
+              <span className="min-w-0 break-words">
+                Config files can hold passwords or keys. Anyone with the modpack can read{' '}
+                {chosenCount === 1 ? 'this file' : `these ${chosenCount} files`}: check them, and
+                share the modpack only with people you trust.
+              </span>
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ExportModpackContent({ onDone }: { onDone: () => void }) {
-  const ids = { variant: useId() };
+  const ids = { variant: useId(), bookmark: useId(), configs: useId() };
+  const { isAdmin } = useIsAdmin();
   const [variant, setVariant] = useState<ModpackVariant>('all');
   const preview = useModpackExportPreview(variant);
   const exportModpack = useExportModpack();
   const [exportError, setExportError] = useState<string | null>(null);
+  const [isBookmarked, setIsBookmarked] = useState(false);
+  const [isConfigsIncluded, setIsConfigsIncluded] = useState(false);
+  const [chosenConfigs, setChosenConfigs] = useState<ReadonlySet<string>>(new Set());
   const data = preview.data?.data;
+
+  const chooseConfig = (key: string, isChosen: boolean) => {
+    setExportError(null);
+    setChosenConfigs((current) => {
+      const next = new Set(current);
+      if (isChosen) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  };
+
+  /** What the download asks for: only what the preview shown offers. */
+  const requestOf = (shown: ModpackExportPreview) => ({
+    variant,
+    bookmark: isBookmarked && shown.bookmark.available,
+    configs:
+      isConfigsIncluded && shown.canIncludeConfigs
+        ? shown.configFiles.filter((file) => chosenConfigs.has(file.key)).map((file) => file.key)
+        : [],
+  });
 
   const pickVariant = (next: ModpackVariant) => {
     setVariant(next);
@@ -151,7 +378,7 @@ function ExportModpackContent({ onDone }: { onDone: () => void }) {
     if (!data || !canDownload) return;
     setExportError(null);
     exportModpack.mutate(
-      { request: { variant, configs: [], bookmark: false }, fallbackName: data.fileName },
+      { request: requestOf(data), fallbackName: data.fileName },
       {
         onSuccess: ({ fileName, leftOutCount }) => {
           toast.success(`Downloaded ${fileName}`, {
@@ -258,6 +485,39 @@ function ExportModpackContent({ onDone }: { onDone: () => void }) {
             />
           </div>
         </>
+      )}
+
+      {data && (
+        <fieldset
+          className="min-w-0 space-y-3"
+          disabled={exportModpack.isPending}
+          data-testid="export-modpack-extras"
+        >
+          <legend className="text-sm font-medium">Also add</legend>
+          <BookmarkOption
+            id={ids.bookmark}
+            bookmark={data.bookmark}
+            checked={isBookmarked}
+            disabled={exportModpack.isPending}
+            isAdmin={isAdmin}
+            onChange={(checked) => {
+              setExportError(null);
+              setIsBookmarked(checked);
+            }}
+          />
+          <ConfigFilesOption
+            id={ids.configs}
+            data={data}
+            isIncluded={isConfigsIncluded}
+            chosen={chosenConfigs}
+            disabled={exportModpack.isPending}
+            onIncludedChange={(included) => {
+              setExportError(null);
+              setIsConfigsIncluded(included);
+            }}
+            onChosenChange={chooseConfig}
+          />
+        </fieldset>
       )}
 
       {exportError && (
