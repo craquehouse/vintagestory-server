@@ -5,6 +5,7 @@
  *
  * Shows server status badge with Start/Stop/Restart controls (AC: 3).
  * Shows the exit code of a run that did not end cleanly.
+ * Story 33.6: Stratum shows as "Stratum 1.22.7-stratum.3 (Vintage Story 1.22.7)".
  * Integrates with existing ServerControls component.
  */
 
@@ -12,15 +13,19 @@ import { memo } from 'react';
 import { AlertTriangle, Server } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ServerStatusBadge } from '@/components/ServerStatusBadge';
+import { installedBuildLabel } from '@/lib/server-build';
 import { cn } from '@/lib/utils';
 import { ServerControls } from './ServerControls';
-import type { ServerState } from '@/api/types';
+import type { ServerBuild, ServerState } from '@/api/types';
 
 export interface ServerStatusCardProps {
   /** Current server state */
   state: ServerState;
-  /** Server version (if installed) */
+  /** Server version (if installed): the base game version */
   version?: string | null;
+  /** The installed build and its own version (Story 33.6) */
+  build?: ServerBuild | null;
+  buildVersion?: string | null;
   /** Exit code of the last run; null when there is none */
   lastExitCode?: number | null;
   /** Whether the data is loading */
@@ -62,6 +67,8 @@ function ExitCode({ code }: { code: number }) {
 export const ServerStatusCard = memo(function ServerStatusCard({
   state,
   version,
+  build = null,
+  buildVersion = null,
   lastExitCode,
   isLoading,
 }: ServerStatusCardProps) {
@@ -96,7 +103,9 @@ export const ServerStatusCard = memo(function ServerStatusCard({
       <CardContent className="space-y-3">
         {version && (
           <div className="text-sm text-muted-foreground" data-testid="server-status-card-version">
-            Version {version}
+            {build === 'stratum'
+              ? installedBuildLabel({ build, buildVersion, version })
+              : `Version ${version}`}
           </div>
         )}
         {state === 'installed' && lastExitCode != null && lastExitCode !== 0 && (

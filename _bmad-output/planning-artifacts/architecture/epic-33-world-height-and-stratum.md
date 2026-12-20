@@ -116,6 +116,13 @@ The maintainer named the scope in conversation on 2026-12-20: setting a world's 
 3. **Updates.** With Stratum installed, an update is a newer Stratum release on the same channel, prereleases only for `unstable`, whatever its base version. A vanilla release newer than Stratum's newest base is shown as information ("Vintage Story 1.22.8 is out; Stratum has not caught up yet"), not as an update.
 4. **Compatibility.** Mod compatibility, the world option cache and the minimum version all use the base game version, unchanged.
 
+**Story 33.5 (2026-12-20), how decisions 1 and 3 were built; the decisions stand:**
+
+- **Throttle.** `server_versions_refresh_interval` allows any interval from 1 s, so the interval alone does not keep within GitHub's 60 unauthenticated requests an hour. Reads of the Stratum list are throttled to one every 300 s, for the job and the route together (at most 12 an hour, leaving room for installs and Stratum's own update check from the same address). A failed read counts too, so a rate-limited GitHub is not asked again at once.
+- **An empty cache.** `GET /versions?build=stratum` fills an empty cache once, within the same throttle, so the list also works when the job is disabled (interval 0) or has not run yet; otherwise it never asks GitHub. A caller that arrives while a read is in flight (the job's or another request's) waits for that read and gets its result instead of being throttled (review fix). With nothing cached and GitHub failing it answers 503 `EXTERNAL_API_ERROR`.
+- **Newest.** Releases are ordered by base game version, then by publication date: GitHub published `v1.22.1-stratum.1` after `v1.22.3-stratum.10`, and `-stratum.N-indev.M` builds both before and after `-stratum.N`, so neither the date nor the tag alone says which is newer. The `unstable` install alias (Story 33.4) uses the same order and reads the same page of 100 releases. A release the list no longer holds is compared by base, then by Stratum's numbers.
+- **Status fields.** `GET /server/status` answers `update_version` (the installed build's newer release, for vanilla too: the latest stable when newer, the web's rule since Story 21.5) and `newer_game_version` (with Stratum, a stable Vintage Story newer than the newest base on the installed channel). Releases without a linux-x64 asset are not listed, as vanilla versions without a download URL are not.
+
 ## ADR-5: The Web
 
 **Status:** Accepted (planner); decisions 1 and 2 updated by Story 33.0

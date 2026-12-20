@@ -62,7 +62,20 @@ export interface DiskSpaceData {
  */
 export interface ServerStatus {
   state: ServerState;
+  /** The base game version, with Stratum installed too */
   version: string | null;
+  /** Story 33.5: the installed build; null when nothing is installed */
+  build: ServerBuild | null;
+  /** Story 33.5: the build's own version (Stratum's `1.22.7-stratum.3`, else the game's) */
+  buildVersion: string | null;
+  /**
+   * Story 33.5 (Epic 33 ADR-4 decision 3): the installed build's newer release an update
+   * installs. Stratum: a newer release on the installed channel. Vanilla: the latest stable
+   * version when newer than `version`.
+   */
+  updateVersion: string | null;
+  /** Story 33.5: with Stratum, a stable Vintage Story newer than Stratum's newest base */
+  newerGameVersion: string | null;
   uptimeSeconds: number | null;
   lastExitCode: number | null;
   // Story 8.2: Version cache fields
@@ -824,7 +837,40 @@ export interface VersionInfo {
  * Response from GET /api/v1alpha1/versions.
  */
 export interface VersionListResponse {
+  /** Story 33.5: always 'vanilla' here; `?build=stratum` answers StratumVersionListResponse */
+  build: 'vanilla';
   versions: VersionInfo[];
+  total: number;
+  cached: boolean;
+  cachedAt: string | null; // ISO 8601
+}
+
+/**
+ * The server build: Vintage Story itself, or Stratum, its server-side fork (Epic 33).
+ */
+export type ServerBuild = 'vanilla' | 'stratum';
+
+/**
+ * One Stratum release from GET /api/v1alpha1/versions?build=stratum (Story 33.5).
+ * `version` is Stratum's (`1.22.7-stratum.3`), `baseVersion` the Vintage Story version it
+ * runs. A prerelease is on the unstable channel.
+ */
+export interface StratumVersionInfo {
+  version: string;
+  baseVersion: string;
+  prerelease: boolean;
+  publishedAt: string | null; // ISO 8601
+  channel: VersionChannel;
+  isLatest: boolean;
+}
+
+/**
+ * Response from GET /api/v1alpha1/versions?build=stratum (Story 33.5): always from the
+ * API's cache, so `cached` is true and `cachedAt` is when GitHub was last read.
+ */
+export interface StratumVersionListResponse {
+  build: 'stratum';
+  versions: StratumVersionInfo[];
   total: number;
   cached: boolean;
   cachedAt: string | null; // ISO 8601

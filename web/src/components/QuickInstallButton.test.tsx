@@ -140,6 +140,7 @@ describe('QuickInstallButton', () => {
         <QuickInstallButton
           versions={mockVersions}
           installedVersion="1.21.5"
+          updateVersion="1.21.6"
           isLoadingVersions={false}
         />,
         { wrapper: createWrapper(queryClient) }
@@ -163,6 +164,7 @@ describe('QuickInstallButton', () => {
         <QuickInstallButton
           versions={mockVersions}
           installedVersion="1.21.5"
+          updateVersion="1.21.6"
           isLoadingVersions={false}
         />,
         { wrapper: createWrapper(queryClient) }
@@ -199,40 +201,102 @@ describe('QuickInstallButton', () => {
     });
   });
 
-  // Story 21.5: an update is offered only when the latest stable version is newer
-  describe('update offer by version precedence (Story 21.5)', () => {
-    function renderInstalled(installedVersion: string) {
+  // Story 33.6: the status names the update (Story 33.5; the API applies Story 21.5's
+  // precedence rule), so the button follows `updateVersion` and not the version list
+  describe('update offer follows the status (Story 33.6)', () => {
+    function okFetch() {
+      return vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve({ status: 'ok', data: { message: 'Installing' } }),
+      });
+    }
+
+    function bodyOf(mockFetch: ReturnType<typeof vi.fn>): unknown {
+      return JSON.parse(mockFetch.mock.calls[0][1].body as string);
+    }
+
+    it('offers nothing without an update, whatever the list holds', () => {
       render(
         <QuickInstallButton
           versions={mockVersions}
-          installedVersion={installedVersion}
+          installedVersion="1.21.5"
+          updateVersion={null}
           isLoadingVersions={false}
         />,
         { wrapper: createWrapper(createTestQueryClient()) }
       );
-    }
-
-    it.each(['1.22.0-pre.1', '1.21.10'])(
-      'does not offer the older stable 1.21.6 over %s',
-      (installedVersion) => {
-        renderInstalled(installedVersion);
-
-        expect(screen.queryByTestId('quick-install-button')).not.toBeInTheDocument();
-      }
-    );
-
-    // Story 21.5 review (F2), a decision: an installed version that cannot be read as a
-    // version sorts above every readable one, so no update is offered over it
-    it.each(['unknown', '', 'beta'])('does not offer an update over unreadable %j', (installed) => {
-      renderInstalled(installed);
 
       expect(screen.queryByTestId('quick-install-button')).not.toBeInTheDocument();
     });
 
-    it('offers 1.21.6 over its pre-release 1.21.6-pre.1', () => {
-      renderInstalled('1.21.6-pre.1');
+    it('updates Vintage Story to the exact version the status names', async () => {
+      const user = userEvent.setup();
+      const mockFetch = okFetch();
+      globalThis.fetch = mockFetch;
+      render(
+        <QuickInstallButton
+          versions={[]}
+          installedVersion="1.21.5"
+          updateVersion="1.21.6"
+          installedBuild="vanilla"
+          isLoadingVersions
+        />,
+        { wrapper: createWrapper(createTestQueryClient()) }
+      );
 
-      expect(screen.getByTestId('quick-install-button')).toHaveTextContent('Update to 1.21.6');
+      const button = screen.getByTestId('quick-install-button');
+      expect(button).toHaveTextContent('Update to 1.21.6');
+      await user.click(button);
+
+      await waitFor(() => expect(mockFetch).toHaveBeenCalled());
+      expect(bodyOf(mockFetch)).toEqual({ version: '1.21.6', force: true, build: 'vanilla' });
+    });
+
+    it('updates Stratum to its newer release, never to a Vintage Story version', async () => {
+      const user = userEvent.setup();
+      const mockFetch = okFetch();
+      globalThis.fetch = mockFetch;
+      render(
+        <QuickInstallButton
+          versions={mockVersions}
+          installedVersion="1.21.5"
+          updateVersion="1.22.7-stratum.4"
+          installedBuild="stratum"
+          isLoadingVersions={false}
+        />,
+        { wrapper: createWrapper(createTestQueryClient()) }
+      );
+
+      const button = screen.getByTestId('quick-install-button');
+      expect(button).toHaveTextContent('Update to Stratum 1.22.7-stratum.4');
+      await user.click(button);
+
+      await waitFor(() => expect(mockFetch).toHaveBeenCalled());
+      expect(bodyOf(mockFetch)).toEqual({
+        version: '1.22.7-stratum.4',
+        force: true,
+        build: 'stratum',
+      });
+    });
+
+    it('installs the latest stable Vintage Story when nothing is installed', async () => {
+      const user = userEvent.setup();
+      const mockFetch = okFetch();
+      globalThis.fetch = mockFetch;
+      render(
+        <QuickInstallButton
+          versions={mockVersions}
+          installedVersion={null}
+          updateVersion="1.99.0"
+          isLoadingVersions={false}
+        />,
+        { wrapper: createWrapper(createTestQueryClient()) }
+      );
+
+      await user.click(screen.getByTestId('quick-install-button'));
+
+      await waitFor(() => expect(mockFetch).toHaveBeenCalled());
+      expect(bodyOf(mockFetch)).toEqual({ version: '1.21.6', force: false, build: 'vanilla' });
     });
   });
 
@@ -318,6 +382,7 @@ describe('QuickInstallButton', () => {
         <QuickInstallButton
           versions={mockVersions}
           installedVersion="1.21.5"
+          updateVersion="1.21.6"
           isLoadingVersions={false}
           serverState="running"
         />,
@@ -348,6 +413,7 @@ describe('QuickInstallButton', () => {
         <QuickInstallButton
           versions={mockVersions}
           installedVersion="1.21.5"
+          updateVersion="1.21.6"
           isLoadingVersions={false}
           serverState="installed"
         />,
@@ -374,6 +440,7 @@ describe('QuickInstallButton', () => {
           <QuickInstallButton
             versions={mockVersions}
             installedVersion="1.21.5"
+            updateVersion="1.21.6"
             isLoadingVersions={false}
             serverState={serverState}
           />,
@@ -399,6 +466,7 @@ describe('QuickInstallButton', () => {
         <QuickInstallButton
           versions={mockVersions}
           installedVersion="1.21.5"
+          updateVersion="1.21.6"
           isLoadingVersions={false}
           serverState={serverState}
         />
@@ -430,6 +498,7 @@ describe('QuickInstallButton', () => {
         <QuickInstallButton
           versions={mockVersions}
           installedVersion="1.21.5"
+          updateVersion="1.21.6"
           isLoadingVersions={false}
           serverState="running"
         />,

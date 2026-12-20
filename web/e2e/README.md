@@ -7,7 +7,7 @@ Playwright tests against a running Docker stack (the API serving the built web U
 - `just test-e2e-ci` runs the set CI runs on every pull request, in two passes, and removes
   everything it started afterwards, also after a failure. It never touches the dev stack,
   `./data` or `dev/`, and starts no game server.
-  - First pass: the tests with no tag (438, of which 163 run in the `chromium-wide-font`
+  - First pass: the tests with no tag (440, of which 163 run in the `chromium-wide-font`
     project: the width specs once more and the font check, below), then the `@worlds` tests (5) in a Playwright
     run of their own with one worker (its report goes to `playwright-report-worlds/` and
     `test-results-worlds/`), then the API's E2E tests, against a throwaway
@@ -23,7 +23,8 @@ Playwright tests against a running Docker stack (the API serving the built web U
     `test-results-moddb/`, so a failed first pass keeps its own.
 
   Neither API container can reach the mod database, its image host
-  (`moddbcdn.vintagestory.at`) or the vendor's version API: they resolve to loopback, so a
+  (`moddbcdn.vintagestory.at`), the vendor's version API or GitHub (`api.github.com`, for the
+  Stratum releases and release mods, and `github.com`): they resolve to loopback, so a
   call to one fails at once, and the script fails the run if the second container logs a
   mod database request that did not go to the replay. Pass Playwright arguments through,
   for example `just test-e2e-ci e2e/settings-as-saved.spec.ts`; they go to every
@@ -51,7 +52,7 @@ carries `@moddb-live`, `@install` or `@game-server`:
 | `@worlds` | to change the active world, so it runs alone, after the untagged tests, in the first container (runs in CI) | `worlds.spec.ts` |
 
 `@moddb-live` replaces `@moddb` on a test; the first pass's pattern `@moddb` leaves it out as
-well. Of the 477 tests, CI runs 470: 438 untagged, 5 `@worlds` and 27 `@moddb`. The seven that stay
+well. Of the 479 tests, CI runs 472: 440 untagged, 5 `@worlds` and 27 `@moddb`. The seven that stay
 local-only are the live test of `browse-game-version.spec.ts` (`@moddb-live`: on recorded
 answers and a stack with no game server its game version is null, so it would check
 nothing), the three `@install` tests in `installed-status.spec.ts` and

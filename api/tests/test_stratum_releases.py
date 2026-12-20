@@ -10,12 +10,17 @@ from typing import Any
 import httpx
 import pytest
 import respx
+import structlog.testing
 
 from vintagestory_api.services.install_errors import DownloadServerError
 from vintagestory_api.services.mod_releases import parse_assets
 from vintagestory_api.services.stratum_releases import (
+    RELEASES_LIST_URL,
+    RELEASES_PAGE_SIZE,
     STRATUM_RELEASES_API,
+    STRATUM_VERSION_PATTERN,
     is_stratum_version,
+    list_stratum_releases,
     parse_release,
     parse_releases,
     resolve_stratum_release,
@@ -77,6 +82,22 @@ class TestVersions:
     def test_stratum_versions(self, version: str, base: str) -> None:
         assert is_stratum_version(version)
         assert stratum_base_version(version) == base
+
+    @pytest.mark.parametrize(
+        ("version", "parts"),
+        [
+            ("1.22.7-stratum.3", ("1.22.7", "3", None, None)),
+            ("1.22.7-stratum.3.1", ("1.22.7", "3", "1", None)),
+            ("1.22.7-stratum.4-indev.2", ("1.22.7", "4", None, "2")),
+            ("1.23.0-stratum.1.2-indev.1", ("1.23.0", "1", "2", "1")),
+        ],
+    )
+    def test_the_pattern_names_the_parts(self, version: str, parts: tuple[str | None, ...]) -> None:
+        # Story 33.5: update detection reads Stratum's numbers from the same pattern
+        match = STRATUM_VERSION_PATTERN.fullmatch(version)
+
+        assert match is not None
+        assert match.group("base", "rev", "sub", "indev") == parts
 
     @pytest.mark.parametrize(
         "version",
@@ -241,7 +262,7 @@ class TestResolve:
     async def test_unstable_takes_the_newest_prerelease_included(
         self, client: httpx.AsyncClient
     ) -> None:
-        respx.get(f"{STRATUM_RELEASES_API}?per_page=30").mock(
+        respx.get(RELEASES_LIST_URL).mock(
             return_value=httpx.Response(
                 200,
                 json=[
@@ -263,10 +284,35 @@ class TestResolve:
         assert release.prerelease
 
     @respx.mock
-    async def test_unstable_without_releases(self, client: httpx.AsyncClient) -> None:
-        respx.get(f"{STRATUM_RELEASES_API}?per_page=30").mock(
-            return_value=httpx.Response(200, json=[])
+    async def test_unstable_reads_the_version_lists_page(self, client: httpx.AsyncClient) -> None:
+        # Story 33.5: the alias and the version list read one page of the same size, so the
+        # alias installs the release the list shows as newest
+        route = respx.get(RELEASES_LIST_URL).mock(
+            return_value=httpx.Response(
+                200,
+                json=[
+                    github_release("v1.22.7-stratum.2", published_at="2026-11-01T00:00:00Z"),
+                    github_release(
+                        "v1.22.7-stratum.3-indev.1",
+                        prerelease=True,
+                        published_at="2026-12-01T00:00:00Z",
+                    ),
+                ],
+            )
         )
+
+        release = await resolve_stratum_release(client, "unstable")
+        listed = await list_stratum_releases(client)
+
+        assert RELEASES_PAGE_SIZE == 100
+        assert route.call_count == 2
+        assert str(route.calls.last.request.url) == RELEASES_LIST_URL
+        assert release is not None
+        assert release.version == listed[0].version == "1.22.7-stratum.3-indev.1"
+
+    @respx.mock
+    async def test_unstable_without_releases(self, client: httpx.AsyncClient) -> None:
+        respx.get(RELEASES_LIST_URL).mock(return_value=httpx.Response(200, json=[]))
 
         assert await resolve_stratum_release(client, "unstable") is None
 
@@ -287,6 +333,28 @@ class TestResolve:
 
         with pytest.raises(DownloadServerError, match=words):
             await resolve_stratum_release(client, "stable")
+
+    @respx.mock
+    async def test_an_answer_that_is_not_json_is_logged(self, client: httpx.AsyncClient) -> None:
+        # The event and its fields only: nothing of the answer's body
+        respx.get(RELEASES_LIST_URL).mock(
+            return_value=httpx.Response(
+                200, text="<html>body</html>", headers={"content-type": "text/html"}
+            )
+        )
+
+        with structlog.testing.capture_logs() as logs, pytest.raises(DownloadServerError):
+            await list_stratum_releases(client)
+
+        assert logs == [
+            {
+                "event": "stratum_releases_invalid_json",
+                "log_level": "warning",
+                "status_code": 200,
+                "content_type": "text/html",
+                "error_type": "JSONDecodeError",
+            }
+        ]
 
     @pytest.mark.parametrize("error", [httpx.ConnectError("down"), httpx.ReadTimeout("slow")])
     @respx.mock

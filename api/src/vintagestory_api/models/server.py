@@ -119,7 +119,15 @@ class ServerStatus(BaseModel):
     """Current server status information."""
 
     state: ServerState
-    version: str | None = None
+    version: str | None = None  # The base game version, for Stratum too
+    # Story 33.5 (Epic 33 ADR-4 decision 2): the installed build and the build's own version
+    # (Stratum's `1.22.7-stratum.3`, or the game version for vanilla); null when not installed
+    build: ServerBuild | None = None
+    build_version: str | None = None
+    # Story 33.5 (ADR-4 decision 3): the installed build's newer release an update installs,
+    # and, with Stratum, a stable Vintage Story newer than Stratum's newest base (information)
+    update_version: str | None = None
+    newer_game_version: str | None = None
     uptime_seconds: int | None = None  # If running
     last_exit_code: int | None = None  # If stopped after running
     # Story 8.2: Latest available versions from cache

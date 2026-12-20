@@ -824,6 +824,10 @@ class TestServerStatusEndpoint:
         assert set(data["data"].keys()) == {
             "state",
             "version",
+            "build",
+            "build_version",
+            "update_version",
+            "newer_game_version",
             "uptime_seconds",
             "last_exit_code",
             "available_stable_version",

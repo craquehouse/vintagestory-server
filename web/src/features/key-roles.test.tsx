@@ -85,7 +85,15 @@ function answer(url: string, mods: unknown[], state: string): unknown {
   // Story 31.4: two worlds, the active one not primary
   if (url.includes('/worlds')) return rawWorldsData(twoWorlds('test'));
   if (url.includes('/server/status'))
-    return { state, version: '1.22.6', available_stable_version: '1.22.7', uptime_seconds: 5 };
+    return {
+      state,
+      version: '1.22.6',
+      build: 'vanilla',
+      build_version: '1.22.6',
+      available_stable_version: '1.22.7',
+      update_version: '1.22.7',
+      uptime_seconds: 5,
+    };
   if (url.includes('/server/install/status'))
     return { state: 'error', version: '1.22.7', error: 'Checksum mismatch', error_code: 'E' };
   if (url.includes('/mods/updates'))
