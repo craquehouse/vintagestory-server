@@ -12,25 +12,38 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
+import stat
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 
 import structlog
 
 from vintagestory_api.models.moddb import ModDict, ReleaseDict
-from vintagestory_api.models.modpack import ModpackManifest, ModpackMod
+from vintagestory_api.models.modpack import (
+    MAX_MODPACK_BYTES,
+    ModpackManifest,
+    ModpackMod,
+    ModpackSetting,
+    text_utf8_bytes,
+)
 from vintagestory_api.models.modpack_preview import (
+    DiskTextOmitted,
     GameVersionComparison,
+    ModpackDiskFile,
     ModpackDuplicateMod,
     ModpackGameVersion,
     ModpackModChange,
     ModpackModdbLookup,
     ModpackPreviewMod,
+    ModpackPreviewSetting,
     ModpackSubstitute,
     PreviewTarget,
     VersionDirection,
 )
 from vintagestory_api.models.mods import MANUAL_SOURCES
+from vintagestory_api.services.config_files import CONFIG_FILE_MAX_BYTES
 from vintagestory_api.services.mod_api import ExternalApiError, ModApiClient, check_compatibility
 from vintagestory_api.services.mod_compatibility import compare_game_versions
 from vintagestory_api.services.mod_copy import (
@@ -374,3 +387,153 @@ def preview_mod(row: PackRow, looked_up: RowLookup | None) -> ModpackPreviewMod:
         chosen=chosen,
         blocked_reason=blocked,
     )
+
+
+# --- Settings against `ModConfig` (ADR-3 decision 2; read as ADR-3 decision 6 writes)
+
+DISK_TEXT_MAX_BYTES = CONFIG_FILE_MAX_BYTES
+"""The largest disk file whose text a preview gives, as the config file viewer reads."""
+
+DISK_TEXT_TOTAL_MAX_BYTES = MAX_MODPACK_BYTES
+"""The disk text one preview gives at most, all files together (8 MiB, as the pack)."""
+
+_READ_CHUNK = 1024 * 1024
+
+
+class _Blocked(Exception):
+    """The settings file's path cannot be read or written safely."""
+
+
+@dataclass
+class _TextBudget:
+    """How much disk text a preview may still give, and whether it gives any."""
+
+    left: int
+    show: bool
+
+
+def _check_folders(mod_config: Path, segments: Sequence[str]) -> bool:
+    """Whether every folder from `ModConfig` down to the file's exists; raises `_Blocked`
+    for one that is a symlink or not a folder (nothing is read or written through a
+    symlink, as `copy_mod_config` checks)."""
+    folder = mod_config
+    for part in (None, *segments[:-1]):
+        if part is not None:
+            folder = folder / part
+        if folder.is_symlink():
+            raise _Blocked(f"{_shown(mod_config, folder)} is a symlink")
+        if not folder.exists():
+            return False
+        if not folder.is_dir():
+            raise _Blocked(f"{_shown(mod_config, folder)} is not a folder")
+    return True
+
+
+def _shown(mod_config: Path, path: Path) -> str:
+    """A path as the admin knows it: `ModConfig/...`."""
+    return Path(mod_config.name, path.relative_to(mod_config)).as_posix()
+
+
+def _read_disk_file(mod_config: Path, path: Path, budget: _TextBudget) -> ModpackDiskFile | None:
+    """The file at `path` (None when there is none), opened without following a symlink.
+
+    Raises:
+        _Blocked: A symlink, a folder or another non-file at the path, or a read failure.
+    """
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        if path.is_symlink():
+            raise _Blocked(f"{_shown(mod_config, path)} is a symlink") from error
+        if path.is_dir():
+            raise _Blocked(f"{_shown(mod_config, path)} is a folder") from error
+        raise _Blocked(
+            f"{_shown(mod_config, path)} could not be read: {error.strerror or error}"
+        ) from error
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode):
+        os.close(fd)
+        kind = "a folder" if stat.S_ISDIR(info.st_mode) else "not a regular file"
+        raise _Blocked(f"{_shown(mod_config, path)} is {kind}")
+    with os.fdopen(fd, "rb") as handle:
+        try:
+            digest = hashlib.sha256()
+            kept = bytearray()
+            keep = budget.show and info.st_size <= min(DISK_TEXT_MAX_BYTES, budget.left)
+            size = 0
+            while chunk := handle.read(_READ_CHUNK):
+                digest.update(chunk)
+                size += len(chunk)
+                if keep:
+                    kept.extend(chunk)
+                    keep = size <= min(DISK_TEXT_MAX_BYTES, budget.left)
+        except OSError as error:
+            raise _Blocked(
+                f"{_shown(mod_config, path)} could not be read: {error.strerror or error}"
+            ) from error
+    text: str | None = None
+    omitted: DiskTextOmitted | None = None
+    if not budget.show:
+        omitted = "monitor"
+    elif not keep:
+        omitted = "too-large"
+    else:
+        try:
+            text = bytes(kept).decode("utf-8")
+            budget.left -= size
+        except UnicodeDecodeError:
+            omitted = "not-utf8"
+    return ModpackDiskFile(sha256=digest.hexdigest(), size=size, text=text, text_omitted=omitted)
+
+
+def preview_setting(
+    key: str, setting: ModpackSetting, mod_config: Path | None, budget: _TextBudget
+) -> ModpackPreviewSetting:
+    """One pack settings file against the file at its path under `mod_config` (None: an
+    empty world, where every file is new). Starts unchosen (ADR-3 decision 3)."""
+    pack_bytes = text_utf8_bytes(setting.text)
+    digest_matches = setting.digest_matches()
+    disk: ModpackDiskFile | None = None
+    blocked: str | None = None
+    if mod_config is not None:
+        segments = key.split("/")
+        try:
+            if _check_folders(mod_config, segments):
+                disk = _read_disk_file(mod_config, mod_config.joinpath(*segments), budget)
+        except _Blocked as error:
+            blocked = str(error)
+    if blocked is not None:
+        status = "blocked"
+    elif disk is None:
+        status = "new"
+    else:
+        same = disk.sha256 == hashlib.sha256(pack_bytes).hexdigest()
+        status = "same" if same else "differs"
+    if blocked is None and not digest_matches:
+        blocked = "The pack's sha256 is not the digest of its text, so the import refuses it"
+    return ModpackPreviewSetting(
+        key=key,
+        status=status,
+        sha256=setting.sha256,
+        digest_matches=digest_matches,
+        size=len(pack_bytes),
+        disk=disk,
+        choosable=blocked is None,
+        blocked_reason=blocked,
+    )
+
+
+def preview_settings(
+    manifest: ModpackManifest, mod_config: Path | None, *, show_text: bool
+) -> list[ModpackPreviewSetting]:
+    """Every pack settings file, sorted by key, against `mod_config` (the active world's
+    `ModConfig`; None against an empty world). `show_text` gives the disk files' text for
+    the diff (an Admin key only; never a Monitor's, whose config file reads are
+    redacted), each up to DISK_TEXT_MAX_BYTES and all up to DISK_TEXT_TOTAL_MAX_BYTES."""
+    budget = _TextBudget(left=DISK_TEXT_TOTAL_MAX_BYTES, show=show_text)
+    return [
+        preview_setting(key, manifest.settings[key], mod_config, budget)
+        for key in sorted(manifest.settings)
+    ]

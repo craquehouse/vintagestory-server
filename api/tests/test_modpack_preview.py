@@ -1,10 +1,11 @@
 """Previewing a RiftLauncher modpack: the comparison, the fingerprint and the game version.
 
-Story 34.2 Tasks 2 and 3 (AC 2 to 4; Epic 34 ADR-3 decisions 2 to 4, ADR-4 decision 2).
+Story 34.2 Tasks 2 to 4 (AC 2 to 4; Epic 34 ADR-3 decisions 2 to 4, ADR-4 decision 2).
 """
 
 from __future__ import annotations
 
+import hashlib
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -13,8 +14,14 @@ import pytest
 import respx
 from httpx import Response
 
+import vintagestory_api.services.modpack_preview as preview_module
 from vintagestory_api.models.moddb import ModDict, normalize_mod
-from vintagestory_api.models.modpack import ModpackManifest, ModpackMod, ModpackServer
+from vintagestory_api.models.modpack import (
+    ModpackManifest,
+    ModpackMod,
+    ModpackServer,
+    ModpackSetting,
+)
 from vintagestory_api.models.modpack_preview import ModpackModdbLookup, ModpackSubstitute
 from vintagestory_api.models.mods import ModState
 from vintagestory_api.services.mod_api import ModApiClient
@@ -29,6 +36,7 @@ from vintagestory_api.services.modpack_preview import (
     lookup_rows,
     preview_fingerprint,
     preview_mod,
+    preview_settings,
     version_direction,
 )
 
@@ -544,3 +552,210 @@ class TestPreviewMod:
 
         assert preview_mod(named, failed).name == "Pack A"
         assert preview_mod(row("b", "1"), failed).name == "b"
+
+
+# --- Task 4: settings against ModConfig (AC 2 and 4)
+
+
+def with_settings(**texts: str) -> ModpackManifest:
+    return ModpackManifest(
+        name="P",
+        game_version="1.22.7",
+        mods=[],
+        settings={key.replace("__", "/"): ModpackSetting.for_text(t) for key, t in texts.items()},
+    )
+
+
+def settings_of(
+    manifest: ModpackManifest, mod_config: Path | None, *, show_text: bool = True
+) -> dict[str, Any]:
+    return {
+        s.key: s.model_dump() for s in preview_settings(manifest, mod_config, show_text=show_text)
+    }
+
+
+@pytest.fixture
+def mod_config(tmp_path: Path) -> Path:
+    folder = tmp_path / "data" / "ModConfig"
+    folder.mkdir(parents=True)
+    return folder
+
+
+class TestSettings:
+    def test_new_differs_and_same(self, mod_config: Path) -> None:
+        (mod_config / "b.json").write_text('{"x": 1}')
+        (mod_config / "sub").mkdir()
+        (mod_config / "sub" / "c.json").write_text('{"y": 2}')
+        manifest = with_settings(
+            **{"a.json": "{}", "b.json": '{"x": 2}', "sub__c.json": '{"y": 2}'}
+        )
+
+        result = settings_of(manifest, mod_config)
+
+        assert list(result) == ["a.json", "b.json", "sub/c.json"]
+        assert result["a.json"] == {
+            "key": "a.json",
+            "status": "new",
+            "sha256": hashlib.sha256(b"{}").hexdigest(),
+            "digest_matches": True,
+            "size": 2,
+            "disk": None,
+            "choosable": True,
+            "chosen": False,
+            "blocked_reason": None,
+        }
+        assert result["b.json"]["status"] == "differs"
+        assert result["b.json"]["disk"] == {
+            "sha256": hashlib.sha256(b'{"x": 1}').hexdigest(),
+            "size": 8,
+            "text": '{"x": 1}',
+            "text_omitted": None,
+        }
+        assert (result["sub/c.json"]["status"], result["sub/c.json"]["chosen"]) == ("same", False)
+
+    def test_a_missing_folder_makes_the_file_new(self, mod_config: Path) -> None:
+        result = settings_of(with_settings(**{"x__y__z.json": "{}"}), mod_config)
+
+        assert result["x/y/z.json"]["status"] == "new"
+
+    def test_no_mod_config_folder_makes_every_file_new(self, tmp_path: Path) -> None:
+        result = settings_of(with_settings(**{"a.json": "{}"}), tmp_path / "ModConfig")
+
+        assert result["a.json"]["status"] == "new"
+
+    def test_against_an_empty_world_every_file_is_new(self, mod_config: Path) -> None:
+        (mod_config / "a.json").write_text("{}")
+
+        result = settings_of(with_settings(**{"a.json": "{}"}), None)
+
+        assert (result["a.json"]["status"], result["a.json"]["disk"]) == ("new", None)
+
+    def test_a_monitor_key_gets_no_disk_text(self, mod_config: Path) -> None:
+        (mod_config / "a.json").write_text('{"password": "hunter2"}')
+
+        disk = settings_of(with_settings(**{"a.json": "{}"}), mod_config, show_text=False)[
+            "a.json"
+        ]["disk"]
+
+        assert disk["text"] is None
+        assert disk["text_omitted"] == "monitor"
+        assert disk["size"] == 23
+
+    def test_text_that_is_not_utf8_is_omitted(self, mod_config: Path) -> None:
+        (mod_config / "a.json").write_bytes(b'{"x": "\xff"}')
+
+        result = settings_of(with_settings(**{"a.json": "{}"}), mod_config)["a.json"]
+
+        assert result["status"] == "differs"
+        assert (result["disk"]["text"], result["disk"]["text_omitted"]) == (None, "not-utf8")
+
+    def test_a_file_past_the_limit_has_no_text(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(preview_module, "DISK_TEXT_MAX_BYTES", 4)
+        (mod_config / "a.json").write_text("1234")
+        (mod_config / "b.json").write_text("12345")
+
+        result = settings_of(with_settings(**{"a.json": "{}", "b.json": "{}"}), mod_config)
+
+        assert result["a.json"]["disk"]["text"] == "1234"
+        assert result["b.json"]["disk"]["text_omitted"] == "too-large"
+        assert result["b.json"]["disk"]["sha256"] == hashlib.sha256(b"12345").hexdigest()
+
+    def test_the_texts_together_stay_within_the_limit(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(preview_module, "DISK_TEXT_TOTAL_MAX_BYTES", 6)
+        for name in ("a", "b", "c"):
+            (mod_config / f"{name}.json").write_text("123")
+
+        result = settings_of(with_settings(**{f"{n}.json": "{}" for n in "abc"}), mod_config)
+
+        assert [result[f"{n}.json"]["disk"]["text"] for n in "abc"] == ["123", "123", None]
+        assert result["c.json"]["disk"]["text_omitted"] == "too-large"
+
+    def test_a_symlinked_file_is_blocked_and_not_read(
+        self, mod_config: Path, tmp_path: Path
+    ) -> None:
+        outside = tmp_path / "secret.json"
+        outside.write_text('{"secret": true}')
+        (mod_config / "a.json").symlink_to(outside)
+
+        result = settings_of(with_settings(**{"a.json": "{}"}), mod_config)["a.json"]
+
+        assert result["status"] == "blocked"
+        assert result["disk"] is None
+        assert (result["choosable"], result["blocked_reason"]) == (
+            False,
+            "ModConfig/a.json is a symlink",
+        )
+
+    def test_a_dangling_symlink_is_blocked(self, mod_config: Path, tmp_path: Path) -> None:
+        (mod_config / "a.json").symlink_to(tmp_path / "missing.json")
+
+        assert (
+            settings_of(with_settings(**{"a.json": "{}"}), mod_config)["a.json"]["status"]
+            == "blocked"
+        )
+
+    def test_a_symlinked_folder_is_blocked(self, mod_config: Path, tmp_path: Path) -> None:
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "c.json").write_text("{}")
+        (mod_config / "sub").symlink_to(outside, target_is_directory=True)
+
+        result = settings_of(with_settings(**{"sub__c.json": "{}"}), mod_config)["sub/c.json"]
+
+        assert (result["status"], result["blocked_reason"]) == (
+            "blocked",
+            "ModConfig/sub is a symlink",
+        )
+
+    def test_a_symlinked_mod_config_blocks_every_file(self, tmp_path: Path) -> None:
+        real = tmp_path / "real"
+        real.mkdir()
+        link = tmp_path / "ModConfig"
+        link.symlink_to(real, target_is_directory=True)
+
+        result = settings_of(with_settings(**{"a.json": "{}"}), link)["a.json"]
+
+        assert (result["status"], result["blocked_reason"]) == ("blocked", "ModConfig is a symlink")
+
+    def test_a_folder_in_the_files_place_is_blocked(self, mod_config: Path) -> None:
+        (mod_config / "a.json").mkdir()
+
+        result = settings_of(with_settings(**{"a.json": "{}"}), mod_config)["a.json"]
+
+        assert (result["status"], result["blocked_reason"]) == (
+            "blocked",
+            "ModConfig/a.json is a folder",
+        )
+
+    def test_a_file_in_a_folders_place_is_blocked(self, mod_config: Path) -> None:
+        (mod_config / "sub").write_text("{}")
+
+        result = settings_of(with_settings(**{"sub__c.json": "{}"}), mod_config)["sub/c.json"]
+
+        assert (result["status"], result["blocked_reason"]) == (
+            "blocked",
+            "ModConfig/sub is not a folder",
+        )
+
+    def test_a_digest_that_does_not_match_cannot_be_chosen(self, mod_config: Path) -> None:
+        manifest = ModpackManifest(
+            name="P",
+            game_version="1",
+            mods=[],
+            settings={"a.json": ModpackSetting(sha256="0" * 64, text="{}")},
+        )
+
+        result = settings_of(manifest, mod_config)["a.json"]
+
+        assert (result["status"], result["digest_matches"], result["choosable"]) == (
+            "new",
+            False,
+            False,
+        )
+        assert result["blocked_reason"] == (
+            "The pack's sha256 is not the digest of its text, so the import refuses it"
+        )

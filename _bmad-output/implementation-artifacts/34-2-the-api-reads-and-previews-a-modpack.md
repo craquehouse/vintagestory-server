@@ -37,10 +37,10 @@ so that **I import only what I mean to**.
   - [x] Upgrade or downgrade: the mod database's release order when both versions are listed (as version changes and update checks order them), else `is_newer`; also for the substitute.
   - [x] `choosable` and `chosen` per ADR-3 decision 3: `added`, `version` and `enabled` chosen when choosable; `removed` choosable and unchosen; `same` neither; `not-on-moddb`, `lookup-failed`, an unavailable entry with no substitute, and a version change of an uploaded or linked mod not choosable.
   - [x] Tests: each status, the substitute rules, directions, choices, one failed lookup not failing the others.
-- [ ] Task 4: The pack's settings against the active world's `ModConfig` + tests (AC 2, 4)
-  - [ ] Each settings key as `new`, `differs`, `same` or `blocked`, read safely: the path built from the key's segments under `ModConfig`, no symlinked folder on the way (as `mod_config_copy` checks), only a regular file read, never through a symlink.
-  - [ ] For the diff (Story 34.6): the disk file's sha256 and size, and its text for an Admin key when UTF-8 and within the size limits; never for a Monitor key (the config files API redacts secrets for Monitor). The pack digest's agreement with its text (`digest_matches`). All settings start unchosen.
-  - [ ] Tests: each status, symlinks (file and folder), a folder in the file's place, non-UTF-8, size limits, Monitor gets no text, `against=empty`.
+- [x] Task 4: The pack's settings against the active world's `ModConfig` + tests (AC 2, 4)
+  - [x] Each settings key as `new`, `differs`, `same` or `blocked`, read safely: the path built from the key's segments under `ModConfig`, no symlinked folder on the way (as `mod_config_copy` checks), only a regular file read, never through a symlink.
+  - [x] For the diff (Story 34.6): the disk file's sha256 and size, and its text for an Admin key when UTF-8 and within the size limits; never for a Monitor key (the config files API redacts secrets for Monitor). The pack digest's agreement with its text (`digest_matches`). All settings start unchosen.
+  - [x] Tests: each status, symlinks (file and folder), a folder in the file's place, non-UTF-8, size limits, Monitor gets no text, `against=empty`.
 - [ ] Task 5: `POST /mods/modpack/preview` + tests (AC 1, 2, 4, 5)
   - [ ] The body is the pack, at most 8 MiB (refused by `Content-Length` first, then counted while reading), as `POST /mods/upload` takes its body; `?against=active|empty`; Admin and Monitor; stateless.
   - [ ] 422 `MODPACK_INVALID` / `MODPACK_TOO_LARGE` with the field named; 502 `WORLDS_INVALID` as `GET /mods/compare`.
