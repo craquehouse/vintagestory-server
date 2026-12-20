@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Literal, cast
 from urllib.parse import urlsplit
 
+import structlog
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -24,12 +25,20 @@ from pydantic import (
     StrictBool,
     StrictInt,
     StrictStr,
+    ValidationError,
     field_validator,
     model_validator,
 )
 
+from vintagestory_api.config import Settings
+
+logger = structlog.get_logger()
+
 SHIPPED_PATH = Path(__file__).parent.parent / "templates" / "worldgen-recommendations.json"
 """The recommendations that ship with the manager (ADR-2 decision 2)."""
+
+OPERATOR_FILENAME = "worldgen-recommendations.json"
+"""The operator's own file, in the manager's state folder (`/data/vsmanager/`)."""
 
 type OptionValue = str | bool
 """A world option's value as the game writes it: a dropdown's as a string, a bool's as a
@@ -183,6 +192,73 @@ def load_shipped() -> Mapping[str, RecommendationEntry]:
     return parse_entries(load_json(SHIPPED_PATH.read_text(encoding="utf-8")))
 
 
+def operator_path(settings: Settings) -> Path:
+    """`/data/vsmanager/worldgen-recommendations.json` (ADR-2 decision 2)."""
+    return settings.vsmanager_dir / OPERATOR_FILENAME
+
+
+def _first_error(error: ValidationError) -> str:
+    first = error.errors()[0]
+    where = ".".join(str(part) for part in first["loc"])
+    return f"{where}: {first['msg']}" if where else first["msg"]
+
+
+def load_operator(path: Path) -> tuple[dict[str, RecommendationEntry], str | None]:
+    """The operator's entries that fit the schema, and what is wrong with the file.
+
+    A missing file is no error. A file that cannot be read or is not a JSON object gives
+    no entries. An entry that does not fit is left out and named, and the others are
+    still used: one bad entry hides nothing else (ADR-2 decision 3).
+    """
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return {}, None
+    except (OSError, UnicodeDecodeError) as e:
+        return {}, _report(f"{OPERATOR_FILENAME} cannot be read ({type(e).__name__})")
+    try:
+        data = load_json(text)
+    except ValueError as e:
+        return {}, _report(f"{OPERATOR_FILENAME} is not valid JSON ({e})")
+    if not isinstance(data, dict):
+        return {}, _report(f"{OPERATOR_FILENAME} is not a JSON object of modid to recommendation")
+    entries: dict[str, RecommendationEntry] = {}
+    problems: list[str] = []
+    for modid, value in cast(dict[str, object], data).items():
+        if not modid:
+            problems.append("an entry has an empty modid")
+            continue
+        try:
+            entries[modid] = RecommendationEntry.model_validate(value)
+        except ValidationError as e:
+            problems.append(f"entry {modid!r} is not a valid recommendation ({_first_error(e)})")
+    if not problems:
+        return entries, None
+    return entries, _report(f"{OPERATOR_FILENAME}: " + "; ".join(problems))
+
+
+def _report(problem: str) -> str:
+    logger.warning("worldgen_recommendations_override_invalid", reason=problem)
+    return problem
+
+
+type _Merged = dict[str, tuple[str, RecommendationEntry, Origin]]
+
+
+def merge(
+    shipped: Mapping[str, RecommendationEntry], operator: Mapping[str, RecommendationEntry]
+) -> _Merged:
+    """The shipped entries, with the operator's added; an operator entry for a shipped
+    modid (ignoring case) replaces that entry whole (ADR-2 decision 2). Keyed by
+    `recommendation_key`."""
+    merged: _Merged = {
+        recommendation_key(modid): (modid, entry, "shipped") for modid, entry in shipped.items()
+    }
+    for modid, entry in operator.items():
+        merged[recommendation_key(modid)] = (modid, entry, "operator")
+    return merged
+
+
 def _answer(modid: str, entry: RecommendationEntry, origin: Origin) -> Recommendation:
     return Recommendation(
         modid=modid,
@@ -196,14 +272,18 @@ def _answer(modid: str, entry: RecommendationEntry, origin: Origin) -> Recommend
     )
 
 
-def recommendations() -> WorldgenRecommendations:
-    """Every recommendation, sorted by name, then modid."""
-    answered = [_answer(modid, entry, "shipped") for modid, entry in load_shipped().items()]
+def recommendations(settings: Settings) -> WorldgenRecommendations:
+    """Every recommendation, the operator's file merged over the shipped one, sorted by
+    name, then modid. The operator's file is read on every call, so an edit shows at once.
+    """
+    operator, override_error = load_operator(operator_path(settings))
+    merged = merge(load_shipped(), operator)
+    answered = [_answer(modid, entry, origin) for modid, entry, origin in merged.values()]
     answered.sort(key=lambda r: (r.name.casefold(), recommendation_key(r.modid)))
     return WorldgenRecommendations(
         world=None,
         game_version=None,
         recommendations=answered,
         conflicts=[],
-        override_error=None,
+        override_error=override_error,
     )

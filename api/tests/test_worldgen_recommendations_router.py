@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Generator
 from pathlib import Path
 from typing import Any
@@ -74,3 +75,153 @@ class TestTheWholeList:
             "enabled": None,
             "ignored": [],
         }
+
+
+def _operator_file(settings: Settings, content: str | bytes) -> Path:
+    settings.vsmanager_dir.mkdir(parents=True, exist_ok=True)
+    path = settings.vsmanager_dir / "worldgen-recommendations.json"
+    if isinstance(content, bytes):
+        path.write_bytes(content)
+    else:
+        path.write_text(content, encoding="utf-8")
+    return path
+
+
+def _operator_entries(settings: Settings, entries: dict[str, Any]) -> None:
+    _operator_file(settings, json.dumps(entries))
+
+
+def _by_modid(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {r["modid"]: r for r in data["recommendations"]}
+
+
+OTHER = {
+    "name": "Other Worldgen",
+    "source_url": "https://mods.vintagestory.at/otherworldgen",
+    "checked_version": "2.0.0",
+    "map_size_y": 384,
+}
+
+
+class TestTheOperatorFile:
+    def test_its_entries_are_added(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        _operator_entries(settings, {"otherworldgen": OTHER})
+
+        data = _get(api, monitor_headers)
+
+        assert data["override_error"] is None
+        mods = _by_modid(data)
+        assert mods["otherworldgen"]["origin"] == "operator"
+        assert mods["otherworldgen"]["map_size_y"] == 384
+        assert mods["otherworldgen"]["world_options"] == {}
+        assert mods["terraprety"]["origin"] == "shipped"
+
+    def test_the_list_is_sorted_by_name(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        _operator_entries(
+            settings, {"zzz": {**OTHER, "name": "aardvark"}, "aaa": {**OTHER, "name": "Zebra"}}
+        )
+
+        names = [r["name"] for r in _get(api, monitor_headers)["recommendations"]]
+
+        assert names == ["aardvark", "Terra Prety", "Zebra"]
+
+    def test_an_entry_for_a_shipped_modid_replaces_it_whole(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        _operator_entries(
+            settings,
+            {
+                "terraprety": {
+                    "name": "Terra Prety (ours)",
+                    "source_url": "https://example.com/terraprety",
+                    "checked_version": "8.0.0",
+                    "world_options": {"landformScale": "2"},
+                }
+            },
+        )
+
+        terra = _by_modid(_get(api, monitor_headers))["terraprety"]
+
+        assert terra["origin"] == "operator"
+        assert terra["name"] == "Terra Prety (ours)"
+        assert terra["checked_version"] == "8.0.0"
+        assert terra["world_options"] == {"landformScale": "2"}
+        # Whole: nothing of the shipped entry survives
+        assert terra["map_size_y"] is None
+        assert terra["note"] is None
+
+    def test_a_modid_differing_in_case_replaces_it_too(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        _operator_entries(settings, {"TerraPrety": {**OTHER, "name": "Terra Prety (ours)"}})
+
+        data = _get(api, monitor_headers)
+
+        assert [r["modid"] for r in data["recommendations"]] == ["TerraPrety"]
+        assert data["recommendations"][0]["origin"] == "operator"
+
+    def test_no_file_is_no_error(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        data = _get(api, monitor_headers)
+
+        assert data["override_error"] is None
+        assert [r["modid"] for r in data["recommendations"]] == ["terraprety"]
+
+    @pytest.mark.parametrize(
+        ("content", "problem"),
+        [
+            ("{not json", "is not valid JSON"),
+            ('{"a": NaN}', "is not valid JSON"),
+            ("[]", "is not a JSON object"),
+            ('"terraprety"', "is not a JSON object"),
+            (b"\xff\xfe\x00{", "cannot be read"),
+        ],
+    )
+    def test_a_file_that_does_not_parse_is_reported_and_the_shipped_entries_served(
+        self,
+        api: TestClient,
+        settings: Settings,
+        monitor_headers: dict[str, str],
+        content: str | bytes,
+        problem: str,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        _operator_file(settings, content)
+
+        data = _get(api, monitor_headers)
+
+        assert problem in data["override_error"]
+        assert "worldgen-recommendations.json" in data["override_error"]
+        assert [r["modid"] for r in data["recommendations"]] == ["terraprety"]
+        assert data["recommendations"][0]["origin"] == "shipped"
+        assert "worldgen_recommendations_override_invalid" in capsys.readouterr().out
+
+    def test_a_bad_entry_is_left_out_and_named_and_the_good_ones_served(
+        self, api: TestClient, settings: Settings, monitor_headers: dict[str, str]
+    ) -> None:
+        _operator_entries(
+            settings,
+            {
+                "otherworldgen": OTHER,
+                "terraprety": {**OTHER, "map_size_y": "448"},
+                "nothing": {**OTHER, "map_size_y": None},
+                "": OTHER,
+            },
+        )
+
+        data = _get(api, monitor_headers)
+
+        mods = _by_modid(data)
+        assert mods["otherworldgen"]["origin"] == "operator"
+        # The bad replacement is left out, so the shipped entry stands
+        assert mods["terraprety"]["origin"] == "shipped"
+        assert "nothing" not in mods
+        error = data["override_error"]
+        assert "'terraprety'" in error and "map_size_y" in error
+        assert "'nothing'" in error and "recommends" in error
+        assert "empty modid" in error
