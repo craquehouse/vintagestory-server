@@ -173,6 +173,48 @@ def _file_error(shown: str, error: OSError) -> SafeOpenError:
 
 
 @contextmanager
+def open_file_at(
+    folder_fd: int, name: str, shown: str, flags: int = os.O_RDONLY, *, mode: int = 0o644
+) -> Generator[OpenedFile | None]:
+    """The regular file `name` in the open folder `folder_fd`, opened with
+    `flags | O_NOFOLLOW | O_NONBLOCK` (no following a symlink, no waiting on a FIFO), then
+    refused unless `fstat` says it is a regular file. The descriptor is closed when the
+    block ends. `shown` is the path as the admin knows it, for errors.
+
+    Story 34.3 opens a settings file's old copy and its working file with it, in the folder
+    `open_folder_under` opened, so both are in the folder that was checked.
+
+    Yields:
+        The open file and its `fstat`; None when it is missing and `flags` has no
+        `O_CREAT`.
+
+    Raises:
+        SafeOpenError: A symlink, a folder or another non-file at the name, or it could
+            not be opened.
+    """
+    try:
+        fd = os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, mode, dir_fd=folder_fd)
+    except FileNotFoundError as error:
+        if flags & os.O_CREAT:
+            raise _failed(shown, error) from error
+        yield None
+        return
+    except OSError as error:
+        raise _file_error(shown, error) from error
+    try:
+        try:
+            info = os.fstat(fd)
+        except OSError as error:
+            raise _failed(shown, error) from error
+        if not stat.S_ISREG(info.st_mode):
+            kind = IS_A_FOLDER if stat.S_ISDIR(info.st_mode) else IS_NOT_A_REGULAR_FILE
+            raise SafeOpenError(shown, kind)
+        yield OpenedFile(fd=fd, info=info)
+    finally:
+        os.close(fd)
+
+
+@contextmanager
 def open_file_under(
     root: Path,
     segments: Sequence[str],
@@ -214,25 +256,5 @@ def open_file_under(
         if folder_fd is None:
             yield None
             return
-        try:
-            fd = os.open(
-                segments[-1], flags | os.O_NOFOLLOW | os.O_NONBLOCK, mode, dir_fd=folder_fd
-            )
-        except FileNotFoundError as error:
-            if flags & os.O_CREAT:
-                raise _failed(shown, error) from error
-            yield None
-            return
-        except OSError as error:
-            raise _file_error(shown, error) from error
-        try:
-            try:
-                info = os.fstat(fd)
-            except OSError as error:
-                raise _failed(shown, error) from error
-            if not stat.S_ISREG(info.st_mode):
-                kind = IS_A_FOLDER if stat.S_ISDIR(info.st_mode) else IS_NOT_A_REGULAR_FILE
-                raise SafeOpenError(shown, kind)
-            yield OpenedFile(fd=fd, info=info)
-        finally:
-            os.close(fd)
+        with open_file_at(folder_fd, segments[-1], shown, flags, mode=mode) as opened:
+            yield opened
