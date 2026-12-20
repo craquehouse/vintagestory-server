@@ -480,7 +480,8 @@ def list_configs(mod_config: Path) -> ConfigListing:
     it is a symlink or cannot be opened, it is listed as skipped with the path `.` and
     the reason `read_config` gives. Below it, folders are walked from the open folder
     without following symlinks (`os.fwalk`, which checks each folder it opens is the one
-    it listed); a symlinked folder or file is listed as skipped. Files whose name does
+    it listed); a symlinked folder or file is listed as skipped, and a symlinked folder
+    is pruned from the walk, so it is never opened. Files whose name does
     not end in `.json` are not settings files and are not mentioned. Each file is read
     once and checked as `read_config` checks it, without computing its digest, so what
     is listed is what `read_config` accepts. At most `MAX_MODPACK_ENTRIES` files are
@@ -494,11 +495,12 @@ def list_configs(mod_config: Path) -> ConfigListing:
             # Breaking out of the loop releases the walk, which closes its descriptors
             for folder, dirnames, filenames, dir_fd in os.fwalk(".", dir_fd=mod_config_fd):
                 here = PurePosixPath(folder)
-                for name in sorted(dirnames):
-                    if _is_symlink_at(dir_fd, name):
-                        key = (here / name).as_posix()
-                        skipped.append(SkippedConfigFile(path=key, reason=IS_SYMLINKED_FOLDER))
-                dirnames.sort()
+                linked = {name for name in dirnames if _is_symlink_at(dir_fd, name)}
+                for name in linked:
+                    key = (here / name).as_posix()
+                    skipped.append(SkippedConfigFile(path=key, reason=IS_SYMLINKED_FOLDER))
+                # Pruned in place, so the walk never opens a folder reported as a symlink
+                dirnames[:] = sorted(name for name in dirnames if name not in linked)
                 for name in sorted(filenames):
                     if not name.casefold().endswith(".json"):
                         continue

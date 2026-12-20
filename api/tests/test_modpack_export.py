@@ -476,6 +476,33 @@ class TestListConfigs:
             read_config(folder, "a.json")
         assert exc_info.value.reason == listing.skipped[0].reason
 
+    def test_a_symlinked_folder_is_reported_and_never_opened(
+        self, mod_config: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "secret.json").write_text('{"password": "hunter2"}')
+        (mod_config / "sub").mkdir()
+        (mod_config / "sub" / "linked").symlink_to(outside, target_is_directory=True)
+        (mod_config / "sub" / "a.json").write_text("{}")
+        real_open = os.open
+        opened: list[Any] = []
+
+        def recording_open(file: Any, flags: int, *args: Any, **kwargs: Any) -> int:
+            opened.append(file)
+            return real_open(file, flags, *args, **kwargs)
+
+        monkeypatch.setattr(os, "open", recording_open)
+
+        listing = list_configs(mod_config)
+
+        assert [f.key for f in listing.files] == ["sub/a.json"]
+        assert [(s.path, s.reason) for s in listing.skipped] == [
+            ("sub/linked", "is a symlinked folder")
+        ]
+        assert "sub" in opened
+        assert "linked" not in opened
+
     def test_a_mod_config_folder_removed_as_it_is_listed_lists_nothing(
         self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
