@@ -1,6 +1,6 @@
 # Story 33.4: The API Installs and Starts Stratum
 
-Status: review
+Status: done
 
 <!-- Implements Epic 33 ADR-3 (decisions 1 to 10; decisions 4, 6, 7, 8 and 9 as updated by Story 33.0). FR431, FR432, FR434. Branch story/33-4-the-api-installs-and-starts-stratum, from story/33-0-epic-33-technical-preparation (79a9655a). API only, apart from one install stage label in the web; Story 33.5 adds the Stratum version list, the status fields and updates, Story 33.6 the web's build choice and README. Open maintainer question, not decided here: whether the manager turns off Stratum's anonymous stats reporting; this story leaves `stratum.json` untouched, as ADR-3 decision 6 says. -->
 
