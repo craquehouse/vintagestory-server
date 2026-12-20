@@ -4,8 +4,13 @@ This module provides LRU-based cache eviction for the mod download cache,
 ensuring disk space is managed without manual intervention.
 """
 
+from __future__ import annotations
+
 import time
-from dataclasses import dataclass
+from collections import Counter
+from collections.abc import Generator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
 
@@ -51,6 +56,32 @@ class EvictionResult:
     """Total bytes remaining in cache."""
 
 
+def _cache_key(path: Path) -> tuple[str, str]:
+    """A cache file's place, `(<fileid>, <name>)`: the same whichever base path names it."""
+    return path.parent.name, path.name
+
+
+@dataclass
+class CachePins:
+    """Cache files kept from eviction until the `CacheEvictionService.pinned` block ends."""
+
+    _service: CacheEvictionService
+    _keys: list[tuple[str, str]] = field(default_factory=lambda: list[tuple[str, str]]())
+
+    def add(self, path: Path) -> None:
+        """Keep `path` (`mods/<fileid>/<name>`, there or still to be downloaded)."""
+        key = _cache_key(path)
+        self._keys.append(key)
+        self._service.pinned_files[key] += 1
+
+    def release(self) -> None:
+        for key in self._keys:
+            self._service.pinned_files[key] -= 1
+            if self._service.pinned_files[key] <= 0:
+                del self._service.pinned_files[key]
+        self._keys.clear()
+
+
 class CacheEvictionService:
     """LRU-based cache eviction service for mod downloads.
 
@@ -84,6 +115,8 @@ class CacheEvictionService:
         """
         self._cache_dir = cache_dir
         self._max_size_bytes = max_size_mb * 1024 * 1024  # Convert MB to bytes
+        # Story 34.3 review: files a modpack import fetched and has not copied in yet
+        self.pinned_files: Counter[tuple[str, str]] = Counter()
 
     @property
     def cache_dir(self) -> Path:
@@ -176,6 +209,30 @@ class CacheEvictionService:
             # Not empty, or already gone: either way nothing to do
             logger.debug("cache_directory_kept", path=str(directory), error=str(e))
 
+    @contextmanager
+    def pinned(self) -> Generator[CachePins]:
+        """Keep the files added to the yielded `CachePins` from size eviction for the
+        block (Story 34.3 review).
+
+        A modpack import downloads every chosen release before it copies any in; each
+        download runs `evict_if_needed`, which would otherwise delete the import's earlier
+        downloads once the cache passes its limit. Pinned files still count towards the
+        cache's size, so the others go first; when the block ends they are released and
+        the cache is brought back under its limit.
+        """
+        pins = CachePins(self)
+        try:
+            yield pins
+        finally:
+            pins.release()
+            try:
+                self.evict_if_needed()
+            except OSError as e:
+                logger.warning("cache_eviction_after_pins_failed", error=str(e))
+
+    def _is_pinned(self, path: Path) -> bool:
+        return _cache_key(path) in self.pinned_files
+
     def get_cache_size(self) -> int:
         """Get the current total size of the cache in bytes.
 
@@ -204,6 +261,7 @@ class CacheEvictionService:
         Uses LRU strategy - evicts oldest accessed files first until
         the cache is under the size limit. First removes temporary files a crashed
         download left, also when eviction is disabled (Epic 19 ADR-11 decision 4).
+        Pinned files (`pinned`) are counted but never evicted.
 
         Returns:
             EvictionResult with eviction statistics.
@@ -243,6 +301,9 @@ class CacheEvictionService:
             if current_size <= self._max_size_bytes:
                 # We're under the limit, stop evicting
                 break
+            if self._is_pinned(file_info.path):
+                # A modpack import still needs it (Story 34.3 review)
+                continue
 
             # Still over limit, evict this file (oldest first)
             try:

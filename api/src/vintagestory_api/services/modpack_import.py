@@ -331,7 +331,7 @@ def _copy_step(planned: _Planned, now: datetime) -> ModCopyStep:
         source="moddb",
         source_url=None,
     )
-    return ModCopyStep(row.modid, row.change, entry, planned.archive)
+    return ModCopyStep(row.modid, row.change, entry, planned.archive, from_download=True)
 
 
 def _settings_outcome(record: SettingsWriteRecord) -> ModpackSettingsOutcome:
@@ -445,45 +445,49 @@ async def import_modpack(
 
     plan = [_Planned(c) for c in chosen]
     record = SettingsWriteRecord()
-    # No await before this: nothing can start between the checks and the hold
-    with service.hold_every_mod():
-        releases = await _look_up(service, chosen, service.game_version())
-        for index, planned in enumerate(plan):
-            planned.release = releases.get(planned.chosen.row.key)
-            if planned.release is None:
-                continue
-            try:
-                planned.archive = await service.fetch_release(
-                    planned.chosen.row.modid, planned.release.release
-                )
-            except _FETCH_FAILURES as error:
-                code = next(c for k, c in _FETCH_FAILURE_CODES.items() if isinstance(error, k))
-                logger.warning(
-                    "modpack_import_download_failed",
-                    modid=planned.chosen.row.modid,
-                    error_type=type(error).__name__,
-                    error=str(error),
-                )
-                failure = ModpackImportFailure(
-                    **planned.step().model_dump(), code=code, message=str(error)
-                )
-                return _result(plan, None, (index, failure), record, setting_keys)
+    # The fetched archives stay in the cache until they are copied in: each download's
+    # eviction pass would otherwise delete earlier ones past the cache's size limit
+    # (Story 34.3 review)
+    with service.cache_eviction.pinned() as pins:
+        # No await before this: nothing can start between the checks and the hold
+        with service.hold_every_mod():
+            releases = await _look_up(service, chosen, service.game_version())
+            for index, planned in enumerate(plan):
+                planned.release = releases.get(planned.chosen.row.key)
+                if planned.release is None:
+                    continue
+                try:
+                    planned.archive = await service.fetch_release(
+                        planned.chosen.row.modid, planned.release.release, pins=pins
+                    )
+                except _FETCH_FAILURES as error:
+                    code = next(c for k, c in _FETCH_FAILURE_CODES.items() if isinstance(error, k))
+                    logger.warning(
+                        "modpack_import_download_failed",
+                        modid=planned.chosen.row.modid,
+                        error_type=type(error).__name__,
+                        error=str(error),
+                    )
+                    failure = ModpackImportFailure(
+                        **planned.step().model_dump(), code=code, message=str(error)
+                    )
+                    return _result(plan, None, (index, failure), record, setting_keys)
 
-    # No await from here to the end: the checks below hold until the changes are made
-    if preview_fingerprint(manifest, "active", world_id, active_mods(service)) != (
-        choices.fingerprint
-    ):
-        raise ModpackChangedError(_CHANGED)
-    stamp = now()
-    applied = service.apply_changes(
-        [_copy_step(p, stamp) for p in plan],
-        operation="modpack_import",
-        restart_reason=f"Mods or mod settings were imported from modpack '{manifest.name}'",
-        write_settings=(lambda: write_settings(mod_config, files, now=stamp, record=record))
-        if files
-        else None,
-        other_operation_running=other_operation_running(),
-    )
+        # No await from here to the end: the checks below hold until the changes are made
+        if preview_fingerprint(manifest, "active", world_id, active_mods(service)) != (
+            choices.fingerprint
+        ):
+            raise ModpackChangedError(_CHANGED)
+        stamp = now()
+        applied = service.apply_changes(
+            [_copy_step(p, stamp) for p in plan],
+            operation="modpack_import",
+            restart_reason=f"Mods or mod settings were imported from modpack '{manifest.name}'",
+            write_settings=(lambda: write_settings(mod_config, files, now=stamp, record=record))
+            if files
+            else None,
+            other_operation_running=other_operation_running(),
+        )
     result = _result(plan, applied, None, record, setting_keys)
     if record_releases is not None:
         for planned in plan[: len(applied.copied)]:

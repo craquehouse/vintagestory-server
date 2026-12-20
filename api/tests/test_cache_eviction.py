@@ -155,6 +155,79 @@ class TestEviction:
         assert files[2].exists()
 
 
+def set_access_time(path: Path, when: float) -> None:
+    os.utime(path, (when, when))
+
+
+class TestPinned:
+    """Story 34.3 review: a modpack import's fetched archives are kept from eviction."""
+
+    def test_a_pinned_file_is_kept_while_others_go(self, cache_dir: Path) -> None:
+        oldest = create_test_file(cache_dir, "pinned.zip", 600 * 1024)
+        middle = create_test_file(cache_dir, "middle.zip", 600 * 1024)
+        newest = create_test_file(cache_dir, "newest.zip", 600 * 1024)
+        for age, path in enumerate((newest, middle, oldest)):
+            set_access_time(path, 1_000_000 - age)
+        service = CacheEvictionService(cache_dir=cache_dir, max_size_mb=1)
+
+        with service.pinned() as pins:
+            pins.add(oldest)
+            result = service.evict_if_needed()
+
+            assert oldest.exists()
+            assert not middle.exists() and not newest.exists()
+            assert result.files_evicted == 2
+
+    def test_a_pinned_file_alone_over_the_limit_is_kept(self, cache_dir: Path) -> None:
+        big = create_test_file(cache_dir, "big.zip", 1200 * 1024)
+        service = CacheEvictionService(cache_dir=cache_dir, max_size_mb=1)
+
+        with service.pinned() as pins:
+            pins.add(big)
+            assert service.evict_if_needed().files_evicted == 0
+            assert big.exists()
+
+    def test_a_file_pinned_before_it_is_downloaded_is_kept(self, cache_dir: Path) -> None:
+        service = CacheEvictionService(cache_dir=cache_dir, max_size_mb=1)
+        # Pinned under another base path naming the same cache entry
+        with service.pinned() as pins:
+            pins.add(Path("elsewhere") / "mods" / "later" / "later.zip")
+            later = create_test_file(cache_dir, "later.zip", 1200 * 1024)
+            service.evict_if_needed()
+            assert later.exists()
+
+    def test_the_cache_is_brought_under_its_limit_when_the_block_ends(
+        self, cache_dir: Path
+    ) -> None:
+        first = create_test_file(cache_dir, "first.zip", 600 * 1024)
+        second = create_test_file(cache_dir, "second.zip", 600 * 1024)
+        set_access_time(first, 1_000_000)
+        set_access_time(second, 1_000_001)
+        service = CacheEvictionService(cache_dir=cache_dir, max_size_mb=1)
+
+        with service.pinned() as pins:
+            pins.add(first)
+            pins.add(second)
+            service.evict_if_needed()
+            assert first.exists() and second.exists()
+
+        assert not first.exists()
+        assert second.exists()
+        assert service.pinned_files == {}
+
+    def test_a_file_two_blocks_pin_stays_pinned_until_both_end(self, cache_dir: Path) -> None:
+        shared = create_test_file(cache_dir, "shared.zip", 1200 * 1024)
+        service = CacheEvictionService(cache_dir=cache_dir, max_size_mb=1)
+
+        with service.pinned() as outer:
+            outer.add(shared)
+            with service.pinned() as inner:
+                inner.add(shared)
+            assert shared.exists()
+
+        assert not shared.exists()
+
+
 class TestEvictAll:
     """Tests for clearing entire cache."""
 

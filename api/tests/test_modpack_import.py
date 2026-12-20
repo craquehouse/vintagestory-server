@@ -26,6 +26,7 @@ from test_modpack_import_router import (
 
 from vintagestory_api.config import Settings
 from vintagestory_api.models.modpack_import import ModpackImportChoices, ModpackModChoice
+from vintagestory_api.services.cache_eviction import CachePins
 from vintagestory_api.services.mod_copy import active_mods
 from vintagestory_api.services.modpack_format import parse_modpack
 from vintagestory_api.services.modpack_import import ModpackChangedError, import_modpack
@@ -138,8 +139,8 @@ async def test_a_list_changed_meanwhile_refuses_the_changes(
     document = pack(("new", "1.0.0"))
     real_fetch = service.fetch_release
 
-    async def fetch(slug: str, release: Any) -> Path:
-        path = await real_fetch(slug, release)
+    async def fetch(slug: str, release: Any, *, pins: CachePins | None = None) -> Path:
+        path = await real_fetch(slug, release, pins=pins)
         install(service, "sneaky", "1.0.0")
         return path
 

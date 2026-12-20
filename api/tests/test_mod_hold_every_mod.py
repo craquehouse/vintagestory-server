@@ -245,6 +245,39 @@ class TestApplyChanges:
         assert result.mod_config_files == 1
         assert result.pending_restart is True
 
+    def test_a_missing_download_says_it_is_no_longer_in_the_download_cache(
+        self, service: ModService, tmp_path: Path
+    ) -> None:
+        entry = ModState(filename="a.zip", slug="a", version="1.0.0", enabled=True, installed_at=T0)
+        result = service.apply_changes(
+            [ModCopyStep("a", "added", entry, tmp_path / "gone.zip", from_download=True)],
+            operation="modpack_import",
+            restart_reason="imported",
+        )
+
+        assert result.failed is not None
+        assert result.failed.code == "MOD_FILE_MISSING"
+        assert result.failed.message == (
+            "Cannot install 'a': its downloaded file gone.zip is no longer in the download cache."
+        )
+
+    def test_a_download_of_another_mod_says_so(self, service: ModService, tmp_path: Path) -> None:
+        archive = tmp_path / "b.zip"
+        archive.write_bytes(zip_bytes("b", "1.0.0"))
+        entry = ModState(filename="a.zip", slug="a", version="1.0.0", enabled=True, installed_at=T0)
+        result = service.apply_changes(
+            [ModCopyStep("a", "added", entry, archive, from_download=True)],
+            operation="modpack_import",
+            restart_reason="imported",
+        )
+
+        assert result.failed is not None
+        assert result.failed.code == "MOD_FILE_INVALID"
+        assert (
+            result.failed.message
+            == "Cannot install 'a': the downloaded file b.zip is not that mod."
+        )
+
     def test_the_restart_reason_is_the_callers(self, service: ModService) -> None:
         install(service, "a.zip", "a")
         service.set_server_running(True)

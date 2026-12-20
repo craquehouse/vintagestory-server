@@ -42,7 +42,7 @@ from vintagestory_api.models.mods import (
     UnusedFileDeleteResult,
     UnusedFileInfo,
 )
-from vintagestory_api.services.cache_eviction import CacheEvictionService
+from vintagestory_api.services.cache_eviction import CacheEvictionService, CachePins
 from vintagestory_api.services.mod_api import (
     CompatibilityStatus,
     DownloadResult,
@@ -359,14 +359,18 @@ class ModVersionChangeFailedError(Exception):
 
 
 class ModCopySourceMissingError(Exception):
-    """The other world's file of a mod to copy is gone or not a regular file (Story 32.4)."""
+    """The file of a mod to copy in is gone or not a regular file: the other world's
+    (Story 32.4) or a modpack import's download (Story 34.3)."""
 
-    def __init__(self, slug: str, filename: str) -> None:
+    def __init__(self, slug: str, filename: str, *, from_download: bool = False) -> None:
         self.slug = slug
         self.filename = filename
         super().__init__(
-            f"Cannot copy '{slug}': its file {filename} is no longer in the other world's "
-            "mods folder."
+            f"Cannot install '{slug}': its downloaded file {filename} is no longer in the "
+            "download cache."
+            if from_download
+            else f"Cannot copy '{slug}': its file {filename} is no longer in the other "
+            "world's mods folder."
         )
 
 
@@ -387,6 +391,9 @@ class ModCopyStep:
     asset ID); None for `removed`. For `enabled`, only its enabled state is used."""
     source_path: Path | None = None
     """The archive to copy in, for `added` and `version`; None otherwise."""
+    from_download: bool = False
+    """The archive is a release a modpack import fetched into the download cache, not
+    another world's file: only what a failure says differs."""
 
 
 _COPY_FAILURE_CODES: dict[type[Exception], str] = {
@@ -927,13 +934,16 @@ class ModService:
         """
         entry, path = step.source_entry, step.source_path
         if entry is None or path is None:
-            raise ModCopySourceMissingError(step.slug, "(none)")
+            raise ModCopySourceMissingError(step.slug, "(none)", from_download=step.from_download)
         if path.is_symlink() or not path.is_file():
-            raise ModCopySourceMissingError(step.slug, path.name)
+            raise ModCopySourceMissingError(step.slug, path.name, from_download=step.from_download)
         metadata = self._state_manager.read_modinfo_or_none(path)
         if metadata is None or self._lock_key(metadata.modid) != self._lock_key(step.slug):
             raise ModFileInvalidError(
-                f"Cannot copy '{step.slug}': the other world's file {path.name} is not that mod."
+                f"Cannot install '{step.slug}': the downloaded file {path.name} is not that mod."
+                if step.from_download
+                else f"Cannot copy '{step.slug}': the other world's file {path.name} is not "
+                "that mod."
             )
         return entry, path, metadata
 
@@ -1983,11 +1993,18 @@ class ModService:
             target=target, archive=archive, compatibility=compatibility, releases=releases
         )
 
-    async def fetch_release(self, slug: str, release: StoredRelease) -> Path:
+    async def fetch_release(
+        self, slug: str, release: StoredRelease, *, pins: CachePins | None = None
+    ) -> Path:
         """A validated archive of `release` in the download cache, for a modpack import
         (Story 34.3): a valid cached copy, or a download, as a version change acquires
         one. Writes nothing in the mods directory and takes no lock (the import holds
         every mod).
+
+        `pins` (from `cache_eviction.pinned()`) keeps the archive from cache eviction
+        until the import has copied it in; it is pinned before the download, whose own
+        eviction pass would otherwise be free to delete it or an earlier one (Story 34.3
+        review).
 
         Raises:
             ModReleaseNotDownloadableError: The release has no file.
@@ -1996,6 +2013,11 @@ class ModService:
         """
         if release.fileid <= 0:
             raise ModReleaseNotDownloadableError(slug, release.modversion)
+        if pins is not None:
+            try:
+                pins.add(self.api_client.cache_path(release.fileid, release.filename))
+            except ValueError as e:
+                raise ModValidationError(slug, str(e)) from e
         return await self._acquire_release_archive(slug, release)
 
     async def _acquire_release_archive(self, slug: str, target: StoredRelease) -> Path:

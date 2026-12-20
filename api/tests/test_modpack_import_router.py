@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import itertools
 import json
+import os
 import re
 import zipfile
 from collections.abc import Generator, Iterator
@@ -54,10 +55,13 @@ DOWNLOAD = "https://mods.vintagestory.at/download"
 T0 = datetime(2026, 12, 20, 15, 0, tzinfo=UTC)
 
 
-def zip_bytes(modid: str, version: str) -> bytes:
+def zip_bytes(modid: str, version: str, *, padding: int = 0) -> bytes:
+    """A mod archive; `padding` adds that many incompressible bytes (stored, not deflated)."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as zf:
         zf.writestr("modinfo.json", json.dumps({"modid": modid, "name": modid, "version": version}))
+        if padding:
+            zf.writestr("padding.bin", os.urandom(padding), compress_type=zipfile.ZIP_STORED)
     return buffer.getvalue()
 
 
@@ -71,11 +75,13 @@ class ModDb:
         self.down = False
         self._ids = itertools.count(5000)
 
-    def serve(self, modid: str, *versions: str, tags: list[str] | None = None) -> None:
+    def serve(
+        self, modid: str, *versions: str, tags: list[str] | None = None, padding: int = 0
+    ) -> None:
         releases: list[dict[str, Any]] = []
         for version in versions:
             fileid = next(self._ids)
-            self.files[fileid] = zip_bytes(modid, version)
+            self.files[fileid] = zip_bytes(modid, version, padding=padding)
             releases.append(
                 {
                     "modversion": version,
@@ -614,6 +620,46 @@ class TestFailures:
         assert result["settings"]["not_tried"] == ["x.json"]
         assert not (mod_config / "x.json").exists()
         assert sorted(saved(service)) == ["a_1.0.0.zip", "c_1.0.0.zip"]
+
+
+class TestCacheLimit:
+    """Story 34.3 review: the download cache's size limit cannot evict the archives an
+    import fetched before it copies them in."""
+
+    @pytest.fixture
+    def service(self, settings: Settings) -> ModService:
+        set_registry(new_registry(T0))
+        main = world_for(settings, "main")
+        svc = ModService(
+            state_dir=main.state_dir,
+            mods_dir=main.data_dir / "Mods",
+            restart_state=PendingRestartState(),
+            cache_dir=settings.cache_dir,
+            game_version_provider=lambda: "1.22.7",
+            mod_cache_max_size_mb=1,
+        )
+        svc.state_manager.mods_dir.mkdir(parents=True)
+        return svc
+
+    def test_a_small_cache_limit_does_not_break_a_multi_mod_import(
+        self, client: TestClient, service: ModService, moddb: ModDb
+    ) -> None:
+        # Three releases of 600 KB each: every download after the first passes the 1 MB
+        # limit, and its eviction pass would delete the import's earlier downloads
+        for modid in ("alpha", "beta", "gamma"):
+            moddb.serve(modid, "1.0.0", padding=600 * 1024)
+        document = pack(("alpha", "1.0.0"), ("beta", "1.0.0"), ("gamma", "1.0.0"))
+        data = preview(client, document)
+
+        response = do_import(client, document, data["fingerprint"], chosen(data))
+
+        result = response.json()["data"]
+        assert result["failed"] is None, result["failed"]
+        assert [step["modid"] for step in result["done"]] == ["alpha", "beta", "gamma"]
+        assert files(service) == ["alpha_1.0.0.zip", "beta_1.0.0.zip", "gamma_1.0.0.zip"]
+        # Released afterwards: the cache is back under its limit
+        assert service.cache_eviction.get_cache_size() <= 1024 * 1024
+        assert service.cache_eviction.pinned_files == {}
 
 
 class TestSettings:
