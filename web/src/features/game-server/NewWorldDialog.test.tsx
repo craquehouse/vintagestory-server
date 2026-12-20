@@ -110,21 +110,15 @@ async function settled(queryClient: QueryClient) {
 const nameField = () => screen.getByLabelText('Name');
 const createButton = () => screen.getByTestId('new-world-create');
 
-/**
- * Waits for a create to close the dialog and to settle (Story 33.3 second review). The
- * request's own onSuccess closes the dialog at once, but TanStack Query renders the
- * mutation's end (no longer pending) on its next tick, so a test that stopped at the close
- * could end before that render and see it outside act.
- */
-async function closedAfterCreate(onOpenChange: (open: boolean) => void) {
-  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-  await waitFor(() => expect(createButton()).not.toHaveAttribute('aria-disabled', 'true'));
-}
 const heightInput = () => screen.getByRole('spinbutton', { name: 'World height' });
 
-/** Opens a select from the keyboard: under jsdom a click does not open one inside a dialog. */
+/**
+ * Opens a select from the keyboard: under jsdom a click does not open one inside a dialog.
+ * The focus is inside act: it blurs the field focused before (the Name field marks itself
+ * touched on blur), and that update outside act warned (Story 33.3 third review).
+ */
 async function openSelect(user: ReturnType<typeof userEvent.setup>, field: string) {
-  screen.getByRole('combobox', { name: field }).focus();
+  act(() => screen.getByRole('combobox', { name: field }).focus());
   await user.keyboard('{Enter}');
 }
 
@@ -300,7 +294,7 @@ describe('NewWorldDialog', () => {
       await user.type(nameField(), '  Spring  ');
       await user.click(createButton());
 
-      await closedAfterCreate(onOpenChange);
+      await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
       expect(posts).toEqual([{ name: 'Spring', start_from: 'blank' }]);
       expect(toast.success).toHaveBeenCalledWith('Creating world "Spring"');
     });
@@ -384,8 +378,8 @@ describe('NewWorldDialog', () => {
       await pick(user, 'Copy whitelist, bans and roles from…', 'new-world-players-none');
       await user.click(createButton());
 
-      // Until the dialog closes and the create settles, so its answer lands inside the test
-      await closedAfterCreate(onOpenChange);
+      // Until the dialog closes, so the request's answer lands inside the test
+      await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
       expect(posts).toEqual([{ name: 'Spring', start_from: 'blank' }]);
     });
   });
