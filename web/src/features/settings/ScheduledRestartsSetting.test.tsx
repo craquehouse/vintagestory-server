@@ -69,11 +69,16 @@ async function addTime(value: string, commit: 'blur' | 'enter' = 'blur') {
   const n = shownTimes().length;
   const input = timeInput(n);
   fireEvent.change(input, { target: { value } });
-  if (commit === 'enter') {
-    fireEvent.keyDown(input, { key: 'Enter' });
-  } else {
-    fireEvent.blur(input);
-  }
+  // Inside an async act: the commit starts a save, whose answer (a resolved or rejected
+  // mock) updates the editor and the parent a microtask later, when the caller's await of
+  // this function would otherwise let it run outside act (VSS-cm1p)
+  await act(async () => {
+    if (commit === 'enter') {
+      fireEvent.keyDown(input, { key: 'Enter' });
+    } else {
+      fireEvent.blur(input);
+    }
+  });
 }
 
 async function settled() {

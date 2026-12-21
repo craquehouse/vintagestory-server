@@ -165,6 +165,43 @@ describe('createRequestFrom', () => {
     });
   });
 
+  // Story 34.6
+  it('sends a modpack world the pack, its choices, seed, generation and height, never players or a source', () => {
+    const pack = { name: 'Friends', gameVersion: '1.22.7', mods: [] };
+    expect(
+      createRequestFrom({
+        ...form,
+        startFrom: 'modpack',
+        seed: ' 7 ',
+        copyPlayersFrom: 'main',
+        generation: { playStyle: 'exploration' },
+        mapSizeY: 384,
+        modpack: { pack, mods: [{ modid: 'a', version: '1.0.0' }], settings: ['a.json'] },
+      })
+    ).toEqual({
+      name: 'Test',
+      startFrom: 'modpack',
+      seed: '7',
+      playStyle: 'exploration',
+      mapSizeY: 384,
+      modpack: pack,
+      mods: [{ modid: 'a', version: '1.0.0' }],
+      settings: ['a.json'],
+    });
+  });
+
+  it('sends a modpack world empty choices when none were made', () => {
+    expect(
+      createRequestFrom({ ...form, startFrom: 'modpack', modpack: { pack: { name: 'p' } } })
+    ).toEqual({
+      name: 'Test',
+      startFrom: 'modpack',
+      modpack: { name: 'p' },
+      mods: [],
+      settings: [],
+    });
+  });
+
   it('leaves out a seed of spaces', () => {
     expect(createRequestFrom({ ...form, seed: '   ' })).toEqual({
       name: 'Test',

@@ -87,15 +87,21 @@ def backup_key_reason(key: str) -> str | None:
     """Why the settings key `key` is never written: it is inside a recovery backup folder
     (`ModConfig/.modpack-backup-*`, compared ignoring case as a case-insensitive file
     system would), so an import could overwrite the copies kept there (Story 34.3
-    review); None for any other key. The preview blocks such a file and the import
-    refuses it."""
-    first = key.split("/", 1)[0]
-    if is_backup_folder(first):
+    review), or it is a file directly in `ModConfig` named as one; None for any other
+    key. The preview blocks such a file and the import refuses it."""
+    first, _, rest = key.partition("/")
+    if not is_backup_folder(first):
+        return None
+    if rest:
         return (
             f"{first} is a recovery backup folder ({BACKUP_PREFIX}<timestamp>), which an "
             "import never writes into"
         )
-    return None
+    # Epic 34 join: a file, not a folder, but under a name the backups use
+    return (
+        f"{first} is named as a recovery backup folder ({BACKUP_PREFIX}<timestamp>), "
+        "a name an import never writes"
+    )
 
 
 # --- Before anything changes

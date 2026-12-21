@@ -133,6 +133,36 @@ describe('worlds API', () => {
     });
   });
 
+  // Story 34.6: the modpack is the file's own JSON, so its keys reach the API unchanged
+  it('creates a world from a modpack with the pack passed on as it is', async () => {
+    const fetchMock = stubFetch();
+    const modpack = {
+      name: 'Friends',
+      gameVersion: '1.22.7',
+      mods: [{ modid: 'carryon', version: '2.0.0' }],
+      servers: [{ id: 'a', name: 'Home', host: 'h', port: 1, lastLaunched: -1 }],
+      settings: { 'carryOn/config.json': { sha256: 'a'.repeat(64), text: '{"maxWeight":1}' } },
+    };
+    await createWorld({
+      name: 'Pack',
+      startFrom: 'modpack',
+      modpack,
+      mods: [{ modid: 'carryon' }, { modid: 'betterRuins', version: '0.6.4' }],
+      settings: ['carryOn/config.json'],
+      seed: '7',
+      mapSizeY: 384,
+    });
+    expect(call(fetchMock).body).toEqual({
+      name: 'Pack',
+      start_from: 'modpack',
+      modpack,
+      mods: [{ modid: 'carryon' }, { modid: 'betterRuins', version: '0.6.4' }],
+      settings: ['carryOn/config.json'],
+      seed: '7',
+      map_size_y: 384,
+    });
+  });
+
   it('reads the world options with the game keys as they are', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,

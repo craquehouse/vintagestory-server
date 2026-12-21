@@ -242,6 +242,26 @@ describe('WorldsPage', () => {
     );
   });
 
+  it('Story 34.6: lists what the mods of a world made from a modpack lack, once it is ready', async () => {
+    const missingDependencies = [
+      { modid: 'carryonlib', version: '1.0.0', requiredBy: 'carryon', status: 'missing' as const },
+      { modid: 'helper', version: '*', requiredBy: 'carryon', status: 'disabled' as const },
+    ];
+    const source = { startFrom: 'modpack' as const, worldId: null, name: 'Friends' };
+    stubApi([
+      ...twoWorlds(),
+      world({ id: 'packed', source, missingDependencies }),
+      world({ id: 'creating', state: 'creating', source, missingDependencies }),
+      world({ id: 'complete', source, missingDependencies: [] }),
+    ]);
+    renderPage('monitor');
+    const list = await screen.findByTestId('world-missing-dependencies-packed');
+    expect(list).toHaveTextContent('carryon needs carryonlib 1.0.0, which is not installed.');
+    expect(list).toHaveTextContent('carryon needs helper, which is disabled.');
+    expect(screen.queryByTestId('world-missing-dependencies-creating')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('world-missing-dependencies-complete')).not.toBeInTheDocument();
+  });
+
   it('explains an unreadable worlds.json (502), with the API message', async () => {
     stubApi(() =>
       Promise.resolve(

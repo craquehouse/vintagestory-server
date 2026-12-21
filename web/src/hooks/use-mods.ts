@@ -36,6 +36,8 @@ import {
   installModFromUrl,
   compareMods,
   copyModsFrom,
+  downloadModpack,
+  fetchModpackExportPreview,
 } from '@/api/mods';
 import type {
   ApiResponse,
@@ -45,7 +47,10 @@ import type {
   ModLookupData,
   ModSide,
   ModCopyRequest,
+  ModpackExportRequest,
+  ModpackVariant,
 } from '@/api/types';
+import { saveFile } from '@/lib/save-file';
 
 /**
  * Default polling interval for mods list (10 seconds).
@@ -82,7 +87,7 @@ const NON_DETAIL_KEYS: ReadonlySet<unknown> = new Set([
  * For changes to which mods are installed: an entry can hold several mod IDs, and the API
  * judges the compatibility of the installed one (Epic 16 ADR-2).
  */
-function invalidateModDetails(queryClient: QueryClient): void {
+export function invalidateModDetails(queryClient: QueryClient): void {
   queryClient.invalidateQueries({
     queryKey: queryKeys.mods.all,
     predicate: ({ queryKey }) => queryKey.length === 2 && !NON_DETAIL_KEYS.has(queryKey[1]),
@@ -625,5 +630,46 @@ export function useCopyModsFrom() {
       invalidateModDetails(queryClient);
       queryClient.invalidateQueries({ queryKey: queryKeys.mods.compare(request.from) });
     },
+  });
+}
+
+/**
+ * Story 34.5: what a modpack export of `variant` would hold (Epic 34 ADR-2 decision 3; any
+ * role). Read when the export dialog opens and when the variant changes; never refetched
+ * behind the user's back, so the lists do not move while the user chooses.
+ */
+export function useModpackExportPreview(variant: ModpackVariant) {
+  return useQuery({
+    queryKey: queryKeys.mods.modpackPreview(variant),
+    queryFn: () => fetchModpackExportPreview(variant),
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    // A refusal (a mod the export would refuse) answers the same until something changes
+    retry: (failureCount: number, error: Error) => failureCount < 1 && !isClientError(error),
+  });
+}
+
+/**
+ * Story 34.5: download the active world's mods as a RiftLauncher modpack and save the file
+ * under the name the server gives (any role; config files Admin only). Changes nothing on
+ * the server, so nothing is refetched.
+ */
+export function useExportModpack() {
+  return useMutation({
+    mutationFn: async ({
+      request,
+      fallbackName,
+    }: {
+      request: ModpackExportRequest;
+      fallbackName?: string;
+    }) => {
+      const download = await downloadModpack(request, fallbackName);
+      saveFile(download.blob, download.fileName);
+      return download;
+    },
+    // The dialog, the only caller, shows every refusal itself, next to the choices it
+    // concerns; skip the global toast so nothing is reported twice
+    onError: () => {},
   });
 }

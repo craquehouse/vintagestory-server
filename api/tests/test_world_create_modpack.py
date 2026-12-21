@@ -37,6 +37,7 @@ import vintagestory_api.services.world_create as create_module
 from vintagestory_api.config import Settings
 from vintagestory_api.main import app
 from vintagestory_api.middleware.auth import get_settings
+from vintagestory_api.models.modpack import MAX_MODPACK_ENTRIES, MAX_SETTING_KEY_LENGTH
 from vintagestory_api.services.mods import ModService, get_mod_service
 from vintagestory_api.services.pending_restart import PendingRestartState
 from vintagestory_api.services.server import ServerService, get_server_service
@@ -450,6 +451,32 @@ class TestRefusals:
 
         assert response.status_code == 422, response.text
         assert isinstance(response.json()["detail"], list)  # FastAPI's own 422
+        nothing_made(settings, before)
+
+    @pytest.mark.parametrize(
+        ("extra", "error"),
+        [
+            ({"mods": [{"modid": "alpha"}] * (MAX_MODPACK_ENTRIES + 1)}, "too_long"),
+            ({"settings": ["a.json"] * (MAX_MODPACK_ENTRIES + 1)}, "too_long"),
+            ({"settings": [""]}, "string_too_short"),
+            ({"settings": ["a" * (MAX_SETTING_KEY_LENGTH + 1)]}, "string_too_long"),
+        ],
+    )
+    async def test_choices_past_the_imports_bounds_are_422(
+        self, api: httpx.AsyncClient, settings: Settings, extra: dict[str, Any], error: str
+    ) -> None:
+        """Epic 34 join: bounded as `ModpackImportChoices` is, so a body of repeated
+        entries is refused by validation in one short error, not checked entry by entry
+        into a 400 that repeats them."""
+        before = registry_path(settings).read_bytes()
+        request = {**body(pack(("alpha", "1.0.0")), []), **extra}
+
+        response = await api.post(WORLDS, content=json.dumps(request).encode(), headers=ADMIN)
+
+        assert response.status_code == 422, response.text[:500]
+        detail = response.json()["detail"]
+        assert [e["type"] for e in detail] == [error]
+        assert len(response.text) < 1000
         nothing_made(settings, before)
 
     @pytest.mark.parametrize("extra", [{"modpack": {"name": "x"}}, {"mods": []}, {"settings": []}])

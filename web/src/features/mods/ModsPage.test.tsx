@@ -581,9 +581,12 @@ describe('ModsPage routing', () => {
       return () => window.history.length - startLength;
     }
 
-    /** Let a second navigation commit if one were coming. */
+    /**
+     * Let a second navigation commit if one were coming. Inside act: the tab shown meanwhile
+     * gets its queries' answers (the Browse tab's list), and those updates warned outside it.
+     */
     async function settle() {
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     }
 
     it.each([
