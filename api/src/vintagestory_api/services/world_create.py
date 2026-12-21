@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import unicodedata
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,6 +26,7 @@ from typing import TYPE_CHECKING, Literal, cast
 import structlog
 
 from vintagestory_api.config import Settings
+from vintagestory_api.models.modpack_import import ModpackMissingDependency
 from vintagestory_api.services.config_init_service import ConfigInitService
 from vintagestory_api.services.config_parse import ConfigParseError, parse_config_text
 from vintagestory_api.services.durable_files import write_atomically
@@ -77,7 +79,7 @@ WHITELIST_ON = 2
 """`WhitelistMode` 2 is "on" (`game_config.WHITELIST_MODE_CHOICES`): every new world has
 the whitelist on (maintainer, 2026-12-17; ADR-4 decision 5)."""
 
-Kind = Literal["blank", "mods", "copy"]
+Kind = Literal["blank", "mods", "copy", "modpack"]
 
 
 class WorldSaveOutsideError(Exception):
@@ -351,6 +353,32 @@ class WorldDiskSpaceError(Exception):
         self.free = free
 
 
+class WorldContentsError(Exception):
+    """What a new world's contents could not be given: the creation fails with `code`, and
+    `message` (naming the mod, for a modpack) is kept on its entry (Story 34.4)."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+@dataclass(frozen=True)
+class NewWorldContents:
+    """What a `modpack` world gets beyond a blank one (Epic 34 ADR-4 decision 3).
+
+    `install` is awaited by the background creation with the new world's `.incoming-<id>`
+    data and state folders, once the blank world is put together there and before it is
+    renamed into place, so anything it writes is removed with them when it (or anything
+    after it) fails. It returns the dependencies to report on the world's entry, and
+    raises `WorldContentsError` to fail the creation.
+    """
+
+    source_name: str
+    """The modpack's name, recorded as the world's `source.name`."""
+    install: Callable[[Path, Path], Awaitable[list[ModpackMissingDependency]]]
+
+
 @dataclass(frozen=True)
 class CreateRequest:
     """`POST /worlds`, checked by the route (ADR-4 decision 1)."""
@@ -362,7 +390,9 @@ class CreateRequest:
     copy_mod_config: bool = True
     copy_players_from: str | None = None
     generation: WorldGeneration | None = None
-    """The checked play style and options (Epic 32 ADR-2; blank and mods)."""
+    """The checked play style and options (Epic 32 ADR-2; blank, mods and modpack)."""
+    contents: NewWorldContents | None = None
+    """The modpack's mods and settings (`modpack` only; Story 34.4)."""
 
 
 @dataclass(frozen=True)
@@ -382,6 +412,7 @@ class _Plan:
     copies: tuple[_Copy, ...]
     watched_source: str | None
     """The active world a `mods` copy reads while it may change (mod operations)."""
+    contents: NewWorldContents | None = None
 
 
 @dataclass
@@ -428,7 +459,7 @@ def _plan(settings: Settings, registry: WorldsRegistry, request: CreateRequest) 
     world_id = new_world_id(request.name, registry, settings)
     copies: list[_Copy] = []
     if request.start_from == "copy":
-        assert request.source is not None
+        assert request.source is not None and request.contents is None
         config = build_copy_config(settings, registry, request.source, world_id, request.name)
         source = world_for(settings, request.source)
         copies += [
@@ -472,7 +503,9 @@ def _plan(settings: Settings, registry: WorldsRegistry, request: CreateRequest) 
             copies.append(_Copy(source.data_dir / "ModConfig", "data", Path("ModConfig")))
         if request.source == registry.active:
             watched = request.source
-    return _Plan(world_id, config, tuple(copies), watched)
+    if request.start_from == "modpack":
+        assert request.source is None and request.contents is not None
+    return _Plan(world_id, config, tuple(copies), watched, request.contents)
 
 
 def _entries(folder: Path) -> list[Path]:
@@ -573,7 +606,11 @@ async def create_world(request: CreateRequest) -> str:
         state="creating",
         error=None,
         created_at=_utc_now(),
-        source=WorldSource(start_from=request.start_from, world_id=request.source),
+        source=WorldSource(
+            start_from=request.start_from,
+            world_id=request.source,
+            name=request.contents.source_name if request.contents is not None else None,
+        ),
         size_bytes=None,
         size_at=None,
     )
@@ -600,9 +637,10 @@ def _server() -> ServerService:
 
 
 class _CreationFailed(Exception):
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: str, message: str | None = None) -> None:
         super().__init__(code)
         self.code = code
+        self.message = message
 
 
 def _mods_fingerprint(
@@ -664,6 +702,13 @@ async def _run(settings: Settings, plan: _Plan, full_copy_of_active: bool) -> No
             mods_busy() or _mods_fingerprint(settings, plan.watched_source) != before
         ):
             raise _CreationFailed("source_changed")
+        report: list[ModpackMissingDependency] | None = None
+        if plan.contents is not None:
+            data_in, state_in = _incoming(settings, plan.world_id)
+            try:
+                report = await plan.contents.install(data_in, state_in)
+            except WorldContentsError as e:
+                raise _CreationFailed(e.code, e.message) from e
         if check_new_config(plan.config, settings, require_registry(), plan.world_id):
             raise _CreationFailed("paths_shared")
         data_in, state_in = _incoming(settings, plan.world_id)
@@ -677,33 +722,49 @@ async def _run(settings: Settings, plan: _Plan, full_copy_of_active: bool) -> No
                 raise
         except OSError as e:
             raise _CreationFailed("copy_failed") from e
-        _set_state(plan.world_id, "ready", None)
+        _set_state(plan.world_id, "ready", None, missing_dependencies=report)
         logger.info("world_created", world=plan.world_id)
         measure_in_background(settings, plan.world_id)
     except Exception as e:
         code = e.code if isinstance(e, _CreationFailed) else "copy_failed"
+        message = e.message if isinstance(e, _CreationFailed) else None
         cause = e.__cause__ if isinstance(e, _CreationFailed) and e.__cause__ else e
         logger.error(
-            "world_create_failed", world=plan.world_id, code=code, error_type=type(cause).__name__
+            "world_create_failed",
+            world=plan.world_id,
+            code=code,
+            error_type=type(cause).__name__,
+            error=message,
         )
         await asyncio.to_thread(_discard_incoming, settings, plan.world_id)
-        _set_state(plan.world_id, "failed", code)
+        _set_state(plan.world_id, "failed", code, message=message)
     finally:
         if full_copy_of_active:
             _server().world_copy_running = False
         _creation = None
 
 
-def _set_state(world_id: str, state: WorldState, error: str | None) -> None:
-    """Mark the new world `ready` or `failed`; a write that fails is logged."""
+def _set_state(
+    world_id: str,
+    state: WorldState,
+    error: str | None,
+    *,
+    message: str | None = None,
+    missing_dependencies: list[ModpackMissingDependency] | None = None,
+) -> None:
+    """Mark the new world `ready` or `failed`, with what failed (`message`) or the
+    dependencies its modpack's mods lack; a write that fails is logged."""
     try:
         registry = require_registry()
     except WorldsInvalidError:
         return
-    worlds = [
-        w.model_copy(update={"state": state, "error": error}) if w.id == world_id else w
-        for w in registry.worlds
-    ]
+    update: dict[str, object] = {
+        "state": state,
+        "error": error,
+        "error_message": message,
+        "missing_dependencies": missing_dependencies,
+    }
+    worlds = [w.model_copy(update=update) if w.id == world_id else w for w in registry.worlds]
     try:
         save_registry(registry.model_copy(update={"worlds": worlds}))
     except WorldsWriteError:

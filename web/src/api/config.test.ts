@@ -275,6 +275,7 @@ describe('api/config', () => {
             backupKeepCount: 0,
             configHistoryKeepCount: 20,
             configHistoryMaxAgeDays: 0,
+            publicHost: '',
           },
         },
       };
@@ -303,6 +304,7 @@ describe('api/config', () => {
             backupKeepCount: 0,
             configHistoryKeepCount: 20,
             configHistoryMaxAgeDays: 0,
+            publicHost: '',
           },
         },
       };
@@ -723,7 +725,7 @@ describe('updateApiSetting secret keys (Story 14.6)', () => {
 
 describe('API_SETTING_DEFAULTS (Story 22.5)', () => {
   // Story 22.6 adds the restart times and the backup limit (was "exactly the six")
-  it('has exactly the ten settings the API Settings tab shows (Story 23.7: two more)', () => {
+  it('has exactly the eleven settings the API Settings tab shows (Story 34.5: public_host)', () => {
     expect(Object.keys(API_SETTING_DEFAULTS).sort()).toEqual([
       'auto_start_server',
       'backup_keep_count',
@@ -733,9 +735,14 @@ describe('API_SETTING_DEFAULTS (Story 22.5)', () => {
       'enforce_env_on_restart',
       'metrics_collection_interval',
       'mod_list_refresh_interval',
+      'public_host',
       'scheduled_restart_times',
       'server_versions_refresh_interval',
     ]);
+  });
+
+  it('has no public address by default (Story 34.5)', () => {
+    expect(API_SETTING_DEFAULTS.public_host).toBe('');
   });
 
   it('defaults to no restart time and keeping every backup (Story 22.6)', () => {

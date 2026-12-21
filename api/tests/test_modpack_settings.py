@@ -61,6 +61,38 @@ def tree(folder: Path) -> dict[str, str]:
     }
 
 
+class TestCheckForAnEmptyWorld:
+    """Story 34.4: a new world from a modpack has no `ModConfig` yet; its settings are
+    checked as the preview against an empty world reads them, touching no disk."""
+
+    def test_keys_are_sorted_and_nothing_is_read(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def no_open(*args: object, **kwargs: object) -> int:
+            raise AssertionError("opened a file")
+
+        monkeypatch.setattr(os, "open", no_open)
+
+        chosen = check_settings(
+            None, {"b.json": setting("1"), "a/c.json": setting("2")}, ["b.json", "a/c.json"]
+        )
+
+        assert [key for key, _ in chosen] == ["a/c.json", "b.json"]
+
+    def test_a_digest_mismatch_is_refused(self) -> None:
+        bad = ModpackSetting(sha256="0" * 64, text="{}")
+
+        with pytest.raises(ModpackSettingMismatchError):
+            check_settings(None, {"a.json": bad}, ["a.json"])
+
+    @pytest.mark.parametrize(
+        "key", ["../a.json", "a//b.json", ".modpack-backup-20261220T220230Z/carryon.json"]
+    )
+    def test_a_key_outside_mod_config_or_in_a_backup_folder_is_refused(self, key: str) -> None:
+        with pytest.raises(ModpackSettingPathError):
+            check_settings(None, {key: setting("{}")}, [key])
+
+
 class TestCheck:
     """Refused before anything changes (AC 3)."""
 
@@ -97,6 +129,25 @@ class TestCheck:
         assert caught.value.field == f'settings["{key}"]'
         assert "recovery backup folder" in str(caught.value)
         assert list(mod_config.iterdir()) == []
+
+    @pytest.mark.parametrize(
+        ("key", "reason"),
+        [
+            (
+                ".modpack-backup-x/a.json",
+                ".modpack-backup-x is a recovery backup folder (.modpack-backup-<timestamp>), "
+                "which an import never writes into",
+            ),
+            (
+                ".modpack-backup-x.json",
+                ".modpack-backup-x.json is named as a recovery backup folder "
+                "(.modpack-backup-<timestamp>), a name an import never writes",
+            ),
+        ],
+    )
+    def test_the_backup_reason_calls_a_file_a_file(self, key: str, reason: str) -> None:
+        """Epic 34 join: a top-level file is not called a folder."""
+        assert modpack_settings.backup_key_reason(key) == reason
 
     def test_a_folder_deeper_down_named_as_a_backup_is_fine(self, mod_config: Path) -> None:
         key = "sub/.modpack-backup-x/a.json"
@@ -416,6 +467,28 @@ class TestReviewFollowUps:
             write_settings(mod_config, files, now=NOW, record=SettingsWriteRecord())
 
         assert tree(mod_config) == {"a.json.vsm-tmp": "not ours"}
+
+    def test_a_working_file_swapped_after_this_write_made_it_is_left(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Epic 34 join: `_remove_own` removes the working file only while it is still the
+        # one this write created; one swapped in after it was made is someone else's
+        files = check_settings(mod_config, {"a.json": setting("new")}, ["a.json"])
+        working = mod_config / "a.json.vsm-tmp"
+
+        def swap() -> None:
+            other = mod_config / "other"
+            other.write_text("swapped in")
+            os.replace(other, working)
+            # And make the rename's re-check fail, so the write cleans up
+            (mod_config / "a.json").write_text("made meanwhile")
+
+        self.swap_after_writing(monkeypatch, b"new", swap)
+
+        with pytest.raises(ModSettingsWriteError, match="was created while it was being written"):
+            write_settings(mod_config, files, now=NOW, record=SettingsWriteRecord())
+
+        assert tree(mod_config) == {"a.json": "made meanwhile", "a.json.vsm-tmp": "swapped in"}
 
     def test_a_mod_config_swapped_part_way_keeps_backup_and_file_together(
         self, mod_config: Path, monkeypatch: pytest.MonkeyPatch

@@ -30,6 +30,7 @@ from typing import cast
 import structlog
 
 from vintagestory_api.config import Settings
+from vintagestory_api.models.modpack_import import ModpackMissingDependency
 from vintagestory_api.services.config_parse import ConfigParseError, parse_config_text
 from vintagestory_api.services.server import WorldSwitchBlockedError, get_server_service
 from vintagestory_api.services.world_registry import (
@@ -126,6 +127,10 @@ class WorldView:
     size_bytes: int | None
     size_at: datetime | None
     reset_at: datetime | None = None
+    source_name: str | None = None
+    """The modpack's name, for a world made from one (Story 34.4)."""
+    error_message: str | None = None
+    missing_dependencies: list[ModpackMissingDependency] | None = None
 
 
 @dataclass(frozen=True)
@@ -195,6 +200,9 @@ def list_worlds() -> WorldsView:
                 size_bytes=w.size_bytes,
                 size_at=w.size_at,
                 reset_at=w.reset_at,
+                source_name=w.source.name,
+                error_message=w.error_message,
+                missing_dependencies=w.missing_dependencies,
             )
             for w in registry.worlds
         ],

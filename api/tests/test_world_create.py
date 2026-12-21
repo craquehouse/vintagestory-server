@@ -28,10 +28,16 @@ import vintagestory_api.services.world_create as create_module
 from vintagestory_api.config import Settings
 from vintagestory_api.main import app
 from vintagestory_api.middleware.auth import get_settings
+from vintagestory_api.models.modpack_import import ModpackMissingDependency
 from vintagestory_api.services.mod_state import ModStateManager
 from vintagestory_api.services.mods import ModService
 from vintagestory_api.services.server import ServerService, get_server_service
-from vintagestory_api.services.world_create import wait_for_creation
+from vintagestory_api.services.world_create import (
+    CreateRequest,
+    NewWorldContents,
+    WorldContentsError,
+    wait_for_creation,
+)
 from vintagestory_api.services.world_options import clear_cache
 from vintagestory_api.services.world_registry import (
     WorldEntry,
@@ -186,7 +192,7 @@ class TestBlank:
         assert answer["data"]["world_id"] == "test-world"
         created = next(w for w in answer["data"]["worlds"] if w["id"] == "test-world")
         assert created["state"] == "creating"
-        assert created["source"] == {"start_from": "blank", "world_id": None}
+        assert created["source"] == {"start_from": "blank", "world_id": None, "name": None}
         await wait_for_creation()
 
         assert _entry("test-world").state == "ready"
@@ -534,6 +540,123 @@ class TestRefusalsAndFailures:
         assert response.json()["detail"]["reason"] == "world_not_ready"
         release.set()
         await wait_for_creation()
+
+
+class TestContents:
+    """Story 34.4 (Epic 34 ADR-4 decision 3): a `modpack` world gets its mods and settings
+    inside the background creation, in its incoming folders, before they are renamed into
+    place; a failure there leaves nothing behind."""
+
+    @staticmethod
+    def request(install: Any) -> CreateRequest:
+        return CreateRequest(
+            name="Packed",
+            start_from="modpack",
+            contents=NewWorldContents(source_name="Friends", install=install),
+        )
+
+    async def test_the_contents_are_installed_before_the_world_is_ready(
+        self, api: httpx.AsyncClient, settings: Settings
+    ) -> None:
+        seen: list[tuple[Path, Path]] = []
+
+        async def install(data_in: Path, state_in: Path) -> list[ModpackMissingDependency]:
+            seen.append((data_in, state_in))
+            assert (data_in / "serverconfig.json").is_file()
+            (data_in / "Mods").mkdir()
+            (data_in / "Mods" / "carryon.zip").write_bytes(b"zip")
+            (state_in / "mods.json").write_text("{}")
+            return [
+                ModpackMissingDependency(
+                    modid="carryonlib", version="1.0.0", required_by="carryon", status="missing"
+                )
+            ]
+
+        world_id = await create_module.create_world(self.request(install))
+        assert _entry(world_id).state == "creating"
+        await wait_for_creation()
+
+        entry = _entry(world_id)
+        assert (entry.state, entry.error, entry.error_message) == ("ready", None, None)
+        assert entry.source == WorldSource(start_from="modpack", world_id=None, name="Friends")
+        world = world_for(settings, world_id)
+        assert seen == [
+            (
+                settings.data_dir / "worlds" / f".incoming-{world_id}",
+                settings.vsmanager_dir / "worlds" / f".incoming-{world_id}",
+            )
+        ]
+        assert (world.data_dir / "Mods" / "carryon.zip").read_bytes() == b"zip"
+        assert (world.state_dir / "mods.json").read_text() == "{}"
+        # A blank world's config, made as for `blank`
+        assert _config(settings, world_id)["WorldConfig"]["WorldName"] == "Packed"
+        stored = json.loads(registry_path(settings).read_text())
+        packed = next(w for w in stored["worlds"] if w["id"] == world_id)
+        assert packed["source"] == {"start_from": "modpack", "world_id": None, "name": "Friends"}
+        assert packed["missing_dependencies"] == [
+            {
+                "modid": "carryonlib",
+                "version": "1.0.0",
+                "required_by": "carryon",
+                "status": "missing",
+            }
+        ]
+        assert "error_message" not in packed
+        response = await api.get(f"{API}/worlds", headers=ADMIN)
+        listed = next(w for w in response.json()["data"]["worlds"] if w["id"] == world_id)
+        assert listed["source"] == packed["source"]
+        assert listed["missing_dependencies"] == packed["missing_dependencies"]
+        assert listed["error_message"] is None
+
+    async def test_a_failed_install_leaves_nothing_and_names_what_failed(
+        self, api: httpx.AsyncClient, settings: Settings
+    ) -> None:
+        main = world_for(settings, "main")
+        main_before = _files(main.data_dir)
+
+        async def install(data_in: Path, state_in: Path) -> list[ModpackMissingDependency]:
+            (data_in / "Mods").mkdir()
+            (data_in / "Mods" / "alpha.zip").write_bytes(b"half made")
+            (state_in / "mods.json").write_text("{}")
+            raise WorldContentsError(
+                "mod_download_failed", "Downloading carryon 1.0.0 failed: HTTP 500"
+            )
+
+        world_id = await create_module.create_world(self.request(install))
+        await wait_for_creation()
+
+        entry = _entry(world_id)
+        assert (entry.state, entry.error) == ("failed", "mod_download_failed")
+        assert entry.error_message == "Downloading carryon 1.0.0 failed: HTTP 500"
+        assert entry.missing_dependencies is None
+        assert list((settings.data_dir / "worlds").iterdir()) == []
+        assert list((settings.vsmanager_dir / "worlds").glob(f"*{world_id}")) == []
+        assert _files(main.data_dir) == main_before
+        response = await api.get(f"{API}/worlds", headers=ADMIN)
+        listed = next(w for w in response.json()["data"]["worlds"] if w["id"] == world_id)
+        assert listed["error"] == "mod_download_failed"
+        assert listed["error_message"] == "Downloading carryon 1.0.0 failed: HTTP 500"
+
+    async def test_an_unexpected_error_fails_the_creation_too(self, api: httpx.AsyncClient) -> None:
+        async def install(data_in: Path, state_in: Path) -> list[ModpackMissingDependency]:
+            raise RuntimeError("bug")
+
+        world_id = await create_module.create_world(self.request(install))
+        await wait_for_creation()
+
+        entry = _entry(world_id)
+        assert (entry.state, entry.error, entry.error_message) == ("failed", "copy_failed", None)
+
+    async def test_other_kinds_write_the_registry_as_before(
+        self, api: httpx.AsyncClient, settings: Settings
+    ) -> None:
+        await _create(api, {"name": "Plain", "start_from": "blank"})
+        await wait_for_creation()
+
+        stored = json.loads(registry_path(settings).read_text())
+        for world in stored["worlds"]:
+            assert set(world["source"]) == {"start_from", "world_id"}
+            assert not {"error_message", "missing_dependencies"} & set(world)
 
 
 class TestRequest:

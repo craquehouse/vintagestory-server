@@ -16,18 +16,38 @@ describe('worldSourceText', () => {
   const worlds = twoWorlds();
 
   it.each([
-    [world({ id: 'a', source: { startFrom: 'existing', worldId: null } }), 'Existing world'],
-    [world({ id: 'a', source: { startFrom: 'blank', worldId: null } }), 'Blank'],
-    [world({ id: 'a', source: { startFrom: 'mods', worldId: 'main' } }), 'Mods from Main world'],
-    [world({ id: 'a', source: { startFrom: 'copy', worldId: 'test' } }), 'Copy of Test world'],
+    [
+      world({ id: 'a', source: { startFrom: 'existing', worldId: null, name: null } }),
+      'Existing world',
+    ],
+    [world({ id: 'a', source: { startFrom: 'blank', worldId: null, name: null } }), 'Blank'],
+    [
+      world({ id: 'a', source: { startFrom: 'mods', worldId: 'main', name: null } }),
+      'Mods from Main world',
+    ],
+    [
+      world({ id: 'a', source: { startFrom: 'copy', worldId: 'test', name: null } }),
+      'Copy of Test world',
+    ],
+    [
+      world({ id: 'a', source: { startFrom: 'modpack', worldId: null, name: 'Friends' } }),
+      'From modpack Friends',
+    ],
+    [
+      world({ id: 'a', source: { startFrom: 'modpack', worldId: null, name: null } }),
+      'From a modpack',
+    ],
   ])('describes %#', (w, text) => {
     expect(worldSourceText(w, worlds)).toBe(text);
   });
 
   it('names a source that is no longer listed by its id', () => {
-    const gone = world({ id: 'a', source: { startFrom: 'copy', worldId: 'old-one' } });
+    const gone = world({ id: 'a', source: { startFrom: 'copy', worldId: 'old-one', name: null } });
     expect(worldSourceText(gone, worlds)).toBe('Copy of old-one');
-    const modsGone = world({ id: 'a', source: { startFrom: 'mods', worldId: 'old-one' } });
+    const modsGone = world({
+      id: 'a',
+      source: { startFrom: 'mods', worldId: 'old-one', name: null },
+    });
     expect(worldSourceText(modsGone, worlds)).toBe('Mods from old-one');
   });
 });
@@ -53,6 +73,16 @@ describe('worldErrorText', () => {
 
   it('copes with a failed world without a code', () => {
     expect(worldErrorText(null)).toBe('Failed (unknown).');
+  });
+
+  it.each([
+    ['mod_download_failed', 'A mod could not be downloaded. Nothing was left behind.'],
+    ['mod_install_failed', 'A mod could not be installed. Nothing was left behind.'],
+    ['mod_settings_failed', 'A mod settings file could not be written. Nothing was left behind.'],
+  ])('Story 34.4: %s is followed by the message naming the mod', (code, text) => {
+    const message = 'Could not download carryon 2.0.0 from the mod database: HTTP 500';
+    expect(worldErrorText(code, message)).toBe(`${text} ${message}`);
+    expect(worldErrorText(code, null)).toBe(text);
   });
 });
 
@@ -132,6 +162,43 @@ describe('createRequestFrom', () => {
       startFrom: 'blank',
       seed: '42',
       copyPlayersFrom: 'main',
+    });
+  });
+
+  // Story 34.6
+  it('sends a modpack world the pack, its choices, seed, generation and height, never players or a source', () => {
+    const pack = { name: 'Friends', gameVersion: '1.22.7', mods: [] };
+    expect(
+      createRequestFrom({
+        ...form,
+        startFrom: 'modpack',
+        seed: ' 7 ',
+        copyPlayersFrom: 'main',
+        generation: { playStyle: 'exploration' },
+        mapSizeY: 384,
+        modpack: { pack, mods: [{ modid: 'a', version: '1.0.0' }], settings: ['a.json'] },
+      })
+    ).toEqual({
+      name: 'Test',
+      startFrom: 'modpack',
+      seed: '7',
+      playStyle: 'exploration',
+      mapSizeY: 384,
+      modpack: pack,
+      mods: [{ modid: 'a', version: '1.0.0' }],
+      settings: ['a.json'],
+    });
+  });
+
+  it('sends a modpack world empty choices when none were made', () => {
+    expect(
+      createRequestFrom({ ...form, startFrom: 'modpack', modpack: { pack: { name: 'p' } } })
+    ).toEqual({
+      name: 'Test',
+      startFrom: 'modpack',
+      modpack: { name: 'p' },
+      mods: [],
+      settings: [],
     });
   });
 

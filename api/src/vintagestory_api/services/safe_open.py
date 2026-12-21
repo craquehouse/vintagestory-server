@@ -54,7 +54,7 @@ class SafeOpenError(Exception):
 
 @dataclass(frozen=True)
 class OpenedFile:
-    """A regular file opened by `open_file_under`."""
+    """A regular file opened by `open_file_under` or `open_file_at`."""
 
     fd: int
     """Closed when the `with` block ends: do not close it, and wrap it only with
@@ -265,7 +265,11 @@ def open_file_at(
     `folder_fd`, opened as `open_file_under` opens it below its root.
 
     `folder_fd` stays the caller's and is never closed here. Error paths
-    (`SafeOpenError.path`) are relative to it: `sub/a.json`.
+    (`SafeOpenError.path`) are relative to it: `sub/a.json`. As there, with `O_CREAT |
+    O_EXCL` an entry put there after the first check (even a symlink, a folder or a FIFO)
+    is never opened: `os.open` fails with `EEXIST`, a `SafeOpenError` whose `error` is
+    that `FileExistsError` and whose reason is "could not be opened: File exists", not
+    the entry's kind.
 
     Raises:
         SafeOpenError: A symlink, a folder or another non-file at the path or on the
@@ -323,6 +327,13 @@ def open_file_under(
     `flags | O_NOFOLLOW | O_NONBLOCK` (no following a symlink, no waiting on a FIFO put
     there since), then refused unless `fstat` says it is a regular file. The descriptor
     is closed when the block ends.
+
+    With `O_CREAT | O_EXCL` (a working file), any entry at the path refuses the open,
+    whatever its kind: one already there is refused by the first check with its kind, but
+    one put there after that check (a symlink, a folder, a FIFO raced in) makes `os.open`
+    fail with `EEXIST`, which is a `SafeOpenError` whose `error` is the
+    `FileExistsError` and whose reason is "could not be opened: File exists", not the
+    entry's kind.
 
     Args:
         root: The trusted folder, such as a world's data folder.

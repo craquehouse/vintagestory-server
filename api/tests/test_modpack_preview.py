@@ -9,10 +9,10 @@ from __future__ import annotations
 import errno
 import hashlib
 import os
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Buffer, Iterable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, SupportsIndex
+from typing import Any, Self, SupportsIndex
 
 import pytest
 import respx
@@ -970,10 +970,17 @@ class TestReadBody:
         # that would take it past is refused before it is added
         peak: list[int] = [0]
 
+        # Both ways of growing it are watched, so the test holds whichever `read_body`
+        # uses (`body.extend(chunk)` or `body += chunk`)
         class WatchedBuffer(bytearray):
             def extend(self, iterable_of_ints: Iterable[SupportsIndex], /) -> None:
                 super().extend(iterable_of_ints)
                 peak[0] = max(peak[0], len(self))
+
+            def __iadd__(self, value: Buffer, /) -> Self:
+                result = super().__iadd__(value)
+                peak[0] = max(peak[0], len(self))
+                return result
 
         monkeypatch.setattr(preview_module, "bytearray", WatchedBuffer, raising=False)
         sent: list[bytes] = []

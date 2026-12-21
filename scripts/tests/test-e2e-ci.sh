@@ -119,16 +119,24 @@ assert_eq "the worlds spec names the script's container" "$script_container" "$w
 copy_spec="$ROOT/web/e2e/copy-mod-list.spec.ts"
 copy_container=$(sed -nE "s/^const THROWAWAY_CONTAINER = '([^']*)';.*/\\1/p" "$copy_spec" 2>/dev/null)
 assert_eq "the copy spec names the script's container" "$script_container" "$copy_container"
+# Story 34.5: the modpack export spec fills a world of the same container and runs in the
+# @worlds run, since it switches the active world and records a game version
+export_spec="$ROOT/web/e2e/modpack-export.spec.ts"
+export_container=$(sed -nE "s/^const THROWAWAY_CONTAINER = '([^']*)';.*/\\1/p" "$export_spec" 2>/dev/null)
+assert_eq "the modpack export spec names the script's container" "$script_container" "$export_container"
+assert_eq "the modpack export spec is a @worlds spec" "1" \
+    "$(grep -cF "{ tag: '@worlds' }" "$export_spec" 2>/dev/null)"
 # The specs' /data/serverdata and /data/worlds depend on it
 assert_eq "the script still sets VS_DATA_DIR=/data" "1" \
     "$(grep -cE '^ +-e VS_DATA_DIR=/data \\$' "$e2e_script" 2>/dev/null)"
 
 # The recorded mod database answers the second pass replays (Story 20.6 AC 12): the manifest
 # names every recording once, each with its date and the specs that need it, and the
-# answers were not rewritten
+# answers were not rewritten. Story 34.6: an entry with the trim "made" is a mod archive made
+# for the tests (a download's answer), which must be a zip holding a modinfo.json
 moddb_dir="$ROOT/web/e2e/fixtures/moddb"
 moddb_problems=$(python3 - "$moddb_dir" "$ROOT/web/e2e" <<'PY'
-import json, re, sys
+import json, re, sys, zipfile
 from pathlib import Path
 
 moddb, specs = Path(sys.argv[1]), Path(sys.argv[2])
@@ -154,6 +162,15 @@ for entry in entries:
             problems.append(f"{request}: no spec web/e2e/{spec}.spec.ts")
     name = entry.get("file", "")
     named.append(name)
+    if entry.get("trim") == "made":
+        try:
+            with zipfile.ZipFile(moddb / name) as archive:
+                json.loads(archive.read("modinfo.json"))
+        except Exception:
+            problems.append(f"{request}: {name} is not a zip holding a modinfo.json")
+        if entry.get("content_type") != "application/zip":
+            problems.append(f"{request}: a made archive is served as application/zip")
+        continue
     try:
         body = (moddb / name).read_text()
         json.loads(body)
@@ -165,13 +182,23 @@ for entry in entries:
             problems.append(f"{name} holds {address}")
     if entry.get("trim") == "listing" and len(json.loads(body).get("mods", [])) < 41:
         problems.append(f"{name} holds fewer than 41 mods")
-for path in sorted(moddb.glob("*.json")):
+for path in sorted(moddb.iterdir()):
     if path.name != "manifest.json" and named.count(path.name) != 1:
         problems.append(f"{path.name} is named {named.count(path.name)} times in the manifest")
 print("\n".join(problems))
 PY
 )
 assert_eq "the mod database recordings match their manifest" "" "$moddb_problems"
+
+# Story 34.6: the modpack import spec switches the active world of the same container, so it
+# runs in the @worlds run; the new-world spec runs in the replay run only
+import_spec="$ROOT/web/e2e/modpack-import.spec.ts"
+import_container=$(sed -nE "s/^const THROWAWAY_CONTAINER = '([^']*)';.*/\\1/p" "$import_spec" 2>/dev/null)
+assert_eq "the modpack import spec names the script's container" "$script_container" "$import_container"
+assert_eq "the modpack import spec is a @worlds spec" "1" \
+    "$(grep -cF "{ tag: '@worlds' }" "$import_spec" 2>/dev/null)"
+assert_eq "the modpack new-world spec is a @moddb spec" "1" \
+    "$(grep -cF "{ tag: '@moddb' }" "$ROOT/web/e2e/modpack-new-world.spec.ts" 2>/dev/null)"
 
 # The second pass runs the @moddb tests on recorded answers (Story 20.6 AC 9, 10, 15)
 assert_eq "the live-only tags" "LIVE_ONLY_TAGS='@moddb-live|@install'" \

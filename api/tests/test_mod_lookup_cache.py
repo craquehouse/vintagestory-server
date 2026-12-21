@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 import respx
 from httpx import Response
+from structlog.testing import capture_logs
 from test_mod_version_change import (
     DOWNLOAD_URL,
     MOD_URL,
@@ -296,6 +297,33 @@ class TestConcurrentLookups:
 
         assert versions(await client.get_mod("demo")) == ["1.1.0"]
         assert len(held.calls) == 2
+
+    @pytest.mark.asyncio
+    async def test_the_cache_logs_name_the_spelling_and_the_key(
+        self, client: ModApiClient, held: HeldFetches
+    ) -> None:
+        """Epic 34 join: the cache hit and the kept-newer logs both name the caller's
+        spelling (`slug`) and the cached entry (`key`)."""
+        slow = asyncio.create_task(client.get_mod("Demo"))
+        await held.started(1)
+        fresh = asyncio.create_task(client.get_mod("DEMO", fresh=True))
+        await held.started(2)
+        held.calls[1].set_result(demo("1.1.0"))
+        await fresh
+        with capture_logs() as logs:
+            held.calls[0].set_result(demo("1.0.0"))
+            await slow
+            await client.get_mod("DeMo")
+
+        events = {
+            log["event"]: (log.get("slug"), log.get("key"))
+            for log in logs
+            if log["event"] in {"mod_cache_kept_newer", "mod_cache_hit"}
+        }
+        assert events == {
+            "mod_cache_kept_newer": ("Demo", "demo"),
+            "mod_cache_hit": ("DeMo", "demo"),
+        }
 
     @pytest.mark.asyncio
     async def test_a_later_answer_replaces_an_earlier_one(

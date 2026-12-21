@@ -167,6 +167,7 @@ export const API_SETTING_DEFAULTS = {
   backup_keep_count: 0,
   config_history_keep_count: 20,
   config_history_max_age_days: 0,
+  public_host: '',
 } as const;
 
 /**

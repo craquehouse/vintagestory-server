@@ -77,28 +77,44 @@ def _field(key: str) -> str:
     return f'settings["{key}"]'
 
 
+def is_backup_folder(name: str) -> bool:
+    """Whether a folder directly in `ModConfig` named `name` is a recovery backup folder
+    (`.modpack-backup-*`, compared ignoring case as a case-insensitive file system would)."""
+    return name.casefold().startswith(BACKUP_PREFIX)
+
+
 def backup_key_reason(key: str) -> str | None:
     """Why the settings key `key` is never written: it is inside a recovery backup folder
     (`ModConfig/.modpack-backup-*`, compared ignoring case as a case-insensitive file
     system would), so an import could overwrite the copies kept there (Story 34.3
-    review); None for any other key. The preview blocks such a file and the import
-    refuses it."""
-    first = key.split("/", 1)[0]
-    if first.casefold().startswith(BACKUP_PREFIX):
+    review), or it is a file directly in `ModConfig` named as one; None for any other
+    key. The preview blocks such a file and the import refuses it."""
+    first, _, rest = key.partition("/")
+    if not is_backup_folder(first):
+        return None
+    if rest:
         return (
             f"{first} is a recovery backup folder ({BACKUP_PREFIX}<timestamp>), which an "
             "import never writes into"
         )
-    return None
+    # Epic 34 join: a file, not a folder, but under a name the backups use
+    return (
+        f"{first} is named as a recovery backup folder ({BACKUP_PREFIX}<timestamp>), "
+        "a name an import never writes"
+    )
 
 
 # --- Before anything changes
 
 
 def check_settings(
-    mod_config: Path, settings: Mapping[str, ModpackSetting], keys: Sequence[str]
+    mod_config: Path | None, settings: Mapping[str, ModpackSetting], keys: Sequence[str]
 ) -> list[tuple[str, ModpackSetting]]:
     """The chosen settings files, sorted by key, once each is safe to write.
+
+    `mod_config` None checks them for an empty world, as the preview against an empty
+    world reads none (Story 34.4): the key rules, the backup folders and the digests, and
+    nothing on disk.
 
     The keys must be in `settings` (the caller refuses others). Each key is checked again
     with RiftLauncher's key rules (relative, `/`-separated, no `.`, `..` or empty segment,
@@ -132,6 +148,9 @@ def check_settings(
                 f"The sha256 of the settings file {key} is not the digest of its text",
                 field=_field(key),
             )
+        if mod_config is None:
+            chosen.append((key, setting))
+            continue
         try:
             with open_file_under(mod_config.parent, [mod_config.name, *key.split("/")]):
                 pass
