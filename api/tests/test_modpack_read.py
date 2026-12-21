@@ -26,6 +26,7 @@ from vintagestory_api.models.modpack import (
     as_js_number,
     check_setting_key,
 )
+from vintagestory_api.services import modpack_format
 from vintagestory_api.services.modpack_format import (
     ModpackError,
     ModpackInvalidError,
@@ -203,12 +204,29 @@ class TestRefusals:
         with pytest.raises(ModpackInvalidError, match="not valid JSON"):
             read_modpack(raw)
 
-    def test_nesting_too_deep_for_python_is_refused_not_raised(self) -> None:
+    def test_deep_nesting_is_read_or_refused_never_raised(self) -> None:
+        # Whether Python's parser reaches its recursion limit at this depth depends on the
+        # platform's C stack: macOS raises RecursionError, Linux parses it as JSON.parse does.
+        # Either way the reader answers with a manifest (the unknown field is ignored) or a
+        # refusal, never another exception.
         raw = (
             b'{"name":"N","gameVersion":"1","mods":[],"x":' + b"[" * 100_000 + b"]" * 100_000 + b"}"
         )
-        with pytest.raises(ModpackInvalidError):
-            read_modpack(raw)
+        try:
+            result = read_modpack(raw)
+        except ModpackInvalidError:
+            return
+        assert result.manifest.name == "N"
+
+    def test_a_recursion_error_while_parsing_is_refused_not_raised(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def too_deep(_text: str) -> object:
+            raise RecursionError("maximum recursion depth exceeded")
+
+        monkeypatch.setattr(modpack_format, "_load_json", too_deep)
+        with pytest.raises(ModpackInvalidError, match="not valid JSON"):
+            read_modpack(json.dumps(minimal()).encode())
 
     def test_a_huge_integer_is_a_double_not_a_refusal(self) -> None:
         raw = minimal(servers=[{"id": "a", "name": "A", "host": "a.b", "port": 1}])
