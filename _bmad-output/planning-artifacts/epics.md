@@ -7,6 +7,8 @@ inputDocuments:
 lastUpdated: '2026-12-20'
 updates:
   - date: '2026-12-20'
+    description: 'Added Epic 34 (6 stories) for RiftLauncher Modpacks; FR435-FR444, scope named by the maintainer in conversation (VSS-xw1f)'
+  - date: '2026-12-20'
     description: 'Added Epic 33 (7 stories) for World Height and Stratum; FR425-FR434, scope named by the maintainer in conversation (VSS-i9jx, VSS-qr73)'
   - date: '2026-12-18'
     description: 'Added Epic 32 (6 stories) for Making and Remaking Worlds; FR415-FR424, scope named by the maintainer in conversation (VSS-ic59, VSS-hnt1, VSS-wshu)'
@@ -674,6 +676,16 @@ This document provides the complete epic and story breakdown for vintagestory-se
 | FR432 | Epic 33 | Stratum installs are checked and prepared |
 | FR433 | Epic 33 | The build and base version are shown |
 | FR434 | Epic 33 | Stratum updates and switching builds |
+| FR435 | Epic 34 | Export a modpack |
+| FR436 | Epic 34 | Exports RiftLauncher reads |
+| FR437 | Epic 34 | This server as a bookmark |
+| FR438 | Epic 34 | Mod configs in an export |
+| FR439 | Epic 34 | Preview a modpack |
+| FR440 | Epic 34 | Import into the active world |
+| FR441 | Epic 34 | Settings stay inside ModConfig |
+| FR442 | Epic 34 | A new world from a modpack |
+| FR443 | Epic 34 | Refused and dropped parts are reported |
+| FR444 | Epic 34 | Import failures are reported |
 
 ## Epic List
 
@@ -9702,3 +9714,93 @@ As an administrator, I want to pick Vintage Story or Stratum when I install, and
 4. **Given** a Monitor key, **then** the build shows and nothing can be installed (ADR-5 decision 6).
 5. The README gains world height (with a warning that changing `MapSizeY` on a world that keeps its save does nothing until a reset, and that a reset keeps the roles' `DefaultSpawn`/`ForcedSpawn` points in `serverconfig.json`, which a lower height can leave above the new world's top), recommended settings (with the operator file) and Stratum (each world's own `stratum*.json`; roles in `serverroles.json` under Stratum; Stratum's update check and anonymous stats reporting, on by default, and how to turn them off).
 6. `just check` green; E2E for the build choice in the install dialog in the CI set, with the version lists from fixtures.
+
+## Epic 34: RiftLauncher Modpacks
+
+**Goal:** An admin hands players the server's mods as a RiftLauncher modpack, with the server's bookmark and configs if wanted, and brings a RiftLauncher modpack into a world, choosing exactly what changes.
+
+**Architecture:** `architecture/epic-34-riftlauncher-modpacks.md` (ADR-1 to ADR-5, with the facts checked at `5676a80e` and in RiftLauncher `0938cdb7`).
+
+**Decided by the maintainer (Matt, 2026-12-20):** the scope (`VSS-xw1f`, with `VSS-g4uy` folded into Story 34.2 and `VSS-cm1p` into Story 34.6 because they share files): export all enabled mods or server-side only, chosen at export; this server as a bookmark and chosen mod configs, each opt-in; import by preview-then-choose, additive by default with removals available; import into the active world and into a new world. The other design decisions are the planner's, listed for review in `sprint-change-proposal-2026-12-20-epic-34.md`, section 5.
+
+**FRs:** FR435 to FR444. Order: 34.1 and 34.2 in parallel; 34.3 after 34.2; 34.4 after 34.3; 34.5 after 34.1; 34.6 after 34.3 and 34.4. Each PR to `main`.
+
+### Story 34.1: The API Exports a Modpack
+
+As an administrator, I want to download my world's mods as a RiftLauncher modpack, so that players install exactly the server's mods in one step.
+
+**Acceptance criteria:**
+
+1. **Given** `GET /mods/modpack`, **then** it answers a file RiftLauncher's reader accepts, with the active world's enabled mod database mods, named after the world, with the installed base game version; `variant=server` keeps mods whose side is not Client, an unknown side counting as server, and adds ` (Server)` to the name (FR435, FR436; ADR-2 decisions 1 and 2).
+2. **Given** mods not from the mod database, **then** they are left out and named in `X-Modpack-Left-Out` and in `GET /mods/modpack/preview-export` (FR436; ADR-2 decision 3).
+3. **Given** `bookmark=true` and a `public_host` setting, **then** one `servers` row has the server's name, that host and the config's port, with `lastLaunched: -1`; with `public_host` empty, 422 (FR437; ADR-2 decision 4).
+4. **Given** `configs=<key>`, **then** each named `ModConfig` file is in `settings` with its UTF-8 text and sha256; a missing, non-UTF-8, symlinked or badly named file answers 422 naming it (FR438).
+5. **Given** an export past 8 MiB or 2000 entries, **then** 422 `MODPACK_TOO_LARGE` (ADR-2 decision 5).
+6. **Given** each exported fixture, **then** it passes the ADR-1 model, which a test checks against packs from RiftLauncher's own tests (ADR-1 decisions 1 and 3).
+7. `just check` green.
+
+### Story 34.2: The API Reads and Previews a Modpack
+
+As an administrator, I want to see what a modpack would change before anything does, so that I import only what I mean to.
+
+**Acceptance criteria:**
+
+1. **Given** a pack RiftLauncher would refuse, **then** 422 `MODPACK_INVALID` naming the field; **given** bad server rows or a bad settings block, **then** they are dropped and reported and the mods are still previewed (FR443; ADR-1 decision 2).
+2. **Given** `POST /mods/modpack/preview` with a valid pack, **then** it answers each mod as `added`, `version` (upgrade or downgrade), `enabled` or `same`; each active mod the pack does not list as `removed`; settings as `new` or `differs`; servers; the game version comparison; and a fingerprint, for Admin and Monitor (FR439; ADR-3 decisions 2 and 4).
+3. **Given** an entry whose version the mod database does not publish, **then** it is `unavailable` with the newest compatible release offered; **given** one not on the mod database, **then** `not-on-moddb` (FR439).
+4. **Given** `?against=empty`, **then** every mod is previewed as an addition and every setting as new (ADR-4 decision 2).
+5. **Given** packs from RiftLauncher's own tests and one exported by RiftLauncher v1.7.0-beta.16, **then** each is read as RiftLauncher reads it; the story records the RiftLauncher commit checked (ADR-1 decision 3).
+6. **Given** repeated lookups of one mod, **then** `ModApiClient.get_mod` answers from a cache for up to 5 minutes, as the browse list does; "Check for updates" and installs still fetch fresh data (closes `VSS-g4uy`).
+7. `just check` green.
+
+### Story 34.3: The API Imports a Modpack Into the Active World
+
+As an administrator, I want to apply the parts of a modpack I chose, so that the world gets them safely.
+
+**Acceptance criteria:**
+
+1. **Given** `POST /mods/modpack/import` with the pack, the fingerprint and chosen mod IDs, **then** each chosen change is made in mod ID order from the mod database (install, change version, enable, delete), including an offered substitute release (FR440; ADR-3 decision 5).
+2. **Given** a fingerprint no longer current, **then** 409 `MODS_CHANGED` and nothing changes; **given** another mod operation or a world busy, **then** refused as copy-from is (FR440).
+3. **Given** chosen settings, **then** each is written atomically inside `ModConfig` after its sha256 matches, an overwritten file is first copied under `ModConfig/.modpack-backup-<timestamp>/`, and a key that would leave `ModConfig` or a mismatching digest refuses the import before anything changes (FR441; ADR-3 decision 6).
+4. **Given** a failure part way, **then** the answer names what was done, what failed and what was not tried, and `mods.json` matches the folder; a restart is required only while the game runs (FR444).
+5. **Given** a Monitor key, **then** 403.
+6. **Given** the dev stack, **then** a pack exported by RiftLauncher imports into a world and the game starts with its mods (Docker check, recorded in the story).
+7. `just check` green.
+
+### Story 34.4: A New World From a Modpack
+
+As an administrator, I want to create a world straight from a modpack, so that I can try a pack without touching my worlds.
+
+**Acceptance criteria:**
+
+1. **Given** `POST /worlds` with `start_from: "modpack"`, the pack, chosen mods and settings, **then** a blank world is made with those mods installed from the mod database and those settings written, with seed, play style, options and height as for `blank`; `copy_players_from` and `copy_mod_config` answer 422 (FR442; ADR-4 decisions 1 and 3).
+2. **Given** a download failure during creation, **then** creation fails naming the mod and nothing is left behind (FR442).
+3. **Given** the new world, **then** its source reads "From modpack <name>" (ADR-4 decision 4).
+4. **Given** the dev stack, **then** a world created from a RiftLauncher pack starts with its mods (Docker check, recorded in the story).
+5. `just check` green.
+
+### Story 34.5: The Web Exports a Modpack
+
+As an administrator, I want an Export modpack dialog, so that I can share the server's mods without touching the API.
+
+**Acceptance criteria:**
+
+1. **Given** the Installed tab, **then** "Export modpack…" offers all enabled or server-side mods, the bookmark, and config files to tick, shows the mods left out, and downloads the file; for every role (FR435 to FR438; ADR-5 decision 1).
+2. **Given** `public_host` empty, **then** the bookmark option is disabled with a link to Settings; the Settings page sets "Public address" (ADR-5 decision 2).
+3. **Given** config files ticked, **then** the dialog warns that configs can hold passwords or keys (ADR-2 decision 6).
+4. `just check` green; E2E for exporting in the CI set, checking the file against the ADR-1 rules.
+
+### Story 34.6: The Web Imports a Modpack
+
+As an administrator, I want to pick a modpack and choose what it changes, in the active world or a new one, so that I bring in packs from players and other servers.
+
+**Acceptance criteria:**
+
+1. **Given** "Import modpack…" on the Installed tab, **then** the preview shows the groups ADR-5 decision 3 lists, with additions, version changes and enabling checked, removals and settings unchecked, a settings diff, and the game version warning; Import applies the checked ones and shows the result (FR439, FR440, FR444).
+2. **Given** `MODS_CHANGED`, **then** the dialog says the list changed and previews again.
+3. **Given** the New world dialog, **then** "From a modpack…" picks a file, previews it against an empty world, and creates the world with the chosen mods, settings and world generation choices (FR442; ADR-5 decision 4).
+4. **Given** a refused file, **then** the reason shows; dropped bookmarks or settings are reported (FR443).
+5. **Given** a Monitor key, **then** the preview shows and nothing can be imported (ADR-5 decision 5).
+6. The README gains RiftLauncher modpacks.
+7. **Given** `env -u AI_AGENT -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT just test-web`, **then** no `act(...)` warning shows in the GameConfigPanel, ModsPage, ScheduledRestartsSetting, WorldBadge or EchoParent tests, and `just test-web` shows passing tests' console output whatever the environment, so new warnings are seen (closes `VSS-cm1p`).
+8. `just check` green; E2E for importing into the active world and creating a world from a pack in the CI set, with mod database answers from fixtures.
