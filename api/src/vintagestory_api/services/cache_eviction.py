@@ -346,10 +346,11 @@ class CacheEvictionService:
         )
 
     def evict_all(self) -> EvictionResult:
-        """Evict all files from the cache.
+        """Evict all files from the cache, except pinned ones (`pinned`).
 
         This is a destructive operation that clears the entire cache.
-        Useful for manual cache cleanup.
+        Useful for manual cache cleanup. A file a modpack import has pinned is kept
+        and counted as remaining, as `evict_if_needed` keeps it (Story 34.3 review).
 
         Returns:
             EvictionResult with eviction statistics.
@@ -359,6 +360,8 @@ class CacheEvictionService:
         bytes_freed = 0
 
         for file_info in files:
+            if self._is_pinned(file_info.path):
+                continue
             try:
                 file_info.path.unlink()
                 logger.info(

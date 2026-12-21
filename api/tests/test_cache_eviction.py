@@ -227,6 +227,22 @@ class TestPinned:
 
         assert not shared.exists()
 
+    def test_evict_all_keeps_a_pinned_file(self, cache_dir: Path) -> None:
+        pinned = create_test_file(cache_dir, "pinned.zip", 1000)
+        other = create_test_file(cache_dir, "other.zip", 2000)
+        service = CacheEvictionService(cache_dir=cache_dir, max_size_mb=100)
+
+        with service.pinned() as pins:
+            pins.add(pinned)
+            result = service.evict_all()
+
+            assert pinned.exists()
+            assert not other.exists()
+            assert result.files_evicted == 1
+            assert result.bytes_freed == 2000
+            assert result.files_remaining == 1
+            assert result.bytes_remaining == 1000
+
 
 class TestEvictAll:
     """Tests for clearing entire cache."""

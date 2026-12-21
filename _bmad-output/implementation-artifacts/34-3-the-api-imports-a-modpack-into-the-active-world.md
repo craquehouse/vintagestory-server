@@ -181,7 +181,7 @@ The review (verdict CHANGES REQUIRED) gave 12 findings. Each was checked against
 
 All eleven fixed findings confirmed; keeping finding 9 agreed; the merge of Story 34.2 at `eccbf652` confirmed clean. Remaining nits, none blocking, carried to a later story of the epic:
 
-- [ ] `CacheEvictionService.evict_all()` ignores pins (no caller in `api/src/` today): skip pinned files or say so in its docstring.
+- [x] `CacheEvictionService.evict_all()` ignores pins (no caller in `api/src/` today): skip pinned files or say so in its docstring. Epic 34 join: it skips pinned files and counts them as remaining, as its docstring now says (`test_evict_all_keeps_a_pinned_file`).
 - [ ] `pinned()` runs `evict_if_needed()` on exit even when nothing was pinned.
 - [ ] No test for `_remove_own`'s branch where this write's working file was swapped for another before cleanup.
 - [ ] `backup_key_reason` also refuses a top-level file named `.modpack-backup-*.json`, with a message that calls it a folder.
