@@ -449,6 +449,28 @@ class TestReviewFollowUps:
 
         assert tree(mod_config) == {"a.json.vsm-tmp": "not ours"}
 
+    def test_a_working_file_swapped_after_this_write_made_it_is_left(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Epic 34 join: `_remove_own` removes the working file only while it is still the
+        # one this write created; one swapped in after it was made is someone else's
+        files = check_settings(mod_config, {"a.json": setting("new")}, ["a.json"])
+        working = mod_config / "a.json.vsm-tmp"
+
+        def swap() -> None:
+            other = mod_config / "other"
+            other.write_text("swapped in")
+            os.replace(other, working)
+            # And make the rename's re-check fail, so the write cleans up
+            (mod_config / "a.json").write_text("made meanwhile")
+
+        self.swap_after_writing(monkeypatch, b"new", swap)
+
+        with pytest.raises(ModSettingsWriteError, match="was created while it was being written"):
+            write_settings(mod_config, files, now=NOW, record=SettingsWriteRecord())
+
+        assert tree(mod_config) == {"a.json": "made meanwhile", "a.json.vsm-tmp": "swapped in"}
+
     def test_a_mod_config_swapped_part_way_keeps_backup_and_file_together(
         self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
