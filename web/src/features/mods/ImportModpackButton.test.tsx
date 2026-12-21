@@ -3,11 +3,15 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ImportModpackButton } from './ImportModpackButton';
 import { seedRole } from '../../../tests/role';
+import { twoWorlds, worldsResponse } from '../../../tests/worlds';
+
+/** The requests sent; the dialog reads the worlds list to notice another active world. */
+const requests = (): string[] => vi.mocked(globalThis.fetch).mock.calls.map(([url]) => String(url));
 
 function renderAs(role: 'admin' | 'monitor') {
   const queryClient = seedRole(new QueryClient(), role);
@@ -20,7 +24,10 @@ function renderAs(role: 'admin' | 'monitor') {
 
 describe('ImportModpackButton', () => {
   beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn());
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async () => worldsResponse(twoWorlds()))
+    );
   });
 
   afterEach(() => {
@@ -37,8 +44,10 @@ describe('ImportModpackButton', () => {
     await user.click(button);
     expect(screen.getByRole('heading', { name: 'Import a modpack' })).toBeInTheDocument();
     expect(screen.getByLabelText('Modpack file')).toBeInTheDocument();
-    // Nothing is asked before a file is picked
-    expect(globalThis.fetch).not.toHaveBeenCalled();
+    // Story 34.6 review: the worlds list is read; nothing about a modpack before a file is picked
+    await waitFor(() => expect(requests()).toHaveLength(1));
+    expect(requests()[0]).toMatch(/\/api\/v1alpha1\/worlds$/);
+    expect(requests().some((url) => url.includes('/modpack'))).toBe(false);
   });
 
   it('is "Preview modpack…" for a Monitor (ADR-5 decision 5)', async () => {
@@ -48,5 +57,6 @@ describe('ImportModpackButton', () => {
     expect(button).toHaveTextContent('Preview modpack…');
     await user.click(button);
     expect(screen.getByRole('heading', { name: 'Preview a modpack' })).toBeInTheDocument();
+    await waitFor(() => expect(requests()).toHaveLength(1));
   });
 });
