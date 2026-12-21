@@ -161,3 +161,21 @@ Every run now shows no act warning. The only console output left is React's "Enc
 - `web/src/features/settings/ScheduledRestartsSetting.test.tsx`, `web/src/components/layout/WorldBadge.test.tsx` (modified)
 - `web/tests/modpack.ts` (new; review: `heldFile`, `gate`)
 - Review follow-ups (modified): `README.md`, `web/src/features/mods/ImportModpackDialog.tsx`, `ImportModpackDialog.test.tsx`, `ImportModpackButton.test.tsx`, `ModpackPreview.tsx`, `web/src/features/game-server/NewWorldDialog.tsx`, `NewWorldDialog.test.tsx`, `web/src/lib/modpack-file.ts`, `modpack-file.test.ts`, `web/tests/modpack.ts`, this story file
+
+### Join (chore/epic-34-done)
+
+**Merge.** `chore/epic-34-done` was made from this branch at `daa4551c` and `story/34-5-the-web-exports-a-modpack` (`cc0bbdbe`) merged into it as `fa388c3d`, after `just check` passed on the merged tree. Three files conflicted:
+
+- `sprint-status.yaml`: each story at its newer side's status (34-1 to 34-5 `done`, 34-6 `review` as on this branch); no status was set by hand.
+- `web/src/features/mods/InstalledTab.tsx`: both buttons, "Export modpack…" first, then `<ImportModpackButton />`, after "Copy from world…"/"Compare with world…"; the export dialog stays at the end of the tab. Both stories are in the header comment. `InstalledTab.test.tsx` kept both stories' tests and adds one per role checking that both buttons are there, export before import, and that each opens only its own dialog.
+- `web/e2e/README.md`: both specs in the `@worlds` row and both spec paragraphs (export, then import). Counts from `playwright test --list` on the joined tree: 484 tests, CI runs 477 (440 untagged, 9 `@worlds`: 5 `worlds.spec.ts`, 2 `modpack-export.spec.ts`, 2 `modpack-import.spec.ts`; 28 `@moddb`), 7 local-only. The 34.6 worker had predicted 483/476 with 8 `@worlds`; each spec has 2 `@worlds` tests, so it is 9.
+
+`web/src/api/types.ts`, `query-keys.ts`, `use-mods.ts` and `scripts/tests/test-e2e-ci.sh` merged without conflict, with both sides kept (`test-e2e-ci.sh` checks both specs). `README.md` changed only on this side; its "RiftLauncher modpacks" section already describes both dialogs and the public address as 34.5 built them, so it was left as it is. After the merge, `useImportModpack`'s `onSettled` also invalidates 34.5's export previews (`queryKeys.mods.modpackPreviews`), since an import changes what an export would hold; `use-modpack.test.tsx` checks both variants' previews are invalidated after a success and a refusal.
+
+**Nits cleared**, each in its own commit and ticked in its story:
+
+- 34.3 second review: `evict_all()` skips pinned files (`1011c14f`); `pinned()` evicts on exit only when pins were held (`e1fef2ea`); a test for `_remove_own` leaving a working file swapped after this write made it (`6747e770`); `backup_key_reason` calls a top-level `.modpack-backup-*.json` a file named as a backup folder (`4ef1c248`); both mod cache logs name `slug` and `key` (`1d86ad41`).
+- 34.4 review: `WorldCreateRequest.mods` and `settings` bounded as the import's choices (`ebe5da39`); the oversized non-modpack body's `MODPACK_TOO_LARGE` left, with the reason in `post_world`'s docstring and the story (`7f385938`).
+- Not cleared: 34.4's third nit (commit `127ec99d` typed `refactor`) needs no code; it is the maintainer's to mention in the release notes.
+
+**Checks on the joined tree (2026-12-20, about 7:20 PM ET, at `7f385938`):** `just check` exit 0: API 6904 passed (11 more than after the merge), web 5389 passed (208 files), every script test passed (`test-e2e-ci.sh` 80), ruff, Prettier, pyright and tsc clean. `just semgrep`: 0 findings (280 rules, 364 files); no `nosemgrep`. No act(...) warning in the touched web test files (`env -u AI_AGENT -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT just test-web`). E2E: image `vss-epic-34-join-e2e` built with `--platform linux/amd64` as `scripts/e2e-ci.sh` builds, `E2E_IMAGE=vss-epic-34-join-e2e just test-e2e-ci` exit 0: 440 untagged, 9 `@worlds`, API E2E 4 and 28 `@moddb` passed; the image was removed afterwards.

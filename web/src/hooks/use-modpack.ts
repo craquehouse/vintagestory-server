@@ -44,7 +44,8 @@ export const IMPORT_MODPACK_MUTATION_KEY = ['mods', 'modpack-import'] as const;
  * Import the chosen parts of a previewed modpack into the active world (Admin). Refetches
  * what an import changes when it settles, after a refusal too (a `MODS_CHANGED` previews
  * again): the installed mods and their details, the comparisons with other worlds, the
- * previews, and the config file listings and contents (it writes ModConfig files).
+ * import previews and the export previews (Story 34.5: an import changes what an export
+ * would hold), and the config file listings and contents (it writes ModConfig files).
  */
 export function useImportModpack() {
   const queryClient = useQueryClient();
@@ -59,6 +60,7 @@ export function useImportModpack() {
       invalidateModDetails(queryClient);
       void queryClient.invalidateQueries({ queryKey: queryKeys.mods.comparisons });
       void queryClient.invalidateQueries({ queryKey: queryKeys.mods.modpackImportPreviews });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.mods.modpackPreviews });
       void queryClient.invalidateQueries({ queryKey: queryKeys.config.files() });
       void queryClient.invalidateQueries({ queryKey: queryKeys.config.directories() });
     },

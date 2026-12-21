@@ -582,7 +582,7 @@ class ModApiClient:
         else:
             cached = self._mod_cache.get(key)
             if cached is not None and datetime.now() - cached[1] < self.BROWSE_CACHE_TTL:
-                logger.debug("mod_cache_hit", slug=slug)
+                logger.debug("mod_cache_hit", slug=slug, key=key)
                 mod = cached[0]
             else:
                 # Shielded: one caller's cancellation does not cancel the shared fetch
@@ -597,18 +597,19 @@ class ModApiClient:
         its lower-cased mod ID (`_keep_mod`)."""
         number = next(self._mod_fetch_numbers)
         mod = await self._fetch_mod(slug)
-        self._keep_mod(key, mod, number)
+        self._keep_mod(slug, key, mod, number)
         return mod
 
-    def _keep_mod(self, key: str, mod: ModDict | None, number: int) -> None:
-        """Cache the answer of fetch `number` under `key`, unless a fetch that started
-        later has already cached one; evict the oldest past MOD_CACHE_MAX_ENTRIES.
+    def _keep_mod(self, slug: str, key: str, mod: ModDict | None, number: int) -> None:
+        """Cache the answer of fetch `number` (for `slug`, as the caller spelled it) under
+        `key`, unless a fetch that started later has already cached one; evict the oldest
+        past MOD_CACHE_MAX_ENTRIES. Its logs name both, as `get_mod`'s cache hit does.
 
         Kept as fetched, not copied: only `get_mod` reads the cache, and it returns copies.
         """
         cached = self._mod_cache.get(key)
         if cached is not None and cached[2] > number:
-            logger.debug("mod_cache_kept_newer", slug=key)
+            logger.debug("mod_cache_kept_newer", slug=slug, key=key)
             return
         self._mod_cache.pop(key, None)
         self._mod_cache[key] = (mod, datetime.now(), number)

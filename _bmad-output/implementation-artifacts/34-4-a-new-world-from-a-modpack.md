@@ -123,8 +123,8 @@ Two more `refactor(story-34.4/task-N)` changes to Story 34.3's code: the import'
 
 The reviewer agreed that keeping a failed world's registry entry (marked `failed`, with `error_message`) while removing its folders matches FR414, Epic 31 and ADR-4 decision 3. Remaining, carried to the epic's join branch (`chore/epic-34-done`), which is reviewed:
 
-- [ ] (Low) `WorldCreateRequest.mods` and `settings` (`routers/worlds.py` ~166-175) have no length bounds, unlike `ModpackImportChoices`; a 10 MiB body of repeated entries builds a very large 400 message. Bound them as the import does.
-- [ ] (Nit) An oversized non-modpack `POST /worlds` body answers `MODPACK_TOO_LARGE`.
+- [x] (Low) `WorldCreateRequest.mods` and `settings` (`routers/worlds.py` ~166-175) have no length bounds, unlike `ModpackImportChoices`; a 10 MiB body of repeated entries builds a very large 400 message. Bound them as the import does. Epic 34 join: `mods` at most `MAX_MODPACK_ENTRIES` (2000: an empty world has only the pack's mods, where the import allows twice that for the world's own), `settings` at most 2000 keys of 1 to `MAX_SETTING_KEY_LENGTH` characters; past them FastAPI's 422 has one short error (`test_choices_past_the_imports_bounds_are_422`, 4 cases; they answered 400 before).
+- [x] (Nit) An oversized non-modpack `POST /worlds` body answers `MODPACK_TOO_LARGE`. Epic 34 join: left as it is, and said in `post_world`'s docstring. The size is checked before the body is parsed, so its kind is not known yet; only a modpack makes a create request that large (the others are a few hundred bytes), so only a broken client reaches it; the message already names the request, not a pack ("The world request is larger than 10 MiB"); and a neutral code would add an `ErrorCode` and its handling for an answer no page of the web can cause.
 - [ ] (Nit) Commit `127ec99d` (cache pins for single installs) fixes a bug users can notice but is typed `refactor`, so it will not appear in the release notes. History is not rewritten; the maintainer may mention it in the release.
 
 ## Dev Agent Record

@@ -181,11 +181,11 @@ The review (verdict CHANGES REQUIRED) gave 12 findings. Each was checked against
 
 All eleven fixed findings confirmed; keeping finding 9 agreed; the merge of Story 34.2 at `eccbf652` confirmed clean. Remaining nits, none blocking, carried to a later story of the epic:
 
-- [ ] `CacheEvictionService.evict_all()` ignores pins (no caller in `api/src/` today): skip pinned files or say so in its docstring.
-- [ ] `pinned()` runs `evict_if_needed()` on exit even when nothing was pinned.
-- [ ] No test for `_remove_own`'s branch where this write's working file was swapped for another before cleanup.
-- [ ] `backup_key_reason` also refuses a top-level file named `.modpack-backup-*.json`, with a message that calls it a folder.
-- [ ] `ModApiClient` logs `slug` with the caller's spelling on a cache hit and the lower-cased key on `mod_cache_kept_newer`.
+- [x] `CacheEvictionService.evict_all()` ignores pins (no caller in `api/src/` today): skip pinned files or say so in its docstring. Epic 34 join: it skips pinned files and counts them as remaining, as its docstring now says (`test_evict_all_keeps_a_pinned_file`).
+- [x] `pinned()` runs `evict_if_needed()` on exit even when nothing was pinned. Epic 34 join: `CachePins.release()` says whether it held pins, and `pinned()` evicts on exit only then (`test_an_empty_block_does_not_evict_when_it_ends`, `test_a_block_that_held_pins_evicts_once_when_it_ends`).
+- [x] No test for `_remove_own`'s branch where this write's working file was swapped for another before cleanup. Epic 34 join: `test_a_working_file_swapped_after_this_write_made_it_is_left` (`api/tests/test_modpack_settings.py`); it fails when the identity check is removed.
+- [x] `backup_key_reason` also refuses a top-level file named `.modpack-backup-*.json`, with a message that calls it a folder. Epic 34 join: still refused (an import never writes a name the backups use), now as a file "named as a recovery backup folder" (`test_the_backup_reason_calls_a_file_a_file`).
+- [x] `ModApiClient` logs `slug` with the caller's spelling on a cache hit and the lower-cased key on `mod_cache_kept_newer`. Epic 34 join: both log `slug` (the caller's spelling) and `key` (the cached entry); `_keep_mod` takes the slug (`test_the_cache_logs_name_the_spelling_and_the_key`).
 
 ## Dev Agent Record
 

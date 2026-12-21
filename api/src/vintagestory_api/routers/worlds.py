@@ -34,6 +34,7 @@ from vintagestory_api.config import Settings
 from vintagestory_api.middleware.auth import get_current_user, get_settings
 from vintagestory_api.middleware.permissions import RequireAdmin
 from vintagestory_api.models.errors import ErrorCode
+from vintagestory_api.models.modpack import MAX_MODPACK_ENTRIES, MAX_SETTING_KEY_LENGTH
 from vintagestory_api.models.modpack_import import ModpackModChoice
 from vintagestory_api.models.responses import ApiResponse
 from vintagestory_api.services.modpack_format import ModpackError, load_json, parse_modpack
@@ -163,15 +164,25 @@ class WorldCreateRequest(BaseModel):
             "(modpack; Story 34.4)"
         ),
     )
+    # Bounded as the import's choices are (`ModpackImportChoices`, Epic 34 join): an empty
+    # world has only the pack's mods, so its 2000 entries at most
     mods: list[ModpackModChoice] | None = Field(
         default=None,
+        max_length=MAX_MODPACK_ENTRIES,
         description=(
             "The chosen mods of a preview with ?against=empty: each modid, with the version "
-            "of the substitute release when the preview offered one (modpack)"
+            f"of the substitute release when the preview offered one (modpack; at most "
+            f"{MAX_MODPACK_ENTRIES})"
         ),
     )
-    settings: list[StrictStr] | None = Field(
-        default=None, description="The chosen settings keys of the pack (modpack)"
+    settings: (
+        list[Annotated[StrictStr, Field(min_length=1, max_length=MAX_SETTING_KEY_LENGTH)]] | None
+    ) = Field(
+        default=None,
+        max_length=MAX_MODPACK_ENTRIES,
+        description=(
+            f"The chosen settings keys of the pack (modpack; at most {MAX_MODPACK_ENTRIES})"
+        ),
     )
 
     @model_validator(mode="after")
@@ -430,7 +441,10 @@ async def post_world(
     """Add the world in state `creating`; it becomes `ready` or `failed` (ADR-4).
 
     The body is a JSON object (see `WorldCreateRequest`), at most 10 MiB; one that is not
-    a create request answers FastAPI's own 422.
+    a create request answers FastAPI's own 422. A larger body answers 422
+    `MODPACK_TOO_LARGE` ("The world request is larger than 10 MiB") whatever its kind:
+    the size is checked before the body is parsed, and only a modpack's makes one that
+    large (Epic 34 join).
 
     A `play_style` and `world_options` are checked against the installed game's first
     (Epic 32 ADR-2 decision 2): 422 `WORLD_OPTION_INVALID` naming the `field`, or 422
