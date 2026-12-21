@@ -437,7 +437,7 @@ class ModApiClient:
         self._gameversions_cache: dict[str, int] | None = None
         self._gameversions_cache_time: datetime | None = None
 
-        # Story 34.2 (VSS-g4uy): mod lookups by slug, "not found" (None) included, with
+        # Story 34.2 (VSS-g4uy): mod lookups by lower-cased slug, "not found" (None) included, with
         # when each was fetched and the fetch's number (`_mod_fetch_numbers`); oldest
         # first, so the first is evicted first
         self._mod_cache: dict[str, tuple[ModDict | None, datetime, int]] = {}
@@ -573,40 +573,46 @@ class ModApiClient:
             logger.warning("invalid_slug", slug=slug)
             return None
 
+        # The mod database matches a mod ID ignoring case (checked live, Story 34.3
+        # review: `CarryOn` and `carryon` answer the same entry), so one entry is cached
+        # (and one fetch shared) per mod ID whatever its spelling
+        key = slug.lower()
         if fresh:
-            mod = await self._fetch_and_keep_mod(slug)
+            mod = await self._fetch_and_keep_mod(slug, key)
         else:
-            cached = self._mod_cache.get(slug)
+            cached = self._mod_cache.get(key)
             if cached is not None and datetime.now() - cached[1] < self.BROWSE_CACHE_TTL:
-                logger.debug("mod_cache_hit", slug=slug)
+                logger.debug("mod_cache_hit", slug=slug, key=key)
                 mod = cached[0]
             else:
                 # Shielded: one caller's cancellation does not cancel the shared fetch
                 mod = await asyncio.shield(
-                    self._mod_fetches.get(slug, lambda: self._fetch_and_keep_mod(slug))
+                    self._mod_fetches.get(key, lambda: self._fetch_and_keep_mod(slug, key))
                 )
         # The cached answer is shared (with the cache and other waiters): copied once here
         return copy.deepcopy(mod)
 
-    async def _fetch_and_keep_mod(self, slug: str) -> ModDict | None:
-        """Ask the mod database for one mod and cache the answer (`_keep_mod`)."""
+    async def _fetch_and_keep_mod(self, slug: str, key: str) -> ModDict | None:
+        """Ask the mod database for one mod (as spelled) and cache the answer under `key`,
+        its lower-cased mod ID (`_keep_mod`)."""
         number = next(self._mod_fetch_numbers)
         mod = await self._fetch_mod(slug)
-        self._keep_mod(slug, mod, number)
+        self._keep_mod(slug, key, mod, number)
         return mod
 
-    def _keep_mod(self, slug: str, mod: ModDict | None, number: int) -> None:
-        """Cache the answer of fetch `number`, unless a fetch that started later has
-        already cached one; evict the oldest past MOD_CACHE_MAX_ENTRIES.
+    def _keep_mod(self, slug: str, key: str, mod: ModDict | None, number: int) -> None:
+        """Cache the answer of fetch `number` (for `slug`, as the caller spelled it) under
+        `key`, unless a fetch that started later has already cached one; evict the oldest
+        past MOD_CACHE_MAX_ENTRIES. Its logs name both, as `get_mod`'s cache hit does.
 
         Kept as fetched, not copied: only `get_mod` reads the cache, and it returns copies.
         """
-        cached = self._mod_cache.get(slug)
+        cached = self._mod_cache.get(key)
         if cached is not None and cached[2] > number:
-            logger.debug("mod_cache_kept_newer", slug=slug)
+            logger.debug("mod_cache_kept_newer", slug=slug, key=key)
             return
-        self._mod_cache.pop(slug, None)
-        self._mod_cache[slug] = (mod, datetime.now(), number)
+        self._mod_cache.pop(key, None)
+        self._mod_cache[key] = (mod, datetime.now(), number)
         while len(self._mod_cache) > self.MOD_CACHE_MAX_ENTRIES:
             del self._mod_cache[next(iter(self._mod_cache))]
 

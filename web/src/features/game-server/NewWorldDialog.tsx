@@ -29,9 +29,17 @@
  * (`forgetAppliedOptions`), so a value the Admin sets after it is never undone.
  * Fourth review: the section says when a play style or its defaults made the change; a
  * change of one option never forgets them, even one that leaves no change.
+ *
+ * Story 34.6 (Epic 34 ADR-5 decision 4): a fourth kind, "From a modpack…": pick a
+ * RiftLauncher modpack file, see it previewed against an empty world (`ModpackPreview`,
+ * every mod to add and every settings file new), choose the mods and settings, with Seed and
+ * World generation as for Blank. It takes no players from another world (the API refuses
+ * them). The world's progress and failure show on the Worlds page as for the other kinds.
+ * Story 34.6 review: the MODS_CHANGED notice says how previewing again went; only the latest
+ * file picked is read; another kind clears the last refusal.
  */
 
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import type { World, WorldgenRecommendation } from '@/api/types';
@@ -53,7 +61,18 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { ApiError } from '@/api/errors';
+import { ModpackFileInput } from '@/features/mods/ModpackFileInput';
+import { ModpackPreview } from '@/features/mods/ModpackPreview';
+import { useModpackPreview } from '@/hooks/use-modpack';
 import { useServerStatus } from '@/hooks/use-server-status';
+import { chosenRequest, initialChoice, type ModpackChoice } from '@/lib/modpack-choice';
+import {
+  previewErrorText,
+  previewedAgainText,
+  readModpackFile,
+  type PickedModpack,
+} from '@/lib/modpack-file';
 import { useCreateWorld, useWorldOptions, useWorldgenRecommendations } from '@/hooks/use-worlds';
 import { isServerActive } from '@/lib/server-utils';
 import { createRequestFrom, worldNameProblem, type NewWorldForm } from './world-display';
@@ -98,7 +117,18 @@ const START_FROM: { value: NewWorldForm['startFrom']; label: string }[] = [
   { value: 'blank', label: 'Blank' },
   { value: 'mods', label: 'Mods from…' },
   { value: 'copy', label: 'Copy of…' },
+  { value: 'modpack', label: 'From a modpack…' },
 ];
+
+/**
+ * Story 34.6: what the dialog says when the mod database answered otherwise than the
+ * preview; review: by what previewing again gave.
+ */
+function modpackChangedText(preview: { isFetching: boolean; isError: boolean }): string {
+  const changed =
+    'The mod database now offers another release than the preview showed, so no world was made.';
+  return `${changed} ${previewedAgainText(preview, 'check the mods and create again')}`;
+}
 
 interface NewWorldDialogProps {
   open: boolean;
@@ -120,6 +150,7 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
     modConfig: useId(),
     players: useId(),
     playersNote: useId(),
+    modpack: useId(),
   };
 
   const [name, setName] = useState('');
@@ -135,6 +166,27 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
   // Story 33.3 review: what Apply set, and for which source world, so it can be undone
   const [applied, setApplied] = useState<AppliedRecommendations | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Story 34.6 review: a MODS_CHANGED refusal, said by how previewing again goes
+  const [modsChanged, setModsChanged] = useState(false);
+  // Story 34.6: the picked modpack, its preview against an empty world, and the choice
+  const [picked, setPicked] = useState<(PickedModpack & { pick: number }) | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  // Story 34.6 review: the latest pick's number, so a slower read of an earlier file never
+  // replaces the file picked after it
+  const latestPick = useRef(0);
+  const modpackPreview = useModpackPreview(startFrom === 'modpack' ? picked : null, 'empty');
+  const preview = modpackPreview.data?.data;
+  const [choice, setChoice] = useState<ModpackChoice>({ mods: new Set(), settings: new Set() });
+  const [choiceFor, setChoiceFor] = useState<unknown>(undefined);
+  if (modpackPreview.data !== choiceFor) {
+    setChoiceFor(modpackPreview.data);
+    if (preview) setChoice(initialChoice(preview));
+  }
+  const hasModpack =
+    picked !== null &&
+    preview !== undefined &&
+    modpackPreview.isSuccess &&
+    !modpackPreview.isFetching;
 
   const ready = worlds.filter((w) => w.state === 'ready');
   const gameActive = isServerActive(serverState);
@@ -161,8 +213,8 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
   const showOptions = showGeneration && hasWorldOptions(worldOptions);
   const heightBlocked =
     showGeneration && heightProblem(shownHeightText(worldOptions, height)) !== null;
-  const canCreate =
-    nameProblem === null && (startFrom === 'blank' || source !== '') && !heightBlocked;
+  const hasSource = startFrom === 'blank' || (startFrom === 'modpack' ? hasModpack : source !== '');
+  const canCreate = nameProblem === null && hasSource && !heightBlocked;
   // Story 33.3: the source world's mods' recommendations, for Mods from… only
   const recommendationsSource = startFrom === 'mods' ? source : '';
   const recommendationsQuery = useWorldgenRecommendations({
@@ -201,10 +253,35 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
     setGeneration(next);
   };
 
+  const pickModpack = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    // Cleared, so picking the same file again (after editing it) reads it again
+    event.target.value = '';
+    if (!file) return;
+    const pick = ++latestPick.current;
+    setError(null);
+    setModsChanged(false);
+    try {
+      const read = await readModpackFile(file);
+      if (pick !== latestPick.current) return;
+      setFileError(null);
+      setPicked((last) => ({ ...read, pick: (last?.pick ?? 0) + 1 }));
+    } catch (failure) {
+      if (pick !== latestPick.current) return;
+      setPicked(null);
+      setFileError(failure instanceof Error ? failure.message : String(failure));
+    }
+  };
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!canCreate || busy) return;
     setError(null);
+    setModsChanged(false);
+    const modpack =
+      startFrom === 'modpack' && picked && preview
+        ? { pack: picked.pack, ...chosenRequest(preview, choice) }
+        : undefined;
     const body = createRequestFrom({
       name,
       startFrom,
@@ -214,13 +291,22 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
       copyPlayersFrom,
       generation: showOptions ? generationFields(generation) : undefined,
       mapSizeY: showGeneration ? heightField(worldOptions, height) : undefined,
+      modpack,
     });
     create.mutate(body, {
       onSuccess: () => {
         onOpenChange(false);
         toast.success(`Creating world "${body.name}"`);
       },
-      onError: (failure) => setError(failure.message),
+      onError: (failure) => {
+        if (failure instanceof ApiError && failure.code === 'MODS_CHANGED') {
+          // Story 34.6: the new answer resets the choice
+          setModsChanged(true);
+          void modpackPreview.refetch();
+        } else {
+          setError(previewErrorText(failure));
+        }
+      },
     });
   };
 
@@ -284,6 +370,9 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
                     onChange={() => {
                       setStartFrom(kind.value);
                       setChosenSource(null);
+                      // Story 34.6 review: the last refusal was about the other kind's form
+                      setError(null);
+                      setModsChanged(false);
                     }}
                     className="size-4"
                     data-testid={`new-world-start-${kind.value}`}
@@ -294,7 +383,49 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
             </div>
           </fieldset>
 
-          {startFrom !== 'blank' && (
+          {startFrom === 'modpack' && (
+            <div className="min-w-0 space-y-2" data-testid="new-world-modpack">
+              <ModpackFileInput
+                id={ids.modpack}
+                onChange={pickModpack}
+                disabled={busy}
+                picked={picked?.file.name ?? null}
+                error={fileError}
+              />
+              {picked && modpackPreview.isFetching && (
+                <p
+                  className="flex items-center text-sm text-muted-foreground"
+                  data-testid="new-world-modpack-loading"
+                >
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                  Reading the pack and asking the mod database…
+                </p>
+              )}
+              {picked && modpackPreview.isError && (
+                <p
+                  role="alert"
+                  className="text-sm wrap-anywhere text-destructive"
+                  data-testid="new-world-modpack-error"
+                >
+                  {previewErrorText(modpackPreview.error)}
+                </p>
+              )}
+              {picked && preview && modpackPreview.isSuccess && (
+                <div className="max-h-[40vh] min-w-0 overflow-y-auto rounded-md border p-3">
+                  <ModpackPreview
+                    preview={preview}
+                    pack={picked.pack}
+                    choice={choice}
+                    onChoiceChange={setChoice}
+                    canChoose
+                    disabled={busy || modpackPreview.isFetching}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {(startFrom === 'mods' || startFrom === 'copy') && (
             <div className="space-y-1">
               <label htmlFor={ids.source} className="text-sm font-medium">
                 Source world
@@ -369,7 +500,7 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
             </label>
           )}
 
-          {startFrom !== 'copy' && (
+          {(startFrom === 'blank' || startFrom === 'mods') && (
             <div className="space-y-1">
               <label htmlFor={ids.players} className="text-sm font-medium">
                 Copy whitelist, bans and roles from…
@@ -433,13 +564,13 @@ export function NewWorldDialog({ open, onOpenChange, worlds }: NewWorldDialogPro
             />
           )}
 
-          {error && (
+          {(error || modsChanged) && (
             <p
               role="alert"
               className="text-sm wrap-anywhere text-destructive"
               data-testid="new-world-error"
             >
-              {error}
+              {modsChanged ? modpackChangedText(modpackPreview) : error}
             </p>
           )}
 

@@ -66,6 +66,7 @@ from vintagestory_api.services.mod_copy import (
 from vintagestory_api.services.mod_release_selection import has_file, select_install_release
 from vintagestory_api.services.mod_releases import is_newer
 from vintagestory_api.services.modpack_format import ModpackTooLargeError
+from vintagestory_api.services.modpack_settings import backup_key_reason
 from vintagestory_api.services.mods import ModService
 from vintagestory_api.services.safe_open import SafeOpenError, open_file_under
 from vintagestory_api.services.world_service import require_registry
@@ -501,8 +502,9 @@ def preview_setting(
     pack_sha256 = hashlib.sha256(pack_bytes).hexdigest()
     digest_matches = setting.digest_matches()
     disk: ModpackDiskFile | None = None
-    blocked: str | None = None
-    if mod_config is not None:
+    # Never into a recovery backup folder, against any world (Story 34.3 review)
+    blocked: str | None = backup_key_reason(key)
+    if blocked is None and mod_config is not None:
         try:
             disk = _read_disk_file(mod_config, key.split("/"), pack_sha256, budget)
         except _Blocked as error:
@@ -545,26 +547,33 @@ def preview_settings(
 # --- The whole preview (ADR-3 decisions 1 to 4, ADR-4 decision 2)
 
 
-async def read_body(chunks: AsyncIterator[bytes], declared_length: str | None) -> bytes:
-    """A request body of at most MAX_MODPACK_BYTES, refused by its `Content-Length` before
-    reading and counted while reading, as `POST /mods/upload` takes its body (Epic 28
-    ADR-3); kept in memory, since the preview keeps nothing (ADR-3 decision 1).
+async def read_body(
+    chunks: AsyncIterator[bytes],
+    declared_length: str | None,
+    *,
+    limit: int = MAX_MODPACK_BYTES,
+    what: str = "The modpack file",
+) -> bytes:
+    """A request body of at most `limit` bytes (8 MiB, the pack's limit, by default),
+    refused by its `Content-Length` before reading and counted while reading, as
+    `POST /mods/upload` takes its body (Epic 28 ADR-3); kept in memory, since the preview
+    keeps nothing (ADR-3 decision 1). `what` names the body in the error.
 
     Raises:
-        ModpackTooLargeError: Over 8 MiB, declared or read.
+        ModpackTooLargeError: Over the limit, declared or read.
     """
-    if declared_length is not None and _declares_too_much(declared_length):
-        raise _too_large()
+    if declared_length is not None and _declares_too_much(declared_length, limit):
+        raise _too_large(limit, what)
     body = bytearray()
     async for chunk in chunks:
-        if len(body) + len(chunk) > MAX_MODPACK_BYTES:
-            raise _too_large()
+        if len(body) + len(chunk) > limit:
+            raise _too_large(limit, what)
         body.extend(chunk)
     return bytes(body)
 
 
-def _declares_too_much(declared_length: str) -> bool:
-    """Whether a `Content-Length` of ASCII digits says more than MAX_MODPACK_BYTES.
+def _declares_too_much(declared_length: str, limit: int) -> bool:
+    """Whether a `Content-Length` of ASCII digits says more than `limit`.
 
     Anything else (Unicode digits such as `²`, a sign, spaces) declares nothing, and the
     read still counts. The digits are compared by count before `int()`, so a value past
@@ -573,13 +582,11 @@ def _declares_too_much(declared_length: str) -> bool:
     if not (declared_length.isascii() and declared_length.isdigit()):
         return False
     digits = declared_length.lstrip("0") or "0"
-    return len(digits) > len(str(MAX_MODPACK_BYTES)) or int(digits) > MAX_MODPACK_BYTES
+    return len(digits) > len(str(limit)) or int(digits) > limit
 
 
-def _too_large() -> ModpackTooLargeError:
-    return ModpackTooLargeError(
-        f"The modpack file is larger than {MAX_MODPACK_BYTES // (1024 * 1024)} MiB"
-    )
+def _too_large(limit: int, what: str) -> ModpackTooLargeError:
+    return ModpackTooLargeError(f"{what} is larger than {limit // (1024 * 1024)} MiB")
 
 
 async def preview_modpack(

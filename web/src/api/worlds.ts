@@ -6,6 +6,7 @@
  */
 
 import { apiClient } from './client';
+import { MODPACK_OPAQUE_KEYS } from './modpack';
 import type {
   ApiResponse,
   CreateWorldRequest,
@@ -36,14 +37,17 @@ export async function fetchWorlds(): Promise<ApiResponse<WorldsData>> {
   return apiClient<ApiResponse<WorldsData>>(API_PREFIX);
 }
 
-/** Story 31.3: start creating a world in the background (Admin); answers 202. */
+/**
+ * Story 31.3: start creating a world in the background (Admin); answers 202. Story 34.6: a
+ * world from a modpack carries the file's JSON as `modpack`, passed on as it is.
+ */
 export async function createWorld(
   body: CreateWorldRequest
 ): Promise<ApiResponse<WorldCreatedData>> {
   return apiClient<ApiResponse<WorldCreatedData>>(API_PREFIX, {
     method: 'POST',
     body,
-    opaqueKeys: GAME_KEYED,
+    opaqueKeys: [...GAME_KEYED, ...MODPACK_OPAQUE_KEYS],
   });
 }
 

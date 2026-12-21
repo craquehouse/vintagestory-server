@@ -564,6 +564,7 @@ describe('useUpdateApiSetting and Scheduled Jobs (Story 17.6)', () => {
           backupKeepCount: 0,
           configHistoryKeepCount: 20,
           configHistoryMaxAgeDays: 0,
+          publicHost: '',
         },
       },
     });
@@ -604,6 +605,7 @@ describe('useUpdateApiSetting and Scheduled Jobs (Story 17.6)', () => {
           backupKeepCount: 0,
           configHistoryKeepCount: 20,
           configHistoryMaxAgeDays: 0,
+          publicHost: '',
         },
       },
     });
@@ -686,6 +688,37 @@ describe('useUpdateApiSetting and Scheduled Jobs (Story 17.6)', () => {
     await waitFor(() => {
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['jobs'] });
     });
+  });
+
+  it('drops the cached modpack export previews after saving public_host (Story 34.5)', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({ status: 'ok', data: { key: 'public_host', value: 'play.example.org' } }),
+    });
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(['mods', '@modpack-preview', 'all'], { status: 'ok', data: {} });
+    queryClient.setQueryData(['mods', '@modpack-preview', 'server'], { status: 'ok', data: {} });
+    queryClient.setQueryData(['mods', '@compare', 'w1'], { status: 'ok', data: {} });
+
+    await save(queryClient, 'public_host', 'play.example.org');
+
+    await waitFor(() =>
+      expect(queryClient.getQueryData(['mods', '@modpack-preview', 'all'])).toBeUndefined()
+    );
+    expect(queryClient.getQueryData(['mods', '@modpack-preview', 'server'])).toBeUndefined();
+    // Nothing else under mods
+    expect(queryClient.getQueryData(['mods', '@compare', 'w1'])).toBeDefined();
+  });
+
+  it('keeps the cached modpack export previews after saving another setting', async () => {
+    globalThis.fetch = okFetch('auto_start_server', true);
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(['mods', '@modpack-preview', 'all'], { status: 'ok', data: {} });
+
+    await save(queryClient, 'auto_start_server', true);
+
+    expect(queryClient.getQueryData(['mods', '@modpack-preview', 'all'])).toBeDefined();
   });
 
   it('does not invalidate the jobs query after saving backup_keep_count', async () => {

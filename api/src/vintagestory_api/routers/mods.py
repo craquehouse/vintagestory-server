@@ -76,6 +76,14 @@ from vintagestory_api.services.modpack_export import (
     preview_export,
 )
 from vintagestory_api.services.modpack_format import ModpackError, read_modpack
+from vintagestory_api.services.modpack_import import (
+    MAX_IMPORT_BODY_BYTES,
+    ModpackChangedError,
+    ModpackChoiceError,
+    ModpackLookupError,
+    import_modpack,
+    read_import_request,
+)
 from vintagestory_api.services.modpack_preview import preview_modpack
 from vintagestory_api.services.modpack_preview import read_body as read_modpack_body
 from vintagestory_api.services.mods import (
@@ -692,6 +700,88 @@ async def preview_modpack_import(
     except WorldsInvalidError as e:
         raise _copy_refusal(e) from None
     return ApiResponse(status="ok", data=preview.model_dump(mode="json"))
+
+
+# --- Story 34.3: importing a RiftLauncher modpack into the active world (ADR-3 d. 5 to 9)
+
+_IMPORT_REFUSALS: dict[type[Exception], tuple[int, str]] = {
+    WorldsInvalidError: (502, ErrorCode.WORLDS_INVALID),
+    WorldBusyError: (409, ErrorCode.WORLD_BUSY),
+    ModsBusyError: (409, ErrorCode.MODS_BUSY),
+    ModpackChangedError: (409, ErrorCode.MODS_CHANGED),
+    ModpackChoiceError: (400, ErrorCode.VALIDATION_ERROR),
+    ModpackLookupError: (502, ErrorCode.EXTERNAL_API_ERROR),
+}
+"""The refusals of a modpack import (Story 34.3) besides the pack's own: nothing changed."""
+_IMPORT_REFUSAL_TYPES = tuple(_IMPORT_REFUSALS)
+
+
+@router.post(
+    "/modpack/import",
+    response_model=ApiResponse,
+    summary="Import a RiftLauncher modpack into the active world",
+)
+async def import_modpack_into_active_world(
+    request: Request,
+    _: RequireAdmin,
+    settings: Settings = Depends(get_settings),
+    service: ModService = Depends(get_mod_service),
+    update_service: ModUpdateService = Depends(get_mod_update_service),
+) -> ApiResponse:
+    """Apply the chosen parts of a previewed modpack to the active world (Admin only).
+
+    Story 34.3 (Epic 34 ADR-3 decisions 5 to 9; FR440, FR441, FR444). The body is one JSON
+    object, at most 10 MiB: `pack` (the modpack file's JSON object, as sent to
+    `POST /mods/modpack/preview`), `fingerprint` (the preview's), `mods` (`[{modid,
+    version?}]`: the chosen mods, with the release to install when the preview offered a
+    substitute) and `settings` (the chosen keys). The full shape is in the Story 34.3 file.
+
+    The changes run in mod ID order: additions installed and version changes made from
+    the mod database (every release is downloaded first), mods enabled, mods deleted;
+    then the chosen settings are written under `ModConfig`, each overwritten file backed
+    up under `ModConfig/.modpack-backup-<timestamp>/`. Allowed while the game runs, which
+    then needs a restart.
+
+    An error response means nothing changed. Once changes start the answer is 200: `done`,
+    `failed` (with its code and message) and `not_tried` for the mods, `settings` for the
+    settings files, `pending_restart`, and `missing_dependencies` (information only: what
+    the installed or changed releases' modinfo.json declare that the world does not have
+    enabled); the mods state matches the mods folder.
+
+    Raises:
+        HTTPException: 400 VALIDATION_ERROR (not a JSON object with a pack, or a choice
+            the preview does not offer), 422 MODPACK_INVALID / MODPACK_TOO_LARGE (the
+            pack, or a body over 10 MiB), 422 MODPACK_SETTING_MISMATCH (a chosen file's
+            sha256 is not its text's), 422 MODPACK_SETTING_PATH (a chosen file cannot be
+            written safely inside ModConfig), 409 MODS_CHANGED (the world's mods or the
+            mod database's releases changed since the preview), 409 MODS_BUSY, 409
+            WORLD_BUSY, 502 EXTERNAL_API_ERROR (the mod database did not answer), 502
+            WORLDS_INVALID.
+    """
+    try:
+        raw = await read_modpack_body(
+            request.stream(),
+            request.headers.get("content-length"),
+            limit=MAX_IMPORT_BODY_BYTES,
+            what="The import request",
+        )
+        read, choices = read_import_request(raw)
+        result = await import_modpack(
+            read,
+            choices,
+            settings=settings,
+            service=service,
+            other_operation_running=lambda: update_service.is_running,
+            record_releases=update_service.record_install,
+        )
+    except ModpackError as e:
+        logger.info("modpack_import_refused", code=e.code, field=e.field)
+        raise _modpack_refusal(e) from None
+    except _IMPORT_REFUSAL_TYPES as e:
+        status, code = next(v for kind, v in _IMPORT_REFUSALS.items() if isinstance(e, kind))
+        logger.info("modpack_import_refused", code=code)
+        raise HTTPException(status_code=status, detail={"code": code, "message": str(e)}) from None
+    return ApiResponse(status="ok", data=result.model_dump(mode="json"))
 
 
 @router.get("/browse", response_model=ApiResponse, summary="Browse available mods")

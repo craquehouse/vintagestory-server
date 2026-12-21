@@ -5,7 +5,7 @@
  * mod management endpoints.
  */
 
-import { apiClient } from './client';
+import { apiClient, apiFetchFile, fileNameFromContentDisposition } from './client';
 import type {
   ApiResponse,
   BrowseParams,
@@ -14,6 +14,10 @@ import type {
   ModComparisonData,
   ModCopyRequest,
   ModCopyResultData,
+  ModpackDownload,
+  ModpackExportPreview,
+  ModpackExportRequest,
+  ModpackVariant,
   ModsListData,
   ModLookupData,
   ModInstallData,
@@ -350,4 +354,48 @@ export async function copyModsFrom(
     method: 'POST',
     body: request,
   });
+}
+
+/**
+ * What a modpack export would hold (Story 34.5, on Story 34.1's API; Epic 34 ADR-2
+ * decision 3): the mods listed and left out, the config files it can include, and the
+ * bookmark. The export dialog reads it first. Accessible to both Admin and Monitor roles.
+ */
+export async function fetchModpackExportPreview(
+  variant: ModpackVariant
+): Promise<ApiResponse<ModpackExportPreview>> {
+  const query = new URLSearchParams({ variant });
+  return apiClient<ApiResponse<ModpackExportPreview>>(
+    `${API_PREFIX}/modpack/preview-export?${query}`
+  );
+}
+
+/** The query string of `GET /mods/modpack`: `configs` repeated, `bookmark` only when chosen. */
+export function modpackExportQuery(request: ModpackExportRequest): string {
+  const query = new URLSearchParams({ variant: request.variant });
+  for (const key of request.configs) query.append('configs', key);
+  if (request.bookmark) query.set('bookmark', 'true');
+  return query.toString();
+}
+
+/**
+ * Download the active world's mods as a RiftLauncher modpack file (Story 34.5, on Story
+ * 34.1's API). The file name is the one the server gives (`Content-Disposition`), else
+ * `fallbackName`. Admin or Monitor; `configs` needs Admin (403). Refusals: 409
+ * SERVER_NOT_INSTALLED, 422 MODPACK_BOOKMARK_UNAVAILABLE, MODPACK_CONFIG_INVALID,
+ * MODPACK_TOO_LARGE, MODPACK_INVALID.
+ */
+export async function downloadModpack(
+  request: ModpackExportRequest,
+  fallbackName = 'modpack.json'
+): Promise<ModpackDownload> {
+  const { blob, headers } = await apiFetchFile(
+    `${API_PREFIX}/modpack?${modpackExportQuery(request)}`
+  );
+  const count = Number.parseInt(headers.get('X-Modpack-Left-Out-Count') ?? '', 10);
+  return {
+    blob,
+    fileName: fileNameFromContentDisposition(headers.get('Content-Disposition')) ?? fallbackName,
+    leftOutCount: Number.isNaN(count) ? 0 : count,
+  };
 }

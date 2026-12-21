@@ -8,6 +8,7 @@
  * Story 17.6: Saving a refresh interval refreshes the Scheduled Jobs tab
  * Story 22.5: A save that was not applied keeps its value in the cache
  * Story 22.6: a list-valued setting (restart times) and its jobs
+ * Story 34.5: saving the public address drops the cached modpack export previews
  */
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -66,7 +67,8 @@ export function useApiSettings({ enabled = true }: { enabled?: boolean } = {}) {
  * Includes optimistic updates and proper rollback on error.
  * Invalidates the API settings query when it settles, and for a refresh interval or the
  * restart times also the jobs query, since the API reschedules the jobs (Stories 17.6
- * and 22.6).
+ * and 22.6). Saving the public address resets the modpack export previews, whose bookmark
+ * it is (Story 34.5).
  *
  * @example
  * function AutoStartToggle() {
@@ -135,6 +137,11 @@ export function useUpdateApiSetting() {
       // applied (API_SETTING_NOT_APPLIED) still changed the saved value.
       if (SCHEDULED_API_SETTINGS.has(key)) {
         queryClient.invalidateQueries({ queryKey: queryKeys.jobs.all });
+      }
+      // The public address is the exported modpack's bookmark (Story 34.5): drop the cached
+      // export previews, so none shows the old bookmark until it is read again
+      if (key === 'public_host') {
+        queryClient.resetQueries({ queryKey: queryKeys.mods.modpackPreviews });
       }
     },
   });

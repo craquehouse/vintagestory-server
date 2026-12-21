@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 import respx
 from httpx import Response
+from structlog.testing import capture_logs
 from test_mod_version_change import (
     DOWNLOAD_URL,
     MOD_URL,
@@ -76,6 +77,28 @@ class TestTheCache:
 
         assert route.call_count == 1
         assert versions(first) == versions(second) == ["1.0.0"]
+
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_one_answer_is_kept_per_mod_id_whatever_its_spelling(
+        self, client: ModApiClient
+    ) -> None:
+        """Story 34.3 review: the mod database matches a mod ID ignoring case (checked
+        live: `/api/mod/CarryOn` and `/api/mod/carryon` answer the same entry), so a pack
+        that spells it otherwise shares the cached answer and is sent as spelled."""
+        mixed = respx.get(MOD_URL.format("Demo")).mock(return_value=OLD)
+        lower = respx.get(DEMO_URL).mock(return_value=NEW)
+
+        first = await client.get_mod("Demo")
+        second = await client.get_mod("demo")
+        third = await client.get_mod("DEMO")
+
+        assert (mixed.call_count, lower.call_count) == (1, 0)
+        assert versions(first) == versions(second) == versions(third) == ["1.0.0"]
+
+        # A fresh lookup in another spelling refreshes the one entry
+        assert versions(await client.get_mod("demo", fresh=True)) == ["1.1.0", "1.0.0"]
+        assert versions(await client.get_mod("Demo")) == ["1.1.0", "1.0.0"]
 
     def test_the_cache_lasts_as_long_as_the_browse_list(self) -> None:
         assert ModApiClient.BROWSE_CACHE_TTL == timedelta(minutes=5)
@@ -274,6 +297,33 @@ class TestConcurrentLookups:
 
         assert versions(await client.get_mod("demo")) == ["1.1.0"]
         assert len(held.calls) == 2
+
+    @pytest.mark.asyncio
+    async def test_the_cache_logs_name_the_spelling_and_the_key(
+        self, client: ModApiClient, held: HeldFetches
+    ) -> None:
+        """Epic 34 join: the cache hit and the kept-newer logs both name the caller's
+        spelling (`slug`) and the cached entry (`key`)."""
+        slow = asyncio.create_task(client.get_mod("Demo"))
+        await held.started(1)
+        fresh = asyncio.create_task(client.get_mod("DEMO", fresh=True))
+        await held.started(2)
+        held.calls[1].set_result(demo("1.1.0"))
+        await fresh
+        with capture_logs() as logs:
+            held.calls[0].set_result(demo("1.0.0"))
+            await slow
+            await client.get_mod("DeMo")
+
+        events = {
+            log["event"]: (log.get("slug"), log.get("key"))
+            for log in logs
+            if log["event"] in {"mod_cache_kept_newer", "mod_cache_hit"}
+        }
+        assert events == {
+            "mod_cache_kept_newer": ("Demo", "demo"),
+            "mod_cache_hit": ("DeMo", "demo"),
+        }
 
     @pytest.mark.asyncio
     async def test_a_later_answer_replaces_an_earlier_one(

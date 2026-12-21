@@ -8,13 +8,13 @@ Playwright tests against a running Docker stack (the API serving the built web U
   everything it started afterwards, also after a failure. It never touches the dev stack,
   `./data` or `dev/`, and starts no game server.
   - First pass: the tests with no tag (440, of which 163 run in the `chromium-wide-font`
-    project: the width specs once more and the font check, below), then the `@worlds` tests (5) in a Playwright
+    project: the width specs once more and the font check, below), then the `@worlds` tests (9) in a Playwright
     run of their own with one worker (its report goes to `playwright-report-worlds/` and
     `test-results-worlds/`), then the API's E2E tests, against a throwaway
     container (`vintagestory-manager-e2e` on `127.0.0.1:18080`) from the image, seeded with
     `fixtures/serverconfig.json`, the empty directory `Logs/Archive`, placeholder keys and
     no game server. It exports `E2E_CONTAINER` for the specs that change it (below).
-  - Second pass: the `@moddb` tests that are not `@moddb-live` or `@install` (27), on
+  - Second pass: the `@moddb` tests that are not `@moddb-live` or `@install` (28), on
     recorded mod database answers (below). It starts a replay container
     (`vintagestory-moddb-replay-e2e`) and a second API container
     (`vintagestory-manager-e2e-moddb` on `127.0.0.1:18081`, seeded like the first) with
@@ -49,10 +49,10 @@ carries `@moddb-live`, `@install` or `@game-server`:
 | `@moddb-live` | the live mod database: the test compares with live data (local only) | the live test of `browse-game-version.spec.ts` |
 | `@game-server` | a game server that is installed or has run: files it wrote, a running process | `entity-spawning.spec.ts` |
 | `@install` | to install or remove a real mod (always with `@moddb`; local only) | the real-API block of `mod-install-release.spec.ts` |
-| `@worlds` | to change the active world, so it runs alone, after the untagged tests, in the first container (runs in CI) | `worlds.spec.ts` |
+| `@worlds` | to change the active world, so it runs alone, after the untagged tests, in the first container (runs in CI) | `worlds.spec.ts`, `modpack-export.spec.ts`, `modpack-import.spec.ts` |
 
 `@moddb-live` replaces `@moddb` on a test; the first pass's pattern `@moddb` leaves it out as
-well. Of the 479 tests, CI runs 472: 440 untagged, 5 `@worlds` and 27 `@moddb`. The seven that stay
+well. Of the 484 tests, CI runs 477: 440 untagged, 9 `@worlds` and 28 `@moddb`. The seven that stay
 local-only are the live test of `browse-game-version.spec.ts` (`@moddb-live`: on recorded
 answers and a stack with no game server its game version is null, so it would check
 nothing), the three `@install` tests in `installed-status.spec.ts` and
@@ -110,6 +110,10 @@ nothing about any instance is in them.
 - Refresh the recordings when a live run (`just test-e2e-web`) fails on data, and before a
   release that changes how the manager handles mod database answers. A refresh is a
   normal pull request; read the field report in it.
+- One answer is made, not recorded (Story 34.6): `download-carryon-1.14.3.zip`, the download
+  of Carry On's release 113014, is a small zip whose `modinfo.json` names carryon 1.14.3, so a
+  test can install a pack's mod without the repository holding a real mod. Its manifest entry
+  has the trim `made`; the recorder skips it, and `--only` refuses it.
 
 ## Tests that change the throwaway stack
 
@@ -137,6 +141,38 @@ untagged and runs with the others; since they install into the active world in p
 copies only its own mod and chooses again if another spec's change answers `MODS_CHANGED`.
 Afterwards, also after a failure, it removes its mod and deletes its worlds. Like the
 new-directory spec, it runs only when `E2E_CONTAINER` is `vintagestory-manager-e2e`.
+
+`modpack-export.spec.ts` (Story 34.5, `@worlds`) creates a blank world named `E2E export …`,
+fills it with `docker exec` (two mod archives with their `mods.json` entries as mod database
+mods, one archive added by hand, a `ModConfig` file), records a game version in
+`/data/vsmanager/current_version` (the container has no game server, and an export needs a
+game version), switches to the world and exports from the Installed tab; it also sets the
+public address. Each download is parsed and checked against the modpack rules (Epic 34
+ADR-1). A switch, a game version and the public address are read by every other spec, so
+it runs in the `@worlds` run. After each test, also after a failure, it makes the primary
+active, deletes its worlds and puts the game version file and the public address back as
+they were. It runs only when `E2E_CONTAINER` is `vintagestory-manager-e2e`, and
+`scripts/tests/test-e2e-ci.sh` checks that the spec names that container and is `@worlds`.
+
+`modpack-import.spec.ts` (Story 34.6, `@worlds`) creates a blank world named `E2E import …`,
+fills it with `docker exec` (three mod archives with their `mods.json` entries as mod database
+mods, a `ModConfig` file), switches to it, disables one mod through the API and imports a pack
+from the Installed tab: it enables, deletes and writes what it ticked, and reads the files
+and the backup folder back with `docker exec`. The pack's mod the world does not have needs
+the mod database, which this container cannot reach, so it is shown as one that can't be
+chosen. A Monitor key previews a pack and is told why a bad one is refused. After each test,
+also after a failure, it makes the primary active and deletes its worlds. It runs only when
+`E2E_CONTAINER` is `vintagestory-manager-e2e`, and `scripts/tests/test-e2e-ci.sh` checks that
+the spec names that container and is `@worlds`.
+
+`modpack-new-world.spec.ts` (Story 34.6, `@moddb`) creates a world from a pack listing Carry On
+1.14.3 in the New world dialog and checks, by comparing the active world with it, that the mod
+and the pack's `ModConfig` file are there. In the replay run the download of that release is
+answered by `download-carryon-1.14.3.zip`, a small archive made for the test (its
+`modinfo.json` names carryon 1.14.3), not a recording: its manifest entry has the trim `made`
+and `content_type` `application/zip`, and `just record-moddb` never fetches or rewrites it. It
+never switches the active world, so it runs with the other `@moddb` tests; it creates a world,
+so it runs only in the replay run (`E2E_MODDB_REPLAY=1`) and deletes its world afterwards.
 
 `player-records.spec.ts` (Story 30.3) writes private notes through the real API, each on a
 made-up player with a UID of the test's own, and removes them afterwards. It touches no other

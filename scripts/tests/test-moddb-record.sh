@@ -214,5 +214,35 @@ fi
 assert_contains "the thin listing is named" "fewer than 41" "$OUTPUT"
 assert_eq "a thin listing writes nothing" "" "$(ls "$thin_out")"
 
+# --- Story 34.6: a file made for the tests is never fetched, written or recorded ---
+made_out=$(make_tmp)
+cp "$out"/*.json "$made_out/"
+printf 'made archive' >"$made_out/download-made.zip"
+python3 - "$work/manifest.json" "$work/manifest-made.json" <<'EOF2'
+import json, sys
+d = json.load(open(sys.argv[1]))
+d["requests"].append({"request": "/download?fileid=9", "file": "download-made.zip",
+                      "trim": "made", "content_type": "application/zip",
+                      "recorded": "2000-01-01", "specs": ["x"]})
+open(sys.argv[2], "w").write(json.dumps(d, indent=2) + "\n")
+EOF2
+: >"$REPLAY_LOG"
+if record "$work/manifest-made.json" "$made_out"; then pass; else fail "a manifest with a made file records" "$OUTPUT"; fi
+assert_contains "the made file is counted apart" "Recorded 4 of 5 requests (1 made for the tests, not recorded)" "$OUTPUT"
+assert_eq "the made file is left as it is" "made archive" "$(cat "$made_out/download-made.zip")"
+assert_eq "the made file keeps its date" "2000-01-01" \
+    "$(json 'd["requests"][4]["recorded"]' "$work/manifest-made.json")"
+if grep -q 'download' "$REPLAY_LOG"; then
+    fail "the made file is never fetched" "$(cat "$REPLAY_LOG")"
+else
+    pass
+fi
+if record "$work/manifest-made.json" "$made_out" --only '/download?fileid=9'; then
+    fail "--only with a made file fails" "$OUTPUT"
+else
+    pass
+fi
+assert_contains "--only names the made file" "made for the tests, not recorded: ['/download?fileid=9']" "$OUTPUT"
+
 stop_server
 finish

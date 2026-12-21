@@ -74,6 +74,7 @@ from vintagestory_api.services.modpack_format import (
     setting_from_bytes,
     validate_setting_bytes,
 )
+from vintagestory_api.services.modpack_settings import is_backup_folder
 from vintagestory_api.services.mods import ModService
 from vintagestory_api.services.safe_open import (
     IS_A_FOLDER,
@@ -319,6 +320,17 @@ NO_MOD_CONFIG = "the world has no ModConfig folder"
 NO_SUCH_FILE = "the world's ModConfig folder has no such file"
 MOD_CONFIG_IS_SYMLINK = "the world's ModConfig folder is a symlink"
 IS_SYMLINKED_FOLDER = "is a symlinked folder"
+BACKUP_FOLDER_REASON = (
+    "is in a recovery backup folder a modpack import made (.modpack-backup-<timestamp>), "
+    "whose copies an import of the pack would refuse"
+)
+"""Story 34.4: a key whose first segment is `.modpack-backup-*` (any case)."""
+BACKUP_NAME_REASON = (
+    "is named as a recovery backup folder (.modpack-backup-<timestamp>), so an import of "
+    "the pack would refuse it"
+)
+"""Story 34.4: a file directly in `ModConfig` named `.modpack-backup-*`: an import refuses
+its key as it refuses the backup folders' (`modpack_settings.backup_key_reason`)."""
 
 
 def _unreadable(error: OSError) -> _ConfigRefused:
@@ -428,6 +440,8 @@ def read_config(mod_config: Path, key: str) -> ModpackSetting:
         check_setting_key(key)
     except ModpackRuleError as e:
         raise ModpackConfigError(key, e.message) from None
+    if is_backup_folder(key.split("/", 1)[0]):
+        raise ModpackConfigError(key, BACKUP_FOLDER_REASON if "/" in key else BACKUP_NAME_REASON)
     try:
         with _open_mod_config(mod_config) as folder_fd:
             data = _config_bytes(folder_fd, key.split("/"))
@@ -499,8 +513,20 @@ def list_configs(mod_config: Path) -> ConfigListing:
                 for name in linked:
                     key = (here / name).as_posix()
                     skipped.append(SkippedConfigFile(path=key, reason=IS_SYMLINKED_FOLDER))
-                # Pruned in place, so the walk never opens a folder reported as a symlink
-                dirnames[:] = sorted(name for name in dirnames if name not in linked)
+                # A recovery backup folder an import made (Story 34.4): its copies are not
+                # settings files, and an import of the pack would refuse them
+                backups = (
+                    {name for name in dirnames if is_backup_folder(name)} - linked
+                    if folder == "."
+                    else set[str]()
+                )
+                for name in backups:
+                    key = (here / name).as_posix()
+                    skipped.append(SkippedConfigFile(path=key, reason=BACKUP_FOLDER_REASON))
+                # Pruned in place, so the walk never opens a folder reported as skipped
+                dirnames[:] = sorted(
+                    name for name in dirnames if name not in linked and name not in backups
+                )
                 for name in sorted(filenames):
                     if not name.casefold().endswith(".json"):
                         continue
@@ -509,6 +535,9 @@ def list_configs(mod_config: Path) -> ConfigListing:
                         check_setting_key(key)
                     except ModpackRuleError as e:
                         skipped.append(SkippedConfigFile(path=key, reason=e.message))
+                        continue
+                    if folder == "." and is_backup_folder(name):
+                        skipped.append(SkippedConfigFile(path=key, reason=BACKUP_NAME_REASON))
                         continue
                     try:
                         size = _size_at(dir_fd, name)

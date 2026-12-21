@@ -42,7 +42,7 @@ from vintagestory_api.models.mods import (
     UnusedFileDeleteResult,
     UnusedFileInfo,
 )
-from vintagestory_api.services.cache_eviction import CacheEvictionService
+from vintagestory_api.services.cache_eviction import CacheEvictionService, CachePins
 from vintagestory_api.services.mod_api import (
     CompatibilityStatus,
     DownloadResult,
@@ -63,7 +63,7 @@ from vintagestory_api.services.mod_compatibility import (
     compare_game_versions,
     supported_game_versions,
 )
-from vintagestory_api.services.mod_config_copy import ModConfigCopyError, copy_mod_config
+from vintagestory_api.services.mod_config_copy import ModSettingsWriteError, copy_mod_config
 from vintagestory_api.services.mod_file_recovery import (
     KEPT_ASIDE_SUFFIX,
     WORKING_COPY_SUFFIX,
@@ -108,7 +108,7 @@ def mod_operation_running() -> bool:
 
     A world switch is refused meanwhile (Epic 31 ADR-3 decision 1).
     """
-    return _mod_service is not None and bool(_mod_service.busy_mod_ids)
+    return _mod_service is not None and _mod_service.operation_running
 
 
 def get_mod_service() -> ModService:
@@ -359,29 +359,41 @@ class ModVersionChangeFailedError(Exception):
 
 
 class ModCopySourceMissingError(Exception):
-    """The other world's file of a mod to copy is gone or not a regular file (Story 32.4)."""
+    """The file of a mod to copy in is gone or not a regular file: the other world's
+    (Story 32.4) or a modpack import's download (Story 34.3)."""
 
-    def __init__(self, slug: str, filename: str) -> None:
+    def __init__(self, slug: str, filename: str, *, from_download: bool = False) -> None:
         self.slug = slug
         self.filename = filename
         super().__init__(
-            f"Cannot copy '{slug}': its file {filename} is no longer in the other world's "
-            "mods folder."
+            f"Cannot install '{slug}': its downloaded file {filename} is no longer in the "
+            "download cache."
+            if from_download
+            else f"Cannot copy '{slug}': its file {filename} is no longer in the other "
+            "world's mods folder."
         )
 
 
 @dataclass(frozen=True)
 class ModCopyStep:
-    """One chosen difference for `ModService.copy_from` to make (Story 32.4)."""
+    """One change for `ModService.apply_changes` to make (Stories 32.4 and 34.3).
+
+    The file comes from another world's `Mods/` (a mod list copy) or from the download
+    cache (a modpack import's release, fetched by `fetch_release`); the entry says what
+    the new entry records.
+    """
 
     slug: str
     """The mod ID as the comparison names it."""
     change: ModCopyChangeKind
     source_entry: ModState | None = None
-    """The other world's entry (its file name, enabled state and provenance); None for
-    `removed`."""
+    """The entry to match: its file name, enabled state and provenance (source, link,
+    asset ID); None for `removed`. For `enabled`, only its enabled state is used."""
     source_path: Path | None = None
-    """The other world's file; None for `removed`."""
+    """The archive to copy in, for `added` and `version`; None otherwise."""
+    from_download: bool = False
+    """The archive is a release a modpack import fetched into the download cache, not
+    another world's file: only what a failure says differs."""
 
 
 _COPY_FAILURE_CODES: dict[type[Exception], str] = {
@@ -554,6 +566,33 @@ class ModService:
         self._mod_api_client: ModApiClient | None = None
         self._busy: set[str] = set()
         """Lock keys of the mods an install or version change is running for (ADR-3)."""
+        self._every_mod_held = False
+        """A modpack import holds every mod's lock (`hold_every_mod`, Story 34.3)."""
+
+    def for_folders(self, state_dir: Path, mods_dir: Path) -> ModService:
+        """A service on another world's `mods.json` (in `state_dir`) and `Mods/` folder:
+        a new world from a modpack, put together in its `.incoming-<id>` folders (Story
+        34.4, Epic 34 ADR-4 decision 3).
+
+        It shares this service's download cache, its cache eviction (so the pins either
+        holds keep a file from the other's eviction passes), its mod database client (and
+        the lookups it caches) and its game version. It has its own mod locks and its own
+        restart state, never the shared one: the world it works on is not the one the game
+        runs. Its state starts as read from `state_dir` (empty when there is no
+        `mods.json`). Never close it: the client is this service's.
+        """
+        bound = ModService(
+            state_dir=state_dir,
+            mods_dir=mods_dir,
+            restart_state=PendingRestartState(),
+            cache_dir=self._cache_dir,
+            game_version_provider=self._game_version_provider,
+            mod_db_url=self._mod_db_url,
+        )
+        bound._cache_eviction = self._cache_eviction
+        bound._mod_api_client = self.api_client
+        bound._state_manager.load()
+        return bound
 
     @staticmethod
     def _lock_key(mod_id: str) -> str:
@@ -561,8 +600,9 @@ class ModService:
         return mod_id.lower()
 
     def _refuse_if_busy(self, mod_id: str) -> None:
-        """Raise ModOperationInProgressError if an operation holds this mod's lock."""
-        if self._lock_key(mod_id) in self._busy:
+        """Raise ModOperationInProgressError if an operation holds this mod's lock, or
+        every mod's (`hold_every_mod`)."""
+        if self._every_mod_held or self._lock_key(mod_id) in self._busy:
             raise ModOperationInProgressError(mod_id)
 
     def _refuse_taken_names(
@@ -609,6 +649,31 @@ class ModService:
             yield
         finally:
             self._busy.discard(key)
+
+    @contextmanager
+    def hold_every_mod(self) -> Generator[None]:
+        """Hold every mod's lock for the block: a modpack import (Story 34.3).
+
+        An import awaits the mod database between its checks and its changes, so it cannot
+        hold the mods by being synchronous as a mod list copy does (Epic 32 ADR-4 decision
+        4). Meanwhile every other mod operation is refused: an install, version change,
+        enable, disable, remove or file install with `ModOperationInProgressError`; a
+        rescan, unused-file delete, mod list copy or another import with `ModsBusyError`;
+        the update check fills in no asset ID; and `mod_operation_running()` is true, so a
+        world switch, reset or creation is refused. The holder itself makes its changes
+        after leaving the block, with no await in between (`apply_changes` refuses while
+        it is held).
+
+        Raises:
+            ModsBusyError: A mod's lock, or every mod's, is held already.
+        """
+        if self._busy or self._every_mod_held:
+            raise ModsBusyError()
+        self._every_mod_held = True
+        try:
+            yield
+        finally:
+            self._every_mod_held = False
 
     def list_unused_files(self) -> list[UnusedFileInfo]:
         """The files in the mods directory the manager does not use (Epic 24 ADR-3)."""
@@ -710,27 +775,63 @@ class ModService:
     ) -> ModCopyResult:
         """Make the chosen differences from another world on this world (Epic 32 ADR-4).
 
-        Each step is made from the other world's file and entry (never the mod database):
-        `added` copies the file in with its entry's source, link and asset ID; `version`
-        swaps the installed file for it (atomic, rolled back on failure) with the same;
-        `enabled` renames; `removed` removes. Steps run in order and stop at the first
-        failure (decision 5). When every step succeeded and `mod_config` is given, the
+        Each step is made from the other world's file and entry (never the mod database),
+        through `apply_changes`. When every step succeeded and `mod_config` is given, the
         other world's mod settings files are copied over this world's, none deleted
-        (decision 3); a failure there has no slug. Afterwards the mod state is always
-        brought in line with the mods directory, as a rescan does, and saved when any
-        step ran, so `mods.json` matches the folder even when a step failed to save it
-        after its file change.
-
-        Synchronous after the busy check, like `rescan`: no other mod operation can start
-        or interleave, which is how it holds the mod lock (decision 4). If it ever becomes
-        `async` or moves to a thread, it must hold every mod's lock. A restart is required
-        only while the game runs and something changed: a step or the settings copy, or
-        the mods directory, which a failed step may have changed before it failed.
+        (decision 3).
 
         Args:
             steps: The changes to make, already checked against the comparison.
             from_world: The other world's id, for the restart reason and the log.
             mod_config: The other world's `ModConfig/` folder and this world's.
+            other_operation_running: An update check or update all is running.
+
+        Raises:
+            ModsBusyError: A mod operation is running; nothing changed.
+        """
+        return self.apply_changes(
+            steps,
+            operation="copy",
+            restart_reason=f"Mods or mod settings were copied from world '{from_world}'",
+            write_settings=(lambda: copy_mod_config(*mod_config))
+            if mod_config is not None
+            else None,
+            other_operation_running=other_operation_running,
+        )
+
+    def apply_changes(
+        self,
+        steps: Sequence[ModCopyStep],
+        *,
+        operation: str,
+        restart_reason: str,
+        write_settings: Callable[[], int] | None = None,
+        other_operation_running: bool = False,
+    ) -> ModCopyResult:
+        """Make a list of mod changes from files at hand (Epic 32 ADR-4, Epic 34 ADR-3).
+
+        A mod list copy (Story 32.4) and a modpack import (Story 34.3) share it. `added`
+        copies the step's file in with its entry's source, link and asset ID; `version`
+        swaps the installed file for it (atomic, rolled back on failure) with the same;
+        `enabled` renames; `removed` removes. Steps run in order and stop at the first
+        failure (decision 5). When every step succeeded, `write_settings` runs: it returns
+        how many mod settings files it wrote, or raises `ModSettingsWriteError` saying how
+        many it wrote before failing (a failure with no slug). Afterwards the mod state is
+        always brought in line with the mods directory, as a rescan does, and saved when
+        any step ran, so `mods.json` matches the folder even when a step failed to save it
+        after its file change.
+
+        Synchronous after the busy check, like `rescan`: no other mod operation can start
+        or interleave, which is how it holds the mod lock (decision 4). If it ever becomes
+        `async` or moves to a thread, it must hold every mod's lock. A restart is required
+        only while the game runs and something changed: a step or a settings file, or the
+        mods directory, which a failed step may have changed before it failed.
+
+        Args:
+            steps: The changes to make, already checked by the caller.
+            operation: `copy` or `modpack_import`, for the log.
+            restart_reason: What "Restart required" says when one is needed.
+            write_settings: Writes the mod settings files after the steps.
             other_operation_running: An update check or update all is running.
 
         Raises:
@@ -753,7 +854,8 @@ class ModService:
                         message=str(e),
                     )
                     logger.warning(
-                        "mod_copy_step_failed",
+                        "mod_changes_step_failed",
+                        operation=operation,
                         slug=step.slug,
                         change=step.change,
                         error_type=type(e).__name__,
@@ -761,15 +863,20 @@ class ModService:
                     )
                     break
                 copied.append(ModCopyChange(slug=step.slug, change=step.change))
-            if failed is None and mod_config is not None:
+            if failed is None and write_settings is not None:
                 try:
-                    config_files = copy_mod_config(*mod_config)
-                except ModConfigCopyError as e:
+                    config_files = write_settings()
+                except ModSettingsWriteError as e:
                     config_files = e.copied
                     failed = ModCopyFailure(
                         slug=None, change=None, code=ErrorCode.MOD_FILE_WRITE_FAILED, message=str(e)
                     )
-                    logger.warning("mod_copy_config_failed", copied=e.copied, error=str(e))
+                    logger.warning(
+                        "mod_changes_settings_failed",
+                        operation=operation,
+                        copied=e.copied,
+                        error=str(e),
+                    )
         finally:
             # A failure part way leaves the folder as each atomic step left it; this makes
             # the state say so (decision 5). The sync saves only what it changes itself: a
@@ -782,14 +889,12 @@ class ModService:
         )
         pending_restart = False
         if (copied or config_files or files_changed) and self._server_running:
-            self._restart_state.require_restart(
-                f"Mods or mod settings were copied from world '{from_world}'"
-            )
+            self._restart_state.require_restart(restart_reason)
             pending_restart = True
         logger.info(
-            "mod_copy_complete",
-            from_world=from_world,
-            copied=len(copied),
+            "mod_changes_complete",
+            operation=operation,
+            changed=len(copied),
             mod_config_files=config_files,
             failed=failed is not None,
             pending_restart=pending_restart,
@@ -854,13 +959,16 @@ class ModService:
         """
         entry, path = step.source_entry, step.source_path
         if entry is None or path is None:
-            raise ModCopySourceMissingError(step.slug, "(none)")
+            raise ModCopySourceMissingError(step.slug, "(none)", from_download=step.from_download)
         if path.is_symlink() or not path.is_file():
-            raise ModCopySourceMissingError(step.slug, path.name)
+            raise ModCopySourceMissingError(step.slug, path.name, from_download=step.from_download)
         metadata = self._state_manager.read_modinfo_or_none(path)
         if metadata is None or self._lock_key(metadata.modid) != self._lock_key(step.slug):
             raise ModFileInvalidError(
-                f"Cannot copy '{step.slug}': the other world's file {path.name} is not that mod."
+                f"Cannot install '{step.slug}': the downloaded file {path.name} is not that mod."
+                if step.from_download
+                else f"Cannot copy '{step.slug}': the other world's file {path.name} is not "
+                "that mod."
             )
         return entry, path, metadata
 
@@ -923,8 +1031,9 @@ class ModService:
         )
 
     def _refuse_while_mods_busy(self, other_operation_running: bool) -> None:
-        """Raise ModsBusyError while any mod's lock is held or the caller says so."""
-        if self._busy or other_operation_running:
+        """Raise ModsBusyError while any mod's lock (or every mod's) is held, or the
+        caller says so."""
+        if self.operation_running or other_operation_running:
             raise ModsBusyError()
 
     def fill_asset_id(self, slug: str, asset_id: int) -> bool:
@@ -945,7 +1054,7 @@ class ModService:
         Returns:
             True when the asset ID was written.
         """
-        if asset_id <= 0 or self._lock_key(slug) in self._busy:
+        if asset_id <= 0 or self._every_mod_held or self._lock_key(slug) in self._busy:
             return False
         key = self._lock_key(slug)
         entries = [
@@ -979,6 +1088,11 @@ class ModService:
     def busy_mod_ids(self) -> frozenset[str]:
         """Lock keys of the mods an install or version change is running for (read-only)."""
         return frozenset(self._busy)
+
+    @property
+    def operation_running(self) -> bool:
+        """Whether any mod's lock is held, or every mod's (a modpack import)."""
+        return bool(self.busy_mod_ids) or self._every_mod_held
 
     def game_version(self) -> str | None:
         """The game version compatibility is checked against (installed server by default)."""
@@ -1696,8 +1810,13 @@ class ModService:
             if not (self._state_manager.mods_dir / state.filename).is_file():
                 raise ModFileMissingError(slug, state.filename, operation="change the version of")
 
-            prepared = await self._prepare_version_change(slug, version, confirm=confirm)
-            filename = self._apply_version_change(state, prepared)
+            # The download stays pinned in the cache until it is swapped in: its own
+            # eviction pass could otherwise delete it first (Story 34.4, after 34.3's pins)
+            with self._cache_eviction.pinned() as pins:
+                prepared = await self._prepare_version_change(
+                    slug, version, confirm=confirm, pins=pins
+                )
+                filename = self._apply_version_change(state, prepared)
             if record_releases is not None:
                 record_releases(slug, prepared.releases)
 
@@ -1849,11 +1968,12 @@ class ModService:
         logger.warning("mod_version_change_rolled_back", slug=old_state.slug)
 
     async def _prepare_version_change(
-        self, slug: str, version: str, *, confirm: bool
+        self, slug: str, version: str, *, confirm: bool, pins: CachePins | None = None
     ) -> PreparedVersionChange:
         """Resolve, confirm and fetch the release a version change targets (ADR-1, ADR-2).
 
-        Confirmation reasons are checked before anything is downloaded.
+        Confirmation reasons are checked before anything is downloaded. `pins` keeps the
+        archive from cache eviction until the caller has swapped it in.
 
         Raises:
             ModNotFoundError: The mod is not installed.
@@ -1899,17 +2019,47 @@ class ModService:
         if reasons and not confirm:
             raise ModConfirmationRequiredError(slug, version, reasons, compatibility)
 
-        archive = await self._acquire_release_archive(slug, target)
+        archive = await self._acquire_release_archive(slug, target, pins=pins)
         return PreparedVersionChange(
             target=target, archive=archive, compatibility=compatibility, releases=releases
         )
 
-    async def _acquire_release_archive(self, slug: str, target: StoredRelease) -> Path:
-        """Return a validated archive for the release: a valid cached copy, or a download."""
+    async def fetch_release(
+        self, slug: str, release: StoredRelease, *, pins: CachePins | None = None
+    ) -> Path:
+        """A validated archive of `release` in the download cache, for a modpack import
+        (Story 34.3): a valid cached copy, or a download, as a version change acquires
+        one. Writes nothing in the mods directory and takes no lock (the import holds
+        every mod).
+
+        `pins` (from `cache_eviction.pinned()`) keeps the archive from cache eviction
+        until the import has copied it in; it is pinned before the download, whose own
+        eviction pass would otherwise be free to delete it or an earlier one (Story 34.3
+        review).
+
+        Raises:
+            ModReleaseNotDownloadableError: The release has no file.
+            ModValidationError: The archive is unusable, or not that mod and version.
+            DownloadError: The download failed.
+        """
+        if release.fileid <= 0:
+            raise ModReleaseNotDownloadableError(slug, release.modversion)
+        return await self._acquire_release_archive(slug, release, pins=pins)
+
+    async def _acquire_release_archive(
+        self, slug: str, target: StoredRelease, *, pins: CachePins | None = None
+    ) -> Path:
+        """Return a validated archive for the release: a valid cached copy, or a download.
+
+        With `pins`, the archive is pinned before it is looked for or downloaded, so no
+        eviction pass (its own download's included) deletes it until the pins are released.
+        """
         try:
             cached = self.api_client.cache_path(target.fileid, target.filename)
         except ValueError as e:
             raise ModValidationError(slug, str(e)) from e
+        if pins is not None:
+            pins.add(cached)
 
         if cached.exists():
             if self._archive_matches(cached, slug, target.modversion):
@@ -2007,8 +2157,14 @@ class ModService:
         self._refuse_if_busy(resolved.mod_id)
         self._refuse_if_installed(resolved.mod_id)
 
-        # 5. Hold the install mod ID until the install returns
-        with self._hold(resolved.mod_id):
+        # 5. Hold the install mod ID until the install returns; the download stays pinned
+        # in the cache until it is placed, since its own eviction pass could otherwise
+        # delete it first (Story 34.4, after Story 34.3's pins)
+        with self._hold(resolved.mod_id), self._cache_eviction.pinned() as pins:
+            try:
+                pins.add(api_client.cache_path(resolved.file_id, resolved.release["filename"]))
+            except ValueError:
+                pass  # An unusable file name: the download refuses it with DownloadError
             download_result = await api_client.download_resolved(resolved)
             # 6. Check the archive's own mod ID before anything is placed. No await
             # from here to the state save, so it is checked, not held.

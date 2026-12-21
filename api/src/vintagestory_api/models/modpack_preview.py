@@ -51,7 +51,8 @@ SettingStatus = Literal["new", "differs", "same", "blocked"]
 - differs: a file whose bytes are not the pack's text
 - same: a file whose bytes are the pack's text
 - blocked: the path cannot be written safely (a symlink on the way, a folder in the
-  file's place, an unreadable file); `blocked_reason` says why; it cannot be chosen
+  file's place, an unreadable file) or is inside a recovery backup folder
+  (`.modpack-backup-*`, Story 34.3 review); `blocked_reason` says why; it cannot be chosen
 """
 
 DiskTextOmitted = Literal["monitor", "same", "too-large", "not-utf8"]

@@ -34,6 +34,8 @@ GET /api/mod/{slug}
 curl https://mods.vintagestory.at/api/mod/smithingplus
 ```
 
+**The slug is matched ignoring case.** Checked live on 2026-12-20 (about 5:24 PM ET, Story 34.3 review): `/api/mod/carryon`, `/api/mod/CarryOn` and `/api/mod/CARRYON` each answered `statuscode` `"200"` with the same entry (`assetid` 4405, `urlalias` `carryon`, releases' `modidstr` `carryon`). The answer carries the mod database's own spelling in `urlalias` and each release's `modidstr`, never the request's. `ModApiClient.get_mod` sends the spelling it is given and caches the answer under the lower-cased slug, so a modpack that spells a mod ID otherwise shares one cached entry.
+
 **Response:**
 ```json
 {

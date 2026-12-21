@@ -56,7 +56,8 @@
       "recorded": "2026-11-17",
       "specs": [
         "install-file-conflict",
-        "mod-install-release"
+        "mod-install-release",
+        "modpack-new-world"
       ]
     },
     {
@@ -104,6 +105,17 @@
       "specs": [
         "mod-browse-state"
       ]
+    },
+    {
+      "request": "/download?fileid=113014",
+      "file": "download-carryon-1.14.3.zip",
+      "trim": "made",
+      "content_type": "application/zip",
+      "recorded": "2026-12-20",
+      "specs": [
+        "modpack-new-world"
+      ],
+      "note": "Made for the tests, not recorded: a mod archive whose modinfo.json is carryon 1.14.3 (release 113014 in api-mod-carryon.json), so a new world from a modpack can download it without storing a real mod. just record-moddb never fetches it."
     }
   ]
 }

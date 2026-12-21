@@ -12,12 +12,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { toast } from 'sonner';
-import { Loader2, RefreshCw, ArrowUpCircle, FolderSearch, Upload, Copy } from 'lucide-react';
+import {
+  Loader2,
+  RefreshCw,
+  ArrowUpCircle,
+  FolderSearch,
+  Upload,
+  Copy,
+  Download,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ModTable } from '@/components/ModTable';
 import { UpdateAllDialog } from '@/components/UpdateAllDialog';
 import { AddModDialog } from '@/components/AddModDialog';
 import { CopyModsDialog } from '@/features/mods/CopyModsDialog';
+import { ExportModpackDialog } from '@/features/mods/ExportModpackDialog';
+import { ImportModpackButton } from '@/features/mods/ImportModpackButton';
 import { UnusedFilesNotice } from '@/components/UnusedFilesNotice';
 import { InstalledModsFilterBar } from '@/components/InstalledModsFilterBar';
 import {
@@ -46,6 +56,8 @@ import { useCheckModUpdates, useModUpdates, useMods, useRescanMods } from '@/hoo
  * - Add a mod from a file or a link, Admin only (Story 28.4)
  * - Compare with another world, and for an Admin copy its mods, when there is more than one
  *   world (Story 32.6)
+ * - Export the mods as a RiftLauncher modpack, any role (Story 34.5)
+ * - Import a RiftLauncher modpack, or for a Monitor preview one (Story 34.6)
  *
  * For discovering and installing new mods, use the Browse tab.
  */
@@ -133,6 +145,8 @@ export function InstalledTab() {
   const { data: worldsData } = useWorlds();
   const hasOtherWorlds = (worldsData?.data?.worlds?.length ?? 0) > 1;
   const [copyOpen, setCopyOpen] = useState(false);
+  // Story 34.5 (Epic 34 ADR-5 decisions 1 and 5): every role exports a modpack
+  const [exportOpen, setExportOpen] = useState(false);
   const offeredUpdates = (updatesData?.data?.mods ?? []).filter(
     (item) => item.status === 'update_available'
   );
@@ -265,6 +279,17 @@ export function InstalledTab() {
               {isAdmin ? 'Copy from world…' : 'Compare with world…'}
             </Button>
           )}
+          <Button
+            variant="outline"
+            size="sm"
+            className="max-lg:h-11"
+            onClick={() => setExportOpen(true)}
+            data-testid="mods-export-modpack"
+          >
+            <Download className="mr-2 h-4 w-4" />
+            Export modpack…
+          </Button>
+          <ImportModpackButton />
           {isAdmin && (
             <Button
               variant="outline"
@@ -303,6 +328,7 @@ export function InstalledTab() {
       />
       {isAdmin && <AddModDialog open={addOpen} onOpenChange={setAddOpen} />}
       {hasOtherWorlds && <CopyModsDialog open={copyOpen} onOpenChange={setCopyOpen} />}
+      <ExportModpackDialog open={exportOpen} onOpenChange={setExportOpen} />
       {isAdmin && (
         <UpdateAllDialog
           open={updateAllOpen}

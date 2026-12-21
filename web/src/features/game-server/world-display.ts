@@ -34,9 +34,12 @@ export function serverNameWithoutWorld(serverName: string, worldName: string | u
   return base.trim() ? base : serverName;
 }
 
-/** Where a world came from: "Blank", "Mods from Main", "Copy of Main", "Existing world". */
+/**
+ * Where a world came from: "Blank", "Mods from Main", "Copy of Main", "Existing world",
+ * "From modpack Friends" (Story 34.4).
+ */
 export function worldSourceText(world: World, worlds: World[]): string {
-  const { startFrom, worldId } = world.source;
+  const { startFrom, worldId, name } = world.source;
   // A source that was deleted since is named by its id
   const sourceName = worlds.find((w) => w.id === worldId)?.name ?? worldId ?? 'another world';
   switch (startFrom) {
@@ -48,6 +51,8 @@ export function worldSourceText(world: World, worlds: World[]): string {
       return `Mods from ${sourceName}`;
     case 'copy':
       return `Copy of ${sourceName}`;
+    case 'modpack':
+      return name ? `From modpack ${name}` : 'From a modpack';
   }
 }
 
@@ -58,12 +63,22 @@ const WORLD_ERRORS: Record<string, string> = {
     "The source world's mods changed during the copy. Delete this entry and try again.",
   paths_shared: "Its serverconfig.json would have pointed into another world's folder.",
   interrupted: 'The manager stopped while the world was being created.',
+  // Story 34.4: a world from a modpack; its message names the mod or the file
+  mod_download_failed: 'A mod could not be downloaded. Nothing was left behind.',
+  mod_install_failed: 'A mod could not be installed. Nothing was left behind.',
+  mod_settings_failed: 'A mod settings file could not be written. Nothing was left behind.',
 };
 
-/** Why a world failed, from its `error` code. */
-export function worldErrorText(code: string | null): string {
-  if (code !== null && Object.hasOwn(WORLD_ERRORS, code)) return WORLD_ERRORS[code];
-  return `Failed (${code ?? 'unknown'}).`;
+/**
+ * Why a world failed, from its `error` code, followed by its `errorMessage` when the API
+ * gives one (Story 34.4: the mod a world from a modpack could not download or install).
+ */
+export function worldErrorText(code: string | null, message?: string | null): string {
+  const text =
+    code !== null && Object.hasOwn(WORLD_ERRORS, code)
+      ? WORLD_ERRORS[code]
+      : `Failed (${code ?? 'unknown'}).`;
+  return message ? `${text} ${message}` : text;
 }
 
 /** A world name's limit, as the API's (Story 31.2). */
@@ -72,7 +87,7 @@ export const WORLD_NAME_MAX = 64;
 /** What the New world dialog holds. Empty strings are unset. */
 export interface NewWorldForm {
   name: string;
-  startFrom: 'blank' | 'mods' | 'copy';
+  startFrom: 'blank' | 'mods' | 'copy' | 'modpack';
   /** The source world's id (mods, copy) */
   source: string;
   seed: string;
@@ -81,24 +96,34 @@ export interface NewWorldForm {
   copyPlayersFrom: string;
   /** Story 32.5: the play style and options chosen (blank, mods); none when not shown */
   generation?: GenerationFields;
-  /** Story 33.3: the height, only when changed (blank, mods) */
+  /** Story 33.3: the height, only when changed (blank, mods, modpack) */
   mapSizeY?: number;
+  /** Story 34.6: the picked file's JSON and the chosen mods and settings (modpack) */
+  modpack?: Pick<CreateWorldRequest, 'mods' | 'settings'> & { pack: Record<string, unknown> };
 }
 
 /**
  * The create request for the dialog's form: only the chosen kind's fields, since the API
  * refuses a field of another kind (with FastAPI's own 422, which has no message for
  * people). Seed, players, play style, options and height only when set; the name and the seed
- * trimmed.
+ * trimmed. Story 34.6: a modpack world sends the pack and its choices, never players.
  */
 export function createRequestFrom(form: NewWorldForm): CreateWorldRequest {
   const request: CreateWorldRequest = { name: form.name.trim(), startFrom: form.startFrom };
-  if (form.startFrom !== 'blank') request.source = form.source;
+  if (form.startFrom === 'mods' || form.startFrom === 'copy') request.source = form.source;
   if (form.startFrom === 'copy') return request;
   const seed = form.seed.trim();
   if (seed) request.seed = seed;
   if (form.startFrom === 'mods') request.copyModConfig = form.copyModConfig;
-  if (form.copyPlayersFrom) request.copyPlayersFrom = form.copyPlayersFrom;
+  // Story 34.4: a world from a modpack takes no players from another world
+  if (form.copyPlayersFrom && form.startFrom !== 'modpack') {
+    request.copyPlayersFrom = form.copyPlayersFrom;
+  }
+  if (form.startFrom === 'modpack' && form.modpack) {
+    request.modpack = form.modpack.pack;
+    request.mods = form.modpack.mods ?? [];
+    request.settings = form.modpack.settings ?? [];
+  }
   if (form.generation?.playStyle) request.playStyle = form.generation.playStyle;
   if (form.generation?.worldOptions) request.worldOptions = form.generation.worldOptions;
   if (form.mapSizeY !== undefined) request.mapSizeY = form.mapSizeY;

@@ -595,6 +595,51 @@ class TestImportMod:
 
         assert (metadata.modid, metadata.version, metadata.side) == ("betterruins", "0.6.4", "Both")
 
+    def test_read_modinfo_reads_the_declared_dependencies(
+        self, state_manager: ModStateManager, temp_mods_dir: Path
+    ) -> None:
+        """Story 34.3 review: what a modpack import reports as missing (Epic 34 ADR-3
+        decision 9). Read under any key case; an odd entry declares nothing."""
+        zip_path = temp_mods_dir / "carryon.zip"
+        create_mod_zip(
+            zip_path,
+            {
+                "modid": "carryon",
+                "name": "Carry On",
+                "version": "2.0.0-rc.2",
+                "Dependencies": {
+                    "game": "1.22.0",
+                    "carryonlib": "1.0.0-rc.2",
+                    "anyversion": 3,
+                    "": "1.0.0",
+                },
+            },
+        )
+
+        metadata = state_manager.read_modinfo(zip_path)
+
+        assert metadata is not None
+        assert metadata.dependencies == {
+            "game": "1.22.0",
+            "carryonlib": "1.0.0-rc.2",
+            "anyversion": "",
+        }
+
+    @pytest.mark.parametrize("dependencies", [None, [], "carryonlib", 5])
+    def test_dependencies_that_are_not_an_object_declare_nothing(
+        self, state_manager: ModStateManager, temp_mods_dir: Path, dependencies: object
+    ) -> None:
+        zip_path = temp_mods_dir / "odd.zip"
+        create_mod_zip(
+            zip_path,
+            {"modid": "odd", "name": "Odd", "version": "1.0.0", "dependencies": dependencies},
+        )
+
+        metadata = state_manager.read_modinfo(zip_path)
+
+        assert metadata is not None
+        assert metadata.dependencies == {}
+
     def test_import_mod_reads_capitalized_keys(
         self, state_manager: ModStateManager, temp_mods_dir: Path, temp_state_dir: Path
     ) -> None:

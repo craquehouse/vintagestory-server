@@ -34,10 +34,19 @@ function stubFetch() {
                 state: 'ready',
                 error: null,
                 created_at: '2026-12-01T10:00:00Z',
-                source: { start_from: 'existing', world_id: null },
+                source: { start_from: 'existing', world_id: null, name: null },
                 size_bytes: 2048,
                 size_at: '2026-12-01T10:05:00Z',
                 reset_at: null,
+                error_message: null,
+                missing_dependencies: [
+                  {
+                    modid: 'carryonlib',
+                    version: '1.0.0',
+                    required_by: 'carryon',
+                    status: 'missing',
+                  },
+                ],
               },
             ],
           },
@@ -72,9 +81,14 @@ describe('worlds API', () => {
     expect(call(fetchMock)).toEqual({ url: BASE, method: 'GET', body: undefined });
     expect(response.data.worlds[0]).toMatchObject({
       createdAt: '2026-12-01T10:00:00Z',
-      source: { startFrom: 'existing', worldId: null },
+      source: { startFrom: 'existing', worldId: null, name: null },
       sizeBytes: 2048,
       sizeAt: '2026-12-01T10:05:00Z',
+      errorMessage: null,
+      // Story 34.4
+      missingDependencies: [
+        { modid: 'carryonlib', version: '1.0.0', requiredBy: 'carryon', status: 'missing' },
+      ],
     });
   });
 
@@ -116,6 +130,36 @@ describe('worlds API', () => {
       start_from: 'blank',
       play_style: 'exploration',
       world_options: { worldClimate: 'realistic', allowFallingBlocks: false },
+    });
+  });
+
+  // Story 34.6: the modpack is the file's own JSON, so its keys reach the API unchanged
+  it('creates a world from a modpack with the pack passed on as it is', async () => {
+    const fetchMock = stubFetch();
+    const modpack = {
+      name: 'Friends',
+      gameVersion: '1.22.7',
+      mods: [{ modid: 'carryon', version: '2.0.0' }],
+      servers: [{ id: 'a', name: 'Home', host: 'h', port: 1, lastLaunched: -1 }],
+      settings: { 'carryOn/config.json': { sha256: 'a'.repeat(64), text: '{"maxWeight":1}' } },
+    };
+    await createWorld({
+      name: 'Pack',
+      startFrom: 'modpack',
+      modpack,
+      mods: [{ modid: 'carryon' }, { modid: 'betterRuins', version: '0.6.4' }],
+      settings: ['carryOn/config.json'],
+      seed: '7',
+      mapSizeY: 384,
+    });
+    expect(call(fetchMock).body).toEqual({
+      name: 'Pack',
+      start_from: 'modpack',
+      modpack,
+      mods: [{ modid: 'carryon' }, { modid: 'betterRuins', version: '0.6.4' }],
+      settings: ['carryOn/config.json'],
+      seed: '7',
+      map_size_y: 384,
     });
   });
 

@@ -47,6 +47,18 @@ async function pollAgain(queryClient: QueryClient) {
   });
 }
 
+/**
+ * Wait until the worlds read has settled and the badge has rendered what it gave. The query
+ * tells its observers on the next tick, so that tick is waited for inside act: outside it,
+ * the badge's update warned (VSS-cm1p).
+ */
+async function readSettled(queryClient: QueryClient) {
+  await waitFor(() =>
+    expect(queryClient.getQueryState(queryKeys.worlds.all)?.status).not.toBe('pending')
+  );
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+}
+
 function answering(worlds: World[]) {
   return () => Promise.resolve(worldsResponse(worlds));
 }
@@ -81,7 +93,8 @@ describe('WorldBadge', () => {
     renderBadge(answering(twoWorlds('test')));
     const badge = await screen.findByTestId('world-badge');
     expect(badge).toHaveAttribute('href', '/game-server/worlds');
-    badge.click();
+    // Inside act: the click navigates, which updates the router
+    act(() => badge.click());
     expect(await screen.findByText('Worlds page')).toBeInTheDocument();
   });
 
@@ -125,9 +138,8 @@ describe('WorldBadge', () => {
   });
 
   it('shows nothing on a network error', async () => {
-    renderBadge(() => Promise.reject(new Error('unreachable')));
-    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    const { queryClient } = renderBadge(() => Promise.reject(new Error('unreachable')));
+    await readSettled(queryClient);
     expect(screen.queryByTestId('world-badge')).not.toBeInTheDocument();
   });
 
@@ -254,25 +266,23 @@ describe('WorldBadge', () => {
   });
 
   it('shows nothing when the worlds list cannot be read (502)', async () => {
-    renderBadge(() =>
+    const { queryClient } = renderBadge(() =>
       Promise.resolve(
         refusal(502, 'WORLDS_INVALID', 'The worlds list cannot be read (bad); it is left as it is')
       )
     );
-    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await readSettled(queryClient);
     expect(screen.queryByTestId('world-badge')).not.toBeInTheDocument();
   });
 
   it('shows nothing for an answer without a list, or without the active world in it', async () => {
-    renderBadge(() =>
+    const { queryClient } = renderBadge(() =>
       Promise.resolve({
         ok: true,
         json: () => Promise.resolve({ status: 'ok', data: { mods: [] } }),
       })
     );
-    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await readSettled(queryClient);
     expect(screen.queryByTestId('world-badge')).not.toBeInTheDocument();
   });
 });
