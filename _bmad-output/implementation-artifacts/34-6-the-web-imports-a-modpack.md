@@ -1,6 +1,6 @@
 # Story 34.6: The Web Imports a Modpack
 
-Status: review
+Status: done
 
 <!-- Implements Epic 34 ADR-5 decisions 3 to 5. FR439, FR440, FR442, FR443, FR444. Closes VSS-cm1p (AC 7). Branch story/34-6-the-web-imports-a-modpack, from 4fc3ecc6 (the head of story/34-4-a-new-world-from-a-modpack, in review): see Dev Notes. Web, README and E2E; the API is Stories 34.2 to 34.4. -->
 
@@ -98,6 +98,14 @@ The reviewer passed the story with these findings (2026-12-20); each was checked
 - [x] **[Nit] Rapid file picks.** `ImportModpackDialog` and `NewWorldDialog` number each pick (`latestPick` ref) and drop a `readModpackFile()` that ends after a later pick, whether it read a modpack or failed. Tests (both dialogs): a held file (`heldFile` in `web/tests/modpack.ts`) picked first and finished after a second pick leaves the second file, its preview and no file error; one preview request.
 - [x] **[Nit] `NewWorldDialog` kept the refusal banner on another kind.** Choosing a kind clears the error and the `MODS_CHANGED` flag. Test: a MODS_CHANGED banner goes on Blank, and another refusal goes on From a modpack….
 - [x] **[Informational] The `next-themes` "Encountered a script tag" warning** in `App.test.tsx` and `App.no-key.test.tsx`: left. React 19 warns about the inline `<script>` next-themes' `ThemeProvider` renders; the only test-setup fix would be mocking the library, which hides it rather than fixing it.
+
+### Second review (2026-12-20, `9c9179c5..daa4551c`): PASS WITH NITS
+
+All real findings confirmed fixed; finding 1 confirmed false against `@tanstack/query-core` 5.108.4 (each `mutate()` builds a new `Mutation` whose `data` starts `undefined`). Remaining nits, accepted as they are:
+
+- A world switch during an import waits for it to settle, then restarts the dialog with a notice that the import finished (as `CopyModsDialog` does), so its detailed result is not shown; the notice points to the Installed tab.
+- The README writes "VSManager settings" where the page heading is "VSManager Settings" (the export dialog's link text uses the former).
+- The memoization test asserts no recomputation on checkbox changes but not recomputation on a text change (guaranteed by `memo` and `useMemo` on the two strings).
 
 ## Dev Agent Record
 
