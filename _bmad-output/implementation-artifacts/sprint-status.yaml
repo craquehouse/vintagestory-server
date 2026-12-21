@@ -322,7 +322,7 @@ development_status:
   33-4-the-api-installs-and-starts-stratum: done
   33-5-stratum-versions-updates-and-compatibility: done
   33-6-the-web-chooses-the-server-build: done
-  epic-34: in-progress
+  epic-34: done
   epic-34-retrospective: optional
   34-1-the-api-exports-a-modpack: done
   34-2-the-api-reads-and-previews-a-modpack: done
