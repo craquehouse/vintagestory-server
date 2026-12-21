@@ -74,12 +74,15 @@ class CachePins:
         self._keys.append(key)
         self._service.pinned_files[key] += 1
 
-    def release(self) -> None:
+    def release(self) -> bool:
+        """Release every pin; True if any were held."""
+        held = bool(self._keys)
         for key in self._keys:
             self._service.pinned_files[key] -= 1
             if self._service.pinned_files[key] <= 0:
                 del self._service.pinned_files[key]
         self._keys.clear()
+        return held
 
 
 class CacheEvictionService:
@@ -217,18 +220,18 @@ class CacheEvictionService:
         A modpack import downloads every chosen release before it copies any in; each
         download runs `evict_if_needed`, which would otherwise delete the import's earlier
         downloads once the cache passes its limit. Pinned files still count towards the
-        cache's size, so the others go first; when the block ends they are released and
-        the cache is brought back under its limit.
+        cache's size, so the others go first; when the block ends they are released and,
+        if any were held, the cache is brought back under its limit.
         """
         pins = CachePins(self)
         try:
             yield pins
         finally:
-            pins.release()
-            try:
-                self.evict_if_needed()
-            except OSError as e:
-                logger.warning("cache_eviction_after_pins_failed", error=str(e))
+            if pins.release():
+                try:
+                    self.evict_if_needed()
+                except OSError as e:
+                    logger.warning("cache_eviction_after_pins_failed", error=str(e))
 
     def _is_pinned(self, path: Path) -> bool:
         return _cache_key(path) in self.pinned_files

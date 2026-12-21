@@ -227,6 +227,24 @@ class TestPinned:
 
         assert not shared.exists()
 
+    def test_an_empty_block_does_not_evict_when_it_ends(self, cache_dir: Path) -> None:
+        service = CacheEvictionService(cache_dir=cache_dir, max_size_mb=1)
+
+        with patch.object(service, "evict_if_needed") as evict:
+            with service.pinned():
+                pass
+
+        evict.assert_not_called()
+
+    def test_a_block_that_held_pins_evicts_once_when_it_ends(self, cache_dir: Path) -> None:
+        service = CacheEvictionService(cache_dir=cache_dir, max_size_mb=1)
+
+        with patch.object(service, "evict_if_needed") as evict:
+            with service.pinned() as pins:
+                pins.add(cache_dir / "mods" / "a" / "a.zip")
+
+        evict.assert_called_once_with()
+
     def test_evict_all_keeps_a_pinned_file(self, cache_dir: Path) -> None:
         pinned = create_test_file(cache_dir, "pinned.zip", 1000)
         other = create_test_file(cache_dir, "other.zip", 2000)
