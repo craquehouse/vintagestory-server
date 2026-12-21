@@ -1,0 +1,86 @@
+{
+  "installation": {
+    "name": "Craquehouse Survival",
+    "version": "1.22.7",
+    "servers": [
+      {
+        "id": "6f1d2c1e-55a4-4c8b-9a0e-2b1f3c4d5e6f",
+        "name": "Craquehouse",
+        "host": "play.example.org",
+        "port": 42420,
+        "lastLaunched": 1734430000000
+      },
+      {
+        "id": "b2",
+        "name": "LAN box",
+        "host": "[fd00::12]",
+        "port": 42421,
+        "lastLaunched": -1
+      }
+    ]
+  },
+  "installedMods": [
+    {
+      "name": "Carry On",
+      "modid": "carryon",
+      "version": "2.0.0-rc.1",
+      "enabled": true,
+      "side": "Both"
+    },
+    {
+      "name": "Better Ruins",
+      "modid": "betterruins",
+      "version": "0.4.11",
+      "enabled": true,
+      "side": "Server"
+    },
+    {
+      "name": "Auto Map Markers",
+      "modid": "egocaribautomapmarkers",
+      "version": "4.0.3",
+      "enabled": true,
+      "side": "Client"
+    },
+    {
+      "name": "Player Corpse",
+      "modid": "playercorpse",
+      "version": "1.12.0",
+      "enabled": false,
+      "side": "Both"
+    },
+    {
+      "name": "Café 😀 “Quoted” \\ Back\tslash",
+      "modid": "cafe",
+      "version": "1.0.0",
+      "enabled": true
+    },
+    {
+      "name": "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL😀tail",
+      "modid": "longname",
+      "version": "3.1.4",
+      "enabled": true,
+      "side": "client-only"
+    },
+    {
+      "name": "Instruments",
+      "modid": "instruments",
+      "version": "2.0.0",
+      "enabled": true,
+      "side": "server"
+    }
+  ],
+  "configs": [
+    {
+      "name": "carryon.json",
+      "text": "{\n  \"AllowSprintWhileCarrying\": false,\n  \"InteractSpeedMultiplier\": 1.0\n}\n"
+    },
+    {
+      "name": "ConfigureEverything/Client/RoomSize.json",
+      "text": "﻿// JSON5, BOM and CRLF kept\r\n{ blocksize: 8, note: 'tab\there', esc: \"\u001b\", ls: \" \" }\r\n"
+    },
+    {
+      "name": "Empty.json",
+      "text": ""
+    }
+  ]
+}

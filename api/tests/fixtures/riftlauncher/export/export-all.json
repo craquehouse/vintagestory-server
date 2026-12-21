@@ -1,0 +1,66 @@
+{
+  "name": "Craquehouse Survival",
+  "gameVersion": "1.22.7",
+  "servers": [
+    {
+      "id": "6f1d2c1e-55a4-4c8b-9a0e-2b1f3c4d5e6f",
+      "name": "Craquehouse",
+      "host": "play.example.org",
+      "port": 42420,
+      "lastLaunched": -1
+    },
+    {
+      "id": "b2",
+      "name": "LAN box",
+      "host": "fd00::12",
+      "port": 42421,
+      "lastLaunched": -1
+    }
+  ],
+  "mods": [
+    {
+      "modid": "carryon",
+      "version": "2.0.0-rc.1",
+      "name": "Carry On"
+    },
+    {
+      "modid": "betterruins",
+      "version": "0.4.11",
+      "name": "Better Ruins"
+    },
+    {
+      "modid": "egocaribautomapmarkers",
+      "version": "4.0.3",
+      "name": "Auto Map Markers"
+    },
+    {
+      "modid": "cafe",
+      "version": "1.0.0",
+      "name": "Café 😀 “Quoted” \\ Back\tslash"
+    },
+    {
+      "modid": "longname",
+      "version": "3.1.4",
+      "name": "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL"
+    },
+    {
+      "modid": "instruments",
+      "version": "2.0.0",
+      "name": "Instruments"
+    }
+  ],
+  "settings": {
+    "carryon.json": {
+      "sha256": "b722bb5e57f99e3cee2c8306368749bfe23d2afead54aa8c355b6deb4b3fd47f",
+      "text": "{\n  \"AllowSprintWhileCarrying\": false,\n  \"InteractSpeedMultiplier\": 1.0\n}\n"
+    },
+    "ConfigureEverything/Client/RoomSize.json": {
+      "sha256": "3dd5fd769396c8883c3fc69b87a4edb0a641a6cde557e84d358563fde99885fd",
+      "text": "﻿// JSON5, BOM and CRLF kept\r\n{ blocksize: 8, note: 'tab\there', esc: \"\u001b\", ls: \" \" }\r\n"
+    },
+    "Empty.json": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "text": ""
+    }
+  }
+}

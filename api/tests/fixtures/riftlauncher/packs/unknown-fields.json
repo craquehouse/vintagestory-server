@@ -1,0 +1,1 @@
+{"name":"N","gameVersion":"1","author":"x","mods":[{"modid":"a","version":"1","side":"Server","extra":[1]}],"servers":[{"id":"a","name":"A","host":"a.example.com","port":1,"password":"p"}],"settings":{"a.json":{"text":"{}","sha256":"44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a","mode":420}}}

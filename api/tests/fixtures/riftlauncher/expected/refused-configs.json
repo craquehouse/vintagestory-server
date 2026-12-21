@@ -1,0 +1,17 @@
+{
+  "accepted": true,
+  "manifest": {
+    "name": "Pack",
+    "gameVersion": "1.20.0",
+    "mods": [
+      {
+        "modid": "a",
+        "version": "1.0.0"
+      }
+    ]
+  },
+  "settingsRefused": {
+    "reason": "bad-key",
+    "name": "../clientsettings.json"
+  }
+}

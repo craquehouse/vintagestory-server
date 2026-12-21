@@ -769,6 +769,45 @@ class TestGetApiSettings:
         assert settings["server_versions_refresh_interval"] == 86400
 
 
+class TestPublicHostSetting:
+    """Story 34.1 (Epic 34 ADR-2 decision 4): set and read through the API settings routes."""
+
+    def test_admin_sets_and_reads_it(self, api_settings_client: TestClient) -> None:
+        headers = {"X-API-Key": TEST_ADMIN_KEY}
+        before = api_settings_client.get("/api/v1alpha1/config/api", headers=headers)
+
+        update = api_settings_client.post(
+            "/api/v1alpha1/config/api/settings/public_host",
+            json={"value": " play.example.org "},
+            headers=headers,
+        )
+        after = api_settings_client.get("/api/v1alpha1/config/api", headers=headers)
+
+        assert before.json()["data"]["settings"]["public_host"] == ""
+        assert update.status_code == 200
+        assert update.json()["data"] == {"key": "public_host", "value": "play.example.org"}
+        assert after.json()["data"]["settings"]["public_host"] == "play.example.org"
+
+    def test_an_address_with_a_port_is_refused(self, api_settings_client: TestClient) -> None:
+        response = api_settings_client.post(
+            "/api/v1alpha1/config/api/settings/public_host",
+            json={"value": "play.example.org:42420"},
+            headers={"X-API-Key": TEST_ADMIN_KEY},
+        )
+
+        assert response.status_code == 400
+        assert response.json()["detail"]["code"] == "API_SETTING_INVALID"
+
+    def test_monitor_cannot_set_it(self, api_settings_client: TestClient) -> None:
+        response = api_settings_client.post(
+            "/api/v1alpha1/config/api/settings/public_host",
+            json={"value": "play.example.org"},
+            headers={"X-API-Key": TEST_MONITOR_KEY},
+        )
+
+        assert response.status_code == 403
+
+
 class TestModUpdateWebhookRedaction:
     """Story 14.6 (FR149): reads and updates never return the webhook URL."""
 

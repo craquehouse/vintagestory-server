@@ -322,9 +322,9 @@ development_status:
   33-4-the-api-installs-and-starts-stratum: done
   33-5-stratum-versions-updates-and-compatibility: done
   33-6-the-web-chooses-the-server-build: done
-  epic-34: backlog
+  epic-34: in-progress
   epic-34-retrospective: optional
-  34-1-the-api-exports-a-modpack: backlog
+  34-1-the-api-exports-a-modpack: done
   34-2-the-api-reads-and-previews-a-modpack: backlog
   34-3-the-api-imports-a-modpack-into-the-active-world: backlog
   34-4-a-new-world-from-a-modpack: backlog
