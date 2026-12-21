@@ -441,7 +441,10 @@ async def post_world(
     """Add the world in state `creating`; it becomes `ready` or `failed` (ADR-4).
 
     The body is a JSON object (see `WorldCreateRequest`), at most 10 MiB; one that is not
-    a create request answers FastAPI's own 422.
+    a create request answers FastAPI's own 422. A larger body answers 422
+    `MODPACK_TOO_LARGE` ("The world request is larger than 10 MiB") whatever its kind:
+    the size is checked before the body is parsed, and only a modpack's makes one that
+    large (Epic 34 join).
 
     A `play_style` and `world_options` are checked against the installed game's first
     (Epic 32 ADR-2 decision 2): 422 `WORLD_OPTION_INVALID` naming the `field`, or 422
