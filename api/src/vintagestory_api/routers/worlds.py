@@ -34,6 +34,7 @@ from vintagestory_api.config import Settings
 from vintagestory_api.middleware.auth import get_current_user, get_settings
 from vintagestory_api.middleware.permissions import RequireAdmin
 from vintagestory_api.models.errors import ErrorCode
+from vintagestory_api.models.modpack import MAX_MODPACK_ENTRIES, MAX_SETTING_KEY_LENGTH
 from vintagestory_api.models.modpack_import import ModpackModChoice
 from vintagestory_api.models.responses import ApiResponse
 from vintagestory_api.services.modpack_format import ModpackError, load_json, parse_modpack
@@ -163,15 +164,25 @@ class WorldCreateRequest(BaseModel):
             "(modpack; Story 34.4)"
         ),
     )
+    # Bounded as the import's choices are (`ModpackImportChoices`, Epic 34 join): an empty
+    # world has only the pack's mods, so its 2000 entries at most
     mods: list[ModpackModChoice] | None = Field(
         default=None,
+        max_length=MAX_MODPACK_ENTRIES,
         description=(
             "The chosen mods of a preview with ?against=empty: each modid, with the version "
-            "of the substitute release when the preview offered one (modpack)"
+            f"of the substitute release when the preview offered one (modpack; at most "
+            f"{MAX_MODPACK_ENTRIES})"
         ),
     )
-    settings: list[StrictStr] | None = Field(
-        default=None, description="The chosen settings keys of the pack (modpack)"
+    settings: (
+        list[Annotated[StrictStr, Field(min_length=1, max_length=MAX_SETTING_KEY_LENGTH)]] | None
+    ) = Field(
+        default=None,
+        max_length=MAX_MODPACK_ENTRIES,
+        description=(
+            f"The chosen settings keys of the pack (modpack; at most {MAX_MODPACK_ENTRIES})"
+        ),
     )
 
     @model_validator(mode="after")
