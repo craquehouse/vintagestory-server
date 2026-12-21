@@ -1,5 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { snakeToCamel, camelToSnake, apiClient, getApiKey } from './client';
+import {
+  snakeToCamel,
+  camelToSnake,
+  apiClient,
+  apiFetchFile,
+  fileNameFromContentDisposition,
+  getApiKey,
+} from './client';
 import { UnauthorizedError, ForbiddenError, ApiError } from './errors';
 
 describe('snakeToCamel', () => {
@@ -769,5 +776,124 @@ describe('apiClient', () => {
       expect(result.data.cached).toBe(false);
       expect(result.data.cachedAt).toBe(null);
     });
+  });
+});
+
+// Story 34.5: the modpack download, the web's first file download
+describe('apiFetchFile', () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    import.meta.env.VITE_API_KEY = 'test-api-key';
+    import.meta.env.VITE_API_BASE_URL = 'http://localhost:8080';
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it('sends the key and answers the body as it is, with the headers', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response('{\n  "name": "x"\n}', {
+        status: 200,
+        headers: { 'Content-Disposition': 'attachment; filename="x.json"' },
+      })
+    );
+    globalThis.fetch = fetchMock;
+
+    const file = await apiFetchFile('/api/v1alpha1/mods/modpack?variant=all');
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://localhost:8080/api/v1alpha1/mods/modpack?variant=all');
+    expect(new Headers(init.headers).get('X-API-Key')).toBe('test-api-key');
+    expect(await file.blob.text()).toBe('{\n  "name": "x"\n}');
+    expect(file.headers.get('Content-Disposition')).toBe('attachment; filename="x.json"');
+  });
+
+  it('throws an ApiError with the code and message of a refusal', async () => {
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(
+          JSON.stringify({ detail: { code: 'MODPACK_TOO_LARGE', message: 'Over 8 MiB' } }),
+          { status: 422, statusText: 'Unprocessable Content' }
+        )
+      );
+
+    const error = await apiFetchFile('/x').catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ code: 'MODPACK_TOO_LARGE', message: 'Over 8 MiB', status: 422 });
+  });
+
+  it('throws a ForbiddenError for 403', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ detail: { code: 'FORBIDDEN', message: 'Admin only' } }), {
+        status: 403,
+      })
+    );
+
+    const error = await apiFetchFile('/x').catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ForbiddenError);
+    expect((error as Error).message).toBe('Admin only');
+  });
+});
+
+describe('fileNameFromContentDisposition', () => {
+  it('reads a quoted ASCII name', () => {
+    expect(fileNameFromContentDisposition('attachment; filename="Craquehouse.json"')).toBe(
+      'Craquehouse.json'
+    );
+  });
+
+  it('prefers the UTF-8 name over the ASCII stand-in', () => {
+    expect(
+      fileNameFromContentDisposition(
+        `attachment; filename="Caf_ (Server).json"; filename*=UTF-8''Caf%C3%A9%20%28Server%29.json`
+      )
+    ).toBe('Café (Server).json');
+  });
+
+  it('falls back to the plain name when the UTF-8 name is malformed', () => {
+    expect(
+      fileNameFromContentDisposition(`attachment; filename="a.json"; filename*=UTF-8''%E0%A4`)
+    ).toBe('a.json');
+  });
+
+  it('reads an unquoted name and unescapes a quoted one', () => {
+    expect(fileNameFromContentDisposition('attachment; filename=pack.json')).toBe('pack.json');
+    expect(fileNameFromContentDisposition('attachment; filename="a\\"b.json"')).toBe('a"b.json');
+  });
+
+  it('reads a parameter only at its start, not inside another name', () => {
+    expect(
+      fileNameFromContentDisposition('attachment; x-filename="evil.json"; filename="pack.json"')
+    ).toBe('pack.json');
+    expect(
+      fileNameFromContentDisposition(`attachment; x-filename*=UTF-8''evil.json; filename=pack.json`)
+    ).toBe('pack.json');
+    expect(fileNameFromContentDisposition('attachment; x-filename=evil.json')).toBeNull();
+  });
+
+  it('makes the name safe: no path separators, control characters or edge dots', () => {
+    expect(fileNameFromContentDisposition('attachment; filename="../../evil.json"')).toBe(
+      '_.._evil.json'
+    );
+    expect(fileNameFromContentDisposition(`attachment; filename*=UTF-8''..%2F..%5Cx%0A.json`)).toBe(
+      '_.._x_.json'
+    );
+  });
+
+  it('falls back to the plain name, or null, when the safe name is empty', () => {
+    expect(
+      fileNameFromContentDisposition(`attachment; filename="pack.json"; filename*=UTF-8''..`)
+    ).toBe('pack.json');
+    expect(fileNameFromContentDisposition('attachment; filename=" . "')).toBeNull();
+  });
+
+  it('gives null without a header or a name', () => {
+    expect(fileNameFromContentDisposition(null)).toBeNull();
+    expect(fileNameFromContentDisposition('attachment')).toBeNull();
   });
 });

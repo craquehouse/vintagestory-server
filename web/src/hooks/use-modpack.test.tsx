@@ -104,6 +104,9 @@ describe('useImportModpack', () => {
     queryKeys.mods.detail('carryon'),
     queryKeys.mods.compare('other'),
     queryKeys.mods.modpackImportPreview('active', 1),
+    // Epic 34 join: an import changes what an export (Story 34.5) would hold
+    queryKeys.mods.modpackPreview('all'),
+    queryKeys.mods.modpackPreview('server'),
     queryKeys.config.files('ModConfig'),
     queryKeys.config.file('ModConfig/a.json'),
     queryKeys.config.directories(),

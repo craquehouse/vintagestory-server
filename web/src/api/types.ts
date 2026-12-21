@@ -255,6 +255,86 @@ export interface ModCopyResultData {
   pendingRestart: boolean;
 }
 
+// ===== Modpack Export Types (Story 34.5, on Story 34.1's API; Epic 34 ADR-2) =====
+
+/** Which enabled mods a modpack lists: all, or those whose side is not Client. */
+export type ModpackVariant = 'all' | 'server';
+
+/** A mod as the pack lists it; `name` is the one written, or null without metadata. */
+export interface ModpackExportedMod {
+  slug: string;
+  version: string;
+  name: string | null;
+}
+
+/** An enabled mod the pack does not list, with its display name and source. */
+export interface ModpackLeftOutMod {
+  slug: string;
+  version: string;
+  name: string;
+  source: ModSource;
+}
+
+/** A ModConfig file the export can include: `key` is its path relative to ModConfig. */
+export interface ModpackConfigFile {
+  key: string;
+  /** Size in bytes */
+  size: number;
+}
+
+/** A ModConfig `.json` file (or symlinked folder) the export cannot include, and why. */
+export interface ModpackConfigFileSkipped {
+  path: string;
+  reason: string;
+}
+
+/** What `bookmark=true` would add, or why it cannot. */
+export interface ModpackBookmarkStatus {
+  available: boolean;
+  /** The public_host setting; null while it is empty */
+  host: string | null;
+  name: string | null;
+  port: number | null;
+  reason: string | null;
+}
+
+/** GET /mods/modpack/preview-export?variant= (Story 34.1): what the export would hold. */
+export interface ModpackExportPreview {
+  variant: ModpackVariant;
+  name: string;
+  fileName: string;
+  /** The installed base game version; null with no game server (the export answers 409) */
+  gameVersion: string | null;
+  mods: ModpackExportedMod[];
+  /** The variant's mods that are not from the mod database: left out */
+  leftOut: ModpackLeftOutMod[];
+  /** Enabled mods the server variant does not take (side Client); empty for `all` */
+  clientOnly: ModpackLeftOutMod[];
+  configFiles: ModpackConfigFile[];
+  configFilesSkipped: ModpackConfigFileSkipped[];
+  configFilesTruncated: boolean;
+  /** True for Admin only: config files can hold passwords or keys */
+  canIncludeConfigs: boolean;
+  bookmark: ModpackBookmarkStatus;
+}
+
+/** GET /mods/modpack's choices. */
+export interface ModpackExportRequest {
+  variant: ModpackVariant;
+  /** ModConfig files to include, by key; Admin only */
+  configs: string[];
+  bookmark: boolean;
+}
+
+/** A downloaded modpack file. */
+export interface ModpackDownload {
+  blob: Blob;
+  /** The name the server gives the file (Content-Disposition) */
+  fileName: string;
+  /** X-Modpack-Left-Out-Count: the variant's mods left out as not from the mod database */
+  leftOutCount: number;
+}
+
 /**
  * Response from GET /api/v1alpha1/mods (list installed mods).
  */
@@ -557,6 +637,11 @@ export interface ApiSettingsData {
     configHistoryKeepCount: number;
     /** Story 23.7: days an earlier version is kept; 0: any age */
     configHistoryMaxAgeDays: number;
+    /**
+     * Story 34.1: the address players type to join, without a port; '' while not set. Used
+     * only for the bookmark of an exported modpack (Story 34.5)
+     */
+    publicHost: string;
   };
 }
 
