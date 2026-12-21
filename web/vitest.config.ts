@@ -22,6 +22,12 @@ export default defineConfig({
     setupFiles: ['./tests/setup.ts'],
     css: true,
     exclude: ['**/node_modules/**', '**/e2e/**'],
+    // The default reporter everywhere (VSS-cm1p). Vitest picks the minimal reporter when it
+    // detects an AI agent (AI_AGENT, CLAUDECODE and the like, through std-env's isAgent), and
+    // that one hides the console output of passing tests, so a React act(...) warning never
+    // showed in an agent's run. The default reporter shows it in every environment; on GitHub
+    // Actions the github-actions reporter is added, as Vitest's own default does.
+    reporters: process.env.GITHUB_ACTIONS === 'true' ? ['default', 'github-actions'] : ['default'],
     // Suppress known false-positive warnings from third-party libraries
     onConsoleLog(log) {
       // Radix UI's Presence component triggers act() warnings due to internal animations

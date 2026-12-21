@@ -60,6 +60,26 @@ class ModMetadata(BaseModel):
     side: Literal["Both", "Client", "Server"] | None = None
     """Mod side: 'Both', 'Client', or 'Server'. None if not specified or not recognized."""
 
+    dependencies: dict[str, str] = {}
+    """The mods it declares it needs: mod ID to the version asked for, as written (`""`
+    or `"*"` for any version). Story 34.3 reports the ones a modpack import leaves
+    missing; nothing resolves them (Epic 34 ADR-3 decision 9)."""
+
+    @field_validator("dependencies", mode="before")
+    @classmethod
+    def _read_dependencies(cls, value: object) -> dict[str, str]:
+        """Read modinfo.json's `dependencies` as VintageStory writes it, an object of mod
+        ID to version. Anything else declares nothing, an entry with an empty mod ID is
+        dropped, and a version that is not a string asks for any version (`""`), so one
+        odd entry never discards the whole modinfo."""
+        if not isinstance(value, dict):
+            return {}
+        found: dict[str, str] = {}
+        for modid, version in cast(dict[object, object], value).items():
+            if isinstance(modid, str) and modid.strip():
+                found[modid.strip()] = version.strip() if isinstance(version, str) else ""
+        return found
+
     @field_validator("side", mode="before")
     @classmethod
     def _normalize_side(cls, value: object) -> str | None:

@@ -108,6 +108,14 @@ class ModpackSettingMismatchError(ModpackError):
     code = ErrorCode.MODPACK_SETTING_MISMATCH
 
 
+class ModpackSettingPathError(ModpackError):
+    """A settings key whose file cannot be written safely inside `ModConfig`: a symlink
+    or something other than a folder on the way, or a symlink or folder in the file's
+    place (`MODPACK_SETTING_PATH`, Story 34.3)."""
+
+    code = ErrorCode.MODPACK_SETTING_PATH
+
+
 # --- Reading
 
 
@@ -127,6 +135,17 @@ def _load_json(text: str) -> object:
         object,
         json.loads(text, parse_constant=_reject_constant, parse_int=_parse_int),
     )
+
+
+def load_json(text: str) -> object:
+    """JSON as JavaScript's `JSON.parse` reads it: `NaN` and `Infinity` refused, an
+    integer past Python's digit limit read as a double (Story 34.3 reads its request with
+    it, so the pack inside is read as the file would be).
+
+    Raises:
+        ValueError, RecursionError: Not JSON, or nested too deeply.
+    """
+    return _load_json(text)
 
 
 def read_modpack(raw: bytes) -> ModpackReadResult:

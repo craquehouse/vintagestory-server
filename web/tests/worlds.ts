@@ -13,11 +13,13 @@ export function world(overrides: Partial<World> & { id: string }): World {
     primary: false,
     state: 'ready',
     error: null,
+    errorMessage: null,
     createdAt: '2026-12-01T10:00:00Z',
-    source: { startFrom: 'blank', worldId: null },
+    source: { startFrom: 'blank', worldId: null, name: null },
     sizeBytes: 2048,
     sizeAt: '2026-12-01T10:05:00Z',
     resetAt: null,
+    missingDependencies: null,
     ...overrides,
   };
 }
@@ -45,10 +47,18 @@ export function rawWorldsData(worlds: World[]) {
       state: w.state,
       error: w.error,
       created_at: w.createdAt,
-      source: { start_from: w.source.startFrom, world_id: w.source.worldId },
+      source: { start_from: w.source.startFrom, world_id: w.source.worldId, name: w.source.name },
       size_bytes: w.sizeBytes,
       size_at: w.sizeAt,
       reset_at: w.resetAt,
+      error_message: w.errorMessage,
+      missing_dependencies:
+        w.missingDependencies?.map((d) => ({
+          modid: d.modid,
+          version: d.version,
+          required_by: d.requiredBy,
+          status: d.status,
+        })) ?? null,
     })),
   };
 }
@@ -80,13 +90,13 @@ export function twoWorlds(active: 'main' | 'test' = 'main'): World[] {
       name: 'Main world',
       primary: true,
       active: active === 'main',
-      source: { startFrom: 'existing', worldId: null },
+      source: { startFrom: 'existing', worldId: null, name: null },
     }),
     world({
       id: 'test',
       name: 'Test world',
       active: active === 'test',
-      source: { startFrom: 'mods', worldId: 'main' },
+      source: { startFrom: 'mods', worldId: 'main', name: null },
     }),
   ];
 }

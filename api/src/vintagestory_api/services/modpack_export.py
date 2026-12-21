@@ -23,13 +23,14 @@ RiftLauncher's reader (ADR-1 decision 1).
 
 from __future__ import annotations
 
-import errno
 import os
 import stat
 import unicodedata
 import uuid
+from collections.abc import Generator, Sequence
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Literal
 from urllib.parse import quote
 
@@ -73,7 +74,17 @@ from vintagestory_api.services.modpack_format import (
     setting_from_bytes,
     validate_setting_bytes,
 )
+from vintagestory_api.services.modpack_settings import is_backup_folder
 from vintagestory_api.services.mods import ModService
+from vintagestory_api.services.safe_open import (
+    IS_A_FOLDER,
+    IS_NOT_A_FOLDER,
+    IS_NOT_A_REGULAR_FILE,
+    IS_SYMLINK,
+    SafeOpenError,
+    open_file_at,
+    open_folder_under,
+)
 from vintagestory_api.services.worlds import active_world
 
 logger = structlog.get_logger()
@@ -305,69 +316,102 @@ class _ConfigRefused(Exception):
     """A config file the pack cannot carry; the reason is said to the user."""
 
 
-_FOLDER_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-"""Opening a folder on a key's path: never through a symlink."""
-
-_FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
-"""Opening a config file: never through a symlink, never waiting on a FIFO."""
-
-_NOT_FOUND = frozenset({errno.ENOENT, errno.ENOTDIR})
-
+NO_MOD_CONFIG = "the world has no ModConfig folder"
 NO_SUCH_FILE = "the world's ModConfig folder has no such file"
 MOD_CONFIG_IS_SYMLINK = "the world's ModConfig folder is a symlink"
-
-
-def _is_symlink_at(dir_fd: int, name: str) -> bool:
-    """Whether `name` in the folder open as `dir_fd` is a symlink (for the message only:
-    what is opened is opened with `O_NOFOLLOW`)."""
-    try:
-        return stat.S_ISLNK(os.stat(name, dir_fd=dir_fd, follow_symlinks=False).st_mode)
-    except OSError:
-        return False
+IS_SYMLINKED_FOLDER = "is a symlinked folder"
+BACKUP_FOLDER_REASON = (
+    "is in a recovery backup folder a modpack import made (.modpack-backup-<timestamp>), "
+    "whose copies an import of the pack would refuse"
+)
+"""Story 34.4: a key whose first segment is `.modpack-backup-*` (any case)."""
+BACKUP_NAME_REASON = (
+    "is named as a recovery backup folder (.modpack-backup-<timestamp>), so an import of "
+    "the pack would refuse it"
+)
+"""Story 34.4: a file directly in `ModConfig` named `.modpack-backup-*`: an import refuses
+its key as it refuses the backup folders' (`modpack_settings.backup_key_reason`)."""
 
 
 def _unreadable(error: OSError) -> _ConfigRefused:
     return _ConfigRefused(f"cannot be read ({error.strerror or type(error).__name__})")
 
 
-def _config_bytes_at(dir_fd: int, name: str) -> bytes:
-    """The bytes of the regular file `name` in the folder open as `dir_fd`, at most
-    `MAX_MODPACK_BYTES`. A symlink is never read through, and a FIFO or device never
-    opened for reading (as `worldgen_recommendations` reads the operator's file).
+def _cannot_open(error: SafeOpenError) -> _ConfigRefused:
+    """A part of the path that could not be opened, as the export says it."""
+    if error.error is not None:
+        return _unreadable(error.error)
+    return _ConfigRefused(error.reason)
+
+
+class _NoModConfig(_ConfigRefused):
+    """The world has no `ModConfig` folder: a refusal for a read, an empty listing."""
+
+    def __init__(self) -> None:
+        super().__init__(NO_MOD_CONFIG)
+
+
+@contextmanager
+def _open_mod_config(mod_config: Path) -> Generator[int]:
+    """The world's `ModConfig` folder, opened from the world's folder without following
+    a symlink (`safe_open.open_folder_under`), for the reads and the listing below it.
 
     Raises:
-        _ConfigRefused: missing, a symlink, not a regular file, too large or unreadable.
+        _NoModConfig: no such folder (also when the world has no folder yet), or not a
+            folder.
+        _ConfigRefused: a symlink, or a folder that cannot be opened.
     """
-    try:
-        info = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
-    except OSError as e:
-        if e.errno in _NOT_FOUND:
-            raise _ConfigRefused(NO_SUCH_FILE) from None
-        raise _unreadable(e) from None
-    if stat.S_ISLNK(info.st_mode):
-        raise _ConfigRefused("is a symlink")
-    if not stat.S_ISREG(info.st_mode):
-        raise _ConfigRefused("is not a regular file")
+    with ExitStack() as stack:
+        try:
+            folder_fd = stack.enter_context(open_folder_under(mod_config.parent, [mod_config.name]))
+        except SafeOpenError as error:
+            if error.reason == IS_SYMLINK:
+                raise _ConfigRefused(MOD_CONFIG_IS_SYMLINK) from None
+            if error.reason == IS_NOT_A_FOLDER:
+                raise _NoModConfig() from None
+            raise _cannot_open(error) from None
+        if folder_fd is None:
+            raise _NoModConfig()
+        yield folder_fd
+
+
+def _config_bytes(folder_fd: int, segments: Sequence[str]) -> bytes:
+    """The bytes of the regular file at `segments` below the open folder, at most
+    `MAX_MODPACK_BYTES`, opened by `safe_open.open_file_at`: no folder on the way or the
+    file itself followed through a symlink, a FIFO or device never opened (as
+    `worldgen_recommendations` reads the operator's file), and no more than the limit
+    read, since the file can grow after its size was checked.
+
+    Raises:
+        _ConfigRefused: missing, a symlink or under one, not a regular file, too large
+            or unreadable.
+    """
+    shown = "/".join(segments)
     too_large = f"is larger than {MAX_MODPACK_BYTES >> 20} MiB, more than a modpack holds"
-    if info.st_size > MAX_MODPACK_BYTES:
-        raise _ConfigRefused(too_large)
-    # It may change between the check and the open: no following a symlink put there
-    # since, no waiting on a FIFO, and no more than the limit read
     try:
-        fd = os.open(name, _FILE_FLAGS, dir_fd=dir_fd)
-    except OSError as e:
-        if e.errno == errno.ELOOP:
+        with open_file_at(folder_fd, segments) as opened:
+            if opened is None:
+                raise _ConfigRefused(NO_SUCH_FILE)
+            if opened.info.st_size > MAX_MODPACK_BYTES:
+                raise _ConfigRefused(too_large)
+            with os.fdopen(opened.fd, "rb", closefd=False) as handle:
+                data = handle.read(MAX_MODPACK_BYTES + 1)
+    except SafeOpenError as error:
+        if error.path != shown:
+            # A folder on the way
+            folder = error.path.rsplit("/", 1)[-1]
+            if error.reason == IS_SYMLINK:
+                raise _ConfigRefused(f"the folder {folder!r} on its path is a symlink") from None
+            if error.reason == IS_NOT_A_FOLDER:
+                raise _ConfigRefused(NO_SUCH_FILE) from None
+            raise _cannot_open(error) from None
+        if error.reason == IS_SYMLINK:
             raise _ConfigRefused("is a symlink") from None
-        if e.errno in _NOT_FOUND:
-            raise _ConfigRefused(NO_SUCH_FILE) from None
-        raise _unreadable(e) from None
-    try:
-        with os.fdopen(fd, "rb") as f:
-            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
-                raise _ConfigRefused("is not a regular file")
-            data = f.read(MAX_MODPACK_BYTES + 1)
-    except OSError as e:
-        raise _unreadable(e) from None
+        if error.reason in (IS_A_FOLDER, IS_NOT_A_REGULAR_FILE):
+            raise _ConfigRefused("is not a regular file") from None
+        raise _cannot_open(error) from None
+    except OSError as error:
+        raise _unreadable(error) from None
     if len(data) > MAX_MODPACK_BYTES:
         raise _ConfigRefused(too_large)
     return data
@@ -377,36 +421,6 @@ def _not_text(error: SettingNotTextError) -> _ConfigRefused:
     return _ConfigRefused(error.message[0].lower() + error.message[1:])
 
 
-def _setting_at(dir_fd: int, name: str) -> ModpackSetting:
-    """The settings entry for a file, the reason as `_ConfigRefused` otherwise."""
-    try:
-        return setting_from_bytes(_config_bytes_at(dir_fd, name))
-    except SettingNotTextError as e:
-        raise _not_text(e) from None
-
-
-def _size_at(dir_fd: int, name: str) -> int:
-    """The size of a file `_setting_at` accepts, without computing its digest (the
-    preview lists files, it does not carry them); the reason as `_ConfigRefused`."""
-    try:
-        return validate_setting_bytes(_config_bytes_at(dir_fd, name))
-    except SettingNotTextError as e:
-        raise _not_text(e) from None
-
-
-def _open_folder(name: str, dir_fd: int, *, symlink: str, missing: str) -> int:
-    """The folder `name` in the folder open as `dir_fd`, opened without following a
-    symlink; a refusal with `symlink` or `missing` as its reason otherwise."""
-    try:
-        return os.open(name, _FOLDER_FLAGS, dir_fd=dir_fd)
-    except OSError as e:
-        if e.errno == errno.ELOOP or _is_symlink_at(dir_fd, name):
-            raise _ConfigRefused(symlink) from None
-        if e.errno in _NOT_FOUND:
-            raise _ConfigRefused(missing) from None
-        raise _unreadable(e) from None
-
-
 def read_config(mod_config: Path, key: str) -> ModpackSetting:
     """The named file under `mod_config` as a settings entry (ADR-2 decision 4).
 
@@ -414,9 +428,10 @@ def read_config(mod_config: Path, key: str) -> ModpackSetting:
     absolute path or empty segment and the path is built from its segments only, as
     Story 34.3 writes them. `ModConfig` itself and every folder on the way must be real
     folders, not symlinks, as `copy_mod_config` requires; the file must be a regular file
-    that is UTF-8 text with no NUL. The path is walked one segment at a time from the
-    world's folder, each opened relative to the last with `O_NOFOLLOW`, so a folder
-    swapped for a symlink while it is read is refused rather than followed.
+    that is UTF-8 text with no NUL. The path is opened one segment at a time from the
+    world's folder, each relative to the last with `O_NOFOLLOW` (`safe_open`, shared with
+    Story 34.2's preview), so a folder swapped for a symlink while it is read is refused
+    rather than followed.
 
     Raises:
         ModpackConfigError: any of these does not hold; the message names the key.
@@ -425,36 +440,16 @@ def read_config(mod_config: Path, key: str) -> ModpackSetting:
         check_setting_key(key)
     except ModpackRuleError as e:
         raise ModpackConfigError(key, e.message) from None
-    *folders, file_name = key.split("/")
-    fds: list[int] = []
+    if is_backup_folder(key.split("/", 1)[0]):
+        raise ModpackConfigError(key, BACKUP_FOLDER_REASON if "/" in key else BACKUP_NAME_REASON)
     try:
-        try:
-            fds.append(os.open(mod_config.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC))
-        except OSError:
-            raise _ConfigRefused("the world has no ModConfig folder") from None
-        fds.append(
-            _open_folder(
-                mod_config.name,
-                fds[-1],
-                symlink=MOD_CONFIG_IS_SYMLINK,
-                missing="the world has no ModConfig folder",
-            )
-        )
-        for folder in folders:
-            fds.append(
-                _open_folder(
-                    folder,
-                    fds[-1],
-                    symlink=f"the folder {folder!r} on its path is a symlink",
-                    missing=NO_SUCH_FILE,
-                )
-            )
-        return _setting_at(fds[-1], file_name)
+        with _open_mod_config(mod_config) as folder_fd:
+            data = _config_bytes(folder_fd, key.split("/"))
+        return setting_from_bytes(data)
+    except SettingNotTextError as e:
+        raise ModpackConfigError(key, str(_not_text(e))) from None
     except _ConfigRefused as e:
         raise ModpackConfigError(key, str(e)) from None
-    finally:
-        for fd in fds:
-            os.close(fd)
 
 
 def read_configs(mod_config: Path, keys: list[str]) -> dict[str, ModpackSetting]:
@@ -473,54 +468,93 @@ def read_configs(mod_config: Path, keys: list[str]) -> dict[str, ModpackSetting]
     return {key: read_config(mod_config, key) for key in unique}
 
 
+def _size_at(folder_fd: int, name: str) -> int:
+    """The size of a file `read_config` accepts, without computing its digest (the
+    preview lists files, it does not carry them); the reason as `_ConfigRefused`."""
+    try:
+        return validate_setting_bytes(_config_bytes(folder_fd, [name]))
+    except SettingNotTextError as e:
+        raise _not_text(e) from None
+
+
+def _is_symlink_at(folder_fd: int, name: str) -> bool:
+    """Whether `name` in the open folder is a symlink (for the listing's report only:
+    `os.fwalk` never descends into one)."""
+    try:
+        return stat.S_ISLNK(os.stat(name, dir_fd=folder_fd, follow_symlinks=False).st_mode)
+    except OSError:
+        return False
+
+
 def list_configs(mod_config: Path) -> ConfigListing:
     """The `.json` files under `mod_config` the export can include, and those it cannot.
 
-    Folders are walked without following symlinks (`os.fwalk`, which checks each folder
-    it opens is the one it listed); a symlinked folder or file is listed as skipped, and
-    a symlinked `ModConfig` as skipped with the path `.`. Files whose name does not end in
-    `.json` are not settings files and are not mentioned. Each file is read once and
-    checked as `read_config` checks it, without computing its digest, so what is listed
-    is what `read_config` accepts. At most `MAX_MODPACK_ENTRIES` files are listed;
-    `truncated` says a further one that would have been listed was left out.
+    `ModConfig` is opened as `read_config` opens it (`safe_open`): when it is missing
+    (also when removed while the dialog opens), or not a folder, nothing is listed; when
+    it is a symlink or cannot be opened, it is listed as skipped with the path `.` and
+    the reason `read_config` gives. Below it, folders are walked from the open folder
+    without following symlinks (`os.fwalk`, which checks each folder it opens is the one
+    it listed); a symlinked folder or file is listed as skipped, and a symlinked folder
+    is pruned from the walk, so it is never opened. Files whose name does
+    not end in `.json` are not settings files and are not mentioned. Each file is read
+    once and checked as `read_config` checks it, without computing its digest, so what
+    is listed is what `read_config` accepts. At most `MAX_MODPACK_ENTRIES` files are
+    listed; `truncated` says a further one that would have been listed was left out.
     """
     files: list[ConfigFileEntry] = []
     skipped: list[SkippedConfigFile] = []
     truncated = False
-    if mod_config.is_symlink():
-        skipped.append(SkippedConfigFile(path=".", reason=MOD_CONFIG_IS_SYMLINK))
-        return ConfigListing(files=files, skipped=skipped, truncated=truncated)
-    if not mod_config.is_dir():
-        return ConfigListing(files=files, skipped=skipped, truncated=truncated)
-    # Breaking out of the loop releases the walk, which closes its folder descriptors
-    for folder, dirnames, filenames, dir_fd in os.fwalk(mod_config):
-        here = Path(folder)
-        for name in sorted(dirnames):
-            if _is_symlink_at(dir_fd, name):
-                key = (here / name).relative_to(mod_config).as_posix()
-                skipped.append(SkippedConfigFile(path=key, reason="is a symlinked folder"))
-        dirnames.sort()
-        for name in sorted(filenames):
-            if not name.casefold().endswith(".json"):
-                continue
-            key = (here / name).relative_to(mod_config).as_posix()
-            try:
-                check_setting_key(key)
-            except ModpackRuleError as e:
-                skipped.append(SkippedConfigFile(path=key, reason=e.message))
-                continue
-            try:
-                size = _size_at(dir_fd, name)
-            except _ConfigRefused as e:
-                skipped.append(SkippedConfigFile(path=key, reason=str(e)))
-                continue
-            # Only a file that would have been listed makes the listing truncated
-            if len(files) >= MAX_MODPACK_ENTRIES:
-                truncated = True
-                break
-            files.append(ConfigFileEntry(key=key, size=size))
-        if truncated:
-            break
+    try:
+        with _open_mod_config(mod_config) as mod_config_fd:
+            # Breaking out of the loop releases the walk, which closes its descriptors
+            for folder, dirnames, filenames, dir_fd in os.fwalk(".", dir_fd=mod_config_fd):
+                here = PurePosixPath(folder)
+                linked = {name for name in dirnames if _is_symlink_at(dir_fd, name)}
+                for name in linked:
+                    key = (here / name).as_posix()
+                    skipped.append(SkippedConfigFile(path=key, reason=IS_SYMLINKED_FOLDER))
+                # A recovery backup folder an import made (Story 34.4): its copies are not
+                # settings files, and an import of the pack would refuse them
+                backups = (
+                    {name for name in dirnames if is_backup_folder(name)} - linked
+                    if folder == "."
+                    else set[str]()
+                )
+                for name in backups:
+                    key = (here / name).as_posix()
+                    skipped.append(SkippedConfigFile(path=key, reason=BACKUP_FOLDER_REASON))
+                # Pruned in place, so the walk never opens a folder reported as skipped
+                dirnames[:] = sorted(
+                    name for name in dirnames if name not in linked and name not in backups
+                )
+                for name in sorted(filenames):
+                    if not name.casefold().endswith(".json"):
+                        continue
+                    key = (here / name).as_posix()
+                    try:
+                        check_setting_key(key)
+                    except ModpackRuleError as e:
+                        skipped.append(SkippedConfigFile(path=key, reason=e.message))
+                        continue
+                    if folder == "." and is_backup_folder(name):
+                        skipped.append(SkippedConfigFile(path=key, reason=BACKUP_NAME_REASON))
+                        continue
+                    try:
+                        size = _size_at(dir_fd, name)
+                    except _ConfigRefused as e:
+                        skipped.append(SkippedConfigFile(path=key, reason=str(e)))
+                        continue
+                    # Only a file that would have been listed makes the listing truncated
+                    if len(files) >= MAX_MODPACK_ENTRIES:
+                        truncated = True
+                        break
+                    files.append(ConfigFileEntry(key=key, size=size))
+                if truncated:
+                    break
+    except _NoModConfig:
+        pass
+    except _ConfigRefused as e:
+        skipped.append(SkippedConfigFile(path=".", reason=str(e)))
     files.sort(key=lambda entry: (entry.key.casefold(), entry.key))
     skipped.sort(key=lambda entry: (entry.path.casefold(), entry.path))
     return ConfigListing(files=files, skipped=skipped, truncated=truncated)
@@ -538,7 +572,8 @@ class BookmarkStatus(BaseModel):
     host: str | None
     """The `public_host` setting, or None while it is empty."""
     name: str | None
-    """The bookmark's name: `ServerName`, trimmed and cut to 64 characters."""
+    """The bookmark's name: `ServerName`, trimmed, and cut to 64 UTF-16 code units when
+    longer (`bookmark_name`)."""
     port: int | None
     reason: str | None
     """Why it is not available, or None."""
@@ -604,8 +639,9 @@ def _server_name_and_port(settings: Settings) -> tuple[object, object]:
 
 
 def server_bookmark(settings: Settings, public_host: str) -> ModpackServer:
-    """This server as one bookmark row (ADR-2 decision 4): a stable id, `ServerName` cut to
-    64, the `public_host` setting and the config's `Port`, never launched.
+    """This server as one bookmark row (ADR-2 decision 4): a stable id, `ServerName` as
+    `bookmark_name` gives it (cut to 64 UTF-16 code units only when longer), the
+    `public_host` setting and the config's `Port`, never launched.
 
     Raises:
         ModpackBookmarkUnavailableError: `public_host` is empty, or `serverconfig.json`

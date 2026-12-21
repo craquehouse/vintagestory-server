@@ -5,9 +5,11 @@ Story 34.1 part B, Task 4 (Epic 34 ADR-2 decision 4, maintainer; FR437, FR438).
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
+import shutil
 import uuid
 from pathlib import Path
 from typing import Any, NoReturn
@@ -273,6 +275,27 @@ class TestReadConfig:
 
         assert "NUL" in self.refused(mod_config, "zero.json").reason
 
+    @pytest.mark.parametrize(
+        "key",
+        [
+            ".modpack-backup-20261220T220230Z/carryon.json",
+            ".MODPACK-BACKUP-20261220T220230Z-2/sub/a.json",
+        ],
+    )
+    def test_a_file_in_a_recovery_backup_folder(self, mod_config: Path, key: str) -> None:
+        # Story 34.4: an import refuses such keys and the preview blocks them, so a pack
+        # never carries one
+        (mod_config / key).parent.mkdir(parents=True)
+        (mod_config / key).write_text("{}")
+
+        assert "recovery backup folder" in self.refused(mod_config, key).reason
+
+    def test_a_folder_named_as_a_backup_deeper_down_is_included(self, mod_config: Path) -> None:
+        (mod_config / "sub" / ".modpack-backup-x").mkdir(parents=True)
+        (mod_config / "sub" / ".modpack-backup-x" / "a.json").write_text("{}")
+
+        assert read_config(mod_config, "sub/.modpack-backup-x/a.json").text == "{}"
+
     def test_a_symlinked_file(self, mod_config: Path, tmp_path: Path) -> None:
         outside = tmp_path / "secret.json"
         outside.write_text('{"password": "hunter2"}')
@@ -448,6 +471,45 @@ class TestListConfigs:
         for entry in listing.files:
             read_config(mod_config, entry.key)
 
+    def test_recovery_backup_folders_are_reported_and_never_opened(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Story 34.4: the copies an import kept are not offered for export
+        backup = mod_config / ".modpack-backup-20261220T220230Z"
+        (backup / "sub").mkdir(parents=True)
+        (backup / "carryon.json").write_text("{}")
+        (backup / "sub" / "a.json").write_text("{}")
+        (mod_config / ".Modpack-Backup-20261221T080000Z").mkdir()
+        (mod_config / "sub" / ".modpack-backup-x").mkdir(parents=True)
+        (mod_config / "sub" / ".modpack-backup-x" / "b.json").write_text("{}")
+        (mod_config / ".modpack-backup-notes.json").write_text("{}")
+        (mod_config / "carryon.json").write_text("{}")
+        real_open = os.open
+        opened: list[Any] = []
+
+        def recording_open(file: Any, flags: int, *args: Any, **kwargs: Any) -> int:
+            opened.append(file)
+            return real_open(file, flags, *args, **kwargs)
+
+        monkeypatch.setattr(os, "open", recording_open)
+
+        listing = list_configs(mod_config)
+
+        # A folder of that name deeper down is an ordinary folder, as the import treats it
+        assert [f.key for f in listing.files] == ["carryon.json", "sub/.modpack-backup-x/b.json"]
+        assert [s.path for s in listing.skipped] == [
+            ".modpack-backup-20261220T220230Z",
+            ".Modpack-Backup-20261221T080000Z",
+            ".modpack-backup-notes.json",
+        ]
+        assert all("recovery backup folder" in s.reason for s in listing.skipped)
+        assert backup.name not in opened
+        # The listing offers nothing read_config refuses
+        for skipped in listing.skipped[2:]:
+            with pytest.raises(ModpackConfigError) as exc_info:
+                read_config(mod_config, skipped.path)
+            assert exc_info.value.reason == skipped.reason
+
     def test_no_mod_config_folder(self, settings: Settings) -> None:
         listing = list_configs(mod_config_dir(settings))
 
@@ -473,6 +535,83 @@ class TestListConfigs:
         with pytest.raises(ModpackConfigError) as exc_info:
             read_config(folder, "a.json")
         assert exc_info.value.reason == listing.skipped[0].reason
+
+    def test_a_symlinked_folder_is_reported_and_never_opened(
+        self, mod_config: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "secret.json").write_text('{"password": "hunter2"}')
+        (mod_config / "sub").mkdir()
+        (mod_config / "sub" / "linked").symlink_to(outside, target_is_directory=True)
+        (mod_config / "sub" / "a.json").write_text("{}")
+        real_open = os.open
+        opened: list[Any] = []
+
+        def recording_open(file: Any, flags: int, *args: Any, **kwargs: Any) -> int:
+            opened.append(file)
+            return real_open(file, flags, *args, **kwargs)
+
+        monkeypatch.setattr(os, "open", recording_open)
+
+        listing = list_configs(mod_config)
+
+        assert [f.key for f in listing.files] == ["sub/a.json"]
+        assert [(s.path, s.reason) for s in listing.skipped] == [
+            ("sub/linked", "is a symlinked folder")
+        ]
+        assert "sub" in opened
+        assert "linked" not in opened
+
+    def test_a_mod_config_folder_removed_as_it_is_listed_lists_nothing(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Story 34.1 review: the folder is not checked by path before it is opened, so
+        # removing it in between is no FileNotFoundError (a 500), only an empty listing
+        (mod_config / "a.json").write_text("{}")
+        real_open = os.open
+
+        def removing_open(file: Any, flags: int, *args: Any, **kwargs: Any) -> int:
+            # By name (opened below the world's folder) or by path, so the test still
+            # removes it if the listing ever went back to a path-based os.fwalk
+            if file in (mod_config.name, str(mod_config)) and mod_config.exists():
+                shutil.rmtree(mod_config)
+            return real_open(file, flags, *args, **kwargs)
+
+        monkeypatch.setattr(os, "open", removing_open)
+
+        listing = list_configs(mod_config)
+
+        assert (listing.files, listing.skipped, listing.truncated) == ([], [], False)
+
+    def test_a_mod_config_file_in_the_folders_place_lists_nothing(self, settings: Settings) -> None:
+        folder = mod_config_dir(settings)
+        folder.parent.mkdir(parents=True)
+        folder.write_text("{}")
+
+        listing = list_configs(folder)
+
+        assert (listing.files, listing.skipped, listing.truncated) == ([], [], False)
+
+    def test_an_unreadable_mod_config_folder_is_reported(
+        self, mod_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # As `chmod 000` would, also when the tests run as root
+        real_open = os.open
+
+        def refusing_open(file: Any, flags: int, *args: Any, **kwargs: Any) -> int:
+            if file == mod_config.name:
+                raise PermissionError(errno.EACCES, "Permission denied")
+            return real_open(file, flags, *args, **kwargs)
+
+        monkeypatch.setattr(os, "open", refusing_open)
+
+        listing = list_configs(mod_config)
+
+        assert listing.files == []
+        assert [(s.path, s.reason) for s in listing.skipped] == [
+            (".", "cannot be read (Permission denied)")
+        ]
 
     def test_past_the_entry_limit_it_is_truncated(
         self, mod_config: Path, monkeypatch: pytest.MonkeyPatch

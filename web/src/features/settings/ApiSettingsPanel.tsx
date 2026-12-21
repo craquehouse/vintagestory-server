@@ -11,6 +11,7 @@
  * Story 22.5: bounds and defaults match the API
  * Story 22.5: interval jobs can be turned off; Metrics Collection field
  * Story 22.6: Scheduled Restarts and Backup Cleanup groups
+ * Story 34.5: Public address, for the bookmark of an exported modpack
  */
 
 import { AlertCircle, Loader2 } from 'lucide-react';
@@ -141,6 +142,15 @@ export function ApiSettingsPanel({ className }: ApiSettingsPanelProps) {
             value={settings?.autoStartServer ?? API_SETTING_DEFAULTS.auto_start_server}
             type="bool"
             description="Automatically start the game server when the API starts"
+            onSave={handleSave}
+          />
+          {/* Story 34.5 (Epic 34 ADR-5 decision 2) */}
+          <SettingField
+            settingKey="public_host"
+            label="Public address"
+            type="string"
+            value={settings?.publicHost ?? API_SETTING_DEFAULTS.public_host}
+            description="What players type to join this server: a host name or IP address, without the port (for example play.example.org). Used only for the server bookmark of an exported modpack. Empty: no bookmark can be added."
             onSave={handleSave}
           />
         </SettingGroup>

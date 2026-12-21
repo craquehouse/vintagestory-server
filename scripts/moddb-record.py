@@ -6,6 +6,10 @@ database with an unauthenticated GET, trims the answer the way the entry says, a
 the entry's file and its `recorded` date. Prints, per request, the fields (key paths, list
 positions collapsed) that appeared or disappeared since the last recording.
 
+An entry with the trim `made` is a file made for the tests, not an answer of the mod
+database (Story 34.6: a mod archive a download answers); it is never fetched or written,
+and `--only` refuses it.
+
 Everything is fetched and checked before anything is written, so a failed request or an
 answer that is not JSON leaves the recordings as they were. The script reads no environment
 variable and no file but the manifest and the old recordings, and sends a fixed, generic
@@ -36,6 +40,8 @@ DEFAULT_SOURCE = "https://mods.vintagestory.at"
 USER_AGENT = "moddb-fixture-recorder"
 MIN_LISTING_MODS = 41  # three browse pages of 20 (mod-browse-name-sort.spec.ts)
 RELEASES_FIRST = re.compile(r"^releases-first-(\d+)$")
+# A file made for the tests, not recorded (Story 34.6): never fetched, never written
+MADE = "made"
 
 
 class RecordError(Exception):
@@ -87,7 +93,9 @@ def read_manifest(path: Path) -> tuple[dict[str, object], list[Entry]]:
         request, file, trim = text(raw.get("request")), text(raw.get("file")), text(raw.get("trim"))
         if not request.startswith("/") or not file or "/" in file or ".." in file:
             raise RecordError(f"entry {index} needs a request path and a plain file name")
-        if trim not in ("none", "listing", "listing-subset") and not RELEASES_FIRST.match(trim):
+        if trim not in ("none", "listing", "listing-subset", MADE) and not RELEASES_FIRST.match(
+            trim
+        ):
             raise RecordError(f"entry {index} ({request}) has an unknown trim: {trim!r}")
         entries.append(Entry(request, file, trim, raw))
     return manifest, entries
@@ -229,7 +237,12 @@ def record(args: argparse.Namespace) -> None:
     unknown = sorted(set(only) - {entry.request for entry in entries})
     if unknown:
         raise RecordError(f"--only names requests the manifest does not have: {unknown}")
-    selected = [entry for entry in entries if not only or entry.request in only]
+    made = sorted({entry.request for entry in entries if entry.trim == MADE} & set(only))
+    if made:
+        raise RecordError(f"--only names files made for the tests, not recorded: {made}")
+    selected = [
+        entry for entry in entries if entry.trim != MADE and (not only or entry.request in only)
+    ]
     # The listing first, so a subset can be trimmed against the new listing
     selected.sort(key=lambda entry: entry.trim != "listing")
 
@@ -269,7 +282,11 @@ def record(args: argparse.Namespace) -> None:
     total = sum(
         (out / entry.file).stat().st_size for entry in entries if (out / entry.file).exists()
     )
-    print(f"Recorded {len(selected)} of {len(entries)} requests; recordings total {total} bytes")
+    made_count = sum(1 for entry in entries if entry.trim == MADE)
+    print(
+        f"Recorded {len(selected)} of {len(entries)} requests ({made_count} made for the tests, "
+        f"not recorded); recordings total {total} bytes"
+    )
 
 
 def recorded_listing_ids(entries: list[Entry], out: Path) -> set[object]:

@@ -1074,6 +1074,15 @@ describe('GameConfigPanel', () => {
       return queryClient;
     }
 
+    /** Wait until no save runs, nothing is read, and no field shows a save in progress. */
+    async function settledSave(queryClient: QueryClient) {
+      await waitFor(() => {
+        expect(queryClient.isMutating()).toBe(0);
+        expect(queryClient.isFetching()).toBe(0);
+        expect(document.querySelector('.animate-spin')).toBeNull();
+      });
+    }
+
     it('does not refetch the settings while a save is in flight (M1)', async () => {
       let finishPost: (value: unknown) => void = () => {};
       const fetchMock = mockFetch(
@@ -1087,16 +1096,19 @@ describe('GameConfigPanel', () => {
         expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true)
       );
       const before = settingsCalls(fetchMock);
-      await queryClient.refetchQueries({ queryKey: queryKeys.server.status });
+      // Inside act: a status answer updates the panel
       await act(async () => {
+        await queryClient.refetchQueries({ queryKey: queryKeys.server.status });
         await new Promise((resolve) => setTimeout(resolve, 50));
       });
-      await queryClient.refetchQueries({ queryKey: queryKeys.server.status });
       await act(async () => {
+        await queryClient.refetchQueries({ queryKey: queryKeys.server.status });
         await new Promise((resolve) => setTimeout(resolve, 50));
       });
 
       expect(settingsCalls(fetchMock)).toBe(before);
+      // The save is let finish before the test ends: settling after it, it updated the field
+      // outside act (VSS-cm1p)
       finishPost({
         ok: true,
         json: () =>
@@ -1110,6 +1122,7 @@ describe('GameConfigPanel', () => {
             },
           }),
       });
+      await settledSave(queryClient);
     });
 
     it('does not refetch when the settings first arrive, only on a status poll (L1)', async () => {
@@ -1138,13 +1151,18 @@ describe('GameConfigPanel', () => {
             },
           }),
       }));
-      await renderPanel();
+      const queryClient = await renderPanel();
       const toggle = screen.getByRole('switch', { name: 'Entity Spawning' });
+      // Imported before the click: the save finished while the import was awaited, and its
+      // updates came outside act (VSS-cm1p)
+      const { toast } = await import('sonner');
 
       fireEvent.click(toggle);
 
-      const { toast } = await import('sonner');
       await waitFor(() => expect(toast.success).toHaveBeenCalled());
+      // The toast comes before the save ends and the settings are read again: let both
+      // finish inside the test
+      await settledSave(queryClient);
       expect(toggle).not.toBeChecked();
     });
 
@@ -1157,11 +1175,12 @@ describe('GameConfigPanel', () => {
       }));
       await renderPanel();
       const toggle = screen.getByRole('switch', { name: 'Entity Spawning' });
+      // Before the click, so the save cannot settle while the import is awaited, outside act
+      const { toast } = await import('sonner');
 
       fireEvent.click(toggle);
       expect(toggle).not.toBeChecked();
 
-      const { toast } = await import('sonner');
       await waitFor(() => expect(toast.error).toHaveBeenCalled());
       await waitFor(() => expect(toggle).toBeChecked());
     });

@@ -274,7 +274,10 @@ class TestExport:
     ) -> None:
         game_version[0] = None
 
-        refusal(export(client), 409, "SERVER_NOT_INSTALLED")
+        response = export(client)
+
+        refusal(response, 409, "SERVER_NOT_INSTALLED")
+        assert "field" not in response.json()["detail"]
 
     def test_a_mod_riftlauncher_would_refuse_refuses_the_export(
         self, client: TestClient, service: ModService
@@ -497,6 +500,14 @@ class TestConfigs:
 
         assert repr(key) in message
         assert words in message
+
+    def test_the_refusal_names_the_field(self, client: TestClient, mod_config: Path) -> None:
+        # The join with Story 34.2: one refusal helper, which adds `field` when one
+        # field caused the refusal, as the import preview's 422 does
+        response = export(client, configs=["missing.json"])
+
+        refusal(response, 422, "MODPACK_CONFIG_INVALID")
+        assert response.json()["detail"]["field"] == "configs['missing.json']"
 
     def test_monitor_cannot_include_them(self, client: TestClient, mod_config: Path) -> None:
         (mod_config / "a.json").write_text("{}")

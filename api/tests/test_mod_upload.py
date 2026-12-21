@@ -312,7 +312,7 @@ class TestInstallArchive:
         """An upload of a mod whose version change is running is refused, not queued."""
         started, release = asyncio.Event(), asyncio.Event()
 
-        async def held_lookup(slug: str) -> None:
+        async def held_lookup(slug: str, *, fresh: bool = False) -> None:
             started.set()
             await release.wait()
 

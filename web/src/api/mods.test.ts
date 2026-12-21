@@ -16,6 +16,9 @@ import {
   fetchUnusedFiles,
   deleteUnusedFile,
   rescanMods,
+  fetchModpackExportPreview,
+  modpackExportQuery,
+  downloadModpack,
 } from './mods';
 import type {
   ApiResponse,
@@ -1247,5 +1250,96 @@ describe('unused files and rescan (Story 24.6)', () => {
     expect(url).toBe('http://localhost:8080/api/v1alpha1/mods/rescan');
     expect(options.method).toBe('POST');
     expect(result.data).toEqual({ added: 1, removed: 0, skipped: 2, pendingRestart: true });
+  });
+});
+
+// Story 34.5, on Story 34.1's API
+describe('modpack export', () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    import.meta.env.VITE_API_KEY = 'test-api-key';
+    import.meta.env.VITE_API_BASE_URL = 'http://localhost:8080';
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it('reads the preview of a variant in camelCase', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          status: 'ok',
+          data: {
+            variant: 'server',
+            name: 'World (Server)',
+            file_name: 'World (Server).json',
+            game_version: '1.22.7',
+            mods: [],
+            left_out: [],
+            client_only: [],
+            config_files: [{ key: 'a/b.json', size: 3 }],
+            config_files_skipped: [],
+            config_files_truncated: false,
+            can_include_configs: true,
+            bookmark: { available: false, host: null, name: null, port: null, reason: 'r' },
+          },
+        }),
+    });
+    globalThis.fetch = fetchMock;
+
+    const response = await fetchModpackExportPreview('server');
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'http://localhost:8080/api/v1alpha1/mods/modpack/preview-export?variant=server'
+    );
+    expect(response.data.fileName).toBe('World (Server).json');
+    expect(response.data.canIncludeConfigs).toBe(true);
+    expect(response.data.configFiles).toEqual([{ key: 'a/b.json', size: 3 }]);
+  });
+
+  it('repeats configs and adds bookmark only when chosen', () => {
+    expect(modpackExportQuery({ variant: 'all', configs: [], bookmark: false })).toBe(
+      'variant=all'
+    );
+    expect(
+      modpackExportQuery({ variant: 'server', configs: ['a.json', 'sub/b c.json'], bookmark: true })
+    ).toBe('variant=server&configs=a.json&configs=sub%2Fb+c.json&bookmark=true');
+  });
+
+  it("downloads the file with the server's name and the left-out count", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response('{}', {
+        status: 200,
+        headers: {
+          'Content-Disposition': `attachment; filename="Caf_.json"; filename*=UTF-8''Caf%C3%A9.json`,
+          'X-Modpack-Left-Out-Count': '2',
+        },
+      })
+    );
+    globalThis.fetch = fetchMock;
+
+    const download = await downloadModpack({ variant: 'all', configs: ['x.json'], bookmark: true });
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'http://localhost:8080/api/v1alpha1/mods/modpack?variant=all&configs=x.json&bookmark=true'
+    );
+    expect(download.fileName).toBe('Café.json');
+    expect(download.leftOutCount).toBe(2);
+    expect(await download.blob.text()).toBe('{}');
+  });
+
+  it('falls back to the given name and 0 without the headers', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
+
+    const download = await downloadModpack(
+      { variant: 'all', configs: [], bookmark: false },
+      'World.json'
+    );
+
+    expect(download.fileName).toBe('World.json');
+    expect(download.leftOutCount).toBe(0);
   });
 });

@@ -106,7 +106,7 @@ const ALL_KINDS: World[] = [
     id: 'main',
     name: 'Main world',
     primary: true,
-    source: { startFrom: 'existing', worldId: null },
+    source: { startFrom: 'existing', worldId: null, name: null },
     sizeBytes: Math.round(1.7 * 1024 ** 3),
     sizeAt: new Date(Date.now() - 3 * 3600_000).toISOString(),
   }),
@@ -114,13 +114,13 @@ const ALL_KINDS: World[] = [
     id: 'mods',
     name: 'Mods world',
     active: true,
-    source: { startFrom: 'mods', worldId: 'main' },
+    source: { startFrom: 'mods', worldId: 'main', name: null },
     sizeBytes: 5 * 1024 * 1024,
   }),
   world({
     id: 'blank',
     name: 'Blank world',
-    source: { startFrom: 'blank', worldId: null },
+    source: { startFrom: 'blank', worldId: null, name: null },
     sizeBytes: null,
     sizeAt: null,
   }),
@@ -128,7 +128,7 @@ const ALL_KINDS: World[] = [
     id: 'copy',
     name: 'Copy world',
     state: 'creating',
-    source: { startFrom: 'copy', worldId: 'gone' },
+    source: { startFrom: 'copy', worldId: 'gone', name: null },
     sizeBytes: null,
     sizeAt: null,
   }),
@@ -137,7 +137,7 @@ const ALL_KINDS: World[] = [
     name: 'Broken world',
     state: 'failed',
     error: 'no_space',
-    source: { startFrom: 'copy', worldId: 'main' },
+    source: { startFrom: 'copy', worldId: 'main', name: null },
   }),
 ];
 
@@ -217,6 +217,51 @@ describe('WorldsPage', () => {
     expect(state).toHaveTextContent(text);
   });
 
+  it('Story 34.4: shows a world made from a modpack and why one failed', async () => {
+    stubApi([
+      ...twoWorlds(),
+      world({
+        id: 'packed',
+        source: { startFrom: 'modpack', worldId: null, name: 'Friends' },
+      }),
+      world({
+        id: 'broken-pack',
+        state: 'failed',
+        error: 'mod_download_failed',
+        errorMessage: 'Could not download carryon 2.0.0 from the mod database: HTTP 500',
+        source: { startFrom: 'modpack', worldId: null, name: 'Friends' },
+      }),
+    ]);
+    renderPage('admin');
+    const packed = await screen.findByTestId('world-row-packed');
+    expect(within(packed).getByTestId('world-source')).toHaveTextContent('From modpack Friends');
+    const broken = screen.getByTestId('world-row-broken-pack');
+    expect(within(broken).getByTestId('world-state')).toHaveTextContent(
+      'Failed: A mod could not be downloaded. Nothing was left behind. Could not download ' +
+        'carryon 2.0.0 from the mod database: HTTP 500'
+    );
+  });
+
+  it('Story 34.6: lists what the mods of a world made from a modpack lack, once it is ready', async () => {
+    const missingDependencies = [
+      { modid: 'carryonlib', version: '1.0.0', requiredBy: 'carryon', status: 'missing' as const },
+      { modid: 'helper', version: '*', requiredBy: 'carryon', status: 'disabled' as const },
+    ];
+    const source = { startFrom: 'modpack' as const, worldId: null, name: 'Friends' };
+    stubApi([
+      ...twoWorlds(),
+      world({ id: 'packed', source, missingDependencies }),
+      world({ id: 'creating', state: 'creating', source, missingDependencies }),
+      world({ id: 'complete', source, missingDependencies: [] }),
+    ]);
+    renderPage('monitor');
+    const list = await screen.findByTestId('world-missing-dependencies-packed');
+    expect(list).toHaveTextContent('carryon needs carryonlib 1.0.0, which is not installed.');
+    expect(list).toHaveTextContent('carryon needs helper, which is disabled.');
+    expect(screen.queryByTestId('world-missing-dependencies-creating')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('world-missing-dependencies-complete')).not.toBeInTheDocument();
+  });
+
   it('explains an unreadable worlds.json (502), with the API message', async () => {
     stubApi(() =>
       Promise.resolve(
@@ -250,7 +295,7 @@ describe('WorldsPage', () => {
               world({
                 id: 'new',
                 state: 'creating',
-                source: { startFrom: 'copy', worldId: 'main' },
+                source: { startFrom: 'copy', worldId: 'main', name: null },
               }),
             ])
           )
@@ -541,7 +586,11 @@ describe('WorldsPage', () => {
     it('is disabled, with a note, while a world is being created', async () => {
       stubApi([
         ...twoWorlds(),
-        world({ id: 'new', state: 'creating', source: { startFrom: 'blank', worldId: null } }),
+        world({
+          id: 'new',
+          state: 'creating',
+          source: { startFrom: 'blank', worldId: null, name: null },
+        }),
       ]);
       renderPage('admin');
       await screen.findByTestId('world-row-new');
@@ -554,7 +603,11 @@ describe('WorldsPage', () => {
     it('says the game cannot start while the active world is being copied', async () => {
       stubApi([
         ...twoWorlds(),
-        world({ id: 'new', state: 'creating', source: { startFrom: 'copy', worldId: 'main' } }),
+        world({
+          id: 'new',
+          state: 'creating',
+          source: { startFrom: 'copy', worldId: 'main', name: null },
+        }),
       ]);
       renderPage('monitor');
       expect(await screen.findByTestId('worlds-copying-active')).toHaveTextContent(
@@ -563,8 +616,11 @@ describe('WorldsPage', () => {
     });
 
     it.each([
-      ['a mods world of the active one', { startFrom: 'mods' as const, worldId: 'main' }],
-      ['a copy of another world', { startFrom: 'copy' as const, worldId: 'test' }],
+      [
+        'a mods world of the active one',
+        { startFrom: 'mods' as const, worldId: 'main', name: null },
+      ],
+      ['a copy of another world', { startFrom: 'copy' as const, worldId: 'test', name: null }],
     ])('says nothing about starting for %s', async (_, source) => {
       stubApi([...twoWorlds(), world({ id: 'new', state: 'creating', source })]);
       renderPage('admin');

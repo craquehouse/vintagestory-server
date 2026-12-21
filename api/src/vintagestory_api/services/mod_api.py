@@ -7,6 +7,8 @@ mod database at mods.vintagestory.at, handling mod lookups and downloads.
 from __future__ import annotations
 
 import asyncio
+import copy
+import itertools
 import re
 import unicodedata
 from collections.abc import Callable, Coroutine
@@ -383,6 +385,9 @@ class ModApiClient:
         BROWSE_CACHE_TTL: Cache TTL for browse mod list and for each listing filtered by
             game version (5 minutes).
         GAMEVERSIONS_CACHE_TTL: Cache TTL for the game version list (1 hour).
+        MOD_CACHE_MAX_ENTRIES: Mod lookups (`get_mod`) kept in memory at most (1000); the
+            one fetched longest ago is evicted first (Story 34.2, VSS-g4uy). Each is kept
+            for BROWSE_CACHE_TTL.
         VERSION_LISTING_MAX_ENTRIES: Filtered listings kept in memory at most (3); the one
             fetched longest ago is evicted first (Story 18.3).
         VERSION_FLAGS_WAIT: Seconds a browse request waits at most for the game version
@@ -396,6 +401,7 @@ class ModApiClient:
     BROWSE_CACHE_TTL = timedelta(minutes=5)
     GAMEVERSIONS_CACHE_TTL = timedelta(hours=1)
     VERSION_LISTING_MAX_ENTRIES = 3
+    MOD_CACHE_MAX_ENTRIES: int = 1000
     VERSION_FLAGS_WAIT = 5.0
     VERSION_FLAGS_RETRY_AFTER = timedelta(seconds=60)
 
@@ -430,6 +436,16 @@ class ModApiClient:
         # In-memory cache for game versions list
         self._gameversions_cache: dict[str, int] | None = None
         self._gameversions_cache_time: datetime | None = None
+
+        # Story 34.2 (VSS-g4uy): mod lookups by lower-cased slug, "not found" (None) included, with
+        # when each was fetched and the fetch's number (`_mod_fetch_numbers`); oldest
+        # first, so the first is evicted first
+        self._mod_cache: dict[str, tuple[ModDict | None, datetime, int]] = {}
+        # The cached lookups running, shared by concurrent misses for one slug, and the
+        # numbers given to fetches as they start: an answer replaces a cached one only
+        # if its fetch started later, so a slow fetch never overwrites a fresher answer
+        self._mod_fetches: SharedFetches[str, ModDict | None] = SharedFetches()
+        self._mod_fetch_numbers = itertools.count(1)
 
         # Story 18.3: listings filtered by game version tag ID (expired copies stay until
         # replaced or evicted), the fetch running for each tag ID, and when the flag
@@ -499,6 +515,7 @@ class ModApiClient:
         await self._all_mods_fetch.cancel_all()
         await self._game_versions_fetch.cancel_all()
         await self._version_fetches.cancel_all()
+        await self._mod_fetches.cancel_all()
         if self._client is not None:
             await self._client.aclose()
             self._client = None
@@ -525,11 +542,21 @@ class ModApiClient:
         logger.debug("mod_page_not_found", asset_id=asset_id)
         raise ModNotFoundError(slug_or_url)
 
-    async def get_mod(self, slug: str) -> ModDict | None:
-        """Get mod details by slug.
+    async def get_mod(self, slug: str, *, fresh: bool = False) -> ModDict | None:
+        """Get mod details by slug, from a 5-minute cache unless `fresh` (VSS-g4uy).
+
+        An answer (a "not found" included) is kept for BROWSE_CACHE_TTL, as the browse
+        list is; a failure is not kept. Concurrent misses for one slug share one request
+        (`SharedFetches`, as the listings do). `fresh=True` asks the mod database
+        whatever is cached or running, and keeps its answer: installs, version changes
+        and update checks pass it, so they always see the releases published now (Story
+        34.2). An answer replaces the cached one only when its request started later, so
+        a slow lookup cannot overwrite a fresh one. Each caller gets its own copy, so
+        changing one never changes the cache.
 
         Args:
             slug: URL-friendly mod identifier (e.g., "smithingplus").
+            fresh: Ask the mod database even when a cached answer is still current.
 
         Returns:
             Mod dictionary if found, None if not found.
@@ -546,6 +573,56 @@ class ModApiClient:
             logger.warning("invalid_slug", slug=slug)
             return None
 
+        # The mod database matches a mod ID ignoring case (checked live, Story 34.3
+        # review: `CarryOn` and `carryon` answer the same entry), so one entry is cached
+        # (and one fetch shared) per mod ID whatever its spelling
+        key = slug.lower()
+        if fresh:
+            mod = await self._fetch_and_keep_mod(slug, key)
+        else:
+            cached = self._mod_cache.get(key)
+            if cached is not None and datetime.now() - cached[1] < self.BROWSE_CACHE_TTL:
+                logger.debug("mod_cache_hit", slug=slug, key=key)
+                mod = cached[0]
+            else:
+                # Shielded: one caller's cancellation does not cancel the shared fetch
+                mod = await asyncio.shield(
+                    self._mod_fetches.get(key, lambda: self._fetch_and_keep_mod(slug, key))
+                )
+        # The cached answer is shared (with the cache and other waiters): copied once here
+        return copy.deepcopy(mod)
+
+    async def _fetch_and_keep_mod(self, slug: str, key: str) -> ModDict | None:
+        """Ask the mod database for one mod (as spelled) and cache the answer under `key`,
+        its lower-cased mod ID (`_keep_mod`)."""
+        number = next(self._mod_fetch_numbers)
+        mod = await self._fetch_mod(slug)
+        self._keep_mod(slug, key, mod, number)
+        return mod
+
+    def _keep_mod(self, slug: str, key: str, mod: ModDict | None, number: int) -> None:
+        """Cache the answer of fetch `number` (for `slug`, as the caller spelled it) under
+        `key`, unless a fetch that started later has already cached one; evict the oldest
+        past MOD_CACHE_MAX_ENTRIES. Its logs name both, as `get_mod`'s cache hit does.
+
+        Kept as fetched, not copied: only `get_mod` reads the cache, and it returns copies.
+        """
+        cached = self._mod_cache.get(key)
+        if cached is not None and cached[2] > number:
+            logger.debug("mod_cache_kept_newer", slug=slug, key=key)
+            return
+        self._mod_cache.pop(key, None)
+        self._mod_cache[key] = (mod, datetime.now(), number)
+        while len(self._mod_cache) > self.MOD_CACHE_MAX_ENTRIES:
+            del self._mod_cache[next(iter(self._mod_cache))]
+
+    def clear_mod_cache(self) -> None:
+        """Forget every cached mod lookup. A lookup still running is left to finish, and
+        caches its answer afterwards."""
+        self._mod_cache.clear()
+
+    async def _fetch_mod(self, slug: str) -> ModDict | None:
+        """Ask the mod database for one mod (`get_mod` without the cache)."""
         data = await self._get_json_object(f"{self._api_url}/mod/{slug}")
 
         # CRITICAL: statuscode is STRING, not int!
@@ -627,8 +704,8 @@ class ModApiClient:
         # Extract slug from URL if needed
         slug = extract_slug(slug)
 
-        # 1. Lookup mod
-        mod = await self.get_mod(slug)
+        # 1. Lookup mod, fresh: an install sees the releases published now (VSS-g4uy)
+        mod = await self.get_mod(slug, fresh=True)
         if mod is None:
             raise ModNotFoundError(slug)
 

@@ -259,7 +259,8 @@ def read_world_mods(world_id: str, data_dir: Path, state_dir: Path) -> list[Sour
     return list(mods.values())
 
 
-def _side(entry: ModState) -> ModCopySide:
+def copy_side(entry: ModState) -> ModCopySide:
+    """One world's copy of a mod as a comparison shows it (also the modpack preview's)."""
     return ModCopySide(
         filename=entry.filename,
         version=entry.version,
@@ -313,14 +314,16 @@ def compare(active: Sequence[ActiveMod], source: Sequence[SourceMod]) -> list[Mo
                 slug=slug,
                 name=name,
                 change=change,
-                from_mod=_side(other.entry) if other is not None else None,
-                active_mod=_side(mine.entry) if mine is not None else None,
+                from_mod=copy_side(other.entry) if other is not None else None,
+                active_mod=copy_side(mine.entry) if mine is not None else None,
             )
         )
     return differences
 
 
-def _entry_fields(entry: ModState) -> str:
+def entry_fields(entry: ModState) -> str:
+    """The fields of an entry a fingerprint covers (also the modpack preview's, Story 34.2):
+    file, mod ID, version, enabled state and provenance; not `installed_at`."""
     return json.dumps(
         [
             entry.filename,
@@ -350,8 +353,8 @@ def fingerprint(
     payload = {
         "active": active_world_id,
         "from": from_world_id,
-        "active_mods": sorted(_entry_fields(m.entry) for m in active),
-        "from_mods": sorted(f"{_entry_fields(m.entry)}|{m.size}|{m.mtime_ns}" for m in source),
+        "active_mods": sorted(entry_fields(m.entry) for m in active),
+        "from_mods": sorted(f"{entry_fields(m.entry)}|{m.size}|{m.mtime_ns}" for m in source),
     }
     text = json.dumps(payload, sort_keys=True)
     return hashlib.sha256(text.encode()).hexdigest()
@@ -446,7 +449,7 @@ def copy_onto_active(
         raise WorldBusyError(
             "A world is being created from the active world; try again when it is done"
         )
-    if other_operation_running or service.busy_mod_ids:
+    if other_operation_running or service.operation_running:
         raise ModsBusyError()
     comparison = compare_with(settings, from_world, service)
     if comparison.fingerprint != expected_fingerprint:
