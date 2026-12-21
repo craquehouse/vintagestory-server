@@ -133,7 +133,9 @@ Every run now shows no act warning. The only console output left is React's "Enc
 - AC 8: above; `just check` green, E2E in the CI set.
 - The active world changing while the dialog is open starts the dialog again with a notice, once no import runs (review: as `CopyModsDialog` does), so neither the old world's preview nor its result stays.
 
-**Review follow-ups (2026-12-20, about 7:00 PM ET).** Each finding checked against the code first; finding 1 did not hold (see Review Follow-ups). Every new test was run against the reviewed code: the 7 new or changed `ImportModpackDialog` tests that cover a change and the 4 `NewWorldDialog` ones fail there and pass now; the stale-result test passes on both. `env -u AI_AGENT -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT just test-web` on the touched test files shows no console output.
+**Review follow-ups (2026-12-20, about 7:00 PM ET).** Each finding checked against the code first; finding 1 did not hold (see Review Follow-ups). Every new test was run against the reviewed code: the 7 new or changed `ImportModpackDialog` tests that cover a change and the 4 `NewWorldDialog` ones fail there and pass now; the stale-result test passes on both. `env -u AI_AGENT -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT just test-web` on the touched test files shows no console output. Since the dialog now reads the worlds list, `ImportModpackButton.test.tsx` expects that one request and still none about a modpack before a file is picked.
+
+**Review checks (2026-12-20, about 7:20 PM ET):** `just check` exit 0: API 6892 passed, web 5325 passed (205 files), every script test passed, ruff, Prettier, pyright and tsc clean. `just semgrep` 0 findings (280 rules, 361 files); no `nosemgrep`. E2E: image `vss-34-6-fix-e2e` built from the branch (`--platform linux/amd64`, as `scripts/e2e-ci.sh` builds), `E2E_IMAGE=vss-34-6-fix-e2e just test-e2e-ci` exit 0: 440 untagged passed, 7 `@worlds` passed, API E2E 4 passed, 28 `@moddb` passed on the replay; the image was removed afterwards.
 
 ### File List
 
@@ -150,4 +152,4 @@ Every run now shows no act warning. The only console output left is React's "Enc
 - `web/src/features/game-server/NewWorldDialog.tsx`, `NewWorldDialog.test.tsx`, `WorldsPage.tsx`, `WorldsPage.test.tsx`, `world-display.ts`, `world-display.test.ts`, `GameConfigPanel.test.tsx` (modified)
 - `web/src/features/settings/ScheduledRestartsSetting.test.tsx`, `web/src/components/layout/WorldBadge.test.tsx` (modified)
 - `web/tests/modpack.ts` (new; review: `heldFile`, `gate`)
-- Review follow-ups (modified): `README.md`, `web/src/features/mods/ImportModpackDialog.tsx`, `ImportModpackDialog.test.tsx`, `ModpackPreview.tsx`, `web/src/features/game-server/NewWorldDialog.tsx`, `NewWorldDialog.test.tsx`, `web/src/lib/modpack-file.ts`, `modpack-file.test.ts`, `web/tests/modpack.ts`, this story file
+- Review follow-ups (modified): `README.md`, `web/src/features/mods/ImportModpackDialog.tsx`, `ImportModpackDialog.test.tsx`, `ImportModpackButton.test.tsx`, `ModpackPreview.tsx`, `web/src/features/game-server/NewWorldDialog.tsx`, `NewWorldDialog.test.tsx`, `web/src/lib/modpack-file.ts`, `modpack-file.test.ts`, `web/tests/modpack.ts`, this story file
