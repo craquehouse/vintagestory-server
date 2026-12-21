@@ -130,6 +130,25 @@ class TestCheck:
         assert "recovery backup folder" in str(caught.value)
         assert list(mod_config.iterdir()) == []
 
+    @pytest.mark.parametrize(
+        ("key", "reason"),
+        [
+            (
+                ".modpack-backup-x/a.json",
+                ".modpack-backup-x is a recovery backup folder (.modpack-backup-<timestamp>), "
+                "which an import never writes into",
+            ),
+            (
+                ".modpack-backup-x.json",
+                ".modpack-backup-x.json is named as a recovery backup folder "
+                "(.modpack-backup-<timestamp>), a name an import never writes",
+            ),
+        ],
+    )
+    def test_the_backup_reason_calls_a_file_a_file(self, key: str, reason: str) -> None:
+        """Epic 34 join: a top-level file is not called a folder."""
+        assert modpack_settings.backup_key_reason(key) == reason
+
     def test_a_folder_deeper_down_named_as_a_backup_is_fine(self, mod_config: Path) -> None:
         key = "sub/.modpack-backup-x/a.json"
 
