@@ -2,6 +2,8 @@
 
 import json
 import secrets
+from collections import deque
+from functools import partial
 from typing import Annotated
 
 import structlog
@@ -342,7 +344,7 @@ async def console_websocket(
     )
 
     # Lines that arrive while the history is being sent wait here, and follow it (Story 35.1)
-    waiting: list[str] = []
+    waiting: deque[str] = deque()
     is_sending_history = True
 
     # Create callback for real-time streaming
@@ -373,7 +375,7 @@ async def console_websocket(
         for line in history:
             await websocket.send_text(line)
         while waiting:
-            await websocket.send_text(waiting.pop(0))
+            await websocket.send_text(waiting.popleft())
         is_sending_history = False
 
         # Receive and process client messages
@@ -470,6 +472,8 @@ async def logs_websocket(
     from vintagestory_api.services.logs import (
         LogFileAccessError,
         LogFileNotFoundError,
+        find_complete_end,
+        read_new_lines,
         tail_log_file,
         validate_log_filename,
     )
@@ -555,9 +559,14 @@ async def logs_websocket(
 
     try:
         # Send history first. The streaming starts where the history ends, so a line written
-        # while the history is read or sent is neither missed nor repeated (Story 35.1)
+        # while the history is read or sent is neither missed nor repeated (Story 35.1).
+        # Half a line at the end is not history yet: it is streamed once it is complete, or
+        # when the file has not grown for one poll
+        loop = asyncio.get_running_loop()
         try:
-            last_position = file_path.stat().st_size
+            last_position, last_size = await loop.run_in_executor(
+                None, find_complete_end, file_path
+            )
             history = await tail_log_file(
                 logs_dir, file, lines=history_lines, end_position=last_position
             )
@@ -590,7 +599,6 @@ async def logs_websocket(
             # Check for new content
             try:
                 # Get file size in executor to avoid blocking event loop
-                loop = asyncio.get_event_loop()
                 current_size = await loop.run_in_executor(None, lambda: file_path.stat().st_size)
 
                 # File was truncated or rotated
@@ -607,24 +615,21 @@ async def logs_websocket(
 
                 # New content available
                 if current_size > last_position:
-                    # Limit chunk size to prevent memory exhaustion (1MB max)
-                    max_chunk_size = 1024 * 1024
-                    bytes_to_read = min(current_size - last_position, max_chunk_size)
-
-                    def read_new_content() -> tuple[list[str], int]:
-                        with open(file_path, encoding="utf-8", errors="replace") as f:
-                            f.seek(last_position)
-                            content = f.read(bytes_to_read)
-                            new_position = f.tell()
-                            return content.splitlines(), new_position
-
-                    new_lines, new_position = await loop.run_in_executor(None, read_new_content)
+                    new_lines, last_position = await loop.run_in_executor(
+                        None,
+                        partial(
+                            read_new_lines,
+                            file_path,
+                            last_position,
+                            is_finished=current_size == last_size,
+                        ),
+                    )
 
                     for line in new_lines:
-                        if line:  # splitlines already strips newlines
+                        if line:
                             await websocket.send_text(line)
 
-                    last_position = new_position
+                last_size = current_size
 
             except FileNotFoundError:
                 logger.warning("logs_websocket_file_deleted", filename=file)

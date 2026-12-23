@@ -15,8 +15,11 @@ from unittest.mock import patch
 import pytest
 
 from vintagestory_api.services.logs import (
+    LOG_CHUNK_SIZE,
     LogFileAccessError,
     LogFileNotFoundError,
+    find_complete_end,
+    read_new_lines,
     tail_log_file,
     validate_log_filename,
 )
@@ -481,3 +484,31 @@ class TestTailLogFile:
                 await tail_log_file(logs_dir, "huge.log", lines=100)
 
         # Note: Actual log verification depends on structlog setup
+
+
+class TestIncompleteLines:
+    """Half a line at the end of a log is left until it is complete (Story 35.1)."""
+
+    @pytest.mark.parametrize(
+        ("content", "expected"),
+        [
+            (b"", (0, 0)),
+            (b"half", (0, 4)),
+            (b"one\n", (4, 4)),
+            (b"one\nhalf", (4, 8)),
+            (b"one\n" + b"x" * (LOG_CHUNK_SIZE + 1), (LOG_CHUNK_SIZE + 5, LOG_CHUNK_SIZE + 5)),
+        ],
+    )
+    def test_find_complete_end(
+        self, tmp_path: Path, content: bytes, expected: tuple[int, int]
+    ) -> None:
+        log = tmp_path / "server.log"
+        log.write_bytes(content)
+        assert find_complete_end(log) == expected
+
+    def test_read_new_lines(self, tmp_path: Path) -> None:
+        log = tmp_path / "server.log"
+        log.write_bytes(b"one\r\ntwo\nhalf")
+        assert read_new_lines(log, 0, is_finished=False) == (["one", "two"], 9)
+        assert read_new_lines(log, 9, is_finished=False) == ([], 9)
+        assert read_new_lines(log, 9, is_finished=True) == (["half"], 13)

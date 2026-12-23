@@ -226,6 +226,44 @@ class TestLogsWebSocketStreaming:
                 f.write("Line 3\n")
             assert receive_text_within(websocket) == "Line 3"
 
+    def test_logs_ws_sends_a_line_written_in_two_parts_as_one(
+        self, ws_client: TestClient, test_settings: Settings
+    ) -> None:
+        """Half a line waits for its end, in the history and in the stream (Story 35.1)."""
+        admin_key = test_settings.api_key_admin
+        logs_dir = active_world(test_settings).data_dir / "Logs"
+        logs_dir.mkdir(parents=True, exist_ok=True)
+
+        log_file = logs_dir / "server-main.log"
+        # The last byte is the first half of a two-byte character
+        log_file.write_bytes("Line 1\nLine zwö".encode()[:-1])
+
+        with ws_client.websocket_connect(
+            f"/api/v1alpha1/console/logs/ws?file=server-main.log&api_key={admin_key}"
+        ) as websocket:
+            assert receive_text_within(websocket) == "Line 1"
+            with open(log_file, "ab") as f:
+                f.write("ö".encode()[1:] + b"lf\nform\x0cfeed\n")
+            assert receive_text_within(websocket) == "Line zwölf"
+            # Split at line endings only, as in the history
+            assert receive_text_within(websocket) == "form\x0cfeed"
+
+    def test_logs_ws_sends_a_last_line_without_a_newline(
+        self, ws_client: TestClient, test_settings: Settings
+    ) -> None:
+        """A last line that nothing follows is sent once the file stops growing (Story 35.1)."""
+        admin_key = test_settings.api_key_admin
+        logs_dir = active_world(test_settings).data_dir / "Logs"
+        logs_dir.mkdir(parents=True, exist_ok=True)
+
+        (logs_dir / "server-main.log").write_text("Line 1\nThe end")
+
+        with ws_client.websocket_connect(
+            f"/api/v1alpha1/console/logs/ws?file=server-main.log&api_key={admin_key}"
+        ) as websocket:
+            assert receive_text_within(websocket) == "Line 1"
+            assert receive_text_within(websocket) == "The end"
+
 
 class TestLogsWebSocketPathValidation:
     """Tests for path validation edge cases."""

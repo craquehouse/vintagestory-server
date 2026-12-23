@@ -52,6 +52,61 @@ def validate_log_filename(filename: str) -> bool:
     return True
 
 
+LOG_CHUNK_SIZE = 1024 * 1024
+"""Most bytes of new log content read at once, to bound the memory used."""
+
+
+def find_complete_end(file_path: Path) -> tuple[int, int]:
+    """Find where the last complete line of a log file ends.
+
+    What follows it can be half of a line that is still being written.
+
+    Returns:
+        The byte position after the last newline (0 when the file has none), and the file's
+        size. The position is the size when the unfinished end is longer than a chunk.
+    """
+    with open(file_path, "rb") as f:
+        size = f.seek(0, io.SEEK_END)
+        start = max(0, size - LOG_CHUNK_SIZE)
+        f.seek(start)
+        newline = f.read(size - start).rfind(b"\n")
+    if newline < 0 and start > 0:
+        return size, size
+    return start + newline + 1, size
+
+
+def read_new_lines(file_path: Path, position: int, *, is_finished: bool) -> tuple[list[str], int]:
+    """Read the lines written to a log file after a position, at most a chunk of them.
+
+    Args:
+        file_path: The log file.
+        position: Byte position to read from.
+        is_finished: The file has stopped growing, so an end without a newline is a line too.
+
+    Returns:
+        The complete lines, and the byte position after them. Half a line at the end is left
+        for the next read, so that it arrives whole (unless it is longer than a chunk).
+    """
+    with open(file_path, "rb") as f:
+        f.seek(position)
+        content = f.read(LOG_CHUNK_SIZE)
+    newline = content.rfind(b"\n")
+    if newline >= 0:
+        content = content[: newline + 1]
+    elif not is_finished and len(content) < LOG_CHUNK_SIZE:
+        content = b""
+    return _split_lines(content), position + len(content)
+
+
+def _split_lines(content: bytes) -> list[str]:
+    """Decode log content and split it at line endings only.
+
+    `str.splitlines` would also split at control characters such as a form feed.
+    """
+    with io.TextIOWrapper(io.BytesIO(content), encoding="utf-8", errors="replace") as text:
+        return [line.rstrip("\n\r") for line in text]
+
+
 async def tail_log_file(
     logs_dir: Path,
     filename: str,
@@ -122,10 +177,7 @@ async def tail_log_file(
         def read_tail() -> list[str]:
             with open(resolved_path, "rb") as f:
                 content = f.read(-1 if end_position is None else end_position)
-            # Read all lines and return last N
-            with io.TextIOWrapper(io.BytesIO(content), encoding="utf-8", errors="replace") as text:
-                all_lines = text.readlines()
-                return [line.rstrip("\n\r") for line in all_lines[-lines:]]
+            return _split_lines(content)[-lines:]
 
         loop = asyncio.get_event_loop()
         return await loop.run_in_executor(None, read_tail)
