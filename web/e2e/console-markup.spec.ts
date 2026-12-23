@@ -166,10 +166,9 @@ test('a hostile line adds nothing to the page, and no link can be clicked', asyn
   expect(await console_.locator('a, script, img, iframe, svg').count()).toBe(0);
   const url = page.url();
   for (const link of ['script link', 'web link', 'osc link']) {
-    const box = (await console_
-      .locator('.xterm-rows span', { hasText: link })
-      .first()
-      .boundingBox())!;
+    // The row, not its span: xterm makes new spans whenever it draws the row again
+    const row = console_.locator('.xterm-rows > div', { hasText: link }).first();
+    const box = (await row.boundingBox())!;
     await page.mouse.move(box.x + 20, box.y + box.height / 2);
     await expect(console_.locator('.xterm-cursor-pointer')).toHaveCount(0);
     for (const modifier of [undefined, 'Control', 'Meta'] as const) {
