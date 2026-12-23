@@ -73,7 +73,7 @@ describe('Select', () => {
       expect(screen.getByTestId('select-value')).toHaveAttribute('data-slot', 'select-value');
     });
 
-    it('accepts placeholder prop', () => {
+    it('shows the placeholder while nothing is selected', () => {
       render(
         <Select>
           <SelectTrigger>
@@ -82,8 +82,7 @@ describe('Select', () => {
         </Select>
       );
 
-      const value = screen.getByTestId('select-value');
-      expect(value).toBeInTheDocument();
+      expect(screen.getByTestId('select-value')).toHaveTextContent('Select an option');
     });
   });
 

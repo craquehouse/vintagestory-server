@@ -119,8 +119,10 @@ class TestConsoleWebSocket:
         with ws_client.websocket_connect(
             f"/api/v1alpha1/console/ws?api_key={TEST_ADMIN_KEY}"
         ) as ws:
-            # Connection should be open, we can close it
-            ws.close()
+            # The first message is the reply to this command: the connection is open and
+            # no history came before it
+            ws.send_json({"type": "command", "content": ""})
+            assert "Empty command" in receive_text_within(ws)
 
     def test_websocket_sends_lines_that_arrive_during_the_history(
         self,
@@ -186,34 +188,30 @@ class TestConsoleWebSocket:
         assert len(test_service.console_buffer._subscribers) == initial_subscribers
 
     def test_websocket_send_failure_unsubscribes(
-        self, ws_client: TestClient, test_service: ServerService
+        self,
+        ws_client: TestClient,
+        test_service: ServerService,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Test that WebSocket send failure causes unsubscribe (lines 357-363)."""
-        import asyncio
+        """A failed send removes the subscriber at once, not only when the socket closes."""
+        buffer = test_service.console_buffer
+
+        async def fail_to_send(websocket: WebSocket, data: str) -> None:
+            raise RuntimeError("send failed")
 
         with ws_client.websocket_connect(
             f"/api/v1alpha1/console/ws?api_key={TEST_ADMIN_KEY}"
         ) as ws:
-            # Get the subscriber callback that was registered
-            assert len(test_service.console_buffer._subscribers) == 1
-            subscriber = list(test_service.console_buffer._subscribers)[0]
+            # The reply shows that the history phase is over, so new lines are sent directly
+            ws.send_json({"type": "command", "content": ""})
+            assert "Empty command" in receive_text_within(ws)
+            assert len(buffer._subscribers) == 1
 
-            # Close the WebSocket from client side to cause send to fail
-            ws.close()
+            monkeypatch.setattr(WebSocket, "send_text", fail_to_send)
+            ws.portal.call(buffer.append, "Test line")
 
-            # Try to send a line through the buffer (this will fail)
-            # The subscriber should raise an exception and be removed
-            loop = asyncio.new_event_loop()
-            try:
-                loop.run_until_complete(subscriber("Test line"))
-            except Exception:
-                # Expected - the send should fail
-                pass
-            finally:
-                loop.close()
-
-        # Verify subscriber was removed (should be 0 since we're outside the context)
-        assert len(test_service.console_buffer._subscribers) == 0
+            # Still connected, so the endpoint's own clean-up has not run
+            assert len(buffer._subscribers) == 0
 
 
 class TestConsoleWebSocketCommands:

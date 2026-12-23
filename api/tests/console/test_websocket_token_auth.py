@@ -15,11 +15,13 @@ from typing import Any
 
 # pyright: reportPrivateUsage=false
 from fastapi.testclient import TestClient
+from starlette.testclient import WebSocketTestSession
 
 from vintagestory_api.services.server import ServerService
 from vintagestory_api.services.ws_token_service import WebSocketTokenService
 
 from .conftest import TEST_ADMIN_KEY
+from .ws_helpers import receive_text_within
 
 
 def _run_async[T](coro: Coroutine[Any, Any, T]) -> T:
@@ -30,6 +32,12 @@ def _run_async[T](coro: Coroutine[Any, Any, T]) -> T:
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
     return loop.run_until_complete(coro)
+
+
+def _assert_console_accepted(ws: WebSocketTestSession) -> None:
+    """Fail unless the console WebSocket answers. A refused one connects too, then closes."""
+    ws.send_json({"type": "command", "content": ""})
+    assert "Empty command" in receive_text_within(ws)
 
 
 class TestConsoleWebSocketTokenAuth:
@@ -47,8 +55,7 @@ class TestConsoleWebSocketTokenAuth:
         token = _run_async(test_token_service.create_token("admin"))
 
         with ws_client.websocket_connect(f"/api/v1alpha1/console/ws?token={token.token}") as ws:
-            # Connection should stay open - close it from client side
-            ws.close()
+            _assert_console_accepted(ws)
 
     def test_websocket_sends_history_with_token_auth(
         self,
@@ -142,7 +149,7 @@ class TestConsoleWebSocketTokenAuth:
         with ws_client.websocket_connect(
             f"/api/v1alpha1/console/ws?token={token.token}&api_key=invalid-key"
         ) as ws:
-            ws.close()
+            _assert_console_accepted(ws)
 
     def test_websocket_invalid_token_fails_even_with_valid_api_key(
         self, ws_client: TestClient
@@ -165,7 +172,7 @@ class TestConsoleWebSocketTokenAuth:
         with ws_client.websocket_connect(
             f"/api/v1alpha1/console/ws?api_key={TEST_ADMIN_KEY}"
         ) as ws:
-            ws.close()
+            _assert_console_accepted(ws)
 
 
 class TestLogsWebSocketTokenAuth:
@@ -300,7 +307,7 @@ class TestLogsWebSocketTokenAuth:
         with ws_client.websocket_connect(
             f"/api/v1alpha1/console/logs/ws?file=test.log&api_key={TEST_ADMIN_KEY}"
         ) as ws:
-            ws.close()
+            assert "Test log line" in receive_text_within(ws)
 
 
 class TestTokenExpiryDuringConnection:
