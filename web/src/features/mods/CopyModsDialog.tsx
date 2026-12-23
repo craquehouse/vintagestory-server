@@ -9,7 +9,7 @@
  * Any role sees the comparison; only an Admin chooses and copies (ADR-5 decision 6).
  */
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useIsMutating } from '@tanstack/react-query';
 import {
@@ -39,6 +39,7 @@ import type {
   ModDifference,
   World,
 } from '@/api/types';
+import { GroupCheckbox } from './GroupCheckbox';
 
 interface CopyModsDialogProps {
   open: boolean;
@@ -107,41 +108,6 @@ const COPIED_TEXT: Record<ModCopyChangeKind, string> = {
 };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-
-/** A group's checkbox: checks or clears the group, mixed when partly checked. */
-function GroupCheckbox({
-  id,
-  label,
-  checkedCount,
-  total,
-  disabled,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  checkedCount: number;
-  total: number;
-  disabled: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  const ref = useRef<HTMLInputElement>(null);
-  const isMixed = checkedCount > 0 && checkedCount < total;
-  useEffect(() => {
-    if (ref.current) ref.current.indeterminate = isMixed;
-  }, [isMixed]);
-  return (
-    <input
-      ref={ref}
-      id={id}
-      type="checkbox"
-      className="mt-0.5 h-4 w-4 shrink-0"
-      aria-label={label}
-      checked={checkedCount === total}
-      disabled={disabled}
-      onChange={(e) => onChange(e.target.checked)}
-    />
-  );
-}
 
 /** What a copy did: all of it, or the change it stopped at (Epic 32 ADR-4 decision 5). */
 function CopyResult({ result }: { result: ModCopyResultData }) {
