@@ -2,7 +2,7 @@
 
 Status: in-progress
 
-<!-- Implements Epic 36 ADR-5. FR461. No bead of its own; the epic's is VSS-n735. Branch story/36-6-ci-runs-on-our-own-runners, from story/36-2-e2e-tests-can-run-together (655938bd, PR #342). The runners are defined in the maintainer's private infrastructure repository. -->
+<!-- Implements Epic 36 ADR-5. FR461. No bead of its own; the epic's is VSS-n735. Branch story/36-6-ci-runs-on-our-own-runners, from 655938bd, the head of PR #342, which is merged. The runners are defined in the maintainer's private infrastructure repository. -->
 
 ## Story
 
@@ -22,17 +22,37 @@ so that **its speed is mine to decide, without letting a stranger's code onto th
 ## Tasks / Subtasks
 
 - [x] Task 1: `ci.yml` chooses the runner, with a guard test (AC 1, 2)
-- [ ] Task 2: The runners exist (AC 2, 3; the maintainer's steps)
-  - [ ] The runner definition is reviewed and applied in the infrastructure repository
-  - [ ] The GitHub App of the runners has access to this repository
-  - [ ] Public repositories are not allowed in the organization's default runner group
-  - [ ] Workflow runs of all outside contributors need approval
-- [ ] Task 3: Trial: set `CI_RUNNER`, check that a job cannot reach the private network, run each job three times, and record the times (AC 1, 3, 4)
+- [x] Task 2: The runners exist (AC 2, 3; the maintainer's steps)
+  - [x] The runner definition is reviewed and applied in the infrastructure repository
+  - [x] The GitHub App of the runners has access to this repository
+  - [x] Public repositories are not allowed in the organization's default runner group
+  - [x] Workflow runs of all outside contributors need approval
+- [x] Task 3: Trial: set `CI_RUNNER`, check that the runner cannot reach the private network, run each job three times, and record the times (AC 1, 3, 4)
 - [ ] Task 4: Decide on E2E and Docker, and validate (AC 5, 6)
 
 ## Dev Notes
 
-- **The jobs fit the runner image.** On 2026-12-23 every command of the three jobs passed in it (arm64, on a Mac, 4 cores and 6 GB, no Docker): `test-api` in 101 s, `test-web` in 44 s, `test-scripts` in 7 s. The amd64 image was not run.
+### Trial (2026-12-23, 8:46 to 8:54 AM ET)
+
+`CI_RUNNER` was set and `ci.yml` started three times on this branch. The three jobs ran on our runners and all nine passed; the other jobs ran on GitHub's. Runs 51347451792, 51347993996 and 51348564625. The first two were cancelled by the next one and the third by hand, once the three jobs were done, to save the E2E job.
+
+| Job | GitHub's (PR #342) | Ours, round 1 | Round 2 | Round 3 |
+|---|---|---|---|---|
+| API tests | 136 s | 137 s | 139 s | 136 s |
+| Web tests and build | 63 s | 80 s | 74 s | 74 s |
+| Release scripts | 20 s | 28 s | 31 s | 33 s |
+
+A job waited 4 s for its runner in rounds 2 and 3. Our runners are as fast for the API tests and slower for the two short jobs.
+
+The network was tested from a pod with the runner's label, next to one without it: private addresses and the cluster could be reached only without the label, and the runner's pod held no cluster token.
+
+### Task 4: recommendation, for the maintainer to decide
+
+Leave E2E and the image build on GitHub's runners. They need Docker, which on ours means a privileged container that runs a public repository's code, and the trial gives no reason to expect them to be faster. Story 36.3 then chooses the number of E2E workers for GitHub's 4 cores.
+
+### Notes
+
+- **The jobs fit the runner image.** On 2026-12-23 every command of the three jobs passed in it (arm64, on a Mac, 4 cores and 6 GB, no Docker): `test-api` in 101 s, `test-web` in 44 s, `test-scripts` in 7 s. The amd64 image first ran in the trial.
 - **The expression does not protect the runners.** A fork's pull request can change `runs-on` in its own copy of the workflow. Approval and runners that hold nothing worth taking do.
 - **To switch back:** `gh variable delete CI_RUNNER`, then run the jobs again.
 - **A job that waits for a runner** shows as queued. It means the runners are down or `CI_RUNNER` names none.
@@ -45,6 +65,7 @@ Claude Opus 5.6 (claude-opus-5-6)
 
 ### Completion Notes List
 
+- Task 2: the maintainer applied the runner definition, closed the organization's default group to public repositories and set approval for all external contributors. The last one was read back through the API.
 - Task 1: `scripts/tests/test-ci-runners.sh` checks the runner of every job in both workflows.
 
 ### File List
@@ -60,3 +81,4 @@ Claude Opus 5.6 (claude-opus-5-6)
 ### Change Log
 
 - 2026-12-23: story created; Task 1 drafted.
+- 2026-12-23: the runners exist; trial done.
