@@ -313,6 +313,7 @@
     - [ADR-2: E2E Tests on Several Workers](./epic-36-pages-and-tests-without-the-wait.md#adr-2-e2e-tests-on-several-workers)
     - [ADR-3: API Tests in Several Processes](./epic-36-pages-and-tests-without-the-wait.md#adr-3-api-tests-in-several-processes)
     - [ADR-4: The Wide Font Only Where It Matters](./epic-36-pages-and-tests-without-the-wait.md#adr-4-the-wide-font-only-where-it-matters)
+    - [ADR-5: CI on Our Own Runners](./epic-36-pages-and-tests-without-the-wait.md#adr-5-ci-on-our-own-runners)
   - [Epic 28: Mods From Outside the Mod Database Architecture](./epic-28-mods-from-outside-the-mod-database.md)
     - [Facts Checked in the Code](./epic-28-mods-from-outside-the-mod-database.md#facts-checked-in-the-code)
     - [ADR-1: Each Mod Records Its Source](./epic-28-mods-from-outside-the-mod-database.md#adr-1-each-mod-records-its-source)

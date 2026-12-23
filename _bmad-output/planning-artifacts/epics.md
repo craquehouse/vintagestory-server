@@ -706,6 +706,7 @@ This document provides the complete epic and story breakdown for vintagestory-se
 | FR458 | Epic 36 | CI runs E2E on several workers |
 | FR459 | Epic 36 | API tests in several processes |
 | FR460 | Epic 36 | Wide font only where it matters |
+| FR461 | Epic 36 | CI on our own runners |
 
 ## Epic List
 
@@ -9923,7 +9924,7 @@ As an administrator who uses the dark theme, I want the page to open dark, so th
 
 **Decided by the maintainer (Matt, 2026-12-23):** the plan in five steps, and that the page-load fix comes first. The design decisions are the planner's, listed for review in `sprint-change-proposal-2026-12-23-epic-36.md`, section 5.
 
-**FRs:** FR456 to FR460. Order: 36.1 first; 36.2 before 36.3; 36.4 and 36.5 at any time after 36.1. Each PR to `main`.
+**FRs:** FR456 to FR461. Order: 36.1 first; 36.2 and 36.6 before 36.3, whose worker count depends on the machine; 36.4 and 36.5 at any time after 36.1. Each PR to `main`. Story 36.6 was added on 2026-12-23: the maintainer wants CI on self-hosted runners.
 
 ### Story 36.1: Pages Open Without a Wait
 
@@ -9985,3 +9986,16 @@ As a maintainer, I want the wide-font run to repeat only tests the font can chan
 3. **Given** the `chromium` project, **then** it runs every test it ran before.
 4. The E2E README's counts and its section on the wide font are updated.
 5. `just check` green; the E2E time before and after is recorded in the story.
+
+### Story 36.6: CI Runs on Our Own Runners
+
+As a maintainer, I want CI to run on my own runners, so that its speed is mine to decide, without letting a stranger's code onto them.
+
+**Acceptance criteria:**
+
+1. **Given** the repository variable `CI_RUNNER`, **then** the API, web and scripts jobs run on the runner it names; without it they run on GitHub's, so the change can merge first and be undone without a commit (FR461; ADR-5 decisions 1 and 2).
+2. **Given** a pull request from a fork, **then** its jobs run on GitHub's runners, and any workflow run from an outside contributor waits for approval (ADR-5 decision 3).
+3. **Given** the runners, **then** they serve this repository only, are thrown away after each job, and have no Docker, no cluster access and no route to the private network; a job shows the last one (ADR-5 decision 4).
+4. **Given** three runs of each job on them, **then** all pass, and the times next to GitHub's are recorded in the story.
+5. **Given** those times, **then** the story says whether the E2E and Docker jobs should follow, and what they would need (ADR-5 decision 5).
+6. `just check` green.

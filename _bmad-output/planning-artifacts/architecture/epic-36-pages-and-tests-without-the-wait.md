@@ -9,6 +9,7 @@ Decisions for Epic 36 (2026-12-23). Facts were measured at `46e492d3` (`main`, a
 | 36.3 CI Runs the E2E Tests on Several Workers | ADR-2 decisions 4 and 5 |
 | 36.4 The API Tests Run in Several Processes | ADR-3 |
 | 36.5 The Wide Font Runs Only Where It Matters | ADR-4 |
+| 36.6 CI Runs on Our Own Runners | ADR-5 |
 
 ## Facts Measured
 
@@ -47,7 +48,7 @@ The races were found by reading the specs. None was seen to fail.
    - `config-file-editor.spec.ts` and `config-file-history.spec.ts` create `ModConfig` while `file-browser-monitor-note.spec.ts` compares the directory list. The container starts with that directory.
 2. **A test releases what it holds back.** `mod-remove-dialog.spec.ts` must make several assertions inside a 1.5 s delay; it gets a promise the test resolves.
 3. **Assertions get 10 s in CI** instead of Playwright's 5 s. A timeout is a limit, so a passing run is no slower.
-4. **2 workers, then 4 if CI shows it is faster and as stable.** A runner has 4 cores, shared with the API and the browsers. `@worlds` keeps one worker: it switches the active world.
+4. **2 workers, then 4 if CI shows it is faster and as stable.** GitHub's runner has 4 cores, shared with the API and the browsers; the number is chosen for the runner E2E uses after Story 36.6. `@worlds` keeps one worker: it switches the active world.
 5. **A flaky test is reported.** CI retries twice, which would hide a race.
 6. **Rejected for now:** splitting E2E over several jobs. Each repeats about 70 s of set-up. Look again if E2E still takes more than 5 minutes.
 
@@ -65,6 +66,17 @@ The races were found by reading the specs. None was seen to fail.
 1. **Left out of the wide-font project:** about 47 tests of `layout-widths.spec.ts` (content width and centring, the sidebar, Game Settings from 1024px, keyboard use of tabs, fixed control sizes). They still run in the `chromium` project.
 2. **Kept:** Game Settings at 1024px, the narrowest desktop width, where wide text is most likely to overflow.
 3. **Accepted loss:** an overflow that only a wide font causes on those pages at larger widths.
+
+## ADR-5: CI on Our Own Runners
+
+**Status:** Proposed (planner; the maintainer decided on self-hosted runners on 2026-12-23)
+
+1. **The three jobs without Docker go first:** API, web and scripts. Their commands all pass in the runner image, with 4 cores and 6 GB.
+2. **A repository variable chooses the runner.** `CI_RUNNER` unset means GitHub's. It can be switched back at once when the runners are down.
+3. **A fork's pull request stays on GitHub's runners.** The expression in `ci.yml` is a default, not a protection: a fork can edit the workflow. The protection is that every outside contributor's run waits for approval, and that a runner holds nothing worth taking.
+4. **Runners of this repository only,** registered to it and not to the organization, so no other repository can use them and the organization's runners stay closed to public repositories. No Docker: it needs a privileged container, which is a way out to the machine.
+5. **E2E and the image build stay on GitHub's runners for now.** They need Docker. Moving them means either accepting a privileged container for our own branches or finding a way to build and run containers without one, and more memory than the first three jobs.
+6. **Releases stay on GitHub's runners.** They publish the image and its attestations.
 
 ## Deferred
 

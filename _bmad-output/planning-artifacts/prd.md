@@ -1209,3 +1209,4 @@ These complete FR25 and FR26.
 - FR458: CI runs the E2E tests on several workers, and reports a test that passed only on a retry
 - FR459: The API's unit tests run in several processes, and in one process on request
 - FR460: The wide-font run repeats only the layout tests whose result can depend on the font
+- FR461: CI jobs that need no Docker run on the maintainer's own runners, and code from a fork never does
