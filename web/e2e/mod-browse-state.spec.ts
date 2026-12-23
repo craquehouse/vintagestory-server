@@ -134,6 +134,9 @@ async function expectCardInViewport(page: Page, slug: string) {
 
 // @moddb: browses, filters and opens mod database entries
 test.describe('Mod browser state survives mod details', { tag: '@moddb' }, () => {
+  // Its waits allow up to 60 s each, more than the 30 s a test gets by default
+  test.describe.configure({ timeout: 90_000 });
+
   test.beforeEach(async ({ page }) => {
     await serveConfigKey(page, API_KEY);
     await serveModImagePlaceholders(page);

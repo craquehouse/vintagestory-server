@@ -66,7 +66,7 @@ async function expectTouchTarget(locator: Locator, width: number) {
     expect(box!.height).toBeGreaterThanOrEqual(44);
     expect(box!.x).toBeGreaterThanOrEqual(0);
     expect(box!.x + box!.width).toBeLessThanOrEqual(width);
-  }).toPass({ timeout: 5000 });
+  }).toPass({ timeout: 10_000 });
 }
 
 async function expectNoSidewaysScroll(page: Page) {

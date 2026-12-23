@@ -14,8 +14,8 @@ import { pretendServerInstalled, serveConfigKey } from './config-js';
  *   the only mod is removed.
  *
  * The installed mods list, the update status, the compatibility lookups and the DELETE are
- * answered with `page.route` (the DELETE after a delay, with success or a 409, as each test
- * chooses); every other write is refused by the stub. The spec reads and changes nothing
+ * answered with `page.route` (the DELETE when the test releases it, with success or a 409,
+ * as each test chooses); every other write is refused by the stub. The spec reads and changes nothing
  * in the server's data, needs no mod database and no game server, does not start or stop
  * the game server and takes no screenshot.
  *
@@ -31,9 +31,6 @@ const API_KEY = process.env.VS_API_KEY_ADMIN || 'changeme';
 const INSTALLED = '/game-server/mods/installed';
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1440, height: 900 };
-
-/** How long the stubbed DELETE waits before it answers. */
-const DELETE_DELAY_MS = 1500;
 
 const BUSY_MESSAGE =
   "Another operation on mod 'e2e-alpha' is in progress. Try again when it has finished.";
@@ -51,11 +48,16 @@ type DeleteAnswer = 'success' | 'busy';
 
 /**
  * Serve the installed mods from a list the stub keeps, their update status and lookups;
- * answer each DELETE after a delay with `answer`; refuse every other write.
+ * hold each DELETE until `release` is called, then answer it with `answer`; refuse every
+ * other write.
  */
 async function fakeInstalledMods(page: Page, initial: FakeMod[], answer: DeleteAnswer) {
   let mods = [...initial];
   const deletes: string[] = [];
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
 
   await page.route(/\/api\/v1alpha1\/mods(\/[^?]*)?(\?.*)?$/, async (route) => {
     const request = route.request();
@@ -160,7 +162,7 @@ async function fakeInstalledMods(page: Page, initial: FakeMod[], answer: DeleteA
     if (request.method() === 'DELETE' && removal) {
       const slug = decodeURIComponent(removal[1]);
       deletes.push(slug);
-      await new Promise((resolve) => setTimeout(resolve, DELETE_DELAY_MS));
+      await released;
       if (answer === 'success') {
         mods = mods.filter((mod) => mod.slug !== slug);
         await route.fulfill({ json: { status: 'ok', data: { slug, pending_restart: false } } });
@@ -185,7 +187,7 @@ async function fakeInstalledMods(page: Page, initial: FakeMod[], answer: DeleteA
     await route.fallback();
   });
 
-  return { deletes };
+  return { deletes, release };
 }
 
 /** While the DELETE waits: the dialog holds with "Removing..." and ignores Escape. */
@@ -207,7 +209,7 @@ test.describe('Remove mod dialog waits for the removal (Story 21.4)', () => {
     await pretendServerInstalled(page);
   });
 
-  test('table: stays open until the delayed removal succeeds, then one toast', async ({ page }) => {
+  test('table: stays open until the removal succeeds, then one toast', async ({ page }) => {
     const stub = await fakeInstalledMods(page, [ALPHA, BETA], 'success');
     await page.setViewportSize(DESKTOP);
     await page.goto(INSTALLED);
@@ -217,6 +219,7 @@ test.describe('Remove mod dialog waits for the removal (Story 21.4)', () => {
     await page.getByTestId('remove-dialog-confirm').click();
 
     await expectRemoving(page, page.getByTestId(`mod-row-${ALPHA.slug}`));
+    stub.release();
 
     await expect(page.getByTestId('remove-dialog')).toHaveCount(0, { timeout: 10_000 });
     await expect(page.getByTestId(`mod-row-${ALPHA.slug}`)).toHaveCount(0);
@@ -235,6 +238,7 @@ test.describe('Remove mod dialog waits for the removal (Story 21.4)', () => {
     await page.getByTestId('remove-dialog-confirm').click();
 
     await expectRemoving(page, page.getByTestId(`mod-row-${ALPHA.slug}`));
+    stub.release();
 
     const confirm = page.getByTestId('remove-dialog-confirm');
     await expect(confirm).toHaveText('Remove', { timeout: 10_000 });
@@ -262,6 +266,7 @@ test.describe('Remove mod dialog waits for the removal (Story 21.4)', () => {
 
     await expectRemoving(page, page.getByTestId(`installed-mod-card-${ALPHA.slug}`));
     await expect(page.getByTestId('mod-table-empty')).toBeAttached();
+    stub.release();
 
     await expect(page.getByTestId('remove-dialog')).toHaveCount(0, { timeout: 10_000 });
     await expect(page.getByTestId('mod-table-empty')).toBeVisible();

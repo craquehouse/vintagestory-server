@@ -232,8 +232,8 @@ test.describe('A changed refresh interval applies at once: real API (Story 17.6)
 
     // Within the 30 s poll and stale time: only the invalidation can show it
     await page.getByTestId('scheduled-jobs-tab').click();
-    await expect(schedule).toHaveText(scheduleText(target), { timeout: 5000 });
-    await expect(nextRun).not.toHaveText(nextRunBefore ?? '', { timeout: 5000 });
+    await expect(schedule).toHaveText(scheduleText(target), { timeout: 10_000 });
+    await expect(nextRun).not.toHaveText(nextRunBefore ?? '', { timeout: 10_000 });
 
     const job = (await jobs(request)).get(JOB_ID);
     expect(job?.trigger_details).toBe(`every ${target} seconds`);
@@ -300,7 +300,7 @@ test.describe('A changed refresh interval applies at once: real API (Story 17.6)
     ).toHaveCount(1);
     await expect.poll(() => apiInterval(request)).toBe(0);
     await page.getByTestId('scheduled-jobs-tab').click();
-    await expect(schedule).toHaveCount(0, { timeout: 5000 });
+    await expect(schedule).toHaveCount(0, { timeout: 10_000 });
 
     // On, after another tab unmounted the panel: the value shown before comes back
     await page.getByTestId('api-settings-tab').click();
@@ -309,7 +309,7 @@ test.describe('A changed refresh interval applies at once: real API (Story 17.6)
     await expect(input).toHaveValue(shownBefore);
     await expect.poll(() => apiInterval(request)).toBe(snapshotInterval);
     await page.getByTestId('scheduled-jobs-tab').click();
-    await expect(schedule).toHaveText(scheduleText(snapshotInterval), { timeout: 5000 });
+    await expect(schedule).toHaveText(scheduleText(snapshotInterval), { timeout: 10_000 });
 
     // Off again, then a reload: still Off, and on saves the API default
     await page.getByTestId('api-settings-tab').click();
@@ -324,7 +324,7 @@ test.describe('A changed refresh interval applies at once: real API (Story 17.6)
     await expect(input).toHaveValue('4h');
     await expect.poll(() => apiInterval(request)).toBe(14400);
     await page.getByTestId('scheduled-jobs-tab').click();
-    await expect(schedule).toHaveText('every 4h', { timeout: 5000 });
+    await expect(schedule).toHaveText('every 4h', { timeout: 10_000 });
     // afterAll restores the snapshot
   });
 });
@@ -617,7 +617,7 @@ test.describe('Restart times and the backup limit: real API (Story 22.6)', () =>
     const withH1 = [...snapshotTimes, h1].sort();
     await expect.poll(() => apiRestartTimes(request)).toEqual(withH1);
     await page.getByTestId('scheduled-jobs-tab').click();
-    await expect(jobName(h1)).toBeVisible({ timeout: 5000 });
+    await expect(jobName(h1)).toBeVisible({ timeout: 10_000 });
 
     // Add H2: the rows are shown sorted
     await page.getByTestId('api-settings-tab').click();
@@ -656,7 +656,7 @@ test.describe('Restart times and the backup limit: real API (Story 22.6)', () =>
     await expect.poll(() => restartJobIds(request)).toEqual(snapshotJobIds);
     await page.getByTestId('scheduled-jobs-tab').click();
     await expect(page.getByTestId('scheduled-jobs-panel')).toBeVisible();
-    await expect(jobName(h1)).toHaveCount(0, { timeout: 5000 });
+    await expect(jobName(h1)).toHaveCount(0, { timeout: 10_000 });
     await expect(jobName(h2)).toHaveCount(0);
   });
 

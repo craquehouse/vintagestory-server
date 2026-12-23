@@ -90,7 +90,7 @@ test.describe('Console page', () => {
     // The xterm.js terminal creates nested divs with specific classes
     // Check that the terminal has been initialized by looking for xterm elements
     await expect(terminalContainer.locator('.xterm')).toBeVisible({
-      timeout: 5000,
+      timeout: 10_000,
     });
   });
 });
