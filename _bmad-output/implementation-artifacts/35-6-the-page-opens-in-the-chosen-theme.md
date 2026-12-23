@@ -1,6 +1,6 @@
 # Story 35.6: The Page Opens in the Chosen Theme
 
-Status: in-progress
+Status: review
 
 <!-- Implements Epic 35 ADR-8. FR454. Closes VSS-08c5 (the coordinator closes it). Branch story/35-6-the-page-opens-in-the-chosen-theme, from 74cdc734 (plan/epic-35). -->
 
@@ -22,14 +22,17 @@ so that **it does not flash white**.
 
 - [x] Task 1: Confirm the flash in a browser, before changing anything (AC 1)
   - [x] Build the production image from the unchanged code, serve it from a throwaway container, and record what is painted before React mounts
-- [ ] Task 2: A damaged preferences cookie gives the defaults instead of stopping the app + tests (AC 3)
-  - [ ] `loadPreferences` reads the cookie inside its `try`, so a value that cannot be decoded is treated like broken JSON
-- [ ] Task 3: `/theme.js` sets the theme before the first paint + tests (AC 2, 3)
-  - [ ] `web/public/theme.js`, a classic script in `<head>` before the styles
-  - [ ] One contract test runs the real file and the real providers over the same cookies and `localStorage` copies, and records every class change while the app mounts
-- [ ] Task 4: The API serves `/theme.js` so that an upgrade never runs an old copy + tests (AC 2, 4)
-- [ ] Task 5: E2E in the CI set: the class before the app's script, no change while mounting, no policy violation (AC 2, 3, 4, 5)
+- [x] Task 2: A damaged preferences cookie gives the defaults instead of stopping the app + tests (AC 3)
+  - [x] `loadPreferences` reads the cookie inside its `try`, so a value that cannot be decoded is treated like broken JSON
+- [x] Task 3: `/theme.js` sets the theme before the first paint + tests (AC 2, 3)
+  - [x] `web/public/theme.js`, a classic script in `<head>` before the styles
+  - [x] One contract test runs the real file and the real providers over the same cookies and `localStorage` copies, and records every class change while the app mounts
+- [x] Task 4: The API serves `/theme.js` so that an upgrade never runs an old copy + tests (AC 2, 4)
+- [x] Task 5: E2E in the CI set: the class before the app's script, no change while mounting, no policy violation (AC 2, 3, 4, 5)
 - [ ] Task 6: Measure again, check the dev server, `just check` and the full `just test-e2e-ci`; story to review (AC 1 to 5)
+  - [x] The same measurement on the new image, and the dev server
+  - [x] The full `just test-e2e-ci`; `just semgrep`
+  - [ ] `just check` green: everything passes except one check that already fails on `main` (bun, see Completion Notes)
 
 ## Dev Notes
 
@@ -80,11 +83,31 @@ Claude Opus 5.6 (claude-opus-5-6)
 ### Completion Notes List
 
 - Task 1: the flash was seen; the evidence is in Dev Notes.
+- Task 2: found while reading for AC 3. A cookie with a stray `%` threw `URIError` in `loadPreferences` and stopped the app; the test failed with that error first.
+- Task 3: the contract test covers 19 cookies, 5 `next-themes` copies and both system settings (190 cases), plus blocked storage, unreadable cookies, a failing `matchMedia`, the page without an API key and a later change of theme. Without the line that corrects the copy, 87 tests fail.
+- Task 4: `/theme.js` had no `Cache-Control`; it now has `no-cache`. The policy string is unchanged.
+- Task 5: 9 untagged tests. All pass on the new image; all fail on the image from `74cdc734`. The other theme's copy is seeded with Playwright's `storageState`, because `test-e2e-ci.sh` allows no `localStorage.setItem` in the E2E tests.
+- Task 6, the measurement of Task 1 on the new image: the class is set at 26, 46, 379 and 371 ms, before the first paint at 48, 64, 580 and 572 ms, and every frame of the page is dark. The only white frame is the browser's blank tab before the page paints; it is in the "before" runs too. In the dev server the only class `<html>` gets is `dark`.
+- Task 6, results on 2026-12-22: `just test-e2e-ci` passed (449 untagged, 9 `@worlds`, 4 API, 28 `@moddb`); `just semgrep` 0 findings; `just check`: API 6907 passed, web 5587 passed, lint and type checks clean, script tests all passed but one.
+- **`just check` is not green.** `test-docker-context.sh` fails with "the Dockerfile installs the bun version .mise.toml pins: expected '1.5.0', got '1.4.5'". `74cdc734` and `main` have the same mismatch: PR #315 moved bun in `.mise.toml` and not in the Dockerfile. It is outside this story, so it was left and reported.
+- Known limit: if `localStorage` can be read but not written, a differing `next-themes` copy still shows for a moment while the app mounts.
 
 ### File List
 
 - `_bmad-output/implementation-artifacts/35-6-the-page-opens-in-the-chosen-theme.md` (new)
+- `_bmad-output/planning-artifacts/architecture/epic-35-readable-searchable-console.md` (ADR-8 decisions 2 and 3)
+- `api/src/vintagestory_api/main.py`
+- `api/tests/test_frontend_routes.py`
+- `web/e2e/README.md` (test counts)
+- `web/e2e/theme-before-first-paint.spec.ts` (new)
+- `web/index.html`
+- `web/public/theme.js` (new)
+- `web/src/contexts/PreferencesContext.tsx`
+- `web/src/contexts/PreferencesContext.test.tsx`
+- `web/src/index-html.test.ts`
+- `web/src/theme-script.test.tsx` (new)
 
 ### Change Log
 
 - 2026-12-22: story created; the flash confirmed.
+- 2026-12-22: Tasks 2 to 5 implemented; story to review with one inherited `just check` failure open.
