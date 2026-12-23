@@ -203,6 +203,29 @@ describe('UIPreferencesPanel', () => {
     });
   });
 
+  describe('markup in the console (Story 35.3)', () => {
+    const theSwitch = () => screen.getByRole('switch', { name: 'Show markup as styling' });
+
+    it('is on by default and stores a change', async () => {
+      const user = userEvent.setup();
+      renderPanel();
+      expect(theSwitch()).toBeChecked();
+      expect(theSwitch()).toHaveAccessibleDescription(/raw text with its tags/);
+
+      await user.click(theSwitch());
+      expect(theSwitch()).not.toBeChecked();
+      expect(mockedSetCookie).toHaveBeenLastCalledWith(
+        'vs_ui_prefs',
+        expect.stringContaining('"consoleMarkup":false')
+      );
+    });
+
+    it('shows the stored value', () => {
+      renderPanel(JSON.stringify({ consoleMarkup: false }));
+      expect(theSwitch()).not.toBeChecked();
+    });
+  });
+
   describe('sidebar preference (Story 21.8)', () => {
     /** The sidebar value of the last vs_ui_prefs cookie written. */
     function storedSidebar(): unknown {

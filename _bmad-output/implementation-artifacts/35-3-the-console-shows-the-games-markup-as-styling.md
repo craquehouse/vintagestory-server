@@ -29,9 +29,9 @@ so that **I read messages without the tags**.
   - [x] New `web/src/lib/console-markup.ts`: a parser with no HTML and no escape codes, in linear time.
   - [x] `console-lines.ts`: `markup` in `ConsoleDrawOptions`; the pieces are drawn over the level's colour. `console-screen.ts`: `setOptions` compares it.
   - [x] Tests: the samples, nesting, crossed, stray and unclosed tags, attributes, entities, hostile addresses and sizes.
-- [ ] Task 3: The option in the View menu, the settings and the preferences + tests (AC: 2, 3, 4)
-  - [ ] `PreferencesContext.tsx`: `consoleMarkup`, true by default, validated on load. `ConsoleViewMenu.tsx`, `UIPreferencesPanel.tsx`, `ConsolePanel.tsx`.
-  - [ ] Tests on xterm's real buffer: lines already shown, new lines, a log file, a reconnect.
+- [x] Task 3: The option in the View menu, the settings and the preferences + tests (AC: 2, 3, 4)
+  - [x] `PreferencesContext.tsx`: `consoleMarkup`, true by default, validated on load. `ConsoleViewMenu.tsx`, `UIPreferencesPanel.tsx`, `ConsolePanel.tsx`.
+  - [x] Tests on xterm's real buffer: lines already shown, new lines, a log file, a reconnect.
 - [ ] Task 4: The drawn result in a browser: contrast in both themes, no link, no HTML + tests (AC: 2, 3, 5)
   - [ ] New `web/e2e/console-markup.spec.ts`, untagged; `web/e2e/README.md`; the redraw time of 2000 lines.
 - [ ] Task 5: Epic 21 ADR-11 decision 7 says what PR #280 does (AC: 6)

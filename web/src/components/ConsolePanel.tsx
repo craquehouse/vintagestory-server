@@ -179,12 +179,11 @@ export function ConsolePanel({
   const { preferences, setConsoleFontSize } = usePreferences();
 
   // The kept lines of the current source, and what the terminal shows of them
-  const [consoleScreen] = useState(
-    () => new ConsoleScreen({ levelColors: preferences.consoleLevelColors, markup: false })
-  );
+  const { consoleLevelColors: levelColors, consoleMarkup: markup } = preferences;
+  const [consoleScreen] = useState(() => new ConsoleScreen({ levelColors, markup }));
   useEffect(() => {
-    consoleScreen.setOptions({ levelColors: preferences.consoleLevelColors, markup: false });
-  }, [consoleScreen, preferences.consoleLevelColors]);
+    consoleScreen.setOptions({ levelColors, markup });
+  }, [consoleScreen, levelColors, markup]);
   const handleConnectionOpen = useCallback(() => consoleScreen.connectionOpened(), [consoleScreen]);
   const handleConsoleMessage = useCallback(
     (data: string) => consoleScreen.receive(data, 'console'),

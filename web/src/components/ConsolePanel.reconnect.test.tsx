@@ -1,6 +1,6 @@
 /**
  * The console panel with its real hooks, a fake WebSocket and the real xterm buffer
- * (Stories 35.1 and 35.2): what a reconnect, a change of source and a display option leave on
+ * (Stories 35.1 to 35.3): what a reconnect, a change of source and a display option leave on
  * the screen. The settings panel is beside it, because both change the same options.
  */
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
@@ -44,6 +44,7 @@ vi.mock('@/hooks/use-log-files', () => ({
 import { ConsolePanel } from './ConsolePanel';
 import { UIPreferencesPanel } from '@/features/settings/UIPreferencesPanel';
 import { PreferencesProvider } from '@/contexts/PreferencesContext';
+import { ANNOUNCED, HELP_ANNOUNCE, LOG_FILE } from '@/test/console-markup-samples';
 
 class FakeWebSocket {
   static instances: FakeWebSocket[] = [];
@@ -223,11 +224,65 @@ describe('ConsolePanel connections', () => {
     await user.click(setting);
     await waitFor(() => expect(shownColours()).toEqual([-1]));
     await user.click(screen.getByRole('button', { name: 'View' }));
-    expect(await screen.findByRole('menuitemcheckbox')).not.toBeChecked();
+    expect(
+      await screen.findByRole('menuitemcheckbox', { name: 'Colour lines by level' })
+    ).not.toBeChecked();
+  });
+
+  it('styles markup from the View menu and the settings, shown and new lines', async () => {
+    const user = userEvent.setup();
+    const live = await connection(1);
+    const unwrapped = () => {
+      const buffer = xterm.terminal!.buffer.active;
+      return shownLines().reduce<string[]>((lines, text, row) => {
+        if (buffer.getLine(row)!.isWrapped) lines[lines.length - 1] += text;
+        else lines.push(text);
+        return lines;
+      }, []);
+    };
+    const raw = ANNOUNCED[1];
+    const styled =
+      '23.12.2026 04:29:51 [Server Event] Console Admin announced: hello red bold link ' +
+      '(https://example.com) x.';
+    act(() => live.open(raw));
+    await waitFor(() => expect(unwrapped()).toEqual([styled]));
+
+    // Off by keyboard: the line already shown and a new one are raw
+    screen.getByRole('button', { name: 'View' }).focus();
+    await user.keyboard('{Enter}{ArrowDown}');
+    const item = await screen.findByRole('menuitemcheckbox', { name: 'Show markup as styling' });
+    expect(item).toHaveFocus();
+    expect(item).toBeChecked();
+    await user.keyboard(' ');
+    expect(item).not.toBeChecked();
+    act(() => live.onmessage?.(new MessageEvent('message', { data: HELP_ANNOUNCE[6] })));
+    await waitFor(() => expect(unwrapped()).toEqual([raw, HELP_ANNOUNCE[6]]));
+    await user.keyboard('{Escape}');
+
+    // A log file follows the same option, which the settings turn on again
+    await choose('a.log');
+    const log = await connection(2);
+    act(() => log.open(LOG_FILE[2]));
+    await waitFor(() => expect(unwrapped()).toEqual([LOG_FILE[2]]));
+    const setting = screen.getByRole('switch', { name: 'Show markup as styling' });
+    expect(setting).not.toBeChecked();
+    await user.click(setting);
+    const shown = LOG_FILE[2].replaceAll(/<.*?>/g, '');
+    await waitFor(() => expect(unwrapped()).toEqual([shown]));
+  });
+
+  it('a reconnect repeats no line that has markup', async () => {
+    const first = await connection(1);
+    act(() => first.open('<b>one</b>', '<i>two</i>'));
+    await waitFor(() => expect(shownLines()).toEqual(['one', 'two']));
+    act(() => first.drop());
+    const second = await connection(2);
+    act(() => second.open('<b>one</b>', '<i>two</i>', '<b>three'));
+    await waitFor(() => expect(shownLines()).toEqual(['one', 'two', 'three']));
   });
 
   it('draws the lines once with the stored option when it opens', async () => {
-    document.cookie = `vs_ui_prefs=${encodeURIComponent('{"consoleLevelColors":true}')}; path=/`;
+    document.cookie = `vs_ui_prefs=${encodeURIComponent('{"consoleLevelColors":true,"consoleMarkup":false}')}; path=/`;
     cleanup();
     render(
       <PreferencesProvider>
@@ -236,8 +291,9 @@ describe('ConsolePanel connections', () => {
     );
     const write = vi.spyOn(xterm.terminal!, 'write');
     const live = await connection(FakeWebSocket.instances.length + 1);
-    act(() => live.open('23.12.2026 04:10:35 [Server Error] boom'));
+    act(() => live.open('23.12.2026 04:10:35 [Server Error] <b>boom</b>'));
     await waitFor(() => expect(shownColours()).toEqual([1]));
+    expect(shownLines()).toEqual(['23.12.2026 04:10:35 [Server Error] <b>boom</b>']);
     expect(write).not.toHaveBeenCalled(); // one writeln, and no redraw
   });
 });
