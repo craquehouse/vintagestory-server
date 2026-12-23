@@ -20,9 +20,9 @@ so that **an export with many files is quick**.
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: One shared group checkbox + tests (AC: 1)
-  - [ ] Move `GroupCheckbox`, which `CopyModsDialog.tsx` and `ModpackPreview.tsx` each define with the same code, to `web/src/features/mods/GroupCheckbox.tsx`; both import it. No behaviour change.
-  - [ ] Tests: checked, clear and mixed states as assistive technology reads them, an empty group is not checked, a click on a mixed one asks for all.
+- [x] Task 1: One shared group checkbox + tests (AC: 1)
+  - [x] Move `GroupCheckbox`, which `CopyModsDialog.tsx` and `ModpackPreview.tsx` each define with the same code, to `web/src/features/mods/GroupCheckbox.tsx`; both import it. No behaviour change.
+  - [x] Tests: checked, clear and mixed states as assistive technology reads them, an empty group is not checked, a click on a mixed one asks for all.
 - [ ] Task 2: "Select all" and "Invert selection" above the config files + tests (AC: 1, 2, 3, 4, 5)
   - [ ] `ConfigFilesOption`: a row above the scrolling list with the group checkbox, labelled "Select all (3 of 41)", and an "Invert selection" button; both off while the preview loads or a download runs.
   - [ ] The chosen keys that the preview lists are worked out in one place; the count, the header, the warning and the request all use that list.
@@ -79,3 +79,5 @@ Claude Opus 5.6 (claude-opus-5-6).
 ### File List
 
 - `_bmad-output/implementation-artifacts/35-5-config-files-are-chosen-together-in-a-modpack-export.md` (new: this story)
+- `web/src/features/mods/GroupCheckbox.tsx`, `web/src/features/mods/GroupCheckbox.test.tsx` (new)
+- `web/src/features/mods/CopyModsDialog.tsx`, `web/src/features/mods/ModpackPreview.tsx` (modified: import the shared `GroupCheckbox`)
