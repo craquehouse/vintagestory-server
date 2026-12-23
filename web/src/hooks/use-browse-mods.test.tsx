@@ -1705,25 +1705,6 @@ describe('useBrowseMods', () => {
       expect(result.current.currentPage).toBe(3);
     });
 
-    it('handles game version filtering', async () => {
-      const mockFetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve(mockBrowseResponse),
-      });
-      globalThis.fetch = mockFetch;
-
-      renderHook(() => useBrowseMods({ version: '1.19.0' }), {
-        wrapper: createWrapper(),
-      });
-
-      await waitFor(() => {
-        expect(mockFetch).toHaveBeenCalled();
-      });
-
-      const [url] = mockFetch.mock.calls[0];
-      expect(url).toContain('version=1.19.0');
-    });
-
     it('handles all filter types simultaneously', async () => {
       const mockFetch = vi.fn().mockResolvedValue({
         ok: true,

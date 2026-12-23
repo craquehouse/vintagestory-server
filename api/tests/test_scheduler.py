@@ -43,16 +43,6 @@ class TestSchedulerServiceLifecycle:
         scheduler.shutdown(wait=False)
 
     @pytest.mark.asyncio
-    async def test_shutdown_clears_running_state(self) -> None:
-        """shutdown() sets is_running to False."""
-        scheduler = SchedulerService()
-        scheduler.start()
-
-        scheduler.shutdown(wait=False)
-
-        assert scheduler.is_running is False
-
-    @pytest.mark.asyncio
     async def test_shutdown_with_wait_true(self) -> None:
         """shutdown(wait=True) waits for jobs to complete."""
         scheduler = SchedulerService()

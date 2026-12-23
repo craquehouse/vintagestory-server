@@ -2043,12 +2043,6 @@ class TestSyncLogging:
 class TestPendingRestartState:
     """Tests for PendingRestartState tracking."""
 
-    def test_initial_state_no_restart_pending(self) -> None:
-        """PendingRestartState starts with no restart pending."""
-        state = PendingRestartState()
-        assert state.pending_restart is False
-        assert state.pending_changes == []
-
     def test_require_restart_sets_flag(self) -> None:
         """require_restart() sets pending_restart to True."""
         state = PendingRestartState()

@@ -182,34 +182,6 @@ class TestCacheModinfoPathTraversal:
 class TestGetCachedMetadataPathTraversal:
     """Tests for line 363: path traversal return in get_cached_metadata()."""
 
-    def test_get_cached_metadata_returns_none_for_double_dot_slug(
-        self, state_manager: ModStateManager
-    ) -> None:
-        """get_cached_metadata() returns None for '..' in slug (line 363)."""
-        result = state_manager.get_cached_metadata("../evil", "1.0.0")
-        assert result is None
-
-    def test_get_cached_metadata_returns_none_for_double_dot_version(
-        self, state_manager: ModStateManager
-    ) -> None:
-        """get_cached_metadata() returns None for '..' in version (line 363)."""
-        result = state_manager.get_cached_metadata("testmod", "../1.0.0")
-        assert result is None
-
-    def test_get_cached_metadata_returns_none_for_slash_slug(
-        self, state_manager: ModStateManager
-    ) -> None:
-        """get_cached_metadata() returns None for '/' in slug (line 363)."""
-        result = state_manager.get_cached_metadata("evil/mod", "1.0.0")
-        assert result is None
-
-    def test_get_cached_metadata_returns_none_for_slash_version(
-        self, state_manager: ModStateManager
-    ) -> None:
-        """get_cached_metadata() returns None for '/' in version (line 363)."""
-        result = state_manager.get_cached_metadata("testmod", "1/0/0")
-        assert result is None
-
     def test_get_cached_metadata_returns_none_for_combined_traversal(
         self, state_manager: ModStateManager
     ) -> None:

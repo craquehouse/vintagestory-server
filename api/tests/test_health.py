@@ -56,11 +56,6 @@ class TestSchedulerHealthDataModel:
 class TestHealthz:
     """Tests for the /healthz liveness probe endpoint."""
 
-    def test_healthz_returns_200(self, client: TestClient) -> None:
-        """Test that /healthz returns HTTP 200."""
-        response = client.get("/healthz")
-        assert response.status_code == 200
-
     def test_healthz_follows_envelope_format(self, client: TestClient) -> None:
         """Test that /healthz response follows the API envelope format."""
         response = client.get("/healthz")
@@ -182,11 +177,6 @@ class TestHealthzWithMockedServer:
 
 class TestReadyz:
     """Tests for the /readyz readiness probe endpoint."""
-
-    def test_readyz_returns_200(self, client: TestClient) -> None:
-        """Test that /readyz returns HTTP 200."""
-        response = client.get("/readyz")
-        assert response.status_code == 200
 
     def test_readyz_includes_ready_status(self, client: TestClient) -> None:
         """Test that /readyz includes ready status."""

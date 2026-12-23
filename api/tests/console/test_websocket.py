@@ -44,7 +44,10 @@ class TestConsoleWebSocket:
             assert data["reason"] == "Unauthorized: Invalid API key"
 
     def test_websocket_rejects_monitor_role(self, ws_client: TestClient) -> None:
-        """Test that WebSocket rejects Monitor role (Admin only) (AC: 4)."""
+        """Test that WebSocket rejects Monitor role (Admin only) (AC: 4).
+
+        The rejection comes at connection time, so a Monitor can never send a command.
+        """
         with ws_client.websocket_connect(
             f"/api/v1alpha1/console/ws?api_key={TEST_MONITOR_KEY}"
         ) as ws:
@@ -53,14 +56,6 @@ class TestConsoleWebSocket:
             assert data["type"] == "websocket.close"
             assert data["code"] == 4003
             assert data["reason"] == "Forbidden: Admin role required"
-
-    def test_websocket_accepts_admin_key(self, ws_client: TestClient) -> None:
-        """Test that WebSocket accepts valid Admin API key (AC: 1)."""
-        with ws_client.websocket_connect(
-            f"/api/v1alpha1/console/ws?api_key={TEST_ADMIN_KEY}"
-        ) as ws:
-            # Connection should stay open - close it from client side
-            ws.close()
 
     # ======================================
     # History delivery tests (AC: 3, 6)
@@ -420,24 +415,3 @@ class TestConsoleWebSocketCommands:
             assert "[CMD]" in response
 
             ws.close()
-
-    # ======================================
-    # Role-based access tests (AC: 4)
-    # ======================================
-
-    def test_websocket_monitor_cannot_send_commands(
-        self, ws_client: TestClient, test_service: ServerService
-    ) -> None:
-        """Test that Monitor role cannot send commands via WebSocket (AC: 4).
-
-        Monitor users are rejected at connection time (code 4003), so they
-        never get the chance to send commands.
-        """
-        with ws_client.websocket_connect(
-            f"/api/v1alpha1/console/ws?api_key={TEST_MONITOR_KEY}"
-        ) as ws:
-            # Connection should be rejected with 4003
-            data = ws.receive()
-            assert data["type"] == "websocket.close"
-            assert data["code"] == 4003
-            assert data["reason"] == "Forbidden: Admin role required"

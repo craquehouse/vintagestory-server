@@ -1,6 +1,6 @@
 # Story 37.4: Tests That Repeat Others Are Gone
 
-Status: ready-for-dev
+Status: in-progress
 
 <!-- Implements Epic 37 ADR-4. FR465. No bead of its own; the epic's is VSS-a9oq. Branch story/37-4-tests-that-repeat-others-are-gone, from chore/epic-37-plan. -->
 
@@ -19,7 +19,7 @@ I want no copied tests and none that only test a library, so that a change to th
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: Exact copies, API and web (AC 1)
+- [x] Task 1: Exact copies, API and web (AC 1)
 - [ ] Task 2: `web/src/components/ui` (AC 2)
 - [ ] Task 3: `test_mod_models.py` (AC 3)
 - [ ] Task 4: Coverage and validation (AC 4, 5)
@@ -36,7 +36,7 @@ Line numbers are at `a6be0e94`.
 - **`test_mod_models.py`:** 1234 lines.
 - `test_scheduler.py:294,320` wait 1.5 s each to see APScheduler repeat a job. Remove them only if our own code's part is tested elsewhere.
 - Baseline: 6919 API tests, 5933 web tests. Coverage: `just coverage-api`, `just coverage-web`.
-- **Not this story's files:** those Story 37.1 lists (`api/tests/console/`, `test_main.py`, `test_internal_methods.py`, `test_debug_logging.py`, `test_config.py`).
+- **Not this story's files:** those Story 37.1 lists (`api/tests/console/` except `test_websocket.py` and `test_websocket_token_auth.py`, which are this story's; `test_main.py`, `test_internal_methods.py`, `test_debug_logging.py`, `test_config.py`).
 
 ## Dev Agent Record
 

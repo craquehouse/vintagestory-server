@@ -140,24 +140,6 @@ describe('utils', () => {
       });
     });
 
-    describe('boundary conditions', () => {
-      it('formats 999 (just below K threshold)', () => {
-        expect(formatNumber(999)).toBe('999');
-      });
-
-      it('formats 1000 (exactly at K threshold)', () => {
-        expect(formatNumber(1000)).toBe('1.0K');
-      });
-
-      it('formats 999999 (just below M threshold)', () => {
-        expect(formatNumber(999999)).toBe('1000.0K');
-      });
-
-      it('formats 1000000 (exactly at M threshold)', () => {
-        expect(formatNumber(1000000)).toBe('1.0M');
-      });
-    });
-
     describe('decimal precision', () => {
       it('always shows 1 decimal place for K suffix', () => {
         expect(formatNumber(1000)).toBe('1.0K');
