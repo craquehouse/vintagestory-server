@@ -1,4 +1,5 @@
 import type { ITheme } from '@xterm/xterm';
+import type { ConsoleSearchColors } from './console-search';
 
 /**
  * Catppuccin Mocha theme for dark mode.
@@ -65,4 +66,24 @@ export const catppuccinLatte: ITheme = {
  */
 export function getTerminalTheme(mode: 'light' | 'dark'): ITheme {
   return mode === 'dark' ? catppuccinMocha : catppuccinLatte;
+}
+
+/**
+ * The highlights of the console's search. The text has at least 4.5:1 on its highlight, a match
+ * 3:1 against the background, and the active match 3:1 against the others.
+ */
+const SEARCH_COLORS: Record<'light' | 'dark', ConsoleSearchColors> = {
+  dark: {
+    match: { background: '#806316', foreground: '#ffffff' },
+    active: { background: '#ffd9b8', foreground: '#11111b', outline: '#ffffff' },
+  },
+  light: {
+    match: { background: '#b0810a', foreground: '#11111b' },
+    active: { background: '#431a85', foreground: '#ffffff', outline: '#11111b' },
+  },
+};
+
+/** The search's highlight colours in this theme. */
+export function getSearchColors(mode: 'light' | 'dark'): ConsoleSearchColors {
+  return SEARCH_COLORS[mode];
 }

@@ -105,6 +105,8 @@ export function TerminalView({
       fontFamily: 'JetBrains Mono, Menlo, Monaco, Consolas, monospace',
       convertEol: true,
       scrollback: SCROLLBACK_ROWS,
+      // For the search's highlights: xterm still calls its decorations a proposed API
+      allowProposedApi: true,
       // WCAG AA: xterm changes a text colour as it draws it, where the palette's is too close
       // to what is behind it (the dark theme's muted grey, coloured text that is selected)
       minimumContrastRatio: 4.5,
