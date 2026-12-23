@@ -9946,7 +9946,7 @@ As a maintainer, I want the E2E tests not to disturb each other, so that running
 
 1. **Given** the three shared-state races in ADR-2, **then** each is removed at its cause, not with a retry (FR457; ADR-2 decision 1).
 2. **Given** `mod-remove-dialog.spec.ts`, **then** the removal waits for the test to release it instead of for 1.5 s (ADR-2 decision 2).
-3. **Given** CI, **then** assertions have 10 s, the explicit 5 s timeouts included, and `mod-browse-state.spec.ts` has the time its waits add up to (ADR-2 decision 3).
+3. **Given** CI, **then** assertions have 10 s, the explicit 5 s timeouts included, and `mod-browse-state.spec.ts` has room for one of its 60 s waits (ADR-2 decision 3).
 4. **Given** five runs in a row of the untagged and `@moddb` sets with 4 workers and no retries, **then** all pass.
 5. `just check` green.
 
