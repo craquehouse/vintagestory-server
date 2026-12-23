@@ -21,6 +21,7 @@ import {
   Minus,
   Plus,
   RefreshCw,
+  Search,
   Terminal,
   Trash2,
 } from 'lucide-react';
@@ -37,15 +38,19 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { ConsoleSearchBar } from '@/components/ConsoleSearchBar';
 import { ConsoleViewMenu } from '@/components/ConsoleViewMenu';
 import { TerminalView } from '@/components/terminal/TerminalView';
 import { ConnectionStatus } from '@/components/terminal/ConnectionStatus';
+import { useConsoleSearch } from '@/hooks/use-console-search';
 import { useConsoleWebSocket } from '@/hooks/use-console-websocket';
 import { useLogStream } from '@/hooks/use-log-stream';
 import { useLogFiles } from '@/hooks/use-log-files';
 import { useServerStatus } from '@/hooks/use-server-status';
+import { useTheme } from '@/hooks/use-theme';
 import { usePreferences, FONT_SIZE_MIN, FONT_SIZE_MAX } from '@/contexts/PreferencesContext';
 import { ConsoleScreen } from '@/lib/console-screen';
+import { getSearchColors } from '@/lib/terminal-themes';
 import { cn } from '@/lib/utils';
 
 export const MAX_COMMAND_LENGTH = 1000;
@@ -132,6 +137,7 @@ export interface ConsolePanelProps {
  * - Source selector dropdown (Console vs Log files)
  * - Command input field for sending commands (console mode only)
  * - Connection status indicator
+ * - Search of the shown lines, with a button or Ctrl+F and Cmd+F inside the panel
  * - Theme-aware styling
  *
  * @example
@@ -184,6 +190,11 @@ export function ConsolePanel({
   useEffect(() => {
     consoleScreen.setOptions({ levelColors, markup });
   }, [consoleScreen, levelColors, markup]);
+  const { resolvedTheme } = useTheme();
+  useEffect(() => {
+    consoleScreen.setSearchColors(getSearchColors(resolvedTheme === 'dark' ? 'dark' : 'light'));
+  }, [consoleScreen, resolvedTheme]);
+  const search = useConsoleSearch(consoleScreen);
   const handleConnectionOpen = useCallback(() => consoleScreen.connectionOpened(), [consoleScreen]);
   const handleConsoleMessage = useCallback(
     (data: string) => consoleScreen.receive(data, 'console'),
@@ -370,6 +381,7 @@ export function ConsolePanel({
     <Card
       className={cn('flex flex-col gap-0 overflow-hidden py-0', className)}
       data-testid="console-panel"
+      onKeyDownCapture={search.handleKeyDownCapture}
     >
       {showHeader && (
         <CardHeader className="flex-shrink-0 border-b py-3 [.border-b]:pb-3">
@@ -479,6 +491,20 @@ export function ConsolePanel({
                 >
                   <ArrowDownToLine className="h-3.5 w-3.5" />
                 </Button>
+                <Button
+                  ref={search.buttonRef}
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={search.isOpen ? search.close : search.open}
+                  aria-label="Find in console"
+                  aria-expanded={search.isOpen}
+                  title="Find in console (Ctrl+F)"
+                  data-testid="console-search-open"
+                  className="h-7 w-7"
+                >
+                  <Search className="h-3.5 w-3.5" />
+                </Button>
                 <ConsoleViewMenu />
               </div>
               {/* Font size controls */}
@@ -538,6 +564,17 @@ export function ConsolePanel({
         </CardHeader>
       )}
       <CardContent className="flex flex-1 flex-col overflow-hidden p-0">
+        {search.isOpen && (
+          <ConsoleSearchBar
+            query={search.query}
+            result={search.result}
+            inputRef={search.inputRef}
+            onQueryChange={search.changeQuery}
+            onNext={() => consoleScreen.searchNext()}
+            onPrevious={() => consoleScreen.searchPrevious()}
+            onClose={search.close}
+          />
+        )}
         <div className="flex-1 overflow-hidden">
           <TerminalView
             onReady={handleTerminalReady}

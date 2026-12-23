@@ -1,7 +1,7 @@
 /**
  * The console panel with its real hooks, a fake WebSocket and the real xterm buffer
- * (Stories 35.1 to 35.3): what a reconnect, a change of source and a display option leave on
- * the screen. The settings panel is beside it, because both change the same options.
+ * (Stories 35.1 to 35.4): what a reconnect, a change of source and a display option leave on
+ * the screen, and what a search finds there. The settings panel is beside it, because both change the same options.
  */
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
@@ -14,14 +14,30 @@ const xterm = vi.hoisted(() => ({ terminal: null as Terminal | null }));
 // jsdom cannot measure characters, so the terminal is never opened in the page
 vi.mock('@/components/terminal/TerminalView', async () => {
   const { Terminal } = await import('@xterm/xterm');
+  const { SCROLLBACK_ROWS } = await import('@/lib/console-lines');
   return {
-    TerminalView: function TerminalView({ onReady }: { onReady?: (terminal: Terminal) => void }) {
+    TerminalView: function TerminalView({
+      onReady,
+      onDispose,
+    }: {
+      onReady?: (terminal: Terminal) => void;
+      onDispose?: () => void;
+    }) {
       useEffect(() => {
-        const terminal = new Terminal({ rows: 10, cols: 80, convertEol: true });
+        const terminal = new Terminal({
+          rows: 10,
+          cols: 80,
+          convertEol: true,
+          scrollback: SCROLLBACK_ROWS,
+          allowProposedApi: true,
+        });
         xterm.terminal = terminal;
         onReady?.(terminal);
-        return () => terminal.dispose();
-      }, [onReady]);
+        return () => {
+          terminal.dispose();
+          onDispose?.();
+        };
+      }, [onReady, onDispose]);
       return null;
     },
   };
@@ -295,5 +311,134 @@ describe('ConsolePanel connections', () => {
     await waitFor(() => expect(shownColours()).toEqual([1]));
     expect(shownLines()).toEqual(['23.12.2026 04:10:35 [Server Error] <b>boom</b>']);
     expect(write).not.toHaveBeenCalled(); // one writeln, and no redraw
+  });
+
+  describe('search', () => {
+    const field = () => screen.getByRole('textbox', { name: 'Find in console' });
+    const command = () => screen.getByRole('textbox', { name: 'Command input' });
+    const count = () => screen.getByTestId('console-search-count').textContent;
+    const say = (socket: FakeWebSocket, data: string) =>
+      act(() => socket.onmessage?.(new MessageEvent('message', { data })));
+
+    it.each(['Control', 'Meta'])(
+      '%s+F in the panel opens the bar, and Escape returns the focus',
+      async (key) => {
+        const user = userEvent.setup();
+        const live = await connection(1);
+        act(() => live.open('foo'));
+        await waitFor(() => expect(command()).toBeEnabled());
+        await user.type(command(), '/ti');
+        await user.keyboard(`{${key}>}f{/${key}}`);
+        expect(field()).toHaveFocus();
+        await user.keyboard('foo');
+        await waitFor(() => expect(count()).toBe('1 of 1'));
+
+        await user.keyboard('{Enter}{Escape}');
+        expect(screen.queryByRole('search')).not.toBeInTheDocument();
+        expect(command()).toHaveFocus();
+        expect(command()).toHaveValue('/ti');
+        expect(live.send).not.toHaveBeenCalled();
+        expect(xterm.terminal!.markers).toEqual([]);
+
+        // Again: the last text is there, selected, so typing replaces it
+        await user.keyboard(`{${key}>}f{/${key}}`);
+        expect(field()).toHaveValue('foo');
+        await waitFor(() => expect(count()).toBe('1 of 1'));
+        await user.keyboard('x');
+        expect(field()).toHaveValue('x');
+      }
+    );
+
+    it("leaves the browser's search alone outside the panel, and other keys in it", async () => {
+      await connection(1);
+      const press = (target: Element, init: KeyboardEventInit) => {
+        const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+        act(() => void target.dispatchEvent(event));
+        return event.defaultPrevented;
+      };
+      const outside = screen.getByRole('switch', { name: 'Colour lines by level' });
+      expect(press(outside, { key: 'f', ctrlKey: true })).toBe(false);
+      expect(press(document.body, { key: 'f', metaKey: true })).toBe(false);
+      const inside = screen.getByTestId('console-clear');
+      expect(press(inside, { key: 'f' })).toBe(false);
+      expect(press(inside, { key: 'f', ctrlKey: true, shiftKey: true })).toBe(false);
+      expect(press(inside, { key: 'Escape' })).toBe(false);
+
+      // The panel's open menu is not in the panel on the page
+      await userEvent.setup().click(screen.getByRole('button', { name: 'View' }));
+      expect(press(await screen.findByRole('menu'), { key: 'f', ctrlKey: true })).toBe(false);
+      expect(screen.queryByTestId('console-search')).not.toBeInTheDocument();
+      await userEvent.setup().keyboard('{Escape}');
+      expect(press(inside, { key: 'F', ctrlKey: true })).toBe(true);
+      expect(field()).toHaveFocus();
+    });
+
+    it('opens and closes with its button', async () => {
+      const user = userEvent.setup();
+      await connection(1);
+      const button = screen.getByRole('button', { name: 'Find in console' });
+      expect(button).toHaveAttribute('aria-expanded', 'false');
+      await user.click(button);
+      expect(field()).toHaveFocus();
+      expect(button).toHaveAttribute('aria-expanded', 'true');
+      await user.click(screen.getByRole('button', { name: 'Close search' }));
+      expect(button).toHaveFocus();
+      await user.click(button);
+      await user.click(button);
+      expect(screen.queryByTestId('console-search')).not.toBeInTheDocument();
+      expect(button).toHaveFocus();
+    });
+
+    it('steps through the matches and follows new lines, options, sources, Clear and reconnects', async () => {
+      const user = userEvent.setup();
+      const live = await connection(1);
+      act(() => live.open('foo', '<i>foo</i> i', 'Foo'));
+      await user.click(screen.getByRole('button', { name: 'Find in console' }));
+      await user.keyboard('foo');
+      await waitFor(() => expect(count()).toBe('1 of 3'));
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(count()).toBe('2 of 3'));
+      await user.keyboard('{Shift>}{Enter}{Enter}{/Shift}');
+      await waitFor(() => expect(count()).toBe('3 of 3'));
+      await user.click(screen.getByRole('button', { name: 'Match case' }));
+      await waitFor(() => expect(count()).toBe('2 of 2'));
+      await user.click(screen.getByRole('button', { name: 'Match case' }));
+
+      say(live, 'more foo');
+      await waitFor(() => expect(count()).toBe('2 of 4'));
+
+      // The tags are found only as raw text
+      await user.clear(field());
+      await user.type(field(), '<i>');
+      await waitFor(() => expect(count()).toBe('No matches'));
+      await user.click(screen.getByRole('switch', { name: 'Show markup as styling' }));
+      await waitFor(() => expect(count()).toBe('1 of 1'));
+
+      act(() => live.drop());
+      const again = await connection(2);
+      act(() => again.open('<i>1</i>', '<i>2</i>'));
+      await waitFor(() => expect(count()).toMatch(/of 2$/));
+
+      await user.click(screen.getByTestId('console-clear'));
+      await waitFor(() => expect(count()).toBe('No matches'));
+
+      await choose('a.log');
+      const log = await connection(3);
+      act(() => log.open('<i>a', '<i>b', '<i>c'));
+      await waitFor(() => expect(count()).toMatch(/of 3$/));
+      expect(live.send).not.toHaveBeenCalled();
+    });
+
+    it('says so when the list of lines is full', async () => {
+      const live = await connection(1);
+      act(() => live.open(...Array.from({ length: 1999 }, () => 'foo')));
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Find in console' }));
+      await user.keyboard('foo');
+      await waitFor(() => expect(count()).toBe('More than 1000'));
+      expect(screen.queryByText(/lines are searched/)).not.toBeInTheDocument();
+      say(live, 'one more');
+      await screen.findByText('Only the latest 2000 lines are searched');
+    });
   });
 });

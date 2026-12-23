@@ -30,9 +30,9 @@ so that **I find a player or an error without reading everything**.
   - [x] `console-screen.ts` runs it after each write is parsed: new lines (throttled), redraw, reconnect, Clear, another source, resize.
   - [x] Highlight colours in `terminal-themes.ts`, with their contrast in unit tests.
   - [x] Tests on xterm's real buffer: wrapped lines, wide characters, special characters, very long queries, going round, 1000 and 1001 matches, the 2000 lines, the view.
-- [ ] Task 3: The search bar, the button and the keys + tests (AC: 1, 2, 3, 5)
-  - [ ] New `web/src/components/ConsoleSearchBar.tsx`; `ConsolePanel.tsx`; `TerminalView.tsx` (`allowProposedApi`).
-  - [ ] Tests: focus inside and outside the panel, Enter, Shift+Enter, Escape, focus returned, the announcement, nothing sent to the game.
+- [x] Task 3: The search bar, the button and the keys + tests (AC: 1, 2, 3, 5)
+  - [x] New `web/src/components/ConsoleSearchBar.tsx` and `web/src/hooks/use-console-search.ts`; `ConsolePanel.tsx`; `TerminalView.tsx` (`allowProposedApi`).
+  - [x] Tests: focus inside and outside the panel, Enter, Shift+Enter, Escape, focus returned, the announcement, nothing sent to the game.
 - [ ] Task 4: The highlights are readable and the bar fits, measured in a browser + tests (AC: 4, 6, 8)
   - [ ] New `web/e2e/console-search.spec.ts`, untagged; `web/e2e/README.md`; the search times.
 - [ ] Task 5: The README names the view options and search (AC: 7)
