@@ -48,7 +48,7 @@ The races were found by reading the specs. None was seen to fail.
    - `config-file-editor.spec.ts` and `config-file-history.spec.ts` create `ModConfig` while `file-browser-monitor-note.spec.ts` compares the directory list. The container starts with that directory.
 2. **A test releases what it holds back.** `mod-remove-dialog.spec.ts` must make several assertions inside a 1.5 s delay; it gets a promise the test resolves.
 3. **Assertions get 10 s in CI** instead of Playwright's 5 s. A timeout is a limit, so a passing run is no slower.
-4. **2 workers, then 4 if CI shows it is faster and as stable.** GitHub's runner has 4 cores, shared with the API and the browsers; E2E stays on it (ADR-5 decision 5). `@worlds` keeps one worker: it switches the active world.
+4. **4 workers** *(chosen by Story 36.3: the E2E job took 211 to 285 s, against 295 s with 2 and about 380 s with 1)*. GitHub's runner has 4 cores, shared with the API and the browsers; E2E stays on it (ADR-5 decision 5). `@worlds` keeps one worker: it switches the active world.
 5. **A flaky test is reported.** CI retries twice, which would hide a race.
 6. **Rejected for now:** splitting E2E over several jobs. Each repeats about 70 s of set-up. Look again if E2E still takes more than 5 minutes.
 

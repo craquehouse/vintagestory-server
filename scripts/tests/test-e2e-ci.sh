@@ -55,13 +55,16 @@ fi
 
 # The @worlds tests switch the active world, so they run alone with one worker, after the
 # untagged tests and before the API's E2E tests, in the first container (Story 31.4)
-worlds_run=$(grep -n "test:e2e --grep '@worlds' --workers=1 " "$e2e_script" 2>/dev/null | cut -d: -f1)
+worlds_run=$(grep -n "test:e2e --grep '@worlds' " "$e2e_script" 2>/dev/null | cut -d: -f1)
 if [[ -n $worlds_run && -n $web_line && -n $pytest_line ]] \
     && ((web_line < worlds_run && worlds_run < pytest_line)); then
     pass
 else
     fail "the script runs @worlds alone, after the untagged tests and before the API E2E tests"
 fi
+# After the caller's arguments, so none of them can give it more
+assert_eq "the @worlds run always has one worker" "1" \
+    "$(grep -cF -- "--output test-results-worlds \"\${no_tests[@]}\" \"\$@\" --workers=1)" "$e2e_script" 2>/dev/null)"
 assert_eq "the @worlds run is the only one with --grep '@worlds'" "1" \
     "$(grep -c "grep '@worlds'" "$e2e_script" 2>/dev/null)"
 # The @worlds run writes its own report and results, so a failed untagged run keeps its own
@@ -306,6 +309,27 @@ assert_eq "the browser cache holds ~/.cache/ms-playwright" "true" \
 assert_eq "the browser cache key comes from the playwright step" "true" \
     "$(i=${cache_index:-0} want="\${{ steps.playwright.outputs.key }}" \
         yq '.jobs.e2e.steps[env(i)].with.key == strenv(want)' "$ci")"
+# Several workers, a number a run started by hand can choose, and a test that passed only on
+# a retry shown on the pull request with its trace kept (Story 36.3)
+pw_config="$ROOT/web/playwright.config.ts"
+assert_eq "4 workers unless E2E_WORKERS says otherwise" "1" \
+    "$(grep -cxF "  const value = process.env.E2E_WORKERS || '4';" "$pw_config")"
+assert_eq "a test leaves a trace only when it is retried" "1" \
+    "$(grep -cxF "    trace: 'on-first-retry'," "$pw_config")"
+assert_eq "a run started by hand can choose the number" "string" \
+    "$(yq '.on.workflow_dispatch.inputs.e2e_workers.type' "$ci")"
+assert_contains "runs started by hand do not cancel each other" \
+    "github.event_name == 'workflow_dispatch' && github.run_id || github.ref" \
+    "$(yq '.concurrency.group' "$ci")"
+assert_eq "CI runs that many E2E tests side by side" "1" \
+    "$(grep -cxF "  workers: process.env.CI ? ciWorkers() : undefined," "$pw_config")"
+assert_eq "CI reports failed and flaky tests on the pull request" "1" \
+    "$(grep -cxF "  reporter: process.env.CI ? [['list'], ['github'], ['html']] : 'html'," "$pw_config")"
+assert_eq "ci.yml passes the number of a run started by hand" "\${{ inputs.e2e_workers }}" \
+    "$(yq '.jobs.e2e.env.E2E_WORKERS' "$ci")"
+assert_eq "ci.yml keeps the report of a failed or flaky run" \
+    "\${{ !cancelled() && (failure() || hashFiles('web/test-results*/**/trace.zip') != '') }}" \
+    "$(yq '.jobs.e2e.steps[] | select(.uses | test("^actions/upload-artifact@")) | .if' "$ci")"
 secrets=$(grep -n 'secrets\.' "$ci" || true)
 assert_eq "ci.yml reads no secret" "" "$secrets"
 

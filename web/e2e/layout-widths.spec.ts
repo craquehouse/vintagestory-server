@@ -1304,8 +1304,11 @@ test.describe('Sidebar default and choice (Story 21.8)', () => {
       // The sheet is 256px wide; the sidebar fills it but for the sheet's 1px border
       await expect.poll(async () => (await boxOf(sheet, 'sheet')).width).toBe(256);
       await expect(sheet.locator('aside')).toHaveCount(0);
-      const sidebar = await boxOf(sheet.getByTestId('sidebar-root'), 'sheet sidebar');
-      expect(sidebar.width).toBeGreaterThanOrEqual(255);
+      // Polled: while the sheet slides in, rounding can make it 254.99999
+      const sidebar = sheet.getByTestId('sidebar-root');
+      await expect
+        .poll(async () => (await boxOf(sidebar, 'sheet sidebar')).width)
+        .toBeGreaterThanOrEqual(255);
       await expect(sheet.getByTestId('sidebar-toggle')).toHaveCount(0);
     });
   }

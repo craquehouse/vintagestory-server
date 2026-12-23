@@ -16,7 +16,8 @@
 # removed at the end, also after a failure. Never touches the dev stack, ./data or dev/.
 #
 # Usage: scripts/e2e-ci.sh [playwright args...]   (via `just test-e2e-ci`)
-#   Arguments go to every Playwright run; a run that then finds no test passes.
+#   Arguments go to every Playwright run; a run that then finds no test passes. The @worlds
+#   run keeps one worker whatever they say.
 #   E2E_IMAGE        an image that is already built (CI sets it); unset builds vintagestory-server:e2e
 #   E2E_PORT         first API container's host port, on 127.0.0.1 only (default 18080)
 #   E2E_MODDB_PORT   second API container's host port, on 127.0.0.1 only (default 18081)
@@ -163,8 +164,8 @@ failed=0
 # alone, one at a time, after the untagged tests, against the same container. Their own report
 # and results directories, so a failure in the untagged run keeps its report
 (cd web && PLAYWRIGHT_HTML_OUTPUT_DIR=playwright-report-worlds \
-    bun run test:e2e --grep '@worlds' --workers=1 \
-    --output test-results-worlds "${no_tests[@]}" "$@") || failed=1
+    bun run test:e2e --grep '@worlds' \
+    --output test-results-worlds "${no_tests[@]}" "$@" --workers=1) || failed=1
 # The API's E2E tests skip when the address does not answer, and pytest passes on all-skip,
 # so a container that died during the web tests must fail the run here instead.
 if ! curl -sf "$BASE_URL/healthz" >/dev/null 2>&1; then

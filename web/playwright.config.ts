@@ -1,6 +1,15 @@
 import { defineConfig, devices } from '@playwright/test';
 import type { WideFontOptions } from './e2e/wide-font';
 
+/** The number of workers in CI. Playwright never ends with one that is not a number. */
+function ciWorkers(): number {
+  const value = process.env.E2E_WORKERS || '4';
+  if (!/^[1-9]\d?$/.test(value)) {
+    throw new Error(`E2E_WORKERS must be a whole number from 1 to 99, not "${value}"`);
+  }
+  return Number(value);
+}
+
 /**
  * Playwright configuration for E2E tests.
  *
@@ -14,15 +23,19 @@ import type { WideFontOptions } from './e2e/wide-font';
  *
  * Environment variables:
  * - E2E_BASE_URL: Override base URL (default: http://localhost:9080)
+ * - E2E_WORKERS: Tests that run side by side in CI (default: 4)
  */
 export default defineConfig<WideFontOptions>({
   testDir: './e2e',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : undefined,
-  // In CI the list reporter also names each failing test in the job log
-  reporter: process.env.CI ? [['list'], ['html']] : 'html',
+  // CI's runners have 4 cores, shared with the API's container (Epic 36 ADR-2 decision 4).
+  // The @worlds run always passes --workers=1, which wins (scripts/e2e-ci.sh)
+  workers: process.env.CI ? ciWorkers() : undefined,
+  // In CI the list reporter also names each failing test in the job log, and the github one
+  // puts each failed or flaky test on the pull request: a retry can hide a race
+  reporter: process.env.CI ? [['list'], ['github'], ['html']] : 'html',
   timeout: 30000,
   // A limit, not a wait: a passing run is no slower. CI's runners share 4 cores between the
   // API and the browsers (Epic 36 ADR-2 decision 3)
