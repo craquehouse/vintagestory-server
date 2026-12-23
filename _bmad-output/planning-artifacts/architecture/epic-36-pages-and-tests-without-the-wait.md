@@ -42,7 +42,7 @@ Decisions for Epic 36 (2026-12-23). Facts were measured at `46e492d3` (`main`, a
 The races were found by reading the specs. None was seen to fail.
 
 1. **Three races are removed at their cause:**
-   - `copy-mod-list.spec.ts` ends with a disk sync that can list the archive `mods-rescan-and-unused-files.spec.ts` expects to be unlisted.
+   - `copy-mod-list.spec.ts` ends with a disk sync that can list the archive `mods-rescan-and-unused-files.spec.ts` expects to be unlisted. That test runs alone, with the `@worlds` tests *(amended by Story 36.2)*: writing the archive later is not enough, because the open page refreshes its list every 10 s.
    - `copy-mod-list.spec.ts` creates and deletes worlds while `layout-widths.spec.ts` measures the live Worlds page. The layout test gets a stubbed list.
    - `config-file-editor.spec.ts` and `config-file-history.spec.ts` create `ModConfig` while `file-browser-monitor-note.spec.ts` compares the directory list. The container starts with that directory.
 2. **A test releases what it holds back.** `mod-remove-dialog.spec.ts` must make several assertions inside a 1.5 s delay; it gets a promise the test resolves.

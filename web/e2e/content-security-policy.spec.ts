@@ -493,6 +493,8 @@ test.describe('Content-Security-Policy', () => {
     // The first item is the live console; any other enabled item is a log file (a stack with
     // none shows a disabled "No log files available")
     const items = page.getByRole('menuitem', { disabled: false });
+    // The throwaway container is seeded with a log file, so CI never skips this part
+    if (process.env.E2E_CONTAINER) await expect(items.nth(1)).toBeVisible();
     if ((await items.count()) > 1) {
       const logPromise = page.waitForEvent(
         'websocket',

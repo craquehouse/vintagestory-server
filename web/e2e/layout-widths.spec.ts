@@ -5,6 +5,7 @@ import {
   pretendServerInstalled,
   serveConfigKey,
 } from './config-js';
+import { rawWorldsData, twoWorlds } from '../tests/worlds';
 
 /**
  * E2E tests for page layouts at tablet and phone widths.
@@ -1766,6 +1767,12 @@ test.describe('World dialogs on phones (Story 32.5, AC 5)', () => {
     test(`the Worlds page's recommendations and the New world and Reset dialogs fit at ${width}px`, async ({
       page,
     }) => {
+      // Worlds of its own: copy-mod-list.spec.ts creates and deletes real ones meanwhile
+      await page.route(/\/api\/v1alpha1\/worlds(\?|$)/, (route) =>
+        route.request().method() === 'GET'
+          ? route.fulfill({ json: { status: 'ok', data: rawWorldsData(twoWorlds()) } })
+          : route.fallback()
+      );
       // Before openPage: its read-only route passes a GET on to this one. With or without
       // `?world=` (the Reset dialog asks for the world it resets)
       await page.route(/\/api\/v1alpha1\/world-options(\?|$)/, (route) => {

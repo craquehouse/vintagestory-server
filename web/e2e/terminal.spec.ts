@@ -71,7 +71,8 @@ test.describe('Console page', () => {
     // Start at dashboard
     await page.goto('/');
 
-    await page.getByRole('navigation').getByRole('link', { name: 'Console', exact: true }).click();
+    const navigation = page.getByRole('navigation', { name: 'Main navigation' });
+    await navigation.getByRole('link', { name: 'Console', exact: true }).click();
 
     await expect(page).toHaveURL(CONSOLE);
     await expect(page.getByRole('heading', { level: 1, name: 'Server Console' })).toBeVisible();
@@ -90,7 +91,7 @@ test.describe('Console page', () => {
     // The xterm.js terminal creates nested divs with specific classes
     // Check that the terminal has been initialized by looking for xterm elements
     await expect(terminalContainer.locator('.xterm')).toBeVisible({
-      timeout: 5000,
+      timeout: 10_000,
     });
   });
 });

@@ -36,7 +36,9 @@ test.beforeEach(async ({ page, request }) => {
 
 test('the Players page is in the Game Server navigation', async ({ page }) => {
   await page.goto('/game-server/settings');
-  await page.getByRole('link', { name: 'Players' }).click();
+  // In the navigation: the settings link to the "Players page" too, once they have loaded
+  const navigation = page.getByRole('navigation', { name: 'Main navigation' });
+  await navigation.getByRole('link', { name: 'Players', exact: true }).click();
 
   await expect(page).toHaveURL(/\/game-server\/players$/);
   await expect(page.getByRole('heading', { name: 'Players' })).toBeVisible();

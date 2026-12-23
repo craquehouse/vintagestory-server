@@ -24,6 +24,9 @@ export default defineConfig<WideFontOptions>({
   // In CI the list reporter also names each failing test in the job log
   reporter: process.env.CI ? [['list'], ['html']] : 'html',
   timeout: 30000,
+  // A limit, not a wait: a passing run is no slower. CI's runners share 4 cores between the
+  // API and the browsers (Epic 36 ADR-2 decision 3)
+  expect: { timeout: process.env.CI ? 10_000 : 5_000 },
 
   use: {
     baseURL: process.env.E2E_BASE_URL || 'http://localhost:9080',

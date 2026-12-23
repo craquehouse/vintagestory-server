@@ -51,7 +51,6 @@ test('an Admin key compares an earlier version and restores it', async ({ page, 
   test.skip(process.env.E2E_CONTAINER !== THROWAWAY_CONTAINER, NOT_THROWAWAY);
   const name = `e2e-history-${randomUUID().slice(0, 8)}.json`;
   const file = `${SERVERDATA}/ModConfig/${name}`;
-  dockerExec(['mkdir', '-p', `${SERVERDATA}/ModConfig`]);
   dockerExec(['tee', file], FIRST);
 
   try {
