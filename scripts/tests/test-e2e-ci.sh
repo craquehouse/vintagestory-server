@@ -425,6 +425,21 @@ for part in layuot Layout "layout rest" " "; do
     assert_eq "part '$part' touches nothing" "" "$(cat "$calls")"
 done
 
+# The e2e job runs once for each part (Story 37.5), and its parts together run what the script
+# runs without one, the untagged tests in two halves (web/playwright.config.test.ts)
+assert_eq "ci.yml e2e job passes its part on" "\${{ matrix.part }}" "$(yq '.jobs.e2e.env.E2E_PART' "$ci")"
+assert_eq "ci.yml e2e job varies the part only" "part" "$(yq '.jobs.e2e.strategy.matrix | keys | join(" ")' "$ci")"
+ci_runs=$(while IFS= read -r part; do
+    run_part "$part"
+    printf '%s\n' "$part_runs"
+done < <(yq '.jobs.e2e.strategy.matrix.part[]' "$ci"))
+assert_eq "ci.yml's parts together run everything, each once" \
+    "$(printf '%s\n' "$untagged [specs=layout replay=]" "$untagged [specs=rest replay=]" \
+        "$worlds" "$api" "$recorded" | sort)" "$(sort <<<"$ci_runs")"
+assert_eq "one part's failure does not cancel the other" "false" "$(yq '.jobs.e2e.strategy.fail-fast' "$ci")"
+assert_eq "each part uploads its report under its own name" "playwright-report-\${{ matrix.part }}" \
+    "$(yq '.jobs.e2e.steps[] | select(.uses | test("^actions/upload-artifact@")) | .with.name' "$ci")"
+
 # A pull request that only changes docs skips E2E; anything else, or no paths, runs it
 needed="$ROOT/scripts/e2e-needed.sh"
 e2e_needed() { printf '%s' "$1" | "$needed"; }

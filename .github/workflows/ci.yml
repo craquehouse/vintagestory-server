@@ -115,18 +115,26 @@ jobs:
           fi
           echo "needed=$needed" >> "$GITHUB_OUTPUT"
 
+  # Two jobs side by side (Epic 37 ADR-5); the job e2e-result joins them for the required check
   e2e:
-    name: E2E tests
+    name: E2E part (${{ matrix.part }})
     needs: changes
-    # Skipped (which a required check counts as passed) only when the changes job says the
-    # change is docs only; if that job failed, E2E runs anyway. The release commit only
-    # changes version numbers; the tag's release workflow builds it
+    # Skipped only when the changes job says the change is docs only; if that job failed, E2E
+    # runs anyway. The release commit only changes version numbers; the tag's release
+    # workflow builds it
     if: >-
       ${{ !cancelled() && !startsWith(github.event.head_commit.message, 'chore(release): ')
       && (needs.changes.result != 'success' || needs.changes.outputs.e2e == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      # When one part fails the other still finishes, so a run shows every failure
+      fail-fast: false
+      matrix:
+        # The parts scripts/e2e-ci.sh knows; together they are every test
+        part: [layout, rest]
     env:
+      E2E_PART: ${{ matrix.part }}
       # The image the recipe starts; built below and never pushed
       E2E_IMAGE: vintagestory-server:e2e
       # Empty except in a run started by hand: web/playwright.config.ts has the default
@@ -135,7 +143,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      # Reads the layer cache the docker job writes; writes none, so the two jobs never race
+      # Reads the layer cache the docker job writes; writes none, so the jobs never race
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -167,7 +175,7 @@ jobs:
       - if: ${{ !cancelled() && (failure() || hashFiles('web/test-results*/**/trace.zip') != '') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.part }}
           path: |
             web/playwright-report/
             web/test-results/
@@ -177,6 +185,25 @@ jobs:
             web/test-results-worlds/
           if-no-files-found: ignore
           retention-days: 7
+
+  e2e-result:
+    # The ruleset "main: CI must pass" requires a check with exactly this name
+    name: E2E tests
+    needs: [changes, e2e]
+    # Also after a failure or a cancellation: a required check that is skipped counts as
+    # passed. The release commit only changes version numbers; the tag's release workflow
+    # builds it
+    if: "${{ always() && !startsWith(github.event.head_commit.message, 'chore(release): ') }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          E2E_NEEDED: ${{ needs.changes.outputs.e2e }}
+          # Success only when both parts succeeded
+          E2E_RESULT: ${{ needs.e2e.result }}
+        run: ./scripts/e2e-result.sh
 
   semgrep:
     name: Semgrep

@@ -21,7 +21,7 @@ As a maintainer, I want the E2E tests to run in two CI jobs side by side, so tha
 ## Tasks / Subtasks
 
 - [x] Task 1: `scripts/e2e-ci.sh` can run one part (AC 1, 2, 5)
-- [ ] Task 2: Two CI jobs and the check that joins them (AC 1, 3, 4)
+- [x] Task 2: Two CI jobs and the check that joins them (AC 1, 3, 4)
 - [ ] Task 3: Documentation (AC 6)
 - [ ] Task 4: Validate (AC 2, 6)
 - [ ] Task 5: Record the CI times (AC 7; coordinator, after the push)
