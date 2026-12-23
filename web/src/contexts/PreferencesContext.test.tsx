@@ -112,6 +112,16 @@ describe('PreferencesContext', () => {
       });
     });
 
+    // Story 35.6: decodeURIComponent throws on a stray %, which used to stop the whole app
+    it('uses the defaults for a cookie that cannot be decoded', () => {
+      mockedGetCookie.mockImplementation(() => decodeURIComponent('%7B%22theme%22%3A%'));
+
+      const { result } = renderHook(() => usePreferences(), { wrapper: Wrapper });
+
+      expect(result.current.preferences.theme).toBe('system');
+      expect(result.current.preferences.consoleFontSize).toBe(FONT_SIZE_DEFAULT);
+    });
+
     it.each([true, false])('writes no cookie until a change (StrictMode: %s)', (strict) => {
       mockedGetCookie.mockReturnValue(JSON.stringify({ theme: 'dark' }));
 
