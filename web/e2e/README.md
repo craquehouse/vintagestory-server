@@ -12,7 +12,7 @@ Playwright tests against a running Docker stack (the API serving the built web U
     run of their own with one worker (its report goes to `playwright-report-worlds/` and
     `test-results-worlds/`), then the API's E2E tests, against a throwaway
     container (`vintagestory-manager-e2e` on `127.0.0.1:18080`) from the image, seeded with
-    `fixtures/serverconfig.json`, the empty directory `Logs/Archive`, placeholder keys and
+    `fixtures/serverconfig.json`, the empty directories `Logs/Archive` and `ModConfig`, placeholder keys and
     no game server. It exports `E2E_CONTAINER` for the specs that change it (below).
   - Second pass: the `@moddb` tests that are not `@moddb-live` or `@install` (28), on
     recorded mod database answers (below). It starts a replay container
@@ -78,6 +78,17 @@ Do not put a tag in a title and do not use `test.skip` instead. A test that fail
 stack gets a tag only when it needs what the tag names. When it needs one answer that the
 stack cannot give (for example the mod database's game version list), stub that answer
 with `page.route` and say why. Anything else is a bug in the test or in the product.
+
+## Tests that run at the same time
+
+Untagged tests share one container and run side by side, and so do the `@moddb` tests in
+theirs. A test must therefore pass whatever the others do meanwhile (Story 36.2):
+
+- Give what it writes a name of its own, and remove only that.
+- Do not compare two readings of something another test can change (worlds, installed mods,
+  directories). Stub the answer with `page.route`, or look only for your own entry.
+- Hold a stubbed answer with a promise the test releases, not with a delay it must beat.
+- A test that changes what every page reads, such as the active world, is `@worlds`.
 
 ## Recorded mod database answers
 

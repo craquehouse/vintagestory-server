@@ -100,6 +100,13 @@ fi
 assert_eq "the script seeds a nested directory" 'SEEDED_DIR="Logs/Archive"' \
     "$(grep -E '^SEEDED_DIR=' "$e2e_script" 2>/dev/null)"
 
+# ModConfig exists from the start: two specs write into it while another compares two readings
+# of the directory list (Story 36.2)
+assert_eq "the script seeds ModConfig" "1" \
+    "$(grep -cF 'mkdir -p /data/serverdata/ModConfig' "$e2e_script" 2>/dev/null)"
+assert_eq "no spec creates the seeded ModConfig" "" \
+    "$(grep -rnF "'mkdir', '-p', \`\${SERVERDATA}/ModConfig\`" "$ROOT/web/e2e" || true)"
+
 # The new-directory spec runs only in the throwaway container: the script exports its name
 # before Playwright starts, and the spec names the same container, so CI cannot skip it
 # (Story 20.5 AC 5)

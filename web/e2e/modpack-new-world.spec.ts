@@ -139,7 +139,7 @@ test.describe('A new world from a RiftLauncher modpack (Story 34.6)', { tag: '@m
     const row = page.getByTestId(`world-row-${world?.id}`);
     await expect(row.getByTestId('world-source')).toHaveText(`From modpack ${packName}`);
 
-    // The new world has Carry On 1.14.3 and a ModConfig folder; the active world neither
+    // Compared with the active world, the new one adds Carry On 1.14.3; it has a ModConfig folder
     const compare = await request.get(COMPARE_URL, {
       headers: HEADERS,
       params: { from: world?.id ?? '' },

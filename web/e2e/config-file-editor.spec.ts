@@ -55,7 +55,6 @@ test.describe('Config file editor (Story 23.5)', () => {
     test.skip(process.env.E2E_CONTAINER !== THROWAWAY_CONTAINER, NOT_THROWAWAY);
     const name = `e2e-edit-${randomUUID().slice(0, 8)}.json`;
     const file = `${SERVERDATA}/ModConfig/${name}`;
-    dockerExec(['mkdir', '-p', `${SERVERDATA}/ModConfig`]);
     dockerExec(['tee', file], ORIGINAL);
 
     try {

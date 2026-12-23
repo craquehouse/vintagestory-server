@@ -3,7 +3,7 @@
 # with three runs of Playwright.
 #
 # First pass: a container from the image with a data directory that holds only the seeded
-# web/e2e/fixtures/serverconfig.json and one seeded empty directory tree, placeholder keys
+# web/e2e/fixtures/serverconfig.json and two seeded empty directories, placeholder keys
 # and no game server; the untagged Playwright tests, then the @worlds tests on their own
 # with one worker (they switch the active world, which every other spec reads; Story 31.4),
 # and the API's E2E tests run against it.
@@ -97,7 +97,7 @@ no_tests=()
 
 # start_api_container <name> <host port> [docker create args...]: an API container from
 # $IMAGE with the placeholder keys, the blocked hosts, the seeded serverconfig.json and the
-# seeded directory tree
+# seeded directories
 start_api_container() {
     local name=$1 port=$2
     shift 2
@@ -115,6 +115,9 @@ start_api_container() {
     docker exec --user root "$name" chown vsmanager:vsmanager /data/serverdata/serverconfig.json
     # As the image's user (vsmanager), so the tree is owned like the files a game server writes
     docker exec "$name" mkdir -p "/data/serverdata/$SEEDED_DIR"
+    # Two specs write config files into it while others list the directories: it exists from
+    # the start, so the list does not change under them (Story 36.2)
+    docker exec "$name" mkdir -p /data/serverdata/ModConfig
     docker exec "$name" ls -ld "/data/serverdata/$SEEDED_DIR"
 }
 
