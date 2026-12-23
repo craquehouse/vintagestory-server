@@ -103,9 +103,10 @@ export function drawConsoleScreen(lines: readonly ConsoleLine[]): string {
 
 /**
  * Where a line of the previous list is in the next one, when a new connection sent the
- * server's history again. Both lists are pieces of the same output, so they are lined up by
- * their longest common stretch, which also tells repeated lines apart. Manager errors are
- * skipped: the server does not keep them.
+ * server's history again. Both lists are pieces of the same output, so they are lined up where
+ * the most lines agree, which also tells repeated lines apart. They need not all agree: the
+ * stream adds notes to a log file ("Log file rotated") that its history does not have. Manager
+ * errors and empty lines are skipped: the server does not send them in both.
  *
  * @returns The line's index in `next`, or 0 (the oldest line) when it is no longer there.
  */
@@ -114,36 +115,33 @@ export function findLineAfterReplacement(
   index: number,
   next: readonly ConsoleLine[]
 ): number {
-  const isHistory = (line: ConsoleLine) => line.kind !== 'error';
-  const before = previous.filter(isHistory);
-  const after = next.filter(isHistory);
-  // The line itself, or for an error the line above it
-  const position = previous.slice(0, index + 1).filter(isHistory).length - 1;
+  const isInBoth = (line: ConsoleLine) => line.kind !== 'error' && line.text !== '';
+  // Lines as numbers, because every line is compared with every other
+  const numbers = new Map<string, number>();
+  const numberOf = (line: ConsoleLine) => {
+    const key = `${line.kind} ${line.text}`;
+    const number = numbers.get(key) ?? numbers.size;
+    numbers.set(key, number);
+    return number;
+  };
+  const nextLines = next.filter(isInBoth);
+  const before = previous.filter(isInBoth).map(numberOf);
+  const after = nextLines.map(numberOf);
+  // The line itself, or for a skipped one the line above it
+  const position = previous.slice(0, index + 1).filter(isInBoth).length - 1;
   if (position < 0) return 0;
 
-  const overlap = (shift: number) =>
-    Math.min(before.length, after.length - shift) - Math.max(0, -shift);
   // shift: how much further down a line is in `after` than in `before`
-  const shifts = Array.from(
-    { length: Math.max(0, before.length + after.length - 1) },
-    (_, i) => i - before.length + 1
-  ).sort((a, b) => overlap(b) - overlap(a));
-
-  for (const shift of shifts) {
+  let best = { shift: 0, matches: 0 };
+  for (let shift = 1 - before.length; shift < after.length; shift++) {
     const start = Math.max(0, -shift);
-    const end = start + overlap(shift);
-    let i = start;
-    while (
-      i < end &&
-      before[i].text === after[i + shift].text &&
-      before[i].kind === after[i + shift].kind
-    ) {
-      i++;
+    const end = Math.min(before.length, after.length - shift);
+    let matches = 0;
+    for (let i = start; i < end; i++) {
+      if (before[i] === after[i + shift]) matches++;
     }
-    if (i === end) {
-      const line = after[position + shift];
-      return line ? next.indexOf(line) : 0;
-    }
+    if (matches > best.matches) best = { shift, matches };
   }
-  return 0;
+  const line = best.matches > 0 ? nextLines[position + best.shift] : undefined;
+  return line ? next.indexOf(line) : 0;
 }

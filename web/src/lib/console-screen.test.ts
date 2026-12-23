@@ -258,6 +258,16 @@ describe('ConsoleScreen', () => {
       expect(topRow()).toBe('line 101');
     });
 
+    it('shows the first row of the oldest kept line, although the view was inside a wrapped one', () => {
+      receive(...Array.from({ length: MAX_KEPT_LINES + 10 }, (_, i) => long(i + 1)));
+      settle();
+      // The third row of line 5
+      terminal.scrollToLine(4 * 3 + 2);
+      consoleScreen.redraw();
+      settle();
+      expect(topRow()).toMatch(/^line 11 /);
+    });
+
     it('draws a pending replacement at once', () => {
       receive(...numbered(1, 50));
       settle();

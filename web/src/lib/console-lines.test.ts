@@ -143,6 +143,21 @@ describe('findLineAfterReplacement', () => {
     expect(findLineAfterReplacement([error, game('a')], 0, [game('a')])).toBe(0);
   });
 
+  it('lines the lists up although some lines differ', () => {
+    const previous = [...games(1, 40), game('--- a note ---'), ...games(41, 100)];
+    // Line 60 is one further down in the previous list, because of the note
+    expect(findLineAfterReplacement(previous, 60, games(1, 110))).toBe(59);
+    // The history has empty lines, the stream leaves them out
+    const next = [...games(1, 10), game(''), ...games(11, 50), game(''), ...games(51, 100)];
+    expect(findLineAfterReplacement(games(1, 100), 59, next)).toBe(61);
+  });
+
+  it('lines up two full lists of different lines in a reasonable time', () => {
+    const start = performance.now();
+    findLineAfterReplacement(games(1, 2000), 1000, games(3000, 4999));
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   it('goes to the oldest line when the line is gone', () => {
     expect(findLineAfterReplacement(games(1, 100), 4, games(50, 150))).toBe(0);
     expect(findLineAfterReplacement(games(1, 100), 50, games(500, 600))).toBe(0);

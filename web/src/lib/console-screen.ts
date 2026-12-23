@@ -137,8 +137,12 @@ export class ConsoleScreen {
     terminal.write('', () => {
       const top = readTopLine(terminal);
       if (!top) return;
-      // The terminal can still show lines older than the kept ones
-      const index = Math.max(0, shown.length - 1 - top.linesBelow);
+      const index = shown.length - 1 - top.linesBelow;
+      if (index < 0) {
+        // The terminal can still show lines older than the kept ones: go to the oldest of those
+        target = { linesBelow: lines.length - 1, rowInLine: 0 };
+        return;
+      }
       const newIndex = replaced ? findLineAfterReplacement(replaced, index, lines) : index;
       target = { ...top, linesBelow: lines.length - 1 - newIndex };
     });
