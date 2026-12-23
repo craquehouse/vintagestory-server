@@ -345,6 +345,13 @@ development_status:
   36-3-ci-runs-the-e2e-tests-on-several-workers: done
   36-4-the-api-tests-run-in-several-processes: done
   36-6-ci-runs-on-our-own-runners: done
+  epic-37: in-progress
+  epic-37-retrospective: optional
+  37-1-the-refusal-tests-can-fail: in-progress
+  37-2-the-layout-tests-load-each-page-once: in-progress
+  37-3-ci-skips-the-browsers-system-packages: ready-for-dev
+  37-4-tests-that-repeat-others-are-gone: in-progress
+  37-5-e2e-in-two-jobs: backlog
 # RETRO ACTION ITEMS
 # Action items from retrospectives are now tracked in beads with the RETRO label.
 # Run: bd list --label RETRO --status open
