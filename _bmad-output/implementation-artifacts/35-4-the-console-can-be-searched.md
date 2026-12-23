@@ -33,9 +33,9 @@ so that **I find a player or an error without reading everything**.
 - [x] Task 3: The search bar, the button and the keys + tests (AC: 1, 2, 3, 5)
   - [x] New `web/src/components/ConsoleSearchBar.tsx` and `web/src/hooks/use-console-search.ts`; `ConsolePanel.tsx`; `TerminalView.tsx` (`allowProposedApi`).
   - [x] Tests: focus inside and outside the panel, Enter, Shift+Enter, Escape, focus returned, the announcement, nothing sent to the game.
-- [ ] Task 4: The highlights are readable and the bar fits, measured in a browser + tests (AC: 4, 6, 8)
-  - [ ] New `web/e2e/console-search.spec.ts`, untagged; `web/e2e/README.md`; the search times.
-- [ ] Task 5: The README names the view options and search (AC: 7)
+- [x] Task 4: The highlights are readable and the bar fits, measured in a browser + tests (AC: 4, 6, 8)
+  - [x] New `web/e2e/console-search.spec.ts`, untagged; `web/e2e/README.md`; the search times.
+- [x] Task 5: The README names the view options and search (AC: 7)
 - [ ] Task 6: Validate and move to review (AC: 8)
   - [ ] `just check`; full `just test-e2e-ci`; no `act(...)` warnings.
   - [ ] Dev Agent Record, File List; `just sprint set 35-4-the-console-can-be-searched review`.

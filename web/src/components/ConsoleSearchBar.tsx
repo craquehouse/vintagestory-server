@@ -16,7 +16,8 @@ export const ANNOUNCE_DELAY_MS = 500;
 /** While only new lines change it, it is announced at most this often. */
 export const ANNOUNCE_INTERVAL_MS = 10_000;
 
-const BUTTON_CLASS = 'h-7 w-7 max-lg:size-11';
+/** Larger to touch on phones, but small enough that the console keeps room for its lines. */
+const BUTTON_CLASS = 'h-7 w-7 max-lg:size-9';
 
 export interface ConsoleSearchBarProps {
   query: ConsoleSearchQuery;
@@ -107,7 +108,7 @@ export function ConsoleSearchBar({
     <div
       role="search"
       aria-label="Console"
-      className="flex flex-shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b bg-muted/50 px-3 py-2"
+      className="flex flex-shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b bg-muted/50 px-3 py-1.5"
       data-testid="console-search"
     >
       <Input
@@ -124,9 +125,9 @@ export function ConsoleSearchBar({
         autoComplete="off"
         autoCapitalize="off"
         spellCheck={false}
-        className="h-8 min-w-40 flex-1 basis-48 font-mono max-lg:h-11"
+        className="h-8 min-w-40 flex-1 basis-48 font-mono max-lg:h-9"
       />
-      <div className="flex flex-wrap items-center gap-1">
+      <div className="flex items-center gap-1">
         <span
           className="min-w-20 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
           data-testid="console-search-count"
