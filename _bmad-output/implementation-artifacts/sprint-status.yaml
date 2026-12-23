@@ -343,7 +343,7 @@ development_status:
   36-1-pages-open-without-a-wait: done
   36-2-e2e-tests-can-run-together: done
   36-3-ci-runs-the-e2e-tests-on-several-workers: backlog
-  36-4-the-api-tests-run-in-several-processes: backlog
+  36-4-the-api-tests-run-in-several-processes: review
   36-5-the-wide-font-runs-only-where-it-matters: backlog
 # RETRO ACTION ITEMS
 # Action items from retrospectives are now tracked in beads with the RETRO label.
