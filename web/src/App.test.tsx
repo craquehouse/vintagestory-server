@@ -20,7 +20,7 @@ import {
 } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode } from 'react';
-import App, { ModsRedirect, NotFoundPage, PageLoading } from './App';
+import App, { ModsRedirect, NotFoundPage, PageLoading, preloadPage } from './App';
 import { setTestUrl } from '../tests/location';
 import { twoWorlds, worldsResponse } from '../tests/worlds';
 
@@ -219,6 +219,49 @@ describe('App routing', () => {
       });
       expect(screen.getByTestId('probe-search')).toHaveTextContent('?q=farming&page=2');
       expect(screen.getByTestId('probe-hash')).toHaveTextContent('#results');
+    });
+  });
+
+  describe('Story 36.1: a preloaded page opens without the loading text', () => {
+    const originalFetch = globalThis.fetch;
+
+    beforeEach(() => {
+      vi.stubEnv('VITE_API_KEY', 'test-api-key');
+      // The API never answers, so what shows is what the first render shows
+      globalThis.fetch = vi.fn(() => new Promise<Response>(() => {}));
+    });
+
+    afterEach(() => {
+      globalThis.fetch = originalFetch;
+      vi.unstubAllEnvs();
+    });
+
+    it.each([
+      '/',
+      '/game-server',
+      '/game-server/version',
+      '/game-server/worlds',
+      '/game-server/settings',
+      '/game-server/files',
+      '/game-server/players',
+      '/game-server/console',
+      '/game-server/mods',
+      '/game-server/mods/installed',
+      '/game-server/mods/browse',
+      '/game-server/mods/browse/carryon',
+      '/mods/browse',
+      '/config',
+      '/no-such-page',
+    ])('%s', async (path) => {
+      setTestUrl(`http://localhost:3000${path}`);
+      await preloadPage(path);
+      render(
+        <QueryClientProvider client={createTestQueryClient()}>
+          <App />
+        </QueryClientProvider>
+      );
+
+      expect(screen.queryByTestId('page-loading')).not.toBeInTheDocument();
     });
   });
 

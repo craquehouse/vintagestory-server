@@ -1,5 +1,15 @@
-import { lazy, Suspense } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, Outlet, Link, useLocation } from 'react-router';
+import { isValidElement, Suspense } from 'react';
+import {
+  BrowserRouter,
+  Route,
+  Navigate,
+  Outlet,
+  Link,
+  createRoutesFromElements,
+  matchRoutes,
+  useLocation,
+  useRoutes,
+} from 'react-router';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { PreferencesProvider } from '@/contexts/PreferencesContext';
 import { SidebarProvider } from '@/contexts/SidebarContext';
@@ -10,40 +20,37 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { EmptyServerState } from '@/components/EmptyServerState';
 import { PageErrorBoundary } from '@/components/PageErrorBoundary';
 import { useServerStatus } from '@/hooks/use-server-status';
+import { pageChunk, type LazyPage } from '@/lib/lazy-page';
 import { isServerInstalled } from '@/lib/server-utils';
 import { getApiKey } from '@/api/client';
 import { NoApiKeyScreen } from '@/components/NoApiKeyScreen';
 
 // Each page loads on demand, so a first visit doesn't download every page's dependencies.
 // The mods views share one chunk so switching between their tabs doesn't show a fallback.
-const loadMods = () => import('@/features/mods');
-const ModsPage = lazy(() => loadMods().then((m) => ({ default: m.ModsPage })));
-const InstalledTab = lazy(() => loadMods().then((m) => ({ default: m.InstalledTab })));
-const BrowseTab = lazy(() => loadMods().then((m) => ({ default: m.BrowseTab })));
-const ModDetailPage = lazy(() => loadMods().then((m) => ({ default: m.ModDetailPage })));
-const Dashboard = lazy(() =>
-  import('@/features/dashboard/Dashboard').then((m) => ({ default: m.Dashboard }))
+const modsPage = pageChunk(() => import('@/features/mods'));
+const ModsPage = modsPage((m) => m.ModsPage);
+const InstalledTab = modsPage((m) => m.InstalledTab);
+const BrowseTab = modsPage((m) => m.BrowseTab);
+const ModDetailPage = modsPage((m) => m.ModDetailPage);
+const Dashboard = pageChunk(() => import('@/features/dashboard/Dashboard'))((m) => m.Dashboard);
+const VersionPage = pageChunk(() => import('@/features/game-server/VersionPage'))(
+  (m) => m.VersionPage
 );
-const VersionPage = lazy(() =>
-  import('@/features/game-server/VersionPage').then((m) => ({ default: m.VersionPage }))
+const GameServerSettingsPage = pageChunk(() => import('@/features/game-server/SettingsPage'))(
+  (m) => m.SettingsPage
 );
-const GameServerSettingsPage = lazy(() =>
-  import('@/features/game-server/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+const ConsolePage = pageChunk(() => import('@/features/game-server/ConsolePage'))(
+  (m) => m.ConsolePage
 );
-const ConsolePage = lazy(() =>
-  import('@/features/game-server/ConsolePage').then((m) => ({ default: m.ConsolePage }))
+const FilesPage = pageChunk(() => import('@/features/game-server/FilesPage'))((m) => m.FilesPage);
+const WorldsPage = pageChunk(() => import('@/features/game-server/WorldsPage'))(
+  (m) => m.WorldsPage
 );
-const FilesPage = lazy(() =>
-  import('@/features/game-server/FilesPage').then((m) => ({ default: m.FilesPage }))
+const PlayersPage = pageChunk(() => import('@/features/game-server/PlayersPage'))(
+  (m) => m.PlayersPage
 );
-const WorldsPage = lazy(() =>
-  import('@/features/game-server/WorldsPage').then((m) => ({ default: m.WorldsPage }))
-);
-const PlayersPage = lazy(() =>
-  import('@/features/game-server/PlayersPage').then((m) => ({ default: m.PlayersPage }))
-);
-const SettingsPage = lazy(() =>
-  import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+const SettingsPage = pageChunk(() => import('@/features/settings/SettingsPage'))(
+  (m) => m.SettingsPage
 );
 
 export function PageLoading() {
@@ -133,6 +140,56 @@ export function GameServerModsPage() {
   return <ModsPage />;
 }
 
+/**
+ * Every route of the app. `handle` names the page a route leads to when its element is not
+ * that page itself (a redirect or a wrapper), so that `preloadPage` finds it.
+ */
+const routes = createRoutesFromElements(
+  <>
+    <Route path="/" element={<Dashboard />} />
+    {/* Game Server nested routes - Story 11.6: Default to /version (Installation page) */}
+    <Route path="/game-server" element={<GameServerLayout />}>
+      <Route index element={<Navigate to="version" replace />} handle={VersionPage} />
+      <Route path="version" element={<VersionPage />} />
+      <Route path="worlds" element={<WorldsPage />} />
+      <Route path="settings" element={<GameServerSettingsPage />} />
+      {/* Story 29.2: the file manager, out of the VSManager tabs (Epic 29 ADR-3) */}
+      <Route path="files" element={<FilesPage />} />
+      {/* Mods routes - moved from top-level /mods (Story 11.4) */}
+      {/* GameServerModsPage checks server status and shows empty state if not installed */}
+      <Route path="mods" element={<GameServerModsPage />} handle={ModsPage}>
+        <Route index element={<Navigate to="installed" replace />} />
+        <Route path="installed" element={<InstalledTab />} />
+        <Route path="browse" element={<BrowseTab />} />
+        <Route path="browse/:slug" element={<ModDetailPage />} />
+      </Route>
+      {/* Story 27.6: the whitelist and its mode (Epic 27 ADR-9) */}
+      <Route path="players" element={<PlayersPage />} />
+      <Route path="console" element={<ConsolePage />} />
+    </Route>
+    <Route path="/config" element={<SettingsPage />} />
+    {/* Story 11.4: Redirect legacy /mods/* routes to /game-server/mods/* */}
+    <Route path="/mods/*" element={<ModsRedirect />} handle={ModsPage} />
+    <Route path="*" element={<NotFoundPage />} />
+  </>
+);
+
+function AppRoutes() {
+  return useRoutes(routes);
+}
+
+function isLazyPage(value: unknown): value is LazyPage {
+  return typeof value === 'function' && 'preload' in value;
+}
+
+/** Loads the chunk of the page at `pathname`, so that its first render shows no fallback. */
+export async function preloadPage(pathname: string): Promise<void> {
+  const pages = (matchRoutes(routes, pathname) ?? [])
+    .flatMap(({ route }) => [isValidElement(route.element) && route.element.type, route.handle])
+    .filter(isLazyPage);
+  await Promise.all(pages.map((page) => page.preload()));
+}
+
 function App() {
   // No key: show what to set instead of an app whose every request would fail (Epic 19 ADR-5)
   if (!getApiKey()) {
@@ -152,33 +209,7 @@ function App() {
               <Layout>
                 <PageErrorBoundary>
                   <Suspense fallback={<PageLoading />}>
-                    <Routes>
-                      <Route path="/" element={<Dashboard />} />
-                      {/* Game Server nested routes - Story 11.6: Default to /version (Installation page) */}
-                      <Route path="/game-server" element={<GameServerLayout />}>
-                        <Route index element={<Navigate to="version" replace />} />
-                        <Route path="version" element={<VersionPage />} />
-                        <Route path="worlds" element={<WorldsPage />} />
-                        <Route path="settings" element={<GameServerSettingsPage />} />
-                        {/* Story 29.2: the file manager, out of the VSManager tabs (Epic 29 ADR-3) */}
-                        <Route path="files" element={<FilesPage />} />
-                        {/* Mods routes - moved from top-level /mods (Story 11.4) */}
-                        {/* GameServerModsPage checks server status and shows empty state if not installed */}
-                        <Route path="mods" element={<GameServerModsPage />}>
-                          <Route index element={<Navigate to="installed" replace />} />
-                          <Route path="installed" element={<InstalledTab />} />
-                          <Route path="browse" element={<BrowseTab />} />
-                          <Route path="browse/:slug" element={<ModDetailPage />} />
-                        </Route>
-                        {/* Story 27.6: the whitelist and its mode (Epic 27 ADR-9) */}
-                        <Route path="players" element={<PlayersPage />} />
-                        <Route path="console" element={<ConsolePage />} />
-                      </Route>
-                      <Route path="/config" element={<SettingsPage />} />
-                      {/* Story 11.4: Redirect legacy /mods/* routes to /game-server/mods/* */}
-                      <Route path="/mods/*" element={<ModsRedirect />} />
-                      <Route path="*" element={<NotFoundPage />} />
-                    </Routes>
+                    <AppRoutes />
                   </Suspense>
                 </PageErrorBoundary>
               </Layout>
