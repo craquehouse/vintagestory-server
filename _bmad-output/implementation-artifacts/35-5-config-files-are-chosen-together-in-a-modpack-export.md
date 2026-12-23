@@ -1,6 +1,6 @@
 # Story 35.5: Config Files Are Chosen Together in a Modpack Export
 
-Status: in-progress
+Status: review
 
 <!-- Implements Epic 35 ADR-7, FR453, VSS-64d0. Branch story/35-5-config-files-are-chosen-together-in-a-modpack-export, from plan/epic-35 at 74cdc734. Web only: no API change. -->
 
@@ -31,8 +31,9 @@ so that **an export with many files is quick**.
 - [x] Task 3: The export E2E chooses files together (AC: 2, 3, 4)
   - [x] `modpack-export.spec.ts`: the test world gets three config files and one that cannot be included; tick one, invert, and the downloaded file holds exactly the other two. `web/e2e/README.md` says so.
 - [ ] Task 4: Check in a real browser and validate (AC: 1, 2, 3, 4, 5)
-  - [ ] Playwright on the dev server: narrow width and desktop, light and dark theme, a long list, keyboard only, the mixed state in the accessibility tree.
-  - [ ] `just check`; the export specs with `just test-e2e-ci` under the epic's lock.
+  - [x] Playwright on the dev server: narrow width and desktop, light and dark theme, a long list, keyboard only, the mixed state in the accessibility tree.
+  - [x] The export specs with `just test-e2e-ci` under the epic's lock.
+  - [ ] `just check` green. Open only for a failure that is already on `main` (the Dockerfile's bun version, see Debug Log); everything else in it passes.
 
 ## Dev Notes
 
@@ -74,7 +75,25 @@ Claude Opus 5.6 (claude-opus-5-6).
 
 ### Debug Log References
 
+**`just check` (2026-12-22, about 10:47 PM ET):** its parts were run side by side, each with its own `just` recipe. `lint`, `typecheck`, `test-api` (6905 passed) and `test-web` (5408 passed, 209 files) exit 0. `test-scripts` exits 1 on one assertion of `test-docker-context.sh` (12/13): "the Dockerfile installs the bun version .mise.toml pins: expected '1.5.0', got '1.4.5'". Every other script test passes. `main`, `plan/epic-35` and the epic's other branches have the same mismatch: `54383def` (PR #315) raised bun in `.mise.toml` and Renovate does not update the Dockerfile. This story touches neither file, so it is left to the coordinator, and AC5 is not fully met until it is fixed.
+
+**E2E (2026-12-22, 10:46 PM ET):** `just test-e2e-ci e2e/modpack-export.spec.ts` under the epic's lock, exit 0: both export tests passed (`@worlds` run), and the script's API E2E, 4 passed. The full set was not run here.
+
+**Red first:** 13 of the 14 new dialog tests failed against the old dialog; the 14th checks that nothing is offered when no file can be included.
+
+**act(...) warnings:** none in `ExportModpackDialog.test.tsx` and `GroupCheckbox.test.tsx`.
+
+**Browser (Playwright, Chromium, this worktree's dev servers and real API, 41 files and one skipped):** 320 px and 1280 px wide, light and dark. Keyboard only: Space on the header chose 41 and cleared them; with two ticked the accessibility tree gave `checked=mixed`; Enter on "Invert selection" chose the other 39 and kept the focus. Ticks, header and warning gave the same number at every step, and the downloaded file held 39 settings. No sideways scrolling; at 320 px the button wraps under "Select all". With 1941 files, select all took 114 ms and invert 82 ms; the download was then refused, since its URL is too long (see "Checked while writing this story"), and the dialog showed only "Failed to fetch".
+
 ### Completion Notes List
+
+- **AC1:** "Select all (n of m)" above the list, a native checkbox with `indeterminate`. From the mixed state a click selects the rest; when all are chosen it clears them.
+- **AC2:** "Invert selection" is a button beside it.
+- **AC3:** `chosenKeysOf` gives the chosen keys that the preview lists; the header's count, the warning and the request use it, and the ticks read the same set. Select all, clear and invert replace the whole selection, so a file chosen earlier that is no longer listed cannot come back ticked. A file that is new in the list is never chosen by itself, also after "Select all".
+- **AC4:** only `configFiles` keys are ever chosen. The count of a cut-off list is of the files listed, and the existing note says it is cut off.
+- **AC5:** tests for all of it in `ExportModpackDialog.test.tsx`; `just check` has the one failure from `main` described above.
+- **Choices:** `GroupCheckbox` existed twice with the same code, so it was shared rather than copied a third time. The controls and the list are in a group named "Mod config files", so "Select all" has its context for a screen reader. No live region: the header's state and name change, but nothing is announced after "Invert selection", as the dialog's warning already is not.
+- **No ADR change.**
 
 ### File List
 
