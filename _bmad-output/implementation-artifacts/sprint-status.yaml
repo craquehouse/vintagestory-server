@@ -340,7 +340,7 @@ development_status:
   35-6-the-page-opens-in-the-chosen-theme: done
   epic-36: in-progress
   epic-36-retrospective: optional
-  36-1-pages-open-without-a-wait: review
+  36-1-pages-open-without-a-wait: done
   36-2-e2e-tests-can-run-together: backlog
   36-3-ci-runs-the-e2e-tests-on-several-workers: backlog
   36-4-the-api-tests-run-in-several-processes: backlog

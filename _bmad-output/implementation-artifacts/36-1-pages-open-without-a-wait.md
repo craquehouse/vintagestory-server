@@ -1,8 +1,8 @@
 # Story 36.1: Pages Open Without a Wait
 
-Status: review
+Status: done
 
-<!-- Implements Epic 36 ADR-1. FR456. No bead. Branch story/36-1-pages-open-without-a-wait, from main at 46e492d3; the epic's planning documents are its first commit. -->
+<!-- Implements Epic 36 ADR-1. FR456. No bead of its own; the epic's is VSS-n735. Branch story/36-1-pages-open-without-a-wait, from main at 69e6a139 (v0.3.0-rc.8, which only changes version numbers after the measured 46e492d3); the epic's planning documents are its first commit. -->
 
 ## Story
 
@@ -56,9 +56,9 @@ Claude Opus 5.6 (claude-opus-5-6)
 
 ### Completion Notes List
 
-- Task 1: 5 unit tests for `pageChunk`, 15 addresses for `preloadPage`.
+- Task 1: 5 unit tests for `pageChunk`, 14 addresses for `preloadPage`, each on a fresh copy of the app, 13 of them also without the preload to show that the test can fail.
 - Task 2: 14 untagged tests. On the image from `main` the 12 that open a page fail; the slow and the failing page pass there too, since that behaviour is unchanged.
-- Task 3, 2026-12-23: the parts of `just check` passed side by side: lint, typecheck, `test-api` (6919), `test-web` (5920), `test-scripts`. The CI E2E set passed on an image of this code with no retries: 482 untagged (4 workers), 9 `@worlds`, 4 API, 28 `@moddb`. It ran from a copy of `scripts/e2e-ci.sh` that starts the two passes at the same time. The built `index.html` names only the entry, the libraries and the runtime, no page's chunk (AC 5).
+- Task 3, 2026-12-23: the parts of `just check` passed side by side: lint, typecheck, `test-api` (6919), `test-web` (5920), `test-scripts`. The CI E2E set passed on an image of this code with no retries: 482 untagged (4 workers), 9 `@worlds`, 4 API, 28 `@moddb`. It ran from a copy of `scripts/e2e-ci.sh` that starts the two passes at the same time. The built `index.html` names only the entry, the libraries and the runtime, no page's chunk, and the entry imports only the libraries and the runtime (AC 5).
 
 ### File List
 
@@ -66,12 +66,27 @@ Claude Opus 5.6 (claude-opus-5-6)
 - `web/e2e/README.md` (test counts)
 - `web/e2e/page-opens-without-a-wait.spec.ts` (new)
 - `web/src/App.tsx`
-- `web/src/App.test.tsx`
+- `web/src/App.preload.test.tsx` (new)
 - `web/src/lib/lazy-page.tsx` (new)
 - `web/src/lib/lazy-page.test.tsx` (new)
+- `web/src/lib/preload-wait.ts` (new)
 - `web/src/main.tsx`
 
 ### Change Log
 
 - 2026-12-23: story created; Tasks 1 and 2 implemented.
 - 2026-12-23: validated; story to review.
+- 2026-12-23: reviewed; story done.
+
+### Review
+
+Independent review (Gemini Helium, high, 2026-12-23) of `46e492d3..1820f1cc`: CHANGES REQUESTED, with no critical or high finding, 3 medium and 3 low.
+
+- Medium, fixed: the E2E test for a failing page did not check that it reloads exactly once.
+- Medium, fixed: the unit tests never mounted the mods pages, and a page loaded by one test hid a missing preload in the next. They are now in `App.preload.test.tsx`, on a fresh copy of the app each time.
+- Medium, not taken: sharing one load between the preload and the page. The browser shares an `import()` that is under way; the E2E test for a slow page now checks that its chunk is requested once. After a failure the second attempt is wanted.
+- Low, fixed: without an API key no page is loaded.
+- Low, fixed: the E2E tests take the 300 ms limit from the app's own constant. The observer was not changed: React keeps the text on screen for 300 ms, so it cannot be missed.
+- Low, fixed: the base commit, the bead and the evidence for AC 5 in this file.
+
+After the fixes the parts of `just check` passed again (API 6919, web 5933), and so did the CI E2E set, with no retries (482, 9, 4 and 28).
