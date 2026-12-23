@@ -20,8 +20,9 @@ jobs:
     # The release commit only changes version numbers; the tag's release workflow builds it
     if: "${{ !startsWith(github.event.head_commit.message, 'chore(release): ') }}"
     # Our own runner when the repository variable CI_RUNNER names one, else GitHub's. A pull
-    # request from a fork always runs on GitHub's: it can carry anyone's code
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.CI_RUNNER || 'ubuntu-latest' }}
+    # request from a fork, also a deleted one, runs on GitHub's: it can carry anyone's code
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
     env:
       # Placeholder required by the settings model; not a real credential.
       VS_API_KEY_ADMIN: ci-placeholder-key
@@ -38,8 +39,9 @@ jobs:
     # The release commit only changes version numbers; the tag's release workflow builds it
     if: "${{ !startsWith(github.event.head_commit.message, 'chore(release): ') }}"
     # Our own runner when the repository variable CI_RUNNER names one, else GitHub's. A pull
-    # request from a fork always runs on GitHub's: it can carry anyone's code
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.CI_RUNNER || 'ubuntu-latest' }}
+    # request from a fork, also a deleted one, runs on GitHub's: it can carry anyone's code
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
@@ -54,8 +56,9 @@ jobs:
     # The release commit only changes version numbers; the tag's release workflow builds it
     if: "${{ !startsWith(github.event.head_commit.message, 'chore(release): ') }}"
     # Our own runner when the repository variable CI_RUNNER names one, else GitHub's. A pull
-    # request from a fork always runs on GitHub's: it can carry anyone's code
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.CI_RUNNER || 'ubuntu-latest' }}
+    # request from a fork, also a deleted one, runs on GitHub's: it can carry anyone's code
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
