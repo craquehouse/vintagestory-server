@@ -1,6 +1,6 @@
 # Story 35.6: The Page Opens in the Chosen Theme
 
-Status: review
+Status: done
 
 <!-- Implements Epic 35 ADR-8. FR454. Closes VSS-08c5 (the coordinator closes it). Branch story/35-6-the-page-opens-in-the-chosen-theme, from 74cdc734 (plan/epic-35). -->
 
@@ -29,10 +29,10 @@ so that **it does not flash white**.
   - [x] One contract test runs the real file and the real providers over the same cookies and `localStorage` copies, and records every class change while the app mounts
 - [x] Task 4: The API serves `/theme.js` so that an upgrade never runs an old copy + tests (AC 2, 4)
 - [x] Task 5: E2E in the CI set: the class before the app's script, no change while mounting, no policy violation (AC 2, 3, 4, 5)
-- [ ] Task 6: Measure again, check the dev server, `just check` and the full `just test-e2e-ci`; story to review (AC 1 to 5)
+- [x] Task 6: Measure again, check the dev server, `just check` and the full `just test-e2e-ci`; story to review (AC 1 to 5)
   - [x] The same measurement on the new image, and the dev server
   - [x] The full `just test-e2e-ci`; `just semgrep`
-  - [ ] `just check` green: everything passes except one check that already fails on `main` (bun, see Completion Notes)
+  - [x] `just check` green, after the shared commit 18bf375f gave the image the bun version .mise.toml pins (see Review)
 
 ## Dev Notes
 
@@ -89,13 +89,14 @@ Claude Opus 5.6 (claude-opus-5-6)
 - Task 5: 9 untagged tests. All pass on the new image; all fail on the image from `74cdc734`. The other theme's copy is seeded with Playwright's `storageState`, because `test-e2e-ci.sh` allows no `localStorage.setItem` in the E2E tests.
 - Task 6, the measurement of Task 1 on the new image: the class is set at 26, 46, 379 and 371 ms, before the first paint at 48, 64, 580 and 572 ms, and every frame of the page is dark. The only white frame is the browser's blank tab before the page paints; it is in the "before" runs too. In the dev server the only class `<html>` gets is `dark`.
 - Task 6, results on 2026-12-22: `just test-e2e-ci` passed (449 untagged, 9 `@worlds`, 4 API, 28 `@moddb`); `just semgrep` 0 findings; `just check`: API 6907 passed, web 5587 passed, lint and type checks clean, script tests all passed but one.
-- **`just check` is not green.** `test-docker-context.sh` fails with "the Dockerfile installs the bun version .mise.toml pins: expected '1.5.0', got '1.4.5'". `74cdc734` and `main` have the same mismatch: PR #315 moved bun in `.mise.toml` and not in the Dockerfile. It is outside this story, so it was left and reported.
+- `just check` first failed on one inherited check: `test-docker-context.sh`, because PR #315 raised bun in `.mise.toml` and not in the Dockerfile. The shared commit `18bf375f` fixes it.
 - Known limit: if `localStorage` can be read but not written, a differing `next-themes` copy still shows for a moment while the app mounts.
 
 ### File List
 
 - `_bmad-output/implementation-artifacts/35-6-the-page-opens-in-the-chosen-theme.md` (new)
 - `_bmad-output/planning-artifacts/architecture/epic-35-readable-searchable-console.md` (ADR-8 decisions 2 and 3)
+- `Dockerfile` (shared commit `18bf375f`: bun 1.5.0)
 - `api/src/vintagestory_api/main.py`
 - `api/tests/test_frontend_routes.py`
 - `web/e2e/README.md` (test counts)
@@ -111,3 +112,14 @@ Claude Opus 5.6 (claude-opus-5-6)
 
 - 2026-12-22: story created; the flash confirmed.
 - 2026-12-22: Tasks 2 to 5 implemented; story to review with one inherited `just check` failure open.
+- 2026-12-22: reviewed; story done.
+
+### Review
+
+Independent review (Gemini Helium, medium, 2026-12-22) of `74cdc734..096402ad`: PASS, no critical, high or medium finding.
+
+- Low, fixed: the E2E test left `page.goto` unawaited and could keep the scripts held after a failure. It now awaits both together and always releases. The spec passes again (9 of 9).
+- Low, fixed: this file still described the bun failure.
+- Not taken: `/theme.js` answers a conditional request with 200, not 304. The file is 1.6 KB.
+
+`just check` at `096402ad`, its five parts run side by side about 10:57 PM ET: lint, typecheck, `test-api` (6907) and `test-scripts` passed; `test-web` had 2 failures in `BanDialog.test.tsx`, where the page was still loading, with the machine overloaded. `test-web` alone at 11:00 PM ET: 5587 of 5587 passed. `lint-web` and `typecheck-web` passed again after the E2E fix.
