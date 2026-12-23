@@ -1,6 +1,6 @@
 # Story 35.4: The Console Can Be Searched
 
-Status: in-progress
+Status: review
 
 <!-- Implements Epic 35 ADR-6. FR448, FR451, FR452. Closes VSS-cb33. Branch story/35-4-the-console-can-be-searched, from story/35-3-the-console-shows-the-games-markup-as-styling at 2b60afd0. -->
 
@@ -36,9 +36,9 @@ so that **I find a player or an error without reading everything**.
 - [x] Task 4: The highlights are readable and the bar fits, measured in a browser + tests (AC: 4, 6, 8)
   - [x] New `web/e2e/console-search.spec.ts`, untagged; `web/e2e/README.md`; the search times.
 - [x] Task 5: The README names the view options and search (AC: 7)
-- [ ] Task 6: Validate and move to review (AC: 8)
-  - [ ] `just check`; full `just test-e2e-ci`; no `act(...)` warnings.
-  - [ ] Dev Agent Record, File List; `just sprint set 35-4-the-console-can-be-searched review`.
+- [x] Task 6: Validate and move to review (AC: 8)
+  - [x] `just check`; full `just test-e2e-ci`; no `act(...)` warnings.
+  - [x] Dev Agent Record, File List; `just sprint set 35-4-the-console-can-be-searched review`.
 
 ## Dev Notes
 
@@ -86,10 +86,74 @@ Claude Opus 5.6 (claude-opus-5-6).
 
 ### Debug Log References
 
+**`just check`,** its recipes run separately (2026-12-23, about midnight ET), each exit 0: `just lint`, `just typecheck`, `just test-scripts`, `just test-api` in four parts (6917 tests), and `just test-web` on its own (5682 tests in 215 files, no `act(...)` warning).
+
+**Full `just test-e2e-ci`:** exit 0; untagged 459 passed, `@worlds` 9, API E2E 4, `@moddb` 28; nothing skipped or repeated.
+
+**Built output:** xterm and the search are in the lazy `ConsolePage` chunk, not in the entry.
+
+### Contrast as drawn (AC6)
+
+Read in Chromium by `web/e2e/console-search.spec.ts`, with each match in turn as the active one: over error, warning, debug, chat and event lines, a command echo, a link and markup in both themes' background colours.
+
+| | Light theme | Dark theme |
+|---|---|---|
+| A match's text | `#11111b` on `#b0810a` 5.35 | `#ffffff` on `#806316` 5.65 |
+| The active match's text | `#ffffff` on `#431a85` 12.17 | `#11111b` on `#ffd9b8` 14.17 |
+| A match against the console's background | 3.10 | 3.10 |
+| The active match against the others | 3.47 | 4.27 |
+| Selected text, a match in it included | `#4c4f69` on `#ccd0da` 5.17 | `#cdd6f4` on `#585b70` 4.62 |
+
+The active match also has an outline, which stays when it is selected.
+
+### Search time
+
+2000 lines with markup and level colours on, 43 rows, 30 searches each, median (max) in ms; Chromium 159.0.8154.6, headless, on an Apple M4 Pro. "Streaming" is 100 lines a second while a key is pressed ten times a second; its last column is from the key to the result.
+
+| Lines | Columns | Matches | One search | Streaming: one search | Key to result |
+|---|---|---|---|---|---|
+| 98 characters | 138 | 22000 / 4000 / 0 | 7.0 (12.2) / 2.5 (5.7) / 3.1 (8.4) | 3.2 (5.9) | 8.6 (11.1) |
+| 294 characters | 138 | 64000 / 18000 / 0 | 11.5 (17.8) / 7.2 (12.3) / 5.7 (6.3) | 8.0 (11.1) | 12.7 (15.7) |
+| 98 characters | 42 | 22000 / 4000 / 0 | 3.2 (6.4) / 2.4 (2.8) / 3.8 (5.7) | 3.4 (5.8) | 8.4 (10.6) |
+| 182 characters | 42 | 40000 / 10000 / 0 | 5.8 (14.7) / 4.2 (5.1) / 4.5 (5.5) | 4.9 (10.6) | 10.2 (13.2) |
+
+The page kept drawing about every 16.6 ms while streaming, 23.0 ms at most.
+
 ### Completion Notes List
 
+- **AC1, AC2:** unit tests on xterm's real buffer, the panel with its real hooks, and the browser. Matches do not overlap, so every counted match is one that next reaches.
+- **AC3:** tested in the panel and in the browser, with the focus in the terminal, the command input, a toolbar button and outside. The panel handles the keys before xterm, which takes Ctrl+F for itself. No key reached the game's command input or its socket.
+- **AC4:** the active match stays through new lines, a click, a selection, a new width, a changed option and a reconnect. A text selection stays too.
+- **AC5:** the search covers exactly the kept lines, also when older ones are still on the screen; those have no highlight. When 2000 long lines need more than 10,000 rows, the note says how many are left ("Only the latest 1432 lines are searched").
+- **AC6:** above. At 320 x 700 the console still shows eight rows under the bar and its note.
+- **AC7:** the README has no console section, only a line under Features, which now names both.
+- **AC8:** `console-search.spec.ts`, 8 untagged tests against the enforced policy; each fails on a violation. The log file is a real one, read through the API.
+- **ADR-6 changed:** decision 1 (our own search, no addon and no new dependency), with additions to 5 and 6.
+- **Choices:**
+  - A new query starts at the first match in the view or below it, or else at the nearest above.
+  - Going to a match stops the view from following the output, by one row if the match is in the last page. "Jump to bottom" follows again.
+  - The search text is kept when the bar closes, and selected when it opens again. "Match case" is not a stored preference.
+  - Escape closes the bar from anywhere in the panel. If the focus was not in the bar, it stays where it is.
+  - The count is announced half a second after the reader's last action, and at most every ten seconds while only new lines change it.
+  - When a log file is opened with the bar open, the search waits until its history has arrived, as the redraw after a reconnect does.
+  - The bar's buttons are 36 px on phones instead of 44 px, so that the console keeps room for its lines.
+- **Limits:** with more than 1000 matches next and previous still go through all of them, and the ones on the screen are highlighted. A tab in a line is found as spaces, as it is shown. "İ" is not folded to "i".
+
 ### File List
+
+- `web/src/lib/console-search.ts`, `web/src/lib/console-search.test.ts` (new: the search)
+- `web/src/lib/console-screen.ts` (modified: runs it when the lines are parsed)
+- `web/src/lib/terminal-themes.ts`, `web/src/lib/terminal-themes.test.ts` (modified: the highlights' colours)
+- `web/src/hooks/use-console-search.ts` (new: open, close, keys, focus)
+- `web/src/components/ConsoleSearchBar.tsx`, `web/src/components/ConsoleSearchBar.test.tsx` (new: the bar)
+- `web/src/components/ConsolePanel.tsx`, `web/src/components/ConsolePanel.reconnect.test.tsx` (modified)
+- `web/src/components/terminal/TerminalView.tsx`, `web/src/components/terminal/TerminalView.test.tsx` (modified: `allowProposedApi`)
+- `web/e2e/console-search.spec.ts` (new), `web/e2e/README.md`, `scripts/tests/test-e2e-ci.sh` (modified)
+- `README.md` (modified)
+- `_bmad-output/planning-artifacts/architecture/epic-35-readable-searchable-console.md` (modified: the facts, ADR-6)
+- `_bmad-output/implementation-artifacts/35-4-the-console-can-be-searched.md` (new: this story)
 
 ## Change Log
 
 - 2026-12-22: Story created.
+- 2026-12-23: Implemented; moved to review.
