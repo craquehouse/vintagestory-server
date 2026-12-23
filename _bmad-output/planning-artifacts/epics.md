@@ -7,6 +7,8 @@ inputDocuments:
 lastUpdated: '2026-12-23'
 updates:
   - date: '2026-12-23'
+    description: 'Added Epic 37 (5 stories) for Tests That Can Fail, and a Shorter E2E Run; FR462-FR466, scope from the second pass over CI and the tests the maintainer asked for'
+  - date: '2026-12-23'
     description: 'Added Epic 36 (5 stories) for Pages and Tests Without the Wait; FR456-FR460, scope from the test speed analysis the maintainer asked for'
   - date: '2026-12-22'
     description: 'Added Epic 35 (6 stories) for A Console You Can Read and Search; FR445-FR455, scope chosen by the maintainer from the open beads (VSS-uk32, VSS-m16u, VSS-cb33, VSS-5ebd, VSS-64d0, VSS-08c5)'
@@ -707,6 +709,11 @@ This document provides the complete epic and story breakdown for vintagestory-se
 | FR459 | Epic 36 | API tests in several processes |
 | FR460 | Epic 36 | Wide font only where it matters (withdrawn) |
 | FR461 | Epic 36 | CI on our own runners |
+| FR462 | Epic 37 | Refusal tests can fail |
+| FR463 | Epic 37 | One page load, several widths |
+| FR464 | Epic 37 | Less set-up and waiting in E2E |
+| FR465 | Epic 37 | No repeated tests |
+| FR466 | Epic 37 | E2E in two jobs (undecided) |
 
 ## Epic List
 
@@ -10001,3 +10008,73 @@ As a maintainer, I want CI to run on my own runners, so that its speed is mine t
 4. **Given** three runs of each job on them, **then** all pass, and the times next to GitHub's are recorded in the story.
 5. **Given** those times, **then** the story says whether the E2E and Docker jobs should follow, and what they would need (ADR-5 decision 5).
 6. `just check` green.
+
+## Epic 37: Tests That Can Fail, and a Shorter E2E Run
+
+**Goal:** A test that names a refusal fails when the refusal is gone, a pull request waits less for E2E with the same layout checks, and tests that protect nothing are gone.
+
+**Architecture:** `architecture/epic-37-tests-that-can-fail-and-a-shorter-e2e-run.md` (ADR-1 to ADR-5, with the measurements).
+
+**Decided by the maintainer (Matt, 2026-12-23):** the plan and its order, from the second pass over CI and the tests.
+
+**FRs:** FR462 to FR466. Order: 37.1, 37.2 and 37.4 at the same time, since they share no files; 37.3 after 37.2; 37.5 only if the maintainer chooses it after 37.2 and 37.3 are measured in CI. Each PR to `main`.
+
+### Story 37.1: The Refusal Tests Can Fail
+
+As a maintainer, I want a test that names a refusal to fail when the refusal is gone, so that a lost access check does not reach a release.
+
+**Acceptance criteria:**
+
+1. **Given** a missing key, an invalid key or a Monitor key on the log WebSocket, **then** a test asserts its close code (4001, 4001, 4003) (FR462; ADR-1 decision 1).
+2. **Given** a path outside `Logs`, a symlink out of it, a wrong extension or a missing file, **then** a test asserts the refusal and which check made it.
+3. **Given** each of those checks broken in turn in a scratch copy, **then** at least one test fails; the story has a table of the breaks and the tests that failed (decision 2).
+4. **Given** the other tests listed in the Dev Notes, **then** each asserts what its name says, is renamed, or is deleted with the covering test named (decisions 3 and 4).
+5. **Given** `api/tests`, **then** no test has an assertion or a refusal check inside `try` with `except Exception: pass`.
+6. No product code changes (decision 5). `just check` green.
+
+### Story 37.2: The Layout Tests Load Each Page Once
+
+As a maintainer, I want the layout tests to measure several widths in one page load, so that a pull request waits less for the same checks.
+
+**Acceptance criteria:**
+
+1. **Given** a group of `layout-widths.spec.ts` that repeats one page at several widths, **then** it loads the page once and resizes; the story lists each group as converted or left, with the reason (FR463; ADR-2 decisions 1 and 5).
+2. **Given** every page, state, width and assertion checked before, **then** it is still checked, in both projects; the story shows the comparison.
+3. **Given** a converted group that covers 390 or 1024 px, **then** a fresh load at that width stays (decision 2).
+4. **Given** a layout fault at one width, **then** the report names the width; tried with a fault that is not committed (decision 3).
+5. **Given** five local runs of the spec, **then** none has a failed or flaky test; the time before and after is recorded.
+6. The counts in `web/e2e/README.md` are updated. `just check` and `just test-e2e-ci` green.
+
+### Story 37.3: CI Skips the Browser's System Packages
+
+As a maintainer, I want the E2E job to skip set-up and waiting that check nothing, so that a slow package mirror cannot hold up a pull request.
+
+**Acceptance criteria:**
+
+1. **Given** the E2E job, **then** it installs the browsers without system packages, and a developer's `just install-e2e-browsers` still installs them (FR464; ADR-3 decision 1).
+2. **Given** `scripts/tests/test-e2e-ci.sh`, **then** it fails if the job goes back to installing system packages.
+3. **Given** the test "polls that report the same version fetch no browse page", **then** it is gone, and the unit test that covers it is named in the story, having been seen to fail with the rule broken (decision 3).
+4. The comments in `ci.yml` and the E2E documentation match. `just check` green, and the changed spec passes.
+
+### Story 37.4: Tests That Repeat Others Are Gone
+
+As a maintainer, I want no copied tests and none that only test a library, so that a change to the code does not mean changing tests that protect nothing.
+
+**Acceptance criteria:**
+
+1. **Given** the exact copies in the Dev Notes, **then** each was compared by reading, set-up included, and one of each remains (FR465; ADR-4 decision 1).
+2. **Given** `web/src/components/ui`, **then** the tests of variants, behaviour and accessibility remain and those that only repeat a fixed class, slot or tag are gone (decision 2).
+3. **Given** `test_mod_models.py`, **then** validators, defaults, required and optional fields and exact response forms are still tested, and tests that set a field and read it back are gone (decision 3).
+4. **Given** coverage before and after, **then** the story records both, and any line or branch no longer covered is explained (decision 4).
+5. The story lists what was removed, by file and reason, with test counts before and after. No product code changes. `just check` green.
+
+### Story 37.5: E2E in Two Jobs (Waits for a Decision)
+
+As a maintainer, I want to decide on a split with the new times in front of me, so that it is only built if the wait is still too long.
+
+**Acceptance criteria:**
+
+1. **Given** Stories 37.2 and 37.3 on `main`, **then** the E2E job's time over five runs is recorded and the maintainer decides (FR466; ADR-5).
+2. **Given** a yes, **then** the layout spec and the other E2E tests run in two jobs, no test is lost, and the required check "E2E tests" fails when either job fails or is cancelled and passes when E2E is not needed.
+3. **Given** a no, **then** the story is withdrawn with the reason in ADR-5.
+4. `just check` green.

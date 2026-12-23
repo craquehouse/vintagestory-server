@@ -14,6 +14,8 @@ documentCounts:
 lastUpdated: '2026-12-23'
 updates:
   - date: '2026-12-23'
+    description: 'Added FR462-FR466 for Epic 37 (Tests That Can Fail, and a Shorter E2E Run), scope from the second pass over CI and the tests the maintainer asked for'
+  - date: '2026-12-23'
     description: 'Added FR456-FR460 for Epic 36 (Pages and Tests Without the Wait), scope from the test speed analysis the maintainer asked for'
   - date: '2026-12-22'
     description: 'Added FR445-FR455 for Epic 35 (A Console You Can Read and Search), scope chosen by the maintainer from the open beads (VSS-uk32, VSS-m16u, VSS-cb33, VSS-5ebd, VSS-64d0, VSS-08c5)'
@@ -1210,3 +1212,13 @@ These complete FR25 and FR26.
 - FR459: The API's unit tests run in several processes, and in one process on request
 - FR460: The wide-font run repeats only the layout tests whose result can depend on the font (withdrawn 2026-12-23: with four E2E workers it would save an estimated 10 to 20 seconds; Epic 36 ADR-4)
 - FR461: The API, web and release script jobs of CI run on the maintainer's own runners; the other jobs, and pull requests from a fork, run on GitHub's
+
+### Epic 37: Tests That Can Fail, and a Shorter E2E Run
+
+#### A Second Pass over the Tests (Matt, 2026-12-23)
+
+- FR462: A test that names a refusal or an effect fails when that refusal or effect is gone
+- FR463: The layout tests check every width they checked before, with one page load for a group of widths
+- FR464: CI's E2E job installs no system packages, and no E2E test waits for polls that a unit test covers
+- FR465: The unit tests hold no exact copies and no tests that only repeat a library's behaviour or a fixed class name
+- FR466: E2E runs in two CI jobs (waits for the maintainer's decision after FR463 and FR464 are measured)
