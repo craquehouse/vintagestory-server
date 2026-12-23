@@ -1,6 +1,6 @@
 # Story 35.3: The Console Shows the Game's Markup as Styling
 
-Status: review
+Status: done
 
 <!-- Implements Epic 35 ADR-4 and ADR-5. FR448, FR449, FR450, FR455. Closes VSS-m16u and VSS-5ebd. Branch story/35-3-the-console-shows-the-games-markup-as-styling, from story/35-2-console-lines-can-be-coloured-by-level at a50f8894. -->
 
@@ -169,3 +169,5 @@ Independent review (Gemini Helium, medium, 2026-12-23) of `a50f8894..8ca7518b`: 
 - Medium: an address without quotes that ends in `/` (`<a href=https://a.b/>`) was read as a self-closing tag, so the tag showed as text and its closing tag was left out.
 - Low: characters that turn the direction of text still acted with the option off, and in command echoes and manager errors. `showControlCharacters` now replaces them everywhere; ADR-2 decision 1 and ADR-4 decision 4 say so.
 - Not taken: a rejected tag keeps its entities as they are written; the weaker direction marks (U+200E, U+200F, U+061C) stay in text and are percent-encoded in addresses.
+
+Re-check of `8ca7518b..2b60afd0`: PASS, no findings. Checks on the fixed code: lint, typecheck and `test-scripts` exit 0; web 5629 passed; the console E2E specs 11 passed. API 6917 passed before the fixes, which change no API file.

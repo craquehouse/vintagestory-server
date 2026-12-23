@@ -334,7 +334,7 @@ development_status:
   epic-35-retrospective: optional
   35-1-the-console-keeps-its-lines: done
   35-2-console-lines-can-be-coloured-by-level: done
-  35-3-the-console-shows-the-games-markup-as-styling: review
+  35-3-the-console-shows-the-games-markup-as-styling: done
   35-4-the-console-can-be-searched: review
   35-5-config-files-are-chosen-together-in-a-modpack-export: backlog
   35-6-the-page-opens-in-the-chosen-theme: backlog
