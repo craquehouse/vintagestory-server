@@ -129,9 +129,11 @@ export function keepLine(lines: ConsoleLine[], line: ConsoleLine): void {
 /**
  * Replace every control character except tab with a visible one: C0 and DEL with their
  * symbol from Unicode's Control Pictures (escape becomes ␛), C1 with the replacement character.
+ * So are the characters that turn the direction of the text after them: the browser obeys them
+ * in the terminal too, and they could show a link's address or a name backwards.
  */
 export function showControlCharacters(text: string): string {
-  return text.replace(/\p{Cc}/gu, (character) => {
+  return text.replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, (character) => {
     if (character === '\t') return character;
     const code = character.charCodeAt(0);
     if (code < 0x20) return String.fromCharCode(0x2400 + code);

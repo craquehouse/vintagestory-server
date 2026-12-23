@@ -37,10 +37,7 @@ const TAG = /<([^<>]*)>/g;
 const CLOSING_TAG = /^\/([a-z]+)\s*$/i;
 const TAG_NAME = /^[a-z]+/i;
 const ATTRIBUTE = /\s+([a-z]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+))/iy;
-const END_OF_TAG = /\s*\/?$/y;
-
-/** The characters that change the direction of the text after them, in the terminal too. */
-const DIRECTION_OVERRIDES = /[\u202a-\u202e\u2066-\u2069]/g;
+const END_OF_TAG = /\s*(\/?)$/y;
 
 /** An open tag. */
 interface OpenTag {
@@ -51,8 +48,11 @@ interface OpenTag {
   href: string;
 }
 
-/** A tag's attributes, or null when any part of the tag is not understood. */
-function readAttributes(name: string, tag: string): Map<string, string> | null {
+/** What a tag holds after its name, or null when any part of it is not understood. */
+function readAttributes(
+  name: string,
+  tag: string
+): { attributes: Map<string, string>; isSelfClosing: boolean } | null {
   const allowed = TAGS.get(name) ?? [];
   const attributes = new Map<string, string>();
   let position = name.length;
@@ -67,7 +67,9 @@ function readAttributes(name: string, tag: string): Map<string, string> | null {
     position = ATTRIBUTE.lastIndex;
   }
   END_OF_TAG.lastIndex = position;
-  return END_OF_TAG.test(tag) ? attributes : null;
+  const end = END_OF_TAG.exec(tag);
+  // A "/" at the end of a value without quotes is part of that value
+  return end ? { attributes, isSelfClosing: end[1] === '/' } : null;
 }
 
 /** The entities the game knows. Only for text that is no longer searched for tags. */
@@ -97,10 +99,9 @@ function showAddress(href: string): string {
  * - A tag that is not understood completely stays as text, with its closing tag.
  * - A link's address follows its text, in no style, so that nothing can hide it.
  *
- * @param line One line, whose control characters are already replaced.
+ * @param text One line, whose control characters are already replaced.
  */
-export function readMarkup(line: string): MarkupPiece[] {
-  const text = line.replace(DIRECTION_OVERRIDES, '\ufffd');
+export function readMarkup(text: string): MarkupPiece[] {
   const pieces: MarkupPiece[] = [];
   const openTags = new Map(Array.from(TAGS.keys(), (name): [string, OpenTag[]] => [name, []]));
   let style = PLAIN;
@@ -144,11 +145,12 @@ export function readMarkup(line: string): MarkupPiece[] {
   };
 
   const open = (name: string, content: string, tag: string) => {
-    const attributes = readAttributes(name, content);
+    const read = readAttributes(name, content);
+    const attributes = read?.attributes;
     const color = attributes?.get('color');
     const ownColor = color === undefined ? undefined : readColor(color);
     const href = attributes?.get('href') ?? '';
-    const isSelfClosing = content.endsWith('/');
+    const isSelfClosing = read ? read.isSelfClosing : content.endsWith('/');
     if (name === 'br') return add(attributes ? ' ' : tag);
 
     const isText =

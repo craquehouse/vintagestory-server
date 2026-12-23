@@ -152,6 +152,19 @@ describe('showControlCharacters', () => {
     }
   });
 
+  it('shows the characters that turn the direction of text, in every kind of line', () => {
+    const overrides = '\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069';
+    expect(showControlCharacters(overrides)).toBe('\ufffd'.repeat(9));
+    for (const kind of ['game', 'command', 'error'] as const) {
+      for (const markup of [true, false]) {
+        const line = { kind, text: `<a href="x:${overrides}">a</a>`, level: null };
+        expect(drawConsoleLine(line, { levelColors: false, markup })).not.toMatch(
+          /[\u202a-\u202e\u2066-\u2069]/
+        );
+      }
+    }
+  });
+
   it('leaves other text alone', () => {
     const text = 'Grüße 世界 🌍 \u00a0<font color="#fff">x</font>';
     expect(showControlCharacters(text)).toBe(text);

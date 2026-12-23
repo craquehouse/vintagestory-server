@@ -234,14 +234,9 @@ describe('readMarkup links', () => {
     expect(link(href)[1]).toBe(` (${href})`);
   });
 
-  it('does not let text turn round what follows it', () => {
-    const overrides = '\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069';
-    const line = `${overrides}<a href="x:${overrides}">${overrides}</a>`;
-    expect(shown(line)).toEqual([
-      '\ufffd'.repeat(9),
-      `[underline]${'\ufffd'.repeat(9)}`,
-      ` (x:${'\ufffd'.repeat(9)})`,
-    ]);
+  it('reads a / at the end of an address without quotes as part of it', () => {
+    expect(shown('<a href=https://a.b/>x</a>y')).toEqual(['[underline]x', ' (https://a.b/)y']);
+    expect(shown('<a href=https://a.b/ />x')).toEqual(['<a href=https://a.b/ />x']);
   });
 });
 
