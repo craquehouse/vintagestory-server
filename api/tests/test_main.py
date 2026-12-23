@@ -196,20 +196,37 @@ class TestApplicationConfiguration:
         # The single version source (Epic 15 ADR-1); test_version.py ties it to pyproject.toml
         assert app.version == __version__
 
-    def test_cors_middleware_configured(self) -> None:
-        """Verify CORS middleware allows requests (functional test)."""
-        # Test CORS by making a request and checking it works
-        client = TestClient(app)
-        response = client.get("/healthz")
-        # If CORS is misconfigured, requests would fail
-        assert response.status_code == 200
+    @pytest.mark.parametrize(
+        ("origin", "allowed"),
+        [("https://ui.example.com", "https://ui.example.com"), ("https://other.example.com", None)],
+    )
+    def test_cors_middleware_configured(
+        self, tmp_path: Path, origin: str, allowed: str | None
+    ) -> None:
+        """Only an origin in cors_origins is told that it may read the response."""
+        settings = Settings(
+            api_key_admin="cors-admin-key",
+            data_dir=tmp_path / "data",
+            cors_origins="https://ui.example.com",
+        )
+        client = TestClient(create_app(settings, static_dir=tmp_path / "missing"))
 
-    def test_request_context_middleware_configured(self) -> None:
-        """Verify RequestContextMiddleware adds request IDs."""
-        client = TestClient(app)
-        response = client.get("/healthz")
-        # Request context middleware should allow request to complete
+        response = client.get("/healthz", headers={"Origin": origin})
+
         assert response.status_code == 200
+        assert response.headers.get("access-control-allow-origin") == allowed
+
+    def test_request_context_middleware_configured(self, captured_logs: StringIO) -> None:
+        """The app's own log lines about a request carry its request ID."""
+        client = TestClient(app)
+
+        # A request with an Origin header is logged by CORSLoggingMiddleware
+        response = client.get("/healthz", headers={"Origin": "http://example.com"})
+
+        assert response.status_code == 200
+        lines = [line for line in captured_logs.getvalue().splitlines() if "cors_request" in line]
+        assert len(lines) == 1
+        assert "request_id" in lines[0]
 
     def test_health_router_included(self) -> None:
         """Verify health router is included at root level."""
@@ -229,19 +246,6 @@ class TestApplicationConfiguration:
         # Auth endpoint requires auth but should exist (not 404)
         response = client.get("/api/v1alpha1/auth/me")
         assert response.status_code in [401, 403]  # Auth required, not 404
-
-    def test_websocket_router_included(self) -> None:
-        """Verify WebSocket router is included."""
-        # WebSocket endpoint should exist (will fail auth, but not 404)
-        client = TestClient(app)
-
-        # Try to connect to WebSocket (will fail without token, but endpoint exists)
-        try:
-            with client.websocket_connect("/api/v1alpha1/console/ws"):
-                pass
-        except Exception:
-            # Expected to fail without proper token, but endpoint should exist
-            pass
 
 
 class FakeFileResponse(PlainTextResponse):

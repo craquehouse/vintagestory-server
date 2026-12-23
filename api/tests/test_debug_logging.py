@@ -3,11 +3,14 @@
 Verifies that:
 - Debug-level logs are only emitted when VS_DEBUG=true (AC: 1, 4)
 - Request correlation IDs appear in all logs (AC: 3)
+
+The level that VS_LOG_LEVEL gives is tested in test_runtime_debug_toggle.py.
 """
 
 import logging
 from io import StringIO
 
+import pytest
 import structlog
 from structlog.contextvars import bind_contextvars, clear_contextvars
 
@@ -157,37 +160,28 @@ class TestDebugLoggingWithRequestContext:
 
 
 class TestConfigureLoggingIntegration:
-    """Integration tests for configure_logging function."""
+    """configure_logging without a log level."""
 
-    def test_configure_logging_debug_enables_debug_level(self) -> None:
-        """configure_logging(debug=True) enables DEBUG level logging."""
+    def test_configure_logging_debug_enables_debug_level(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """configure_logging(debug=True) writes DEBUG lines."""
         configure_logging(debug=True)
 
-        # The filtering bound logger should now allow DEBUG
-        logger = structlog.get_logger()
+        structlog.get_logger().debug("line_at_debug")
 
-        # Use the actual configured logger and capture via a custom approach
-        # This is a behavioral test - we verify the configuration is correct
-        # by checking that debug() calls don't raise and info() works
-        # (A more comprehensive test would capture actual output)
-        logger.debug("should_not_error")
-        logger.info("should_also_work")
+        assert "line_at_debug" in capsys.readouterr().out
 
-    def test_configure_logging_production_filters_debug(self) -> None:
-        """configure_logging(debug=False) filters DEBUG level logging."""
+    def test_configure_logging_production_filters_debug(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """configure_logging(debug=False) writes INFO lines but no DEBUG lines."""
         configure_logging(debug=False)
 
-        # Logger should be configured with INFO level filtering
         logger = structlog.get_logger()
+        logger.debug("line_at_debug")
+        logger.info("line_at_info")
 
-        # This should work without error (even though output is filtered)
-        logger.debug("this_is_filtered")
-        logger.info("this_appears")
-
-    def test_configure_logging_respects_log_level_override(self) -> None:
-        """configure_logging(log_level='WARNING') overrides default level."""
-        configure_logging(debug=False, log_level="WARNING")
-
-        logger = structlog.get_logger()
-        logger.info("should_be_filtered")
-        logger.warning("should_appear")
+        out = capsys.readouterr().out
+        assert "line_at_debug" not in out
+        assert "line_at_info" in out

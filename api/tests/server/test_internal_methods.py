@@ -424,25 +424,31 @@ class TestUpdateModServiceServerState:
             mock_module.get_mod_service.return_value = mock_mod_service
             mock_get_module.return_value = mock_module
 
-            service._update_mod_service_server_state(False)
+            with capture_logs() as logs:
+                service._update_mod_service_server_state(False)
 
-    def test_update_mod_service_handles_exception_gracefully(self, test_settings: Settings) -> None:
-        """Handles mod service errors gracefully (non-fatal)."""
-        service = ServerService(test_settings)
-
-        with patch("vintagestory_api.services.server._get_mod_service_module") as mock_get_module:
-            mock_get_module.side_effect = ImportError("No mod service")
-
-            service._update_mod_service_server_state(True)
+        assert logs == [
+            {"event": "mod_service_server_state_updated", "log_level": "debug", "running": False}
+        ]
 
     def test_update_mod_service_logs_on_exception(self, test_settings: Settings) -> None:
-        """Logs debug message when mod service update fails."""
+        """A failing mod service update is logged at debug level and not raised."""
         service = ServerService(test_settings)
 
         with patch("vintagestory_api.services.server._get_mod_service_module") as mock_get_module:
             mock_get_module.side_effect = Exception("Test error")
 
-            service._update_mod_service_server_state(True)
+            with capture_logs() as logs:
+                service._update_mod_service_server_state(True)
+
+        assert logs == [
+            {
+                "event": "mod_service_update_skipped",
+                "log_level": "debug",
+                "reason": "Test error",
+                "running": True,
+            }
+        ]
 
 
 class TestClearPendingRestart:
@@ -467,13 +473,22 @@ class TestClearPendingRestart:
     def test_clear_pending_restart_handles_exception_gracefully(
         self, test_settings: Settings
     ) -> None:
-        """Handles errors gracefully (non-fatal)."""
+        """A failure is logged at debug level and not raised."""
         service = ServerService(test_settings)
 
         with patch("vintagestory_api.services.server._get_mod_service_module") as mock_get_module:
             mock_get_module.side_effect = ImportError("No mod service")
 
-            service._clear_pending_restart()
+            with capture_logs() as logs:
+                service._clear_pending_restart()
+
+        assert logs == [
+            {
+                "event": "pending_restart_clear_skipped",
+                "log_level": "debug",
+                "reason": "No mod service",
+            }
+        ]
 
 
 class TestReflagUnappliedEdits:
@@ -614,45 +629,71 @@ class TestErrorRecoveryPaths:
 
     @pytest.mark.asyncio
     async def test_read_stream_handles_stream_errors(self, test_settings: Settings) -> None:
-        """_read_stream handles stream reading errors gracefully."""
+        """A read error ends _read_stream with an error in the log; earlier lines are kept."""
         service = ServerService(test_settings)
 
         stream = MagicMock(spec=asyncio.StreamReader)
-        stream.readline = AsyncMock(side_effect=OSError("Stream error"))
+        stream.readline = AsyncMock(side_effect=[b"line 1\n", OSError("Stream error")])
 
-        await service._read_stream(stream, "stdout")
+        with capture_logs() as logs:
+            await service._read_stream(stream, "stdout")
+
+        assert service.console_buffer.get_history() == ["line 1"]
+        assert [log for log in logs if log["log_level"] == "error"] == [
+            {
+                "event": "stream_read_error",
+                "log_level": "error",
+                "stream": "stdout",
+                "error": "Stream error",
+            }
+        ]
 
     @pytest.mark.asyncio
     async def test_read_stream_handles_cancelled_error(self, test_settings: Settings) -> None:
-        """_read_stream handles CancelledError during shutdown."""
+        """Cancelling _read_stream at shutdown ends it without an error in the log."""
         service = ServerService(test_settings)
 
         stream = MagicMock(spec=asyncio.StreamReader)
         stream.readline = AsyncMock(side_effect=asyncio.CancelledError())
 
-        await service._read_stream(stream, "stdout")
+        with capture_logs() as logs:
+            await service._read_stream(stream, "stdout")
+
+        stream.readline.assert_awaited_once()
+        assert logs == []
 
     @pytest.mark.asyncio
     async def test_monitor_process_handles_cancelled_error(
         self, installed_service: ServerService
     ) -> None:
-        """_monitor_process handles CancelledError during shutdown."""
+        """Cancelling _monitor_process at shutdown is not taken for an exit or an error."""
         mock_process = MagicMock()
         mock_process.wait = AsyncMock(side_effect=asyncio.CancelledError())
         installed_service._process = mock_process
+        installed_service._server_state = ServerState.RUNNING
 
-        await installed_service._monitor_process()
+        with capture_logs() as logs:
+            await installed_service._monitor_process()
+
+        mock_process.wait.assert_awaited_once()
+        assert installed_service._server_state == ServerState.RUNNING
+        assert logs == []
 
     @pytest.mark.asyncio
     async def test_monitor_process_handles_exceptions(
         self, installed_service: ServerService
     ) -> None:
-        """_monitor_process handles unexpected exceptions."""
+        """An unexpected exception in _monitor_process is logged and not raised."""
         mock_process = MagicMock()
         mock_process.wait = AsyncMock(side_effect=RuntimeError("Unexpected error"))
         installed_service._process = mock_process
 
-        await installed_service._monitor_process()
+        with capture_logs() as logs:
+            await installed_service._monitor_process()
+
+        assert logs == [
+            {"event": "monitor_error", "log_level": "error", "error": "Unexpected error"}
+        ]
 
     @pytest.mark.asyncio
     async def test_monitor_process_updates_state_on_crash(

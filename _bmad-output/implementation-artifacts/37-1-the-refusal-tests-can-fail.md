@@ -21,7 +21,7 @@ I want a test that names a refusal to fail when the refusal is gone, so that a l
 ## Tasks / Subtasks
 
 - [x] Task 1: The log WebSocket refusals (AC 1, 2, 3)
-- [ ] Task 2: The other tests that cannot fail or promise more than they check (AC 4, 5)
+- [x] Task 2: The other tests that cannot fail or promise more than they check (AC 4, 5)
 - [ ] Task 3: Validate (AC 6)
 
 ## Dev Notes
@@ -93,16 +93,74 @@ These breaks show that the tests named as cover for deleted ones can fail:
 | Deletion not handled | `test_logs_ws_handles_file_deletion` |
 | New content not sent | 13 tests, among them `test_logs_ws_reads_new_content_in_chunks` |
 
+**Task 2: the other tests**
+
+Now assert what their names say:
+
+| Test | Asserts |
+|---|---|
+| `test_main.py::test_cors_middleware_configured` | An allowed origin gets `Access-Control-Allow-Origin`, another one does not |
+| `test_main.py::test_request_context_middleware_configured` | The app's own log line about a request has a request ID |
+| `test_internal_methods.py::test_update_mod_service_logs_debug_message`, `test_update_mod_service_logs_on_exception` | The debug line and its fields |
+| `test_internal_methods.py::test_clear_pending_restart_handles_exception_gracefully` | The failure is logged at debug level and not raised |
+| `test_internal_methods.py::test_read_stream_handles_stream_errors`, `test_monitor_process_handles_exceptions` | The error line; for the stream also that the line read before is kept |
+| `test_internal_methods.py::test_read_stream_handles_cancelled_error`, `test_monitor_process_handles_cancelled_error` | Nothing is logged; for the monitor also that the state stays `RUNNING` |
+| `test_debug_logging.py::test_configure_logging_debug_enables_debug_level`, `test_configure_logging_production_filters_debug` | Which lines are written |
+| `test_config.py::test_configure_logging_with_invalid_log_level` | The fallback to DEBUG or INFO, one case for each mode |
+
+Deleted, with the test that covers each:
+
+| Deleted test | Covered by |
+|---|---|
+| `test_main.py::test_websocket_router_included` | `test_auth_logging.py::test_rejected_key_is_not_logged` (console WebSocket cases, on the same app) |
+| `test_internal_methods.py::test_update_mod_service_handles_exception_gracefully` | `test_update_mod_service_logs_on_exception` in the same file: the same path, with another exception |
+| `test_debug_logging.py::test_configure_logging_respects_log_level_override`, `test_config.py::test_configure_logging_with_valid_log_level` | `test_runtime_debug_toggle.py::test_start_up_level_and_renderer` |
+
+No test was renamed.
+
+The breaks, made as in Task 1, with every test that failed among the changed files, `test_runtime_debug_toggle.py`, `test_request_context.py` and `test_auth_logging.py`:
+
+| Break | Tests that failed |
+|---|---|
+| CORS allows every origin | `test_cors_middleware_configured` (other origin) |
+| CORS allows no origin | `test_cors_middleware_configured` (allowed origin) |
+| `RequestContextMiddleware` not added | `test_request_context_middleware_configured` |
+| Console WebSocket at another path | `test_rejected_key_is_not_logged` (both console cases) |
+| Unknown level gives INFO in debug mode | `test_configure_logging_with_invalid_log_level[True]` |
+| Unknown level gives DEBUG outside debug mode | `test_configure_logging_with_invalid_log_level[False]` |
+| Given level ignored | `test_start_up_level_and_renderer` (4 cases), `test_switch_round_trip_returns_to_the_configured_level`, `test_warning_filters_out_api_starting` |
+| Default levels swapped | `test_configure_logging_debug_enables_debug_level`, `test_configure_logging_production_filters_debug` |
+| Mod service update not logged | `test_update_mod_service_logs_debug_message` |
+| Mod service update raises, or logs another event | `test_update_mod_service_logs_on_exception` |
+| Clearing the pending restart raises | `test_clear_pending_restart_handles_exception_gracefully` |
+| Stream read error raised | `test_read_stream_handles_stream_errors` |
+| Stream cancellation raised, or logged as an error | `test_read_stream_handles_cancelled_error` |
+| Monitor error raised | `test_monitor_process_handles_exceptions` |
+| Monitor cancellation raised, or taken for an exit | `test_monitor_process_handles_cancelled_error` |
+
+**AC 5:** a search of the syntax trees of `api/tests` finds three `try` blocks left with `except Exception`. None has an assertion or a refusal check inside. `test_coverage_additions.py:157` and `test_logs_endpoint.py:321` assert after the block. `test_websocket.py:214` is a file of Story 37.4: its comment says "the send should fail", which nothing asserts; it only asserts afterwards that no subscriber is left.
+
+**Seen, not changed, because the story does not list them**
+
+- `test_config.py::test_configure_logging_adds_merge_contextvars_debug` and `..._production` replace the logging configuration before they check it, so they cannot notice a fault in `configure_logging`.
+- The three tests of `TestDebugLoggingGating` and `test_request_id_in_debug_logs` in `test_debug_logging.py` set up structlog themselves and run no product code.
+- `test_main.py::test_cors_logging_includes_method_and_path`, `..._user_agent` and `..._status_code` accept the field's name in place of its value.
+
 ### File List
 
 - `_bmad-output/implementation-artifacts/37-1-the-refusal-tests-can-fail.md`
 - `api/tests/console/test_coverage_additions.py`
 - `api/tests/console/test_logs_endpoint.py`
 - `api/tests/console/test_logs_streaming.py`
+- `api/tests/server/test_internal_methods.py`
+- `api/tests/test_config.py`
+- `api/tests/test_debug_logging.py`
+- `api/tests/test_main.py`
 
 ### Change Log
 
 - 2026-12-23: story created.
 - 2026-12-23: Task 1 done.
+- 2026-12-23: Task 2 done.
 
 ### Review

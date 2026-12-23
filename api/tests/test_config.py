@@ -952,17 +952,17 @@ class TestDebugStateManagement:
 class TestConfigureLoggingWithLogLevel:
     """Tests for configure_logging with custom log level."""
 
-    def test_configure_logging_with_valid_log_level(self) -> None:
-        """configure_logging accepts valid log level override."""
-        # Should not raise
-        configure_logging(debug=False, log_level="WARNING")
-        configure_logging(debug=False, log_level="ERROR")
-        configure_logging(debug=True, log_level="INFO")
+    @pytest.mark.parametrize("debug", [True, False])
+    def test_configure_logging_with_invalid_log_level(
+        self, capsys: pytest.CaptureFixture[str], debug: bool
+    ) -> None:
+        """An unknown level falls back to DEBUG in debug mode and to INFO otherwise."""
+        configure_logging(debug=debug, log_level="INVALID_LEVEL")
 
-    def test_configure_logging_with_invalid_log_level(self) -> None:
-        """configure_logging falls back to default for invalid log level."""
-        # Should not raise, just fall back to default level
-        configure_logging(debug=True, log_level="INVALID_LEVEL")
-        # If debug=True, should fall back to DEBUG level
-        # If debug=False, should fall back to INFO level
-        configure_logging(debug=False, log_level="NOT_A_LEVEL")
+        logger = structlog.get_logger()
+        logger.debug("line_at_debug")
+        logger.info("line_at_info")
+
+        out = capsys.readouterr().out
+        assert ("line_at_debug" in out) is debug
+        assert "line_at_info" in out
