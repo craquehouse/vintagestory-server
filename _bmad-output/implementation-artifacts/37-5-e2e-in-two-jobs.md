@@ -1,6 +1,6 @@
 # Story 37.5: E2E in Two Jobs
 
-Status: ready-for-dev
+Status: in-progress
 
 <!-- Implements Epic 37 ADR-5. FR466. No bead of its own; the epic's is VSS-a9oq. Branch story/37-5-e2e-in-two-jobs, from main at 1dbdbbdd (Stories 37.1 to 37.4 merged). -->
 
@@ -20,7 +20,7 @@ As a maintainer, I want the E2E tests to run in two CI jobs side by side, so tha
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: `scripts/e2e-ci.sh` can run one part (AC 1, 2, 5)
+- [x] Task 1: `scripts/e2e-ci.sh` can run one part (AC 1, 2, 5)
 - [ ] Task 2: Two CI jobs and the check that joins them (AC 1, 3, 4)
 - [ ] Task 3: Documentation (AC 6)
 - [ ] Task 4: Validate (AC 2, 6)
