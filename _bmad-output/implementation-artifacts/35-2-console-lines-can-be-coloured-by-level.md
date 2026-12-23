@@ -1,6 +1,6 @@
 # Story 35.2: Console Lines Can Be Coloured by Level
 
-Status: review
+Status: done
 
 <!-- Implements Epic 35 ADR-3. FR447 and FR448. Closes VSS-uk32. Branch story/35-2-console-lines-can-be-coloured-by-level, from story/35-1-the-console-keeps-its-lines at e77a2fa3. -->
 
@@ -161,3 +161,9 @@ Same page and method as Story 35.1 (Chromium 159.0.8154.6, headless, Apple M4 Pr
 
 - 2026-12-22: Story created.
 - 2026-12-22: Implemented; moved to review.
+
+## Review
+
+Independent review (Gemini Helium, medium, 2026-12-22) of `16c4f7d2..4f445b73`: PASS, no defects. Two notes, nothing changed: "Colour" is the criterion's own spelling, beside some US spelling in the same panel; Story 35.3 must add its option to the comparison in `ConsoleScreen.setOptions`.
+
+After Story 35.1's last changes were merged in, one of its tests did not fit the lines' level and failed the type check; fixed in `a5ab419e`. The parts of `just check`, run separately: lint, typecheck, `test-scripts` exit 0; API 6917 passed; web 5503 passed.
