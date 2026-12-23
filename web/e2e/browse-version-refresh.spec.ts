@@ -7,8 +7,8 @@ import { serveConfigKey } from './config-js';
  * Story 21.4 (FR286; Epic 21 ADR-16; VSS-q38r): when the polled server status reports
  * another installed game version, the browse cards are fetched again without a reload and
  * show the "Has a release for" badges of the new version, within one status poll (5 s),
- * not after the five-minute browse cache time. Polls that report the same version fetch
- * nothing.
+ * not after the five-minute browse cache time. That polls reporting the same version fetch
+ * nothing is checked in `src/hooks/use-server-status.test.tsx` (Epic 37 ADR-3).
  *
  * `GET /api/v1alpha1/server/status` and `GET /api/v1alpha1/mods/browse` are answered with
  * `page.route`, with made-up game versions that the test switches; the page's other mod
@@ -107,10 +107,6 @@ async function stubStatusAndBrowse(page: Page) {
   return stack;
 }
 
-function isStatusResponse(url: string): boolean {
-  return new URL(url).pathname.endsWith('/api/v1alpha1/server/status');
-}
-
 test.describe('Browse cards follow the installed game version (Story 21.4)', () => {
   test.beforeEach(async ({ page }) => {
     await serveConfigKey(page, API_KEY);
@@ -140,27 +136,5 @@ test.describe('Browse cards follow the installed game version (Story 21.4)', () 
     );
     expect(stack.browseRequests).toBeGreaterThan(browseBefore);
     expect(new URL(page.url()).pathname).toBe(BROWSE);
-  });
-
-  test('polls that report the same version fetch no browse page', async ({ page }) => {
-    const stack = await stubStatusAndBrowse(page);
-    await page.goto(BROWSE);
-    await expect(page.getByTestId('mod-card-game-version-e2e-has')).toHaveText(
-      `Has a release for ${VERSION_A}`,
-      { timeout: 30_000 }
-    );
-    const browseBefore = stack.browseRequests;
-
-    await page.waitForResponse((response) => isStatusResponse(response.url()), {
-      timeout: 15_000,
-    });
-    await page.waitForResponse((response) => isStatusResponse(response.url()), {
-      timeout: 15_000,
-    });
-
-    expect(stack.browseRequests).toBe(browseBefore);
-    await expect(page.getByTestId('mod-card-game-version-e2e-has')).toHaveText(
-      `Has a release for ${VERSION_A}`
-    );
   });
 });

@@ -19,7 +19,7 @@ I want the E2E job to skip set-up and waiting that check nothing, so that a slow
 ## Tasks / Subtasks
 
 - [x] Task 1: The E2E job installs only the browsers (AC 1, 2)
-- [ ] Task 2: The same-version test goes (AC 3)
+- [x] Task 2: The same-version test goes (AC 3)
 - [ ] Task 3: Validate (AC 4)
 
 ## Dev Notes
