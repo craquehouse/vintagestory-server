@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { contrast } from '../src/test/contrast';
 import { pretendServerInstalled, serveConfigKey } from './config-js';
+import { drawnConsole, type DrawnText } from './drawn-console';
 
 /**
  * E2E tests: console lines in the colour of their level (Story 35.2).
@@ -35,38 +36,13 @@ const LINES: [group: string, line: string][] = [
 ];
 const GROUPS = LINES.map(([group]) => group);
 
-interface DrawnRow {
-  color: string;
-  background: string;
-}
-
 /** The text and background colours of each row that holds text, as the browser shows them. */
-async function drawnRows(page: Page): Promise<DrawnRow[]> {
-  return page.locator('.xterm-rows > div').evaluateAll((rows) => {
-    const hex = (color: string) =>
-      '#' +
-      (color.match(/\d+/g) ?? [])
-        .slice(0, 3)
-        .map((channel) => Number(channel).toString(16).padStart(2, '0'))
-        .join('');
-    const isSeeThrough = (color: string) => /^rgba\(.*, 0\)$/.test(color);
-    return rows.flatMap((row) => {
-      const text = [...row.querySelectorAll('span')].find((span) => span.textContent?.trim());
-      if (!text) return [];
-      let behind: Element = text;
-      while (isSeeThrough(getComputedStyle(behind).backgroundColor) && behind.parentElement) {
-        behind = behind.parentElement;
-      }
-      return {
-        color: hex(getComputedStyle(text).color),
-        background: hex(getComputedStyle(behind).backgroundColor),
-      };
-    });
-  });
+async function drawnRows(page: Page): Promise<DrawnText[]> {
+  return (await drawnConsole(page)).flatMap((row) => row.find(({ text }) => text.trim()) ?? []);
 }
 
 /** The groups of the rows, taking rows of the same colour as one, named after LINES. */
-function groupsByColour(rows: DrawnRow[]): string[] {
+function groupsByColour(rows: DrawnText[]): string[] {
   const names = new Map<string, string>();
   return rows.map(({ color }, i) => {
     if (!names.has(color)) names.set(color, GROUPS[i]);

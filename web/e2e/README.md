@@ -185,6 +185,10 @@ tests answer the page's WebSocket themselves, since the stack has no running gam
 line at every level of the game, and measures the contrast of the text as xterm drew it, in
 both themes, selected text included. It writes nothing, so it runs on any stack.
 
+`console-markup.spec.ts` (Story 35.3) does the same with real lines of the game that hold
+markup (`web/src/test/console-markup-samples.ts`) and with hostile ones: the contrast of the
+markup's colours, and that a line adds no element, script or link to the page.
+
 `player-records.spec.ts` (Story 30.3) writes private notes through the real API, each on a
 made-up player with a UID of the test's own, and removes them afterwards. It touches no other
 note, so it also runs on a developer's stack.
@@ -217,6 +221,9 @@ aborted, and so is any other request that does not go to the manager (the host o
 API pass untouched. The routes are on the page's browser context, so a second page is
 covered too. Every spec with a `@moddb` test calls it in its set-up. A trailer is an
 embed that loads only on a click, so no test loads one.
+
+`drawnConsole(page)` (`drawn-console.ts`) reads the console's rows as the browser shows them, each
+piece of text with its colours and styles.
 
 `zipOf(files)` (`zip.ts`) builds a small uncompressed zip, for the specs that install or plant
 a mod archive.

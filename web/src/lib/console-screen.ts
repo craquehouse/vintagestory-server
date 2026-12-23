@@ -89,7 +89,8 @@ export class ConsoleScreen {
 
   /** Change the display options, for the lines already shown too. */
   setOptions(options: ConsoleDrawOptions): void {
-    if (options.levelColors === this.options.levelColors) return;
+    const { levelColors, markup } = this.options;
+    if (options.levelColors === levelColors && options.markup === markup) return;
     this.options = options;
     this.redraw();
   }

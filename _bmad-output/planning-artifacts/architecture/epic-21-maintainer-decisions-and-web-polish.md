@@ -322,7 +322,7 @@ The scope was approved by the maintainer before planning (Matt, 2026-11-17): fiv
 4. **Wide content stays inside the card:** tables and `pre` blocks scroll inside themselves, long words and URLs wrap, embedded media do not exceed the container.
 5. **The dead classes `prose prose-sm prose-invert` are removed.**
 6. **`@tailwindcss/typography` is not added.** It is a new dependency for one container; `prose-invert` is a fixed dark palette, so the light theme would need overrides anyway; and the rules needed are few. The bead allows either.
-7. **An author's inline styles still win** (the sanitizer keeps `style` attributes); the rules are defaults, written with low specificity.
+7. **An author's inline styles still win, except for text and background colours outside SVGs** (the sanitizer keeps `style` attributes but removes those colours from HTML elements); the rules are defaults, written with low specificity. *(Amended 2026-12-22, accepted by Matt, `VSS-5ebd`; Epic 35 ADR-5.)* PR #280 made the change: colours picked for the mod database's page were unreadable in one theme or the other. Until then every inline style won.
 8. **Tests:** unit tests that the container has the class and no `prose` class; an E2E on a stubbed mod detail answer with headings, lists, a link, a wide table, a wide image and a long URL: computed heading size larger than body text, list markers shown, link underlined, no sideways scroll of the page at 320, 390 and 430px, and the header stacked with every control inside the viewport.
 
 **Consequences:**

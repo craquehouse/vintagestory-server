@@ -55,7 +55,7 @@ function scrollTo(text: string): void {
 beforeEach(() => {
   vi.useFakeTimers();
   terminal = newTerminal();
-  consoleScreen = new ConsoleScreen({ levelColors: false });
+  consoleScreen = new ConsoleScreen({ levelColors: false, markup: false });
   consoleScreen.attach(terminal);
   consoleScreen.connectionOpened();
 });
@@ -322,12 +322,12 @@ describe('ConsoleScreen', () => {
       settle();
       expect(colours()).toEqual([DEFAULT, DEFAULT, DEFAULT]);
 
-      consoleScreen.setOptions({ levelColors: true });
+      consoleScreen.setOptions({ levelColors: true, markup: false });
       receive(stamped('Warning', 'c'), TRACE);
       settle();
       expect(colours()).toEqual([RED, RED, DEFAULT, YELLOW, YELLOW]);
 
-      consoleScreen.setOptions({ levelColors: false });
+      consoleScreen.setOptions({ levelColors: false, markup: false });
       receive(TRACE);
       settle();
       expect(colours()).toEqual(Array(6).fill(DEFAULT));
@@ -335,7 +335,7 @@ describe('ConsoleScreen', () => {
 
     it('draws nothing again when no option changed', () => {
       const write = vi.spyOn(terminal, 'write');
-      consoleScreen.setOptions({ levelColors: false });
+      consoleScreen.setOptions({ levelColors: false, markup: false });
       expect(write).not.toHaveBeenCalled();
     });
 
@@ -343,13 +343,50 @@ describe('ConsoleScreen', () => {
       receive(...numbered(1, 100));
       settle();
       scrollTo('line 40');
-      consoleScreen.setOptions({ levelColors: true });
+      consoleScreen.setOptions({ levelColors: true, markup: false });
       settle();
       expect(topRow()).toBe('line 40');
     });
 
+    it('styles the markup of the lines already shown and new ones, both ways', () => {
+      const tagged = 'a <strong>b</strong>';
+      const isBold = (row: number) =>
+        terminal.buffer.active.getLine(row)!.getCell(2)!.isBold() !== 0;
+      receive(tagged);
+      settle();
+      expect(shownLines()).toEqual([tagged]);
+
+      consoleScreen.setOptions({ levelColors: false, markup: true });
+      receive(tagged);
+      settle();
+      expect(shownLines()).toEqual(['a b', 'a b']);
+      expect([isBold(0), isBold(1)]).toEqual([true, true]);
+
+      consoleScreen.setOptions({ levelColors: false, markup: false });
+      settle();
+      expect(shownLines()).toEqual([tagged, tagged]);
+    });
+
+    it('lines up a new history by the raw text, whatever is shown', () => {
+      consoleScreen.setOptions({ levelColors: false, markup: true });
+      // Shown they are all "same"; only the tags tell them apart
+      const tagged = (n: number) => `<font color="#${String(n).padStart(6, '0')}">same</font>`;
+      const lines = Array.from({ length: 100 }, (_, i) => tagged(i));
+      const topColour = () =>
+        terminal.buffer.active.getLine(terminal.buffer.active.viewportY)!.getCell(0)!.getFgColor();
+      receive(...lines);
+      settle();
+      terminal.scrollToLine(40);
+      const colour = topColour();
+      consoleScreen.connectionOpened();
+      receive(...lines.slice(10), tagged(100));
+      settle();
+      expect(topColour()).toBe(colour);
+      expect(terminal.buffer.active.viewportY).toBe(30);
+    });
+
     it('keeps the level through an echo and a manager error', () => {
-      consoleScreen.setOptions({ levelColors: true });
+      consoleScreen.setOptions({ levelColors: true, markup: false });
       receive(stamped('Warning', 'a'), '\x1b[36m[CMD] /help\x1b[0m', TRACE);
       receive('{"type":"error","content":"Empty command"}', TRACE);
       settle();
@@ -357,7 +394,7 @@ describe('ConsoleScreen', () => {
     });
 
     it('keeps the level when its line is no longer kept, or was cleared', () => {
-      consoleScreen.setOptions({ levelColors: true });
+      consoleScreen.setOptions({ levelColors: true, markup: false });
       receive(stamped('Error', 'a'), ...Array<string>(MAX_KEPT_LINES).fill(TRACE));
       consoleScreen.redraw();
       receive(TRACE);
@@ -372,7 +409,7 @@ describe('ConsoleScreen', () => {
     });
 
     it('starts a new history and a new source without a level', () => {
-      consoleScreen.setOptions({ levelColors: true });
+      consoleScreen.setOptions({ levelColors: true, markup: false });
       receive(stamped('Error', 'a'));
       settle();
       consoleScreen.connectionOpened();
@@ -392,7 +429,7 @@ describe('ConsoleScreen', () => {
       settle();
       consoleScreen.connectionOpened();
       receive(stamped('Error', 'b'));
-      consoleScreen.setOptions({ levelColors: true });
+      consoleScreen.setOptions({ levelColors: true, markup: false });
       settle();
       expect(colours()).toEqual([RED]);
     });

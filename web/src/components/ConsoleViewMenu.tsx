@@ -13,11 +13,11 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 const keepOpen = (event: Event) => event.preventDefault();
 
 /**
- * The console toolbar's "View" menu (Epic 35 ADR-3): how the lines are shown, one checkbox
+ * The console toolbar's "View" menu (Epic 35 ADR-3 and ADR-4): how the lines are shown, one checkbox
  * item for each option. The options are preferences, which the UI preferences page shows too.
  */
 export function ConsoleViewMenu() {
-  const { preferences, setConsoleLevelColors } = usePreferences();
+  const { preferences, setConsoleLevelColors, setConsoleMarkup } = usePreferences();
 
   return (
     <DropdownMenu>
@@ -40,6 +40,13 @@ export function ConsoleViewMenu() {
           onSelect={keepOpen}
         >
           Colour lines by level
+        </DropdownMenuCheckboxItem>
+        <DropdownMenuCheckboxItem
+          checked={preferences.consoleMarkup}
+          onCheckedChange={setConsoleMarkup}
+          onSelect={keepOpen}
+        >
+          Show markup as styling
         </DropdownMenuCheckboxItem>
       </DropdownMenuContent>
     </DropdownMenu>

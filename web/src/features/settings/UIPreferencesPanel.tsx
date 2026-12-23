@@ -1,7 +1,7 @@
 /**
  * UIPreferencesPanel - User interface preferences settings.
  *
- * Manages theme selection, console font size and level colours, and the sidebar preference (Story 21.8:
+ * Manages theme selection, console font size, level colours and markup, and the sidebar preference (Story 21.8:
  * Automatic, Expanded or Collapsed).
  * All preferences are persisted to cookies via PreferencesContext.
  *
@@ -54,6 +54,7 @@ export function UIPreferencesPanel({ className }: UIPreferencesPanelProps) {
     setThemePreference,
     setConsoleFontSize,
     setConsoleLevelColors,
+    setConsoleMarkup,
     setSidebarPreference,
   } = usePreferences();
 
@@ -146,6 +147,25 @@ export function UIPreferencesPanel({ className }: UIPreferencesPanelProps) {
             <p id="console-level-colors-desc" className="text-xs text-muted-foreground">
               Shows errors, warnings, events, chat and debug lines of the console and the log files
               in different colours.
+            </p>
+          </div>
+
+          {/* Markup (Story 35.3): also in the console's View menu */}
+          <div className="space-y-2">
+            <div className="flex items-center gap-3">
+              <Switch
+                id="console-markup"
+                checked={preferences.consoleMarkup}
+                onCheckedChange={setConsoleMarkup}
+                aria-describedby="console-markup-desc"
+              />
+              <label htmlFor="console-markup" className="text-sm font-medium text-foreground">
+                Show markup as styling
+              </label>
+            </div>
+            <p id="console-markup-desc" className="text-xs text-muted-foreground">
+              Shows the colours, bold and italic text of the game&apos;s messages, and the address
+              of a link beside it. Turn it off to see the raw text with its tags.
             </p>
           </div>
         </SettingGroup>
