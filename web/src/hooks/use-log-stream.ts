@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { requestWebSocketToken, WebSocketTokenError } from '../api/ws-token';
+import { MAX_KEPT_LINES } from '../lib/console-lines';
 
 /**
  * Debug logging helper - only logs in development mode, not during tests.
@@ -55,7 +56,7 @@ export interface UseLogStreamOptions {
   filename: string;
   /** Whether to connect (allows conditional connection) */
   enabled?: boolean;
-  /** Number of history lines to fetch on connect (default: 100) */
+  /** Number of history lines to fetch on connect (default: 2000, as many as the console keeps) */
   historyLines?: number;
   /** Maximum number of reconnection attempts (default: 10) */
   maxRetries?: number;
@@ -63,6 +64,8 @@ export interface UseLogStreamOptions {
   baseDelayMs?: number;
   /** Maximum delay for reconnection in ms (default: 30000) */
   maxDelayMs?: number;
+  /** Callback when a connection is open, before its first message */
+  onOpen?: () => void;
   /** Callback when connection state changes */
   onStateChange?: (state: LogConnectionState) => void;
   /** Callback when a message is received */
@@ -97,7 +100,7 @@ export interface UseLogStreamResult {
 export function buildLogWebSocketUrl(
   filename: string,
   token: string,
-  historyLines: number = 100
+  historyLines: number = MAX_KEPT_LINES
 ): string {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const host = window.location.host;
@@ -134,10 +137,11 @@ export function useLogStream(options: UseLogStreamOptions): UseLogStreamResult {
   const {
     filename,
     enabled = true,
-    historyLines = 100,
+    historyLines = MAX_KEPT_LINES,
     maxRetries = 10,
     baseDelayMs = 1000,
     maxDelayMs = 30000,
+    onOpen,
     onStateChange,
     onMessage,
     onClose,
@@ -156,11 +160,13 @@ export function useLogStream(options: UseLogStreamOptions): UseLogStreamResult {
   const isActiveRef = useRef(Boolean(enabled && filename));
 
   // Store callbacks in refs to avoid recreating connect on callback changes
+  const onOpenRef = useRef(onOpen);
   const onMessageRef = useRef(onMessage);
   const onCloseRef = useRef(onClose);
   const onStateChangeRef = useRef(onStateChange);
 
   // Keep refs in sync with latest callbacks
+  onOpenRef.current = onOpen;
   onMessageRef.current = onMessage;
   onCloseRef.current = onClose;
   onStateChangeRef.current = onStateChange;
@@ -283,6 +289,7 @@ export function useLogStream(options: UseLogStreamOptions): UseLogStreamResult {
       setRetryCount(0);
       setIsReconnectScheduled(false);
       updateState('connected');
+      onOpenRef.current?.();
     };
 
     ws.onmessage = (event) => {

@@ -104,7 +104,7 @@ describe('useLogStream', () => {
       const url = buildLogWebSocketUrl('server-main.log', 'test-token-abc');
 
       expect(url).toBe(
-        'ws://localhost:8080/api/v1alpha1/console/logs/ws?file=server-main.log&token=test-token-abc&history_lines=100'
+        'ws://localhost:8080/api/v1alpha1/console/logs/ws?file=server-main.log&token=test-token-abc&history_lines=2000'
       );
     });
 
@@ -820,12 +820,39 @@ describe('useLogStream', () => {
     });
   });
 
+  describe('onOpen', () => {
+    it('is called for every connection, before its first message', async () => {
+      setTestUrl('http://localhost:8080/');
+      const calls: string[] = [];
+      const { result } = renderHook(() =>
+        useLogStream({
+          filename: 'test.log',
+          onOpen: () => calls.push('open'),
+          onMessage: (data) => calls.push(data),
+        })
+      );
+      await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1));
+      act(() => {
+        MockWebSocket.instances[0].simulateOpen();
+        MockWebSocket.instances[0].simulateMessage('first');
+        result.current.reconnect();
+      });
+      await waitFor(() => expect(MockWebSocket.instances).toHaveLength(2));
+      act(() => {
+        MockWebSocket.instances[1].simulateOpen();
+        MockWebSocket.instances[1].simulateMessage('second');
+      });
+
+      expect(calls).toEqual(['open', 'first', 'open', 'second']);
+    });
+  });
+
   describe('history lines option', () => {
     beforeEach(() => {
       setTestUrl('http://localhost:8080/');
     });
 
-    it('uses default history lines of 100', async () => {
+    it('uses default history lines of 2000, as many as the console keeps', async () => {
       renderHook(() => useLogStream({ filename: 'test.log' }));
 
       // Wait for WebSocket to be created
@@ -833,7 +860,7 @@ describe('useLogStream', () => {
         expect(MockWebSocket.instances.length).toBeGreaterThan(0);
       });
 
-      expect(MockWebSocket.lastUrl).toContain('history_lines=100');
+      expect(MockWebSocket.lastUrl).toContain('history_lines=2000');
     });
 
     it('uses custom history lines when provided', async () => {

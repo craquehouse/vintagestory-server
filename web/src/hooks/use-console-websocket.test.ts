@@ -122,12 +122,12 @@ describe('useConsoleWebSocket', () => {
       expect(url).toContain('history_lines=50');
     });
 
-    it('uses default history lines of 100', () => {
+    it('uses default history lines of 2000, as many as the console keeps', () => {
       setTestUrl('http://localhost/');
 
       const url = buildConsoleWebSocketUrl('test-token');
 
-      expect(url).toContain('history_lines=100');
+      expect(url).toContain('history_lines=2000');
       expect(url).toContain('token=test-token');
     });
 
