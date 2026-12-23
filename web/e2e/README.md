@@ -181,6 +181,10 @@ runs only when `E2E_CONTAINER` is `vintagestory-manager-e2e`, and
 `scripts/tests/test-e2e-ci.sh` checks that the spec names that container. Its live console
 tests answer the page's WebSocket themselves, since the stack has no running game.
 
+`console-level-colours.spec.ts` (Story 35.2) answers the page's console WebSocket itself with a
+line at every level of the game, and measures the contrast of the text as xterm drew it, in
+both themes, selected text included. It writes nothing, so it runs on any stack.
+
 `player-records.spec.ts` (Story 30.3) writes private notes through the real API, each on a
 made-up player with a UID of the test's own, and removes them afterwards. It touches no other
 note, so it also runs on a developer's stack.

@@ -31,9 +31,9 @@ so that **I spot trouble while scrolling**.
   - [x] New `ConsoleViewMenu.tsx` in the console toolbar: a checkbox item for each view option; the menu stays open after a choice.
   - [x] `ConsolePanel.tsx` gives the option to the screen. `UIPreferencesPanel.tsx`: a switch in the "Console" group.
   - [x] Tests on xterm's real buffer: lines already shown, new lines, a log file.
-- [ ] Task 4: Console text is readable in both themes + tests (AC: 4)
-  - [ ] `TerminalView.tsx`: `minimumContrastRatio: 4.5`.
-  - [ ] New `web/e2e/console-level-colours.spec.ts`, untagged: the contrast that is really drawn for every level in both themes, the menu at 320 px and by keyboard. `web/e2e/README.md`.
+- [x] Task 4: Console text is readable in both themes + tests (AC: 4)
+  - [x] `TerminalView.tsx`: `minimumContrastRatio: 4.5`.
+  - [x] New `web/e2e/console-level-colours.spec.ts`, untagged: the contrast that is really drawn for every level in both themes, the menu at 320 px and by keyboard. `web/e2e/README.md`.
 - [ ] Task 5: Validate and move to review (AC: 6)
   - [ ] `just check`; console, settings and Content-Security-Policy E2E specs; redraw time of 2000 coloured lines; no `act(...)` warnings in the touched test files.
   - [ ] Dev Agent Record, File List; `just sprint set 35-2-console-lines-can-be-coloured-by-level review`.
@@ -110,6 +110,8 @@ Claude Opus 5.6 (claude-opus-5-6).
 - `web/src/components/ConsoleViewMenu.tsx` (new)
 - `web/src/components/ConsolePanel.tsx`, `web/src/components/ConsolePanel.reconnect.test.tsx` (modified: the menu, the option)
 - `web/src/features/settings/UIPreferencesPanel.tsx`, `web/src/features/settings/UIPreferencesPanel.test.tsx` (modified: the switch)
+- `web/src/components/terminal/TerminalView.tsx`, `web/src/components/terminal/TerminalView.test.tsx` (modified: `minimumContrastRatio`)
+- `web/e2e/console-level-colours.spec.ts` (new), `web/e2e/README.md` (modified)
 
 ## Change Log
 
