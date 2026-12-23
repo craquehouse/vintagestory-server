@@ -1,6 +1,6 @@
 # Story 37.2: The Layout Tests Load Each Page Once
 
-Status: in-progress
+Status: review
 
 <!-- Implements Epic 37 ADR-2. FR463. No bead of its own; the epic's is VSS-a9oq. Branch story/37-2-the-layout-tests-load-each-page-once, from chore/epic-37-plan. -->
 
@@ -22,7 +22,7 @@ I want the layout tests to measure several widths in one page load, so that a pu
 
 - [x] Task 1: The groups load once and resize (AC 1, 2, 3, 4)
 - [x] Task 2: Measure, and repeat for stability (AC 5)
-- [ ] Task 3: Documentation and validation (AC 6)
+- [x] Task 3: Documentation and validation (AC 6)
 
 ## Dev Notes
 
@@ -119,12 +119,24 @@ Five of five runs after the change passed, none with a failed or flaky test. On 
 
 ### Agent Model Used
 
+Claude Opus 5.6 (claude-opus-5-6)
+
 ### Completion Notes List
 
+- Task 1: 19 groups load each page once and resize: 154 tests become 82 in each project. No page, state, width or assertion is lost. A fault at one width is caught at the same widths as before.
+- Task 2: five clean runs of five, 30 to 38 s.
+- Task 3: `just test-e2e-ci`, with the image built, passed in 117 s, none flaky: 337 untagged tests (91 with the wide font), 10 `@worlds`, 4 API and 28 `@moddb`. `just check` passed: API 6919, web 5933, scripts, lint, type checks.
+- Not done: CI's times, which need a push.
+
 ### File List
+
+- `_bmad-output/implementation-artifacts/37-2-the-layout-tests-load-each-page-once.md`
+- `web/e2e/README.md`
+- `web/e2e/layout-widths.spec.ts`
 
 ### Change Log
 
 - 2026-12-23: story created.
+- 2026-12-23: implemented, ready for review.
 
 ### Review

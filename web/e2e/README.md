@@ -7,7 +7,7 @@ Playwright tests against a running Docker stack (the API serving the built web U
 - `just test-e2e-ci` runs the set CI runs on every pull request, in two passes, and removes
   everything it started afterwards, also after a failure. It never touches the dev stack,
   `./data` or `dev/`, and starts no game server.
-  - First pass: the tests with no tag (481, of which 163 run in the `chromium-wide-font`
+  - First pass: the tests with no tag (337, of which 91 run in the `chromium-wide-font`
     project: the width specs once more and the font check, below), then the `@worlds` tests (10) in a Playwright
     run of their own with one worker (its report goes to `playwright-report-worlds/` and
     `test-results-worlds/`), then the API's E2E tests, against a throwaway
@@ -52,7 +52,7 @@ carries `@moddb-live`, `@install` or `@game-server`:
 | `@worlds` | to change the active world, or to have it to itself, so it runs alone, after the untagged tests, in the first container (runs in CI) | `worlds.spec.ts`, `modpack-export.spec.ts`, `modpack-import.spec.ts`, the Rescan test of `mods-rescan-and-unused-files.spec.ts` |
 
 `@moddb-live` replaces `@moddb` on a test; the first pass's pattern `@moddb` leaves it out as
-well. Of the 526 tests, CI runs 519: 481 untagged, 10 `@worlds` and 28 `@moddb`. The seven that stay
+well. Of the 382 tests, CI runs 375: 337 untagged, 10 `@worlds` and 28 `@moddb`. The seven that stay
 local-only are the live test of `browse-game-version.spec.ts` (`@moddb-live`: on recorded
 answers and a stack with no game server its game version is null, so it would check
 nothing), the three `@install` tests in `installed-status.spec.ts` and
@@ -224,6 +224,19 @@ layouts overflow (VSS-wshu). So `layout-widths.spec.ts` and
 on every element (Story 32.5, Epic 32 ADR-5 decision 5). Both projects run in every
 Playwright run, so CI runs them too. `wide-font.spec.ts`, in that project only, fails when
 the machine has neither font, so the second run cannot pass by testing the normal font.
+
+## Several widths in one page load
+
+`layout-widths.spec.ts` loads a page once and resizes it (`atEachWidth`, Story 37.2, Epic 37
+ADR-2). Each width is a step, so a failure names its width; the widths after it do not run.
+
+- The first width of a list is the fresh load, the only one that checks the first render. Put
+  390 or 1024px first, and give a page that is checked at both two lists.
+- Everything checked goes into `check`, also that the page is ready, so it runs at every width.
+- What `check` changes on the page (a tab, a dialog) is undone in `restore`.
+- After a resize, sizes animate. `atEachWidth` waits until the layout no longer moves.
+- A page whose state depends on the width at load, or on what an earlier width stored, gets a
+  test for each width.
 
 ## Helpers (`config-js.ts`)
 
