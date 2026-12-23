@@ -1,6 +1,6 @@
 # Story 35.4: The Console Can Be Searched
 
-Status: ready-for-dev
+Status: in-progress
 
 <!-- Implements Epic 35 ADR-6. FR448, FR451, FR452. Closes VSS-cb33. Branch story/35-4-the-console-can-be-searched, from story/35-3-the-console-shows-the-games-markup-as-styling at 2b60afd0. -->
 
@@ -23,8 +23,8 @@ so that **I find a player or an error without reading everything**.
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: Check `@xterm/addon-search` against the criteria and correct ADR-6 (AC: 1, 2, 4, 5)
-  - [ ] Run 0.16.0 with xterm 6.0.0 in Chromium; record what it does; change ADR-6 decision 1.
+- [x] Task 1: Check `@xterm/addon-search` against the criteria and correct ADR-6 (AC: 1, 2, 4, 5)
+  - [x] Run 0.16.0 with xterm 6.0.0 in Chromium; record what it does; change ADR-6 decision 1.
 - [ ] Task 2: A search over the lines the terminal shows + tests (AC: 1, 2, 4, 5)
   - [ ] New `web/src/lib/console-search.ts`: reads the shown lines, finds the matches, keeps the active one, highlights with xterm's decorations.
   - [ ] `console-screen.ts` runs it after each write is parsed: new lines (throttled), redraw, reconnect, Clear, another source, resize.

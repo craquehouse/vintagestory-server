@@ -335,7 +335,7 @@ development_status:
   35-1-the-console-keeps-its-lines: done
   35-2-console-lines-can-be-coloured-by-level: done
   35-3-the-console-shows-the-games-markup-as-styling: review
-  35-4-the-console-can-be-searched: ready-for-dev
+  35-4-the-console-can-be-searched: in-progress
   35-5-config-files-are-chosen-together-in-a-modpack-export: backlog
   35-6-the-page-opens-in-the-chosen-theme: backlog
 # RETRO ACTION ITEMS
