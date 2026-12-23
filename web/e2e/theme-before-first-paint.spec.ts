@@ -166,24 +166,30 @@ test.describe('The theme before the first paint (Story 35.6)', () => {
         await recordTheme(page);
         const release = await holdAppScripts(page);
 
-        const loaded = page.goto('/');
-        // The browser has painted, and the app has not started
-        await page.waitForFunction(() => performance.getEntriesByName('first-paint').length > 0);
-        const painted = await page.evaluate(() => ({
-          className: document.documentElement.className,
-          colorScheme: document.documentElement.style.colorScheme,
-          background: getComputedStyle(document.body).backgroundColor,
-          rootChildren: document.getElementById('root')?.childElementCount,
-        }));
-        expect(painted).toEqual({
-          className: theme,
-          colorScheme: theme,
-          background: BACKGROUND[theme],
-          rootChildren: 0,
-        });
-
-        release();
-        await loaded;
+        const checkPainted = async () => {
+          try {
+            // The browser has painted, and the app has not started
+            await page.waitForFunction(
+              () => performance.getEntriesByName('first-paint').length > 0
+            );
+            const painted = await page.evaluate(() => ({
+              className: document.documentElement.className,
+              colorScheme: document.documentElement.style.colorScheme,
+              background: getComputedStyle(document.body).backgroundColor,
+              rootChildren: document.getElementById('root')?.childElementCount,
+            }));
+            expect(painted).toEqual({
+              className: theme,
+              colorScheme: theme,
+              background: BACKGROUND[theme],
+              rootChildren: 0,
+            });
+          } finally {
+            release();
+          }
+        };
+        // Together, so that a page that cannot load fails the test at once
+        await Promise.all([page.goto('/'), checkPainted()]);
         await expect(page.getByRole('main')).toBeVisible();
         await expect(page.getByRole('navigation').first()).toBeVisible();
         expect(await page.evaluate(() => window.__themeClasses)).toEqual([theme]);
