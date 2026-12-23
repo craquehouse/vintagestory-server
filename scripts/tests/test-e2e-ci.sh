@@ -119,6 +119,10 @@ assert_eq "the worlds spec names the script's container" "$script_container" "$w
 copy_spec="$ROOT/web/e2e/copy-mod-list.spec.ts"
 copy_container=$(sed -nE "s/^const THROWAWAY_CONTAINER = '([^']*)';.*/\\1/p" "$copy_spec" 2>/dev/null)
 assert_eq "the copy spec names the script's container" "$script_container" "$copy_container"
+# Story 35.1: the console reconnect spec writes a log file in the same container
+reconnect_spec="$ROOT/web/e2e/console-reconnect.spec.ts"
+reconnect_container=$(sed -nE "s/^const THROWAWAY_CONTAINER = '([^']*)';.*/\\1/p" "$reconnect_spec" 2>/dev/null)
+assert_eq "the console reconnect spec names the script's container" "$script_container" "$reconnect_container"
 # Story 34.5: the modpack export spec fills a world of the same container and runs in the
 # @worlds run, since it switches the active world and records a game version
 export_spec="$ROOT/web/e2e/modpack-export.spec.ts"
