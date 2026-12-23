@@ -51,9 +51,11 @@ The maintainer chose the scope on 2026-12-22: the three console beads (`VSS-uk32
 1. **A bounded list of raw lines.** The panel keeps the last 2000 lines of the current source, as received, with their kind: game line, command echo or manager error. The queue for a terminal that is not ready yet is replaced by this list.
 2. **One pure function draws a line.** It takes the line, its level (ADR-3) and the display options, and returns the text for xterm. All escape codes are made there and nowhere else in the web.
 3. **An option change redraws.** The terminal is reset and the kept lines are written again in one write. The view stays at the bottom if it was there; otherwise it stays on the same line.
-4. **A reconnect replaces, and does not repeat.** The hooks ask for 2000 lines of history. The first line received on a new connection replaces the kept list. If the new connection sends nothing, the old lines stay.
+4. **A reconnect replaces, and does not repeat.** The hooks ask for 2000 lines of history. The first line received on a new connection replaces the kept list. If the new connection sends nothing, the old lines stay. *(Story 35.1)* A manager error frame is not a line of the history: it is added and replaces nothing. The screen is redrawn once, when the messages pause for 100 ms or after 2 s, and decision 3 applies: a view that was not at the bottom stays on its line, found by lining up the old lines with the new ones, or goes to the oldest line if its line is gone.
 5. **Scrollback is 10,000 rows,** so 2000 lines fit when they wrap.
 6. **Clear empties the list too.** A later reconnect brings back the server's history, as it does today.
+7. **The API leaves no gap** *(added by Story 35.1)*. Both sockets used to miss the lines written while they sent the history, and 2000 lines take longer to send than 100. The live console now subscribes before it sends; the log stream starts where the history it read ended. A log line that is still being written waits until it is complete, or until the file has not grown for a second.
+8. **A reset goes through the stream** *(added by Story 35.1)*. xterm parses what is written later, but its `reset()` and `clear()` act at once, so lines still in its queue would appear after them. The redraw starts with `ESC c`, and Clear waits for its turn in the queue.
 
 **Consequence:** after the manager itself restarts, its buffer is new, so its first line replaces what the browser had. The log files still have the older lines.
 

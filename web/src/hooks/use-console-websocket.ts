@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { requestWebSocketToken, WebSocketTokenError } from '../api/ws-token';
+import { MAX_KEPT_LINES } from '../lib/console-lines';
 
 /**
  * Debug logging helper - only logs in development mode, not during tests.
@@ -45,7 +46,7 @@ function isAuthTokenError(error: unknown): boolean {
 export interface UseConsoleWebSocketOptions {
   /** Whether to connect (allows conditional connection, default: true) */
   enabled?: boolean;
-  /** Number of history lines to fetch on connect (default: 100) */
+  /** Number of history lines to fetch on connect (default: 2000, as many as the console keeps) */
   historyLines?: number;
   /** Maximum number of reconnection attempts (default: 10) */
   maxRetries?: number;
@@ -89,7 +90,10 @@ export interface UseConsoleWebSocketResult {
  * @param token - WebSocket authentication token from requestWebSocketToken()
  * @param historyLines - Number of history lines to request on connect
  */
-export function buildConsoleWebSocketUrl(token: string, historyLines: number = 100): string {
+export function buildConsoleWebSocketUrl(
+  token: string,
+  historyLines: number = MAX_KEPT_LINES
+): string {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const host = window.location.host;
 
@@ -125,7 +129,7 @@ export function useConsoleWebSocket(
 ): UseConsoleWebSocketResult {
   const {
     enabled = true,
-    historyLines = 100,
+    historyLines = MAX_KEPT_LINES,
     maxRetries = 10,
     baseDelayMs = 1000,
     maxDelayMs = 30000,

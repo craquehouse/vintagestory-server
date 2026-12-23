@@ -147,6 +147,7 @@ describe('TerminalView', () => {
         cursorInactiveStyle: 'none',
         fontSize: 14, // Default from FONT_SIZE_DEFAULT
         convertEol: true,
+        scrollback: 10_000,
       });
       expect(lastTerminalOptions?.fontFamily).toContain('JetBrains Mono');
     });

@@ -3,11 +3,14 @@
 import time
 from unittest.mock import AsyncMock, Mock
 
+import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocket
 
 from vintagestory_api.services.server import ServerService
 
 from .conftest import TEST_ADMIN_KEY, TEST_MONITOR_KEY
+from .ws_helpers import receive_text_within
 
 # pyright: reportPrivateUsage=false
 # Note: Tests need access to private members to verify internal state
@@ -123,6 +126,38 @@ class TestConsoleWebSocket:
         ) as ws:
             # Connection should be open, we can close it
             ws.close()
+
+    def test_websocket_sends_lines_that_arrive_during_the_history(
+        self,
+        ws_client: TestClient,
+        test_service: ServerService,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A line that arrives while the history is sent follows it, once (Story 35.1)."""
+        buffer = test_service.console_buffer
+        buffer._buffer.extend(["Line 1", "Line 2"])
+        real_send_text = WebSocket.send_text
+
+        async def append_then_send(websocket: WebSocket, data: str) -> None:
+            if data == "Line 1":
+                await buffer.append("Line 3")
+            elif data == "Line 3":
+                await buffer.append("Line 4")
+            await real_send_text(websocket, data)
+
+        monkeypatch.setattr(WebSocket, "send_text", append_then_send)
+
+        with ws_client.websocket_connect(
+            f"/api/v1alpha1/console/ws?api_key={TEST_ADMIN_KEY}"
+        ) as ws:
+            assert [receive_text_within(ws) for _ in range(4)] == [
+                "Line 1",
+                "Line 2",
+                "Line 3",
+                "Line 4",
+            ]
+            ws.portal.call(buffer.append, "Line 5")
+            assert receive_text_within(ws) == "Line 5"
 
     # ======================================
     # Subscriber management tests

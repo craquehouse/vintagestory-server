@@ -431,9 +431,11 @@ class TestLogsWebSocket:
 
         real_tail_log_file = logs_service.tail_log_file
 
-        async def delete_then_tail(logs_dir: Path, filename: str, lines: int = 100) -> list[str]:
+        async def delete_then_tail(
+            logs_dir: Path, filename: str, lines: int = 100, end_position: int | None = None
+        ) -> list[str]:
             log_file.unlink()
-            return await real_tail_log_file(logs_dir, filename, lines)
+            return await real_tail_log_file(logs_dir, filename, lines, end_position)
 
         with patch("vintagestory_api.services.logs.tail_log_file", delete_then_tail):
             with ws_client.websocket_connect(

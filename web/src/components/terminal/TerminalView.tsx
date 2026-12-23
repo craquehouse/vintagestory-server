@@ -4,6 +4,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 
 import { cn } from '@/lib/utils';
+import { SCROLLBACK_ROWS } from '@/lib/console-lines';
 import { getTerminalTheme } from '@/lib/terminal-themes';
 import { useTheme } from '@/hooks/use-theme';
 import { usePreferences, FONT_SIZE_DEFAULT } from '@/contexts/PreferencesContext';
@@ -103,6 +104,7 @@ export function TerminalView({
       fontSize,
       fontFamily: 'JetBrains Mono, Menlo, Monaco, Consolas, monospace',
       convertEol: true,
+      scrollback: SCROLLBACK_ROWS,
       theme: getTerminalTheme(themeMode),
     });
 

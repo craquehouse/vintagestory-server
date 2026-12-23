@@ -44,37 +44,11 @@ import { useLogStream } from '@/hooks/use-log-stream';
 import { useLogFiles } from '@/hooks/use-log-files';
 import { useServerStatus } from '@/hooks/use-server-status';
 import { usePreferences, FONT_SIZE_MIN, FONT_SIZE_MAX } from '@/contexts/PreferencesContext';
+import { ConsoleScreen } from '@/lib/console-screen';
 import { cn } from '@/lib/utils';
 
 export const MAX_COMMAND_LENGTH = 1000;
-export const MAX_MESSAGE_QUEUE_SIZE = 500;
 const MAX_COMMAND_HISTORY = 100;
-
-/**
- * Parse backend WebSocket JSON error frames (`{"type": "error", "content": "..."}`)
- * cleanly for terminal display instead of dumping raw JSON.
- */
-export function formatConsoleMessage(raw: string): string {
-  const trimmed = raw.trim();
-  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
-    try {
-      const parsed: unknown = JSON.parse(trimmed);
-      if (
-        parsed !== null &&
-        typeof parsed === 'object' &&
-        'type' in parsed &&
-        'content' in parsed &&
-        (parsed as { type: unknown }).type === 'error' &&
-        typeof (parsed as { content: unknown }).content === 'string'
-      ) {
-        return `\x1b[31mError: ${(parsed as { content: string }).content}\x1b[0m`;
-      }
-    } catch {
-      // Not valid JSON - pass through raw console line
-    }
-  }
-  return raw;
-}
 
 /**
  * Extract text to copy from the terminal: active selection if present,
@@ -174,7 +148,6 @@ export function ConsolePanel({
   className,
 }: ConsolePanelProps) {
   const terminalRef = useRef<XTerminal | null>(null);
-  const messageQueueRef = useRef<string[]>([]);
   const [command, setCommand] = useState('');
   const [copied, setCopied] = useState(false);
   const copyTimeoutRef = useRef<number | null>(null);
@@ -204,25 +177,16 @@ export function ConsolePanel({
   // Get font size preferences
   const { preferences, setConsoleFontSize } = usePreferences();
 
-  // Write a message to terminal, or queue if terminal not ready (bounded to avoid unbounded growth)
-  const writeToTerminal = useCallback((data: string) => {
-    if (terminalRef.current) {
-      terminalRef.current.writeln(data);
-    } else {
-      const queue = messageQueueRef.current;
-      if (queue.length >= MAX_MESSAGE_QUEUE_SIZE) {
-        queue.splice(0, queue.length - MAX_MESSAGE_QUEUE_SIZE + 1);
-      }
-      queue.push(data);
-    }
-  }, []);
-
-  // Format backend JSON error frames before writing console output
+  // The kept lines of the current source, and what the terminal shows of them
+  const [consoleScreen] = useState(() => new ConsoleScreen());
+  const handleConnectionOpen = useCallback(() => consoleScreen.connectionOpened(), [consoleScreen]);
   const handleConsoleMessage = useCallback(
-    (data: string) => {
-      writeToTerminal(formatConsoleMessage(data));
-    },
-    [writeToTerminal]
+    (data: string) => consoleScreen.receive(data, 'console'),
+    [consoleScreen]
+  );
+  const handleLogMessage = useCallback(
+    (data: string) => consoleScreen.receive(data, 'logfile'),
+    [consoleScreen]
   );
 
   // Console WebSocket - only active when source is console
@@ -234,7 +198,8 @@ export function ConsolePanel({
     isReconnecting: isConsoleReconnecting,
   } = useConsoleWebSocket({
     enabled: source.type === 'console',
-    onMessage: source.type === 'console' ? handleConsoleMessage : undefined,
+    onOpen: handleConnectionOpen,
+    onMessage: handleConsoleMessage,
   });
 
   // Log file WebSocket - only active when source is a log file
@@ -246,7 +211,8 @@ export function ConsolePanel({
   } = useLogStream({
     filename: source.type === 'logfile' ? source.filename : '',
     enabled: source.type === 'logfile',
-    onMessage: writeToTerminal,
+    onOpen: handleConnectionOpen,
+    onMessage: handleLogMessage,
   });
 
   const isConsoleMode = source.type === 'console';
@@ -256,7 +222,7 @@ export function ConsolePanel({
   const reconnect = isConsoleMode ? reconnectConsole : reconnectLog;
   const canReconnect = connectionState === 'disconnected' || connectionState === 'token_error';
 
-  // Reset terminal when source changes so cursor/scroll state starts fresh
+  // Start with no lines and a fresh terminal when the source changes
   useEffect(() => {
     if (
       prevSourceRef.current.type !== source.type ||
@@ -264,31 +230,25 @@ export function ConsolePanel({
         source.type === 'logfile' &&
         prevSourceRef.current.filename !== source.filename)
     ) {
-      if (terminalRef.current) {
-        terminalRef.current.reset();
-      }
-      messageQueueRef.current = [];
+      consoleScreen.changeSource();
       prevSourceRef.current = source;
     }
-  }, [source]);
+  }, [source, consoleScreen]);
 
-  // Handle terminal ready - flush any queued messages
-  const handleTerminalReady = useCallback((terminal: XTerminal) => {
-    terminalRef.current = terminal;
-
-    // Flush queued messages
-    if (messageQueueRef.current.length > 0) {
-      for (const msg of messageQueueRef.current) {
-        terminal.writeln(msg);
-      }
-      messageQueueRef.current = [];
-    }
-  }, []);
+  // Handle terminal ready - draw the lines received so far
+  const handleTerminalReady = useCallback(
+    (terminal: XTerminal) => {
+      terminalRef.current = terminal;
+      consoleScreen.attach(terminal);
+    },
+    [consoleScreen]
+  );
 
   // Handle terminal cleanup
   const handleTerminalDispose = useCallback(() => {
     terminalRef.current = null;
-  }, []);
+    consoleScreen.detach();
+  }, [consoleScreen]);
 
   // Handle command submission
   const handleSubmit = (e: FormEvent) => {
@@ -348,9 +308,8 @@ export function ConsolePanel({
 
   // Toolbar actions
   const handleClear = useCallback(() => {
-    terminalRef.current?.clear();
-    messageQueueRef.current = [];
-  }, []);
+    consoleScreen.clear();
+  }, [consoleScreen]);
 
   const handleCopy = useCallback(async () => {
     const terminal = terminalRef.current;

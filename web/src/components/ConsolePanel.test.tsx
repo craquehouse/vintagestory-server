@@ -35,7 +35,8 @@ vi.mock('@xterm/xterm', () => {
       clear = vi.fn();
       reset = vi.fn();
       writeln = vi.fn();
-      write = vi.fn();
+      // Parsed at once here, where xterm parses it in a later task
+      write = vi.fn((_data: string, callback?: () => void) => callback?.());
       scrollToBottom = vi.fn();
       hasSelection = vi.fn(() => false);
       getSelection = vi.fn(() => '');
@@ -194,7 +195,8 @@ vi.mock('@/lib/cookies', () => ({
 }));
 
 // Import after mocks
-import { ConsolePanel, formatConsoleMessage, MAX_MESSAGE_QUEUE_SIZE } from './ConsolePanel';
+import { ConsolePanel } from './ConsolePanel';
+import { MAX_KEPT_LINES } from '@/lib/console-lines';
 import { PreferencesProvider } from '@/contexts/PreferencesContext';
 import { useConsoleWebSocket } from '@/hooks/use-console-websocket';
 import { useLogStream } from '@/hooks/use-log-stream';
@@ -1291,7 +1293,8 @@ describe('ConsolePanel', () => {
       await user.click(screen.getByTestId('source-selector'));
       await user.click(screen.getByText('server-main.log'));
 
-      expect(mockTerminalState.lastInstance?.reset).toHaveBeenCalledTimes(1);
+      // The reset is written into the stream, after the lines still waiting to be parsed
+      expect(mockTerminalState.lastInstance?.write.mock.calls).toEqual([['\x1bc']]);
       expect(mockTerminalState.lastInstance?.clear).not.toHaveBeenCalled();
       expect(vi.mocked(useConsoleWebSocket)).toHaveBeenLastCalledWith(
         expect.objectContaining({ enabled: false })
@@ -1304,7 +1307,7 @@ describe('ConsolePanel', () => {
       await user.click(screen.getByTestId('source-selector'));
       await user.click(screen.getByText('Live Console'));
 
-      expect(mockTerminalState.lastInstance?.reset).toHaveBeenCalledTimes(2);
+      expect(mockTerminalState.lastInstance?.write.mock.calls).toEqual([['\x1bc'], ['\x1bc']]);
       expect(vi.mocked(useConsoleWebSocket)).toHaveBeenLastCalledWith(
         expect.objectContaining({ enabled: true })
       );
@@ -1490,12 +1493,12 @@ describe('ConsolePanel', () => {
       expect(toast.info).toHaveBeenCalledWith('Nothing to copy');
     });
 
-    it('caps queued pre-ready messages at MAX_MESSAGE_QUEUE_SIZE', () => {
+    it('draws the last 2000 lines received before the terminal was ready', () => {
       let seeded = false;
       vi.mocked(useConsoleWebSocket).mockImplementation((opts) => {
         if (!seeded) {
           seeded = true;
-          for (let i = 0; i < MAX_MESSAGE_QUEUE_SIZE + 100; i++) {
+          for (let i = 0; i < MAX_KEPT_LINES + 100; i++) {
             opts?.onMessage?.(`queued-${i}`);
           }
         }
@@ -1508,23 +1511,14 @@ describe('ConsolePanel', () => {
       });
 
       const terminal = mockTerminalState.lastInstance!;
-      expect(terminal.writeln).toHaveBeenCalledTimes(MAX_MESSAGE_QUEUE_SIZE);
-      expect(terminal.writeln).toHaveBeenNthCalledWith(1, 'queued-100');
-      expect(terminal.writeln).toHaveBeenNthCalledWith(
-        MAX_MESSAGE_QUEUE_SIZE,
-        `queued-${MAX_MESSAGE_QUEUE_SIZE + 99}`
-      );
+      expect(terminal.write).toHaveBeenCalledTimes(1);
+      const lines = (terminal.write.mock.calls[0][0] as string).split('\r\n');
+      expect(lines).toHaveLength(MAX_KEPT_LINES + 1);
+      expect(lines[0]).toBe('\x1bcqueued-100');
+      expect(lines.slice(-2)).toEqual([`queued-${MAX_KEPT_LINES + 99}`, '']);
     });
 
     it('parses backend WS JSON error frames cleanly instead of dumping raw JSON', () => {
-      expect(formatConsoleMessage('{"type":"error","content":"Server is not running"}')).toBe(
-        '\x1b[31mError: Server is not running\x1b[0m'
-      );
-      expect(formatConsoleMessage('Plain server log line')).toBe('Plain server log line');
-      expect(formatConsoleMessage('{"type":"info","content":"ok"}')).toBe(
-        '{"type":"info","content":"ok"}'
-      );
-
       let capturedOnMessage: ((data: string) => void) | undefined;
       vi.mocked(useConsoleWebSocket).mockImplementation((opts) => {
         capturedOnMessage = opts?.onMessage;

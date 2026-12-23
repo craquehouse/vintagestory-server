@@ -12,9 +12,10 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from starlette.websockets import WebSocketDisconnect
+from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from vintagestory_api.config import Settings
+from vintagestory_api.services import logs as logs_service
 from vintagestory_api.services.worlds import active_world
 
 from .ws_helpers import receive_text_within
@@ -158,6 +159,132 @@ class TestLogsWebSocketStreaming:
             log_file.write_text(initial_content + "Line 2\n")
 
             assert receive_text_within(websocket) == "Line 2"
+
+    def test_logs_ws_streams_lines_written_while_the_history_is_sent(
+        self, ws_client: TestClient, test_settings: Settings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A line written while the history is sent arrives once, after it (Story 35.1)."""
+        admin_key = test_settings.api_key_admin
+        logs_dir = active_world(test_settings).data_dir / "Logs"
+        logs_dir.mkdir(parents=True, exist_ok=True)
+
+        log_file = logs_dir / "server-main.log"
+        log_file.write_text("Line 1\nLine 2\n")
+
+        real_send_text = WebSocket.send_text
+
+        async def write_then_send(websocket: WebSocket, data: str) -> None:
+            if data == "Line 1":
+                with open(log_file, "a") as f:
+                    f.write("Line 3\n")
+            await real_send_text(websocket, data)
+
+        monkeypatch.setattr(WebSocket, "send_text", write_then_send)
+
+        with ws_client.websocket_connect(
+            f"/api/v1alpha1/console/logs/ws?file=server-main.log&api_key={admin_key}"
+        ) as websocket:
+            assert [receive_text_within(websocket) for _ in range(3)] == [
+                "Line 1",
+                "Line 2",
+                "Line 3",
+            ]
+
+            with open(log_file, "a") as f:
+                f.write("Line 4\n")
+            assert receive_text_within(websocket) == "Line 4"
+
+    def test_logs_ws_streams_lines_written_while_the_history_is_read(
+        self, ws_client: TestClient, test_settings: Settings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A line written just before the history is read arrives once (Story 35.1)."""
+        admin_key = test_settings.api_key_admin
+        logs_dir = active_world(test_settings).data_dir / "Logs"
+        logs_dir.mkdir(parents=True, exist_ok=True)
+
+        log_file = logs_dir / "server-main.log"
+        log_file.write_text("Line 1\n")
+
+        real_tail_log_file = logs_service.tail_log_file
+
+        async def write_then_tail(
+            logs_dir: Path, filename: str, lines: int = 100, end_position: int | None = None
+        ) -> list[str]:
+            with open(log_file, "a") as f:
+                f.write("Line 2\n")
+            return await real_tail_log_file(logs_dir, filename, lines, end_position)
+
+        monkeypatch.setattr(logs_service, "tail_log_file", write_then_tail)
+
+        with ws_client.websocket_connect(
+            f"/api/v1alpha1/console/logs/ws?file=server-main.log&api_key={admin_key}"
+        ) as websocket:
+            assert receive_text_within(websocket) == "Line 1"
+            assert receive_text_within(websocket) == "Line 2"
+
+            with open(log_file, "a") as f:
+                f.write("Line 3\n")
+            assert receive_text_within(websocket) == "Line 3"
+
+    def test_logs_ws_sends_a_line_written_in_two_parts_as_one(
+        self, ws_client: TestClient, test_settings: Settings
+    ) -> None:
+        """Half a line waits for its end, in the history and in the stream (Story 35.1)."""
+        admin_key = test_settings.api_key_admin
+        logs_dir = active_world(test_settings).data_dir / "Logs"
+        logs_dir.mkdir(parents=True, exist_ok=True)
+
+        log_file = logs_dir / "server-main.log"
+        # The last byte is the first half of a two-byte character
+        log_file.write_bytes("Line 1\nLine zwö".encode()[:-1])
+
+        with ws_client.websocket_connect(
+            f"/api/v1alpha1/console/logs/ws?file=server-main.log&api_key={admin_key}"
+        ) as websocket:
+            assert receive_text_within(websocket) == "Line 1"
+            with open(log_file, "ab") as f:
+                f.write("ö".encode()[1:] + b"lf\nform\x0cfeed\n")
+            assert receive_text_within(websocket) == "Line zwölf"
+            # Split at line endings only, as in the history
+            assert receive_text_within(websocket) == "form\x0cfeed"
+
+    def test_logs_ws_client_messages_do_not_split_an_unfinished_line(
+        self, ws_client: TestClient, test_settings: Settings
+    ) -> None:
+        """A message from the client is no sign that the file stopped growing (Story 35.1)."""
+        admin_key = test_settings.api_key_admin
+        logs_dir = active_world(test_settings).data_dir / "Logs"
+        logs_dir.mkdir(parents=True, exist_ok=True)
+
+        log_file = logs_dir / "server-main.log"
+        log_file.write_text("Line 1\nLine")
+
+        with ws_client.websocket_connect(
+            f"/api/v1alpha1/console/logs/ws?file=server-main.log&api_key={admin_key}"
+        ) as websocket:
+            assert receive_text_within(websocket) == "Line 1"
+            websocket.send_text("ping")
+            websocket.send_text("ping")
+            time.sleep(0.3)  # Well within the poll interval, and enough to handle both
+            with open(log_file, "a") as f:
+                f.write(" 2\n")
+            assert receive_text_within(websocket) == "Line 2"
+
+    def test_logs_ws_sends_a_last_line_without_a_newline(
+        self, ws_client: TestClient, test_settings: Settings
+    ) -> None:
+        """A last line that nothing follows is sent once the file stops growing (Story 35.1)."""
+        admin_key = test_settings.api_key_admin
+        logs_dir = active_world(test_settings).data_dir / "Logs"
+        logs_dir.mkdir(parents=True, exist_ok=True)
+
+        (logs_dir / "server-main.log").write_text("Line 1\nThe end")
+
+        with ws_client.websocket_connect(
+            f"/api/v1alpha1/console/logs/ws?file=server-main.log&api_key={admin_key}"
+        ) as websocket:
+            assert receive_text_within(websocket) == "Line 1"
+            assert receive_text_within(websocket) == "The end"
 
 
 class TestLogsWebSocketPathValidation:
