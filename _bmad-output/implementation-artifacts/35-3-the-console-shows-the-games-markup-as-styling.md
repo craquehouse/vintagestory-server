@@ -1,6 +1,6 @@
 # Story 35.3: The Console Shows the Game's Markup as Styling
 
-Status: in-progress
+Status: review
 
 <!-- Implements Epic 35 ADR-4 and ADR-5. FR448, FR449, FR450, FR455. Closes VSS-m16u and VSS-5ebd. Branch story/35-3-the-console-shows-the-games-markup-as-styling, from story/35-2-console-lines-can-be-coloured-by-level at a50f8894. -->
 
@@ -35,9 +35,9 @@ so that **I read messages without the tags**.
 - [x] Task 4: The drawn result in a browser: contrast in both themes, no link, no HTML + tests (AC: 2, 3, 5)
   - [x] New `web/e2e/console-markup.spec.ts`, untagged; `web/e2e/README.md`; the redraw time of 2000 lines.
 - [x] Task 5: Epic 21 ADR-11 decision 7 says what PR #280 does (AC: 6)
-- [ ] Task 6: Validate and move to review (AC: 7)
-  - [ ] `just check`; console, settings and Content-Security-Policy E2E specs; no `act(...)` warnings.
-  - [ ] Dev Agent Record, File List; `just sprint set 35-3-the-console-shows-the-games-markup-as-styling review`.
+- [x] Task 6: Validate and move to review (AC: 7)
+  - [x] `just check`; console, settings and Content-Security-Policy E2E specs; no `act(...)` warnings.
+  - [x] Dev Agent Record, File List; `just sprint set 35-3-the-console-shows-the-games-markup-as-styling review`.
 
 ## Dev Notes
 
@@ -89,10 +89,75 @@ Claude Opus 5.6 (claude-opus-5-6).
 
 ### Debug Log References
 
+**`just check`,** its recipes run separately (2026-12-22, 11:40 PM ET), each exit 0: `just lint`, `just typecheck`, `just test-scripts`, `just test-api` (6917 tests), and `just test-web` on its own (5628 tests in 213 files). No `act(...)` warning in the whole web run.
+
+**E2E** (`just test-e2e-ci` with the console, settings, Content-Security-Policy, terminal and width specs): exit 0, 353 passed in the untagged set, API E2E 4 passed. The first run of this set had one failure, a race in the new spec: it asked for the place of a piece of text that xterm had just drawn again. The spec now uses the row, and passed 12 repeats beside the level colours spec. The full set was not run here; the coordinator runs it on the joined tree.
+
+### Contrast as drawn (AC5)
+
+Read in Chromium from the text and the background behind it, by `web/e2e/console-markup.spec.ts`; plain, bold italic and underlined text all have at least 4.5.
+
+| Markup colour | Light theme (on `#eff1f5`) | Dark theme (on `#181825`) |
+|---|---|---|
+| `#eff1f5` (light background) | `#646568` 5.15 | `#eff1f5` 15.52 |
+| `white` | `#6c6c6c` 4.64 | `#ffffff` 17.56 |
+| `#eeeeee` | `#636363` 5.31 | `#eeeeee` 15.13 |
+| `yellow` | `#6c6c00` 4.91 | `#ffff00` 16.35 |
+| `orange` (the game's own) | `#956000` 4.70 | `#ffa500` 8.89 |
+| `lime` | `#007800` 5.04 | `#00ff00` 12.79 |
+| `#808080` | `#676767` 5.00 | `#8d8d8d` 5.29 |
+| `red` | `#ce0000` 5.12 | `#ff1a1a` 4.53 |
+| `blue` | `#0000ff` 7.60 | `#7979ff` 5.01 |
+| `navy` | `#000080` 14.16 | `#8787c6` 5.28 |
+| `black` | `#000000` 18.57 | `#878787` 4.89 |
+| `#1e1e2e` | `#1e1e2e` 14.50 | `#8a8a92` 5.13 |
+| `#181825` (dark background) | `#181825` 15.52 | `#86868d` 4.86 |
+
+### Redraw time
+
+2000 lines, 30 redraws, median (max) until parsed, in ms; Chromium 159.0.8154.6, headless, Apple M4 Pro, ratio 4.5. The part spent on making the text is in the last column (1200 px).
+
+| Lines | 1200 px | 390 px | Text |
+|---|---|---|---|
+| No markup, option off | 7.5 (17.8) | 13.4 (14.7) | 0.1 |
+| No markup, option on | 9.0 (10.0) | 15.0 (23.9) | 1.7 |
+| The recorded samples, option off | 9.6 (10.8) | 16.3 (24.2) | 0.2 |
+| The recorded samples, both options on | 14.8 (18.6) | 20.6 (22.1) | 4.8 |
+| 16 tags in every line, both options on | 17.9 (21.2) | 21.5 (25.8) | 8.7 |
+
 ### Completion Notes List
 
+- **AC1:** the samples are real, see "The samples". They changed ADR-4 decision 2: `<code>` is allowed, a stray closing tag of an allowed name is left out, and `&lt;`, `&gt;` and `&nbsp;` are decoded.
+- **AC2:** every allowed tag, nested and crossed, is tested in the parser, on xterm's real buffer and in the browser. A link is underlined text and its address. xterm makes no link by itself: no web links addon is loaded, and an OSC 8 link's escape codes are shown as symbols. The browser test hovers and clicks, with Ctrl and Cmd too.
+- **AC3:** a tag with any attribute that is not listed stays as text, event attributes included. Only xterm's own `div` and `span` elements are in the console. A style ends with its line.
+- **AC4:** on by default, also for a cookie from before this story or a wrong-typed value; the View menu and the settings change one preference, and the lines already shown are drawn again.
+- **AC5:** see above. **AC6:** the ADR is amended; no code changed.
+- **Hostile input:** 19 kinds of line of 200,000 characters or so are each read in well under a second, and a test fails if the time grows with the square of the length.
+- **Choices:**
+  - `<code>` has no style: the console has one font already.
+  - An unknown colour keeps the tag as text. The game would drop it silently.
+  - An address is never shortened, because its end can hold the real host (`https://good.example…@evil.example`). It is percent-encoded, so the game's own `chattype:///whitelist add` reads `chattype:///whitelist%20add`.
+  - Characters that turn the direction of text (U+202A to U+202E, U+2066 to U+2069) become `�` in a line with markup styled, because they could show an address backwards. With the option off they are untouched, as before this story.
+  - A help text's last line, `</font>`, becomes an empty line, as in the game.
+- **Limits:** xterm does not correct the contrast of box-drawing and block characters (U+2500 to U+259F) or powerline symbols, so such drawings can still be hidden by a colour. Text is not affected. `<hk>`, `<hotkey>`, `<icon>` and `<itemstack>`, which the game's client knows, did not appear in any recorded line and stay as text.
+- **For 35.4 (search):** the terminal holds the styled text, so a search does not find tags or entities while the option is on, finds a link's address in its percent-encoded form, and finds `<` where the log has `&lt;`. With the option off it is the other way round. `ConsoleScreen.setOptions` returns early when nothing changed, and otherwise redraws; that is where a search has to run again.
+
 ### File List
+
+- `web/src/test/console-markup-samples.ts` (new: the recorded lines)
+- `web/src/lib/console-markup.ts`, `web/src/lib/console-markup.test.ts` (new: the parser)
+- `web/src/lib/css-colors.ts`, `web/src/lib/css-colors.test.ts` (new: the colours)
+- `web/src/lib/console-lines.ts`, `web/src/lib/console-lines.test.ts` (modified: `markup`, drawing the pieces)
+- `web/src/lib/console-screen.ts`, `web/src/lib/console-screen.test.ts` (modified: `setOptions`)
+- `web/src/contexts/PreferencesContext.tsx`, `web/src/contexts/PreferencesContext.test.tsx` (modified: `consoleMarkup`)
+- `web/src/components/ConsoleViewMenu.tsx`, `web/src/components/ConsolePanel.tsx`, `web/src/components/ConsolePanel.reconnect.test.tsx` (modified: the option)
+- `web/src/features/settings/UIPreferencesPanel.tsx`, `web/src/features/settings/UIPreferencesPanel.test.tsx` (modified: the switch)
+- `web/e2e/console-markup.spec.ts`, `web/e2e/drawn-console.ts` (new), `web/e2e/console-level-colours.spec.ts`, `web/e2e/README.md` (modified)
+- `_bmad-output/planning-artifacts/architecture/epic-35-readable-searchable-console.md` (modified: the facts, ADR-4)
+- `_bmad-output/planning-artifacts/architecture/epic-21-maintainer-decisions-and-web-polish.md` (modified: ADR-11 decision 7)
+- `_bmad-output/implementation-artifacts/35-3-the-console-shows-the-games-markup-as-styling.md` (new: this story)
 
 ## Change Log
 
 - 2026-12-22: Story created.
+- 2026-12-22: Implemented; moved to review.
