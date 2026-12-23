@@ -73,10 +73,21 @@ for entry in "${cases[@]}"; do
     assert_logged "just ${words[0]} passes '$last' as one argument" "$last"
 done
 
-# No argument passes no empty argument
+# No argument passes no empty argument, and the whole API suite runs in several processes
+# (Story 36.4)
 run_just test-api
-assert_eq "just test-api with no argument passes none" \
-    "$(printf '%s\n' mise exec -C api -- uv run pytest --ignore=tests/e2e --)" "$(<"$ARGLOG")"
+assert_eq "just test-api with no argument runs in several processes and passes no empty one" \
+    "$(printf '%s\n' mise exec -C api -- uv run pytest --ignore=tests/e2e -n 6 --maxschedchunk 1 --)" \
+    "$(<"$ARGLOG")"
+run_just coverage-api
+assert_eq "just coverage-api with no argument runs in several processes and passes no empty one" \
+    "$(printf '%s\n' mise exec -C api -- uv run pytest --ignore=tests/e2e --cov \
+        --cov-report=term-missing -n 6 --maxschedchunk 1 --)" "$(<"$ARGLOG")"
+# With arguments it is one process: a few tests start faster, and -s and --pdb work
+for recipe in test-api coverage-api; do
+    run_just "$recipe" tests/test_health.py -xvs
+    if grep -qxF -- "-n" "$ARGLOG"; then fail "just $recipe with arguments runs in one process"; else pass; fi
+done
 
 # Both halves of `just docker restart` get the argument
 run_just docker restart "a b"

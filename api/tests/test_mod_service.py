@@ -679,12 +679,12 @@ class TestModServiceRemoveMod:
 class TestGetModServiceDependency:
     """Tests for get_mod_service() dependency injection."""
 
-    def test_get_mod_service_returns_singleton(self) -> None:
+    def test_get_mod_service_returns_singleton(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """get_mod_service() returns same instance on repeated calls."""
-        # Reset module-level service for clean test
         import vintagestory_api.services.mods as mods_module
 
-        mods_module._mod_service = None  # pyright: ignore[reportPrivateUsage]
+        # No service yet; monkeypatch puts the old one back, so none stays for the next test
+        monkeypatch.setattr(mods_module, "_mod_service", None)
 
         with patch.object(mods_module, "Settings") as mock_settings:
             # The active world (main) reads vsmanager_dir and data_dir/serverdata
@@ -696,11 +696,14 @@ class TestGetModServiceDependency:
 
             assert service1 is service2
 
-    def test_get_mod_service_uses_settings_paths(self, tmp_path: Path) -> None:
+    def test_get_mod_service_uses_settings_paths(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """get_mod_service() uses paths from Settings."""
         import vintagestory_api.services.mods as mods_module
 
-        mods_module._mod_service = None  # pyright: ignore[reportPrivateUsage]
+        # No service yet; monkeypatch puts the old one back, so none stays for the next test
+        monkeypatch.setattr(mods_module, "_mod_service", None)
 
         custom_state = tmp_path / "custom" / "state"
         custom_serverdata = tmp_path / "custom" / "serverdata"
@@ -2074,6 +2077,7 @@ class TestModServiceCleanup:
         self,
         temp_dirs: tuple[Path, Path],
         restart_state: PendingRestartState,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """close_mod_service() closes and clears the global service instance."""
         # Lines 109-111: Test close_mod_service cleanup function
@@ -2093,7 +2097,7 @@ class TestModServiceCleanup:
         service.close = AsyncMock()
 
         # Set it as the global service
-        mods_module._mod_service = service
+        monkeypatch.setattr(mods_module, "_mod_service", service)
 
         # Close the service
         await close_mod_service()
