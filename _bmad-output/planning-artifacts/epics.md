@@ -4,8 +4,10 @@ inputDocuments:
   - '_bmad-output/planning-artifacts/prd.md'
   - '_bmad-output/planning-artifacts/architecture.md'
   - '_bmad-output/planning-artifacts/ux-design-specification.md'
-lastUpdated: '2026-12-22'
+lastUpdated: '2026-12-23'
 updates:
+  - date: '2026-12-23'
+    description: 'Added Epic 36 (5 stories) for Pages and Tests Without the Wait; FR456-FR460, scope from the test speed analysis the maintainer asked for'
   - date: '2026-12-22'
     description: 'Added Epic 35 (6 stories) for A Console You Can Read and Search; FR445-FR455, scope chosen by the maintainer from the open beads (VSS-uk32, VSS-m16u, VSS-cb33, VSS-5ebd, VSS-64d0, VSS-08c5)'
   - date: '2026-12-20'
@@ -699,6 +701,11 @@ This document provides the complete epic and story breakdown for vintagestory-se
 | FR453 | Epic 35 | Choose config files together |
 | FR454 | Epic 35 | The first paint has the theme |
 | FR455 | Epic 35 | Author colours in descriptions |
+| FR456 | Epic 36 | Pages open without a wait |
+| FR457 | Epic 36 | E2E tests can run together |
+| FR458 | Epic 36 | CI runs E2E on several workers |
+| FR459 | Epic 36 | API tests in several processes |
+| FR460 | Epic 36 | Wide font only where it matters |
 
 ## Epic List
 
@@ -9907,3 +9914,74 @@ As an administrator who uses the dark theme, I want the page to open dark, so th
 3. **Given** no cookie, a broken one, or a `next-themes` copy that disagrees, **then** the script and the app choose the same theme (ADR-8 decision 4).
 4. **Given** the enforced Content-Security-Policy, **then** it is unchanged and nothing violates it (ADR-8 decision 3).
 5. `just check` green; E2E for the class before the app's script runs in the CI set. Closes `VSS-08c5`.
+
+## Epic 36: Pages and Tests Without the Wait
+
+**Goal:** Pages open as soon as they have loaded, and a pull request's checks take about 5 minutes instead of about 11.5, with the same tests.
+
+**Architecture:** `architecture/epic-36-pages-and-tests-without-the-wait.md` (ADR-1 to ADR-4, with the measurements).
+
+**Decided by the maintainer (Matt, 2026-12-23):** the plan in five steps, and that the page-load fix comes first. The design decisions are the planner's, listed for review in `sprint-change-proposal-2026-12-23-epic-36.md`, section 5.
+
+**FRs:** FR456 to FR460. Order: 36.1 first; 36.2 before 36.3; 36.4 and 36.5 at any time after 36.1. Each PR to `main`.
+
+### Story 36.1: Pages Open Without a Wait
+
+As an administrator, I want a page to show as soon as it has loaded, so that opening one does not feel slow.
+
+**Acceptance criteria:**
+
+1. **Given** any page's address, **when** it is opened and its code arrives within 300 ms, **then** the page shows without "Loading..." first; the time before and after is recorded in the story (FR456; ADR-1 decisions 1 and 2).
+2. **Given** a redirect (`/game-server`, `/mods/...`), **then** the page it leads to opens the same way (ADR-1 decision 3).
+3. **Given** a page whose code takes longer, **then** the layout and "Loading..." show in the meantime, as today (ADR-1 decision 4).
+4. **Given** a page whose code cannot be loaded, **then** the page reloads once and then shows the error page, as today.
+5. **Given** the first download, **then** it holds no other page's code.
+6. `just check` green; E2E for AC 1 to 4 in the CI set.
+
+### Story 36.2: E2E Tests Can Run Together
+
+As a maintainer, I want the E2E tests not to disturb each other, so that running them together does not make them fail at random.
+
+**Acceptance criteria:**
+
+1. **Given** the three shared-state races in ADR-2, **then** each is removed at its cause, not with a retry (FR457; ADR-2 decision 1).
+2. **Given** `mod-remove-dialog.spec.ts`, **then** the removal waits for the test to release it instead of for 1.5 s (ADR-2 decision 2).
+3. **Given** CI, **then** assertions have 10 s, the explicit 5 s timeouts included, and `mod-browse-state.spec.ts` has the time its waits add up to (ADR-2 decision 3).
+4. **Given** five runs in a row of the untagged and `@moddb` sets with 4 workers and no retries, **then** all pass.
+5. `just check` green.
+
+### Story 36.3: CI Runs the E2E Tests on Several Workers
+
+As a maintainer, I want CI to run the E2E tests on several workers, so that a pull request does not wait 11 minutes.
+
+**Acceptance criteria:**
+
+1. **Given** CI, **then** the untagged and `@moddb` runs use 2 workers, or 4 if that is faster and as stable; the times of each are recorded in the story (FR458; ADR-2 decision 4).
+2. **Given** the `@worlds` run, **then** it keeps one worker.
+3. **Given** a test that passes only on a retry, **then** the job says so where a reviewer sees it (ADR-2 decision 5).
+4. **Given** five CI runs with the chosen number, **then** none has a failed or flaky test.
+5. `just check` green, with `scripts/tests/test-e2e-ci.sh` updated.
+
+### Story 36.4: The API Tests Run in Several Processes
+
+As a maintainer, I want the API tests to run in several processes, so that `just test-api` and `just check` finish sooner.
+
+**Acceptance criteria:**
+
+1. **Given** `just test-api`, **then** the tests run in several processes and the same number pass as in one (FR459; ADR-3).
+2. **Given** `just test-api -n 0`, **then** they run in one process, for `-s` and the debugger; the Justfile and `AGENTS.md` say so.
+3. **Given** `just coverage-api`, **then** its total is the same as before.
+4. **Given** five runs in a row, **then** all pass; the times before and after are recorded in the story.
+5. `just check` green.
+
+### Story 36.5: The Wide Font Runs Only Where It Matters
+
+As a maintainer, I want the wide-font run to repeat only tests the font can change, so that it costs no time where it proves nothing.
+
+**Acceptance criteria:**
+
+1. **Given** the layout tests, **then** the wide-font project leaves out those whose result cannot depend on the font, each group named in the story with the reason (FR460; ADR-4 decision 1).
+2. **Given** Game Settings at 1024px, **then** it still runs with the wide font (ADR-4 decision 2).
+3. **Given** the `chromium` project, **then** it runs every test it ran before.
+4. The E2E README's counts and its section on the wide font are updated.
+5. `just check` green; the E2E time before and after is recorded in the story.
