@@ -75,7 +75,7 @@ The maintainer chose the scope on 2026-12-22: the three console beads (`VSS-uk32
 2. **The level is read from the start of the line only:** the date, the time with or without milliseconds, then `[<level>]` or `[Server <level>]`. Text later in the line never sets it, so chat cannot pretend to be an error.
 3. **A line with no stamp takes the level of the line before it,** so a stack trace stays with its error. *(Story 35.2)* The level is stored on the line when it arrives, so it survives a dropped line, Clear, and an echo or manager error in between. The history of a new connection starts without one: lines before its first stamp keep the default colour.
 4. **Colours come from the terminal theme's palette:** errors red (Error, Fatal), warnings yellow, events green (Event, StoryEvent), chat magenta, debug muted (Debug, VerboseDebug). Notification, Build, Audit, Worldgen and an unknown level keep the default colour. Command echoes keep cyan.
-5. **`minimumContrastRatio` is 4.5** (WCAG AA), whatever the options are. It also covers ADR-4's colours.
+5. **`minimumContrastRatio` is 4.5** (WCAG AA), whatever the options are. It also covers ADR-4's colours. *(Story 35.2)* xterm asks dim text (SGR 2) for only half of the ratio, so the muted colour is the palette's bright black, and ADR-4 must not use the dim style.
 
 ## ADR-4: Markup
 

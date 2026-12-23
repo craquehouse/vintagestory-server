@@ -1,6 +1,6 @@
 # Story 35.2: Console Lines Can Be Coloured by Level
 
-Status: in-progress
+Status: review
 
 <!-- Implements Epic 35 ADR-3. FR447 and FR448. Closes VSS-uk32. Branch story/35-2-console-lines-can-be-coloured-by-level, from story/35-1-the-console-keeps-its-lines at e77a2fa3. -->
 
@@ -34,9 +34,9 @@ so that **I spot trouble while scrolling**.
 - [x] Task 4: Console text is readable in both themes + tests (AC: 4)
   - [x] `TerminalView.tsx`: `minimumContrastRatio: 4.5`.
   - [x] New `web/e2e/console-level-colours.spec.ts`, untagged: the contrast that is really drawn for every level in both themes, the menu at 320 px and by keyboard. `web/e2e/README.md`.
-- [ ] Task 5: Validate and move to review (AC: 6)
-  - [ ] `just check`; console, settings and Content-Security-Policy E2E specs; redraw time of 2000 coloured lines; no `act(...)` warnings in the touched test files.
-  - [ ] Dev Agent Record, File List; `just sprint set 35-2-console-lines-can-be-coloured-by-level review`.
+- [x] Task 5: Validate and move to review (AC: 6)
+  - [x] `just check`; console, settings and Content-Security-Policy E2E specs; redraw time of 2000 coloured lines; no `act(...)` warnings in the touched test files.
+  - [x] Dev Agent Record, File List; `just sprint set 35-2-console-lines-can-be-coloured-by-level review`.
 
 ## Dev Notes
 
@@ -98,7 +98,51 @@ Claude Opus 5.6 (claude-opus-5-6).
 
 ### Debug Log References
 
+**`just check`,** its recipes run separately (2026-12-22, 11:20 PM ET), each exit 0: `just lint`, `just typecheck`, `just test-scripts`, `just test-api` in three parts (1628 + 2703 + 2586 = 6917 tests), and `just test-web` on its own (5502 tests in 211 files). No `act(...)` warning in the whole web run.
+
+**E2E** (`just test-e2e-ci` with the console, settings, Content-Security-Policy and width specs): exit 0, 349 passed in the untagged set, API E2E 4 passed. The full set was not run here; the coordinator runs it on the joined tree.
+
+**The parser on real output:** the stdout and the six log files of the 1.22.8 server gave the same count per level as the stamps in them; the 36 lines without a stamp took the level of the line before.
+
+### Contrast as drawn (AC4)
+
+Read in Chromium from the text and the background behind it, by `web/e2e/console-level-colours.spec.ts`:
+
+| Colour | Light theme (on `#eff1f5`) | Dark theme (on `#181825`) |
+|---|---|---|
+| default | `#4c4f69` 7.06 | `#cdd6f4` 12.14 |
+| error, fatal | `#d20f39` 4.80 | `#f38ba8` 7.58 |
+| warning | `#8f5c08` 5.02 | `#f9e2af` 13.81 |
+| event | `#2f7d20` 4.56 | `#a6e3a1` 11.81 |
+| chat | `#8839ef` 4.79 | `#cba6f7` 8.64 |
+| debug | `#696c82` 4.57 | `#868998` 5.05 (the palette's `#585b70` is 2.63) |
+| command echo | `#02709e` 4.87 | `#89dceb` 11.29 |
+
+`minimumContrastRatio` changes none of the colours the console drew before this story. It does change them while selected: an echo or an error had 3.57 and 3.52 (light) or 4.29 and 2.88 (dark) against the selection, and now has at least 4.5.
+
+### Redraw time
+
+Same page and method as Story 35.1 (Chromium 159.0.8154.6, headless, Apple M4 Pro, 2000 lines, 30 redraws), median (max) until parsed. The colours cost nothing measurable, and receiving 2000 lines takes about 1 ms.
+
+| Width | Before (ratio 1, no colours) | Ratio 4.5, no colours | Ratio 4.5, colours |
+|---|---|---|---|
+| 1200 px | 8.5 ms (10.6) | 8.0 ms (8.7) | 8.3 ms (9.4) |
+| 390 px | 16.9 ms (23.5) | 16.4 ms (23.3) | 16.4 ms (23.3) |
+
 ### Completion Notes List
+
+- **AC1:** the View menu and the settings switch change one preference, so they agree; `ConsoleScreen.setOptions` redraws the kept lines. Tested on xterm's real buffer in both directions, and once in a browser between the two pages.
+- **AC2, AC3:** the level comes from the stamp only and is stored on the line. It survives a dropped line, Clear, an echo and a manager error.
+- **AC4:** measured on the drawn text, see above. **AC5:** a missing or wrong-typed `consoleLevelColors` is off and leaves the other preferences alone.
+- **Limits:** a history that starts in the middle of a stack trace shows those first lines in the default colour, because their stamped line was not sent. A message with a line break followed by a stamp of its own cannot be told from a real line. The API's note "--- Log file rotated ---" has no stamp, so it takes the colour of the line before it.
+- **Choices:** Build, Audit and Worldgen keep the default colour; the menu stays open after a choice; the label is "Colour lines by level" as in the criteria. With `showHeader={false}` the panel has no menu, and the setting still applies.
+- **ADR changes:** the facts (level names), ADR-3 decisions 3 (where the level is kept), 4 (which levels) and 5 (dim text).
+- **For 35.3,** real 1.22.8 output with markup, from `/announce` on the console. The game writes it raw, on stdout and in `server-main.log`, and nests tags of the same name (in the second line I cut other commands that my test had sent along after "x"):
+
+```
+23.12.2026 04:11:02 [Server Notification] Handling Console Command /announce hello <font color="#ff0000">red</font> <strong>bold</strong> <a href="https://example.com">link</a> [Error] x
+23.12.2026 04:11:03 [Server Notification] Message to all in group 0: <strong><font color="orange">hello <font color="#ff0000">red</font> <strong>bold</strong> <a href="https://example.com">link</a> [Error] x</font></strong>
+```
 
 ### File List
 
@@ -116,3 +160,4 @@ Claude Opus 5.6 (claude-opus-5-6).
 ## Change Log
 
 - 2026-12-22: Story created.
+- 2026-12-22: Implemented; moved to review.
