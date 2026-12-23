@@ -257,17 +257,22 @@ class TestLogsWebSocket:
     # the endpoint's own check refused.
     # ======================================
 
+    @pytest.mark.parametrize("file", ["../secret.log", "sub/../../secret.log"])
     def test_logs_ws_rejects_path_traversal(
-        self, ws_client: TestClient, test_settings: Settings
+        self, ws_client: TestClient, test_settings: Settings, file: str
     ) -> None:
-        """The filename check refuses a path to a real log file outside Logs."""
+        """The filename check refuses a path to a real log file outside Logs.
+
+        The check also refuses names that start with a dot, so only the second path shows
+        that it looks for a path.
+        """
         data_dir = active_world(test_settings).data_dir
-        (data_dir / "Logs").mkdir(parents=True, exist_ok=True)
+        (data_dir / "Logs" / "sub").mkdir(parents=True, exist_ok=True)
         (data_dir / "secret.log").write_text("sensitive data\n")
 
-        assert refusal(ws_client, "../secret.log", test_settings.api_key_admin) == (
+        assert refusal(ws_client, file, test_settings.api_key_admin) == (
             4005,
-            "Invalid filename: ../secret.log",
+            f"Invalid filename: {file}",
         )
 
     def test_logs_ws_rejects_missing_file(

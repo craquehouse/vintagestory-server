@@ -1,6 +1,8 @@
 """Tests for application configuration."""
 
+import json
 import os
+import re
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
@@ -8,7 +10,7 @@ from unittest.mock import patch
 import pytest
 import structlog
 from pydantic import ValidationError
-from structlog.contextvars import bind_contextvars, clear_contextvars
+from structlog.contextvars import bind_contextvars, bound_contextvars, clear_contextvars
 
 import vintagestory_api.config as config_module
 from vintagestory_api.config import (
@@ -793,74 +795,31 @@ class TestConfigureLoggingContextVars:
         output = log_output.getvalue()
         assert "should-not-appear" not in output
 
-    def test_configure_logging_adds_merge_contextvars_debug(self) -> None:
-        """configure_logging(debug=True) adds merge_contextvars as first processor.
-
-        This is the actual function being modified in Task 2.
-        """
-        log_output = StringIO()
-
-        # Call the actual configure_logging function
+    def test_configure_logging_adds_merge_contextvars_debug(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """configure_logging(debug=True) writes the bound request ID in console output."""
         configure_logging(debug=True)
 
-        # Reconfigure with our capture mechanism but same processor chain
-        # We verify the config includes merge_contextvars by testing behavior
-        structlog.configure(
-            processors=[
-                structlog.contextvars.merge_contextvars,
-                structlog.processors.TimeStamper(fmt="iso"),
-                structlog.stdlib.add_log_level,
-                structlog.dev.ConsoleRenderer(),
-            ],
-            wrapper_class=structlog.make_filtering_bound_logger(0),
-            context_class=dict,
-            logger_factory=structlog.PrintLoggerFactory(file=log_output),
-            cache_logger_on_first_use=False,
-        )
+        with bound_contextvars(request_id="verify-config"):
+            structlog.get_logger().info("config_test")
 
-        clear_contextvars()
-        bind_contextvars(request_id="verify-config")
+        out = re.sub(r"\x1b\[[0-9;]*m", "", capsys.readouterr().out)
+        assert "config_test" in out
+        assert "request_id=verify-config" in out
 
-        logger = structlog.get_logger()
-        logger.info("config_test")
-
-        output = log_output.getvalue()
-        assert "request_id" in output
-        assert "verify-config" in output
-
-        clear_contextvars()
-
-    def test_configure_logging_adds_merge_contextvars_production(self) -> None:
-        """configure_logging(debug=False) adds merge_contextvars for JSON output."""
-        log_output = StringIO()
-
-        # Call actual configure_logging with production mode
+    def test_configure_logging_adds_merge_contextvars_production(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """configure_logging(debug=False) writes the bound request ID in JSON output."""
         configure_logging(debug=False)
 
-        # Test with JSON output
-        structlog.configure(
-            processors=[
-                structlog.contextvars.merge_contextvars,
-                structlog.processors.TimeStamper(fmt="iso"),
-                structlog.stdlib.add_log_level,
-                structlog.processors.JSONRenderer(),
-            ],
-            wrapper_class=structlog.make_filtering_bound_logger(0),
-            context_class=dict,
-            logger_factory=structlog.PrintLoggerFactory(file=log_output),
-            cache_logger_on_first_use=False,
-        )
+        with bound_contextvars(request_id="prod-verify"):
+            structlog.get_logger().info("prod_config_test")
 
-        clear_contextvars()
-        bind_contextvars(request_id="prod-verify")
-
-        logger = structlog.get_logger()
-        logger.info("prod_config_test")
-
-        output = log_output.getvalue()
-        assert "prod-verify" in output
-
-        clear_contextvars()
+        entry = json.loads(capsys.readouterr().out)
+        assert entry["event"] == "prod_config_test"
+        assert entry["request_id"] == "prod-verify"
 
 
 class TestDebugStateManagement:

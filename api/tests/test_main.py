@@ -91,6 +91,14 @@ class TestGetSchedulerService:
             main_module.scheduler_service = original
 
 
+def log_line(captured_logs: StringIO, event: str) -> str:
+    """Return the only log line of the event, without colour codes."""
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", captured_logs.getvalue())
+    lines = [line for line in plain.splitlines() if event in line]
+    assert len(lines) == 1
+    return lines[0]
+
+
 class TestCORSLoggingMiddleware:
     """Tests for CORS logging middleware."""
 
@@ -147,12 +155,10 @@ class TestCORSLoggingMiddleware:
 
         response = client.post("/test", headers={"Origin": "http://localhost:5173"})
 
-        assert response.status_code in [200, 405]  # 405 if POST not allowed
-
-        logs = log_output.getvalue()
-        assert "cors_request" in logs
-        assert "POST" in logs or "method" in logs
-        assert "/test" in logs
+        assert response.status_code == 405  # The route is GET only
+        fields = log_line(log_output, "cors_request").split()
+        assert "method=POST" in fields
+        assert "path=/test" in fields
 
     def test_cors_logging_includes_user_agent(self, cors_app: tuple[TestClient, StringIO]) -> None:
         """CORS logging includes user-agent information."""
@@ -168,10 +174,7 @@ class TestCORSLoggingMiddleware:
 
         assert response.status_code == 200
 
-        logs = log_output.getvalue()
-        assert "cors_request" in logs
-        # User agent should be logged (or "unknown" if not present)
-        assert "TestClient" in logs or "user_agent" in logs
+        assert "user_agent=TestClient/1.0" in log_line(log_output, "cors_request").split()
 
     def test_cors_logging_includes_status_code(self, cors_app: tuple[TestClient, StringIO]) -> None:
         """CORS response logging includes status code."""
@@ -181,9 +184,7 @@ class TestCORSLoggingMiddleware:
 
         assert response.status_code == 200
 
-        logs = log_output.getvalue()
-        assert "cors_response" in logs
-        assert "200" in logs or "status_code" in logs
+        assert "status_code=200" in log_line(log_output, "cors_response").split()
 
 
 class TestApplicationConfiguration:
@@ -224,9 +225,7 @@ class TestApplicationConfiguration:
         response = client.get("/healthz", headers={"Origin": "http://example.com"})
 
         assert response.status_code == 200
-        lines = [line for line in captured_logs.getvalue().splitlines() if "cors_request" in line]
-        assert len(lines) == 1
-        assert "request_id" in lines[0]
+        assert re.search(r"\brequest_id=[0-9a-f-]{36}\b", log_line(captured_logs, "cors_request"))
 
     def test_health_router_included(self) -> None:
         """Verify health router is included at root level."""
