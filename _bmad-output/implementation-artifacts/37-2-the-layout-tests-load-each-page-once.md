@@ -21,7 +21,7 @@ I want the layout tests to measure several widths in one page load, so that a pu
 ## Tasks / Subtasks
 
 - [x] Task 1: The groups load once and resize (AC 1, 2, 3, 4)
-- [ ] Task 2: Measure, and repeat for stability (AC 5)
+- [x] Task 2: Measure, and repeat for stability (AC 5)
 - [ ] Task 3: Documentation and validation (AC 6)
 
 ## Dev Notes
@@ -95,6 +95,25 @@ The same groups fail at the same widths in the same project, first and later wid
 ### Settling After a Resize
 
 Two animation frames, as in the prototype, can measure too early: by their styles, buttons, the header and the page's margin animate for up to 300 ms when a breakpoint is crossed. `layoutSettled` waits until no transition runs and every element has kept its place for three frames. Before each resize the page is scrolled back to its start; Settings goes back to its first tab, and the Reset dialog is closed.
+
+### The Times (AC 5)
+
+`just test-e2e-ci` with the spec's path, on a 14-core Mac with 7 workers and no retries, 2026-12-23. The time is Playwright's own for the spec, both projects. The machine was shared with two other agents (load 11 to 22), so old and new runs were interleaved.
+
+| Run | Spec | Tests | Time |
+|---|---|---|---|
+| 0, earlier and quieter | before | 308 passed | 39.7 s |
+| 1 | after | 164 passed | 30.2 s |
+| 2 | before | 306 passed, 2 did not run (below) | 1.2 min |
+| 3 | after | 164 passed | 37.8 s |
+| 4 | after | 164 passed | 32.2 s |
+| 5 | before | 308 passed | 1.1 min |
+| 6 | after | 164 passed | 35.1 s |
+| 7 | after | 164 passed | 31.3 s |
+
+Five of five runs after the change passed, none with a failed or flaky test. On the loaded machine the spec takes about half the time. CI's times cannot be recorded before the branch is pushed.
+
+**A race in the old spec, fixed here:** in run 2, and once in the first recorded run, the old spec failed because a stubbed server status request was still being answered when the test ended (`route.fetch: Test ended`, `Response has been disposed`). No layout check failed. Three groups already dropped such requests in an `afterEach`. One `afterEach` for the whole file now does it for every group, since a page that stays open longer asks more often.
 
 ## Dev Agent Record
 
