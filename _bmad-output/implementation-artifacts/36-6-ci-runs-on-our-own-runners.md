@@ -1,6 +1,6 @@
 # Story 36.6: CI Runs on Our Own Runners
 
-Status: in-progress
+Status: review
 
 <!-- Implements Epic 36 ADR-5. FR461. No bead of its own; the epic's is VSS-n735. Branch story/36-6-ci-runs-on-our-own-runners, from 655938bd, the head of PR #342, which is merged. The runners are defined in the maintainer's private infrastructure repository. -->
 
@@ -28,7 +28,7 @@ so that **its speed is mine to decide, without letting a stranger's code onto th
   - [x] Public repositories are not allowed in the organization's default runner group
   - [x] Workflow runs of all outside contributors need approval
 - [x] Task 3: Trial: set `CI_RUNNER`, check that the runner cannot reach the private network, run each job three times, and record the times (AC 1, 3, 4)
-- [ ] Task 4: Decide on E2E and Docker, and validate (AC 5, 6)
+- [x] Task 4: Decide on E2E and Docker, and validate (AC 5, 6)
 
 ## Dev Notes
 
@@ -46,9 +46,15 @@ A job waited 4 s for its runner in rounds 2 and 3. Our runners are as fast for t
 
 The network was tested from a pod with the runner's label, next to one without it: private addresses and the cluster could be reached only without the label, and the runner's pod held no cluster token.
 
-### Task 4: recommendation, for the maintainer to decide
+### Task 4: E2E and the image build stay on GitHub's runners
 
-Leave E2E and the image build on GitHub's runners. They need Docker, which on ours means a privileged container that runs a public repository's code, and the trial gives no reason to expect them to be faster. Story 36.3 then chooses the number of E2E workers for GitHub's 4 cores.
+The maintainer decided this on 2026-12-23. The three other jobs stay on ours.
+
+- They need Docker, which on our runners means a privileged container. A compromised dependency in one of our own branches could then get out to the machine, past the limits of ADR-5 decision 4.
+- The trial gives no reason to expect them to be faster on ours.
+- To move them later: a virtual machine for these jobs only, outside the cluster and cut off from the private network. E2E without Docker would no longer test the image we ship.
+
+Story 36.3 chooses the number of E2E workers for GitHub's 4 cores.
 
 ### Notes
 
@@ -82,3 +88,4 @@ Claude Opus 5.6 (claude-opus-5-6)
 
 - 2026-12-23: story created; Task 1 drafted.
 - 2026-12-23: the runners exist; trial done.
+- 2026-12-23: E2E and the image build stay on GitHub's runners; story to review.

@@ -75,7 +75,7 @@ The races were found by reading the specs. None was seen to fail.
 2. **A repository variable chooses the runner.** `CI_RUNNER` unset means GitHub's. It can be switched back at once when the runners are down.
 3. **A fork's pull request stays on GitHub's runners.** The expression in `ci.yml` is a default, not a protection: a fork can edit the workflow. The protection is that every outside contributor's run waits for approval, and that a runner holds nothing worth taking.
 4. **Runners of this repository only,** registered to it and not to the organization, so no other repository can use them and the organization's runners stay closed to public repositories. No Docker: it needs a privileged container, which is a way out to the machine.
-5. **E2E and the image build stay on GitHub's runners for now.** They need Docker. Moving them means either accepting a privileged container for our own branches or finding a way to build and run containers without one, and more memory than the first three jobs.
+5. **E2E and the image build stay on GitHub's runners** *(decided by the maintainer after the trial, Story 36.6)*. They need Docker, and the trial showed no speed to gain. If they move later, it is to a virtual machine of their own, not to a privileged container.
 6. **Releases stay on GitHub's runners.** They publish the image and its attestations.
 
 ## Deferred
