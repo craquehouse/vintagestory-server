@@ -32,4 +32,13 @@ describe('index.html', () => {
   it('no longer ships the Vite placeholder icon', () => {
     expect(existsSync(path.join(webRoot, 'public', 'vite.svg'))).toBe(false);
   });
+
+  // Story 35.6 (VSS-08c5): a module, async or defer script would run after the first paint
+  it('loads the theme script in <head> as a blocking script, before any other', () => {
+    const scripts = [...indexHtml.matchAll(/<script\b[^>]*>/g)].map((match) => match[0]);
+
+    expect(scripts[0]).toBe('<script src="/theme.js">');
+    expect(indexHtml.indexOf(scripts[0])).toBeLessThan(indexHtml.indexOf('</head>'));
+    expect(existsSync(path.join(webRoot, 'public', 'theme.js'))).toBe(true);
+  });
 });
