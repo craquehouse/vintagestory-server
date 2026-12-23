@@ -345,6 +345,7 @@ development_status:
   36-3-ci-runs-the-e2e-tests-on-several-workers: backlog
   36-4-the-api-tests-run-in-several-processes: done
   36-5-the-wide-font-runs-only-where-it-matters: backlog
+  36-6-ci-runs-on-our-own-runners: done
 # RETRO ACTION ITEMS
 # Action items from retrospectives are now tracked in beads with the RETRO label.
 # Run: bd list --label RETRO --status open
