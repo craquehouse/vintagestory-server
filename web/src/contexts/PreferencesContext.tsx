@@ -98,14 +98,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * Story 21.8: the cookie is read as `unknown`; anything but a JSON object gives the defaults.
  * The sidebar key written before Story 21.8 (`sidebarCollapsed`) is migrated by
  * `readSidebarPreference` and not written back.
+ *
+ * Story 35.6: `public/theme.js` reads the theme from the same cookie before the first paint and
+ * must choose the same one; `theme-script.test.tsx` holds the two together.
  */
 function loadPreferences(): UserPreferences {
-  const cookieValue = getCookie(PREFS_COOKIE_NAME);
-  if (!cookieValue) {
-    return { ...DEFAULT_PREFERENCES };
-  }
-
   try {
+    // Inside the try: a value that cannot be decoded throws (Story 35.6)
+    const cookieValue = getCookie(PREFS_COOKIE_NAME);
+    if (!cookieValue) {
+      return { ...DEFAULT_PREFERENCES };
+    }
     const parsed: unknown = JSON.parse(cookieValue);
     if (!isRecord(parsed)) {
       return { ...DEFAULT_PREFERENCES };
