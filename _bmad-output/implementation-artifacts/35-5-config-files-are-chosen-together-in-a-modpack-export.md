@@ -23,11 +23,11 @@ so that **an export with many files is quick**.
 - [x] Task 1: One shared group checkbox + tests (AC: 1)
   - [x] Move `GroupCheckbox`, which `CopyModsDialog.tsx` and `ModpackPreview.tsx` each define with the same code, to `web/src/features/mods/GroupCheckbox.tsx`; both import it. No behaviour change.
   - [x] Tests: checked, clear and mixed states as assistive technology reads them, an empty group is not checked, a click on a mixed one asks for all.
-- [ ] Task 2: "Select all" and "Invert selection" above the config files + tests (AC: 1, 2, 3, 4, 5)
-  - [ ] `ConfigFilesOption`: a row above the scrolling list with the group checkbox, labelled "Select all (3 of 41)", and an "Invert selection" button; both off while the preview loads or a download runs.
-  - [ ] The chosen keys that the preview lists are worked out in one place; the count, the header, the warning and the request all use that list.
-  - [ ] Select all, clear and invert replace the whole selection, so a key the preview no longer lists is not kept behind the user's back.
-  - [ ] Tests: select all, clear, mixed state and count, invert (some, none, all), keyboard, warning count and request keys after each, skipped and cut-off lists, a preview whose files change while a selection exists, disabled while loading.
+- [x] Task 2: "Select all" and "Invert selection" above the config files + tests (AC: 1, 2, 3, 4, 5)
+  - [x] `ConfigFilesOption`: a row above the scrolling list with the group checkbox, labelled "Select all (3 of 41)", and an "Invert selection" button; both off while the preview loads or a download runs.
+  - [x] The chosen keys that the preview lists are worked out in one place; the count, the header, the warning and the request all use that list.
+  - [x] Select all, clear and invert replace the whole selection, so a key the preview no longer lists is not kept behind the user's back.
+  - [x] Tests: select all, clear, mixed state and count, invert (some, none, all), keyboard, warning count and request keys after each, skipped and cut-off lists, a preview whose files change while a selection exists, disabled while loading.
 - [ ] Task 3: The export E2E chooses files together (AC: 2, 3, 4)
   - [ ] `modpack-export.spec.ts`: the test world gets three config files and one that cannot be included; tick one, invert, and the downloaded file holds exactly the other two. `web/e2e/README.md` says so.
 - [ ] Task 4: Check in a real browser and validate (AC: 1, 2, 3, 4, 5)
@@ -81,3 +81,4 @@ Claude Opus 5.6 (claude-opus-5-6).
 - `_bmad-output/implementation-artifacts/35-5-config-files-are-chosen-together-in-a-modpack-export.md` (new: this story)
 - `web/src/features/mods/GroupCheckbox.tsx`, `web/src/features/mods/GroupCheckbox.test.tsx` (new)
 - `web/src/features/mods/CopyModsDialog.tsx`, `web/src/features/mods/ModpackPreview.tsx` (modified: import the shared `GroupCheckbox`)
+- `web/src/features/mods/ExportModpackDialog.tsx`, `web/src/features/mods/ExportModpackDialog.test.tsx` (modified: "Select all", "Invert selection", one list of chosen keys)
