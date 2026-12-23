@@ -137,7 +137,7 @@ Read in Chromium from the text and the background behind it, by `web/e2e/console
   - `<code>` has no style: the console has one font already.
   - An unknown colour keeps the tag as text. The game would drop it silently.
   - An address is never shortened, because its end can hold the real host (`https://good.example…@evil.example`). It is percent-encoded, so the game's own `chattype:///whitelist add` reads `chattype:///whitelist%20add`.
-  - Characters that turn the direction of text (U+202A to U+202E, U+2066 to U+2069) become `�` in a line with markup styled, because they could show an address backwards. With the option off they are untouched, as before this story.
+  - Characters that turn the direction of text (U+202A to U+202E, U+2066 to U+2069) become `�`, because they could show an address or a name backwards. First only in a line with markup styled; since the review in every line (ADR-2 decision 1).
   - A help text's last line, `</font>`, becomes an empty line, as in the game.
 - **Limits:** xterm does not correct the contrast of box-drawing and block characters (U+2500 to U+259F) or powerline symbols, so such drawings can still be hidden by a colour. Text is not affected. `<hk>`, `<hotkey>`, `<icon>` and `<itemstack>`, which the game's client knows, did not appear in any recorded line and stay as text.
 - **For 35.4 (search):** the terminal holds the styled text, so a search does not find tags or entities while the option is on, finds a link's address in its percent-encoded form, and finds `<` where the log has `&lt;`. With the option off it is the other way round. `ConsoleScreen.setOptions` returns early when nothing changed, and otherwise redraws; that is where a search has to run again.
@@ -161,3 +161,11 @@ Read in Chromium from the text and the background behind it, by `web/e2e/console
 
 - 2026-12-22: Story created.
 - 2026-12-22: Implemented; moved to review.
+
+## Review
+
+Independent review (Gemini Helium, medium, 2026-12-23) of `a50f8894..8ca7518b`: CHANGES REQUIRED, one medium and one low finding; no way to HTML, a link or an escape code. The coordinator fixed both:
+
+- Medium: an address without quotes that ends in `/` (`<a href=https://a.b/>`) was read as a self-closing tag, so the tag showed as text and its closing tag was left out.
+- Low: characters that turn the direction of text still acted with the option off, and in command echoes and manager errors. `showControlCharacters` now replaces them everywhere; ADR-2 decision 1 and ADR-4 decision 4 say so.
+- Not taken: a rejected tag keeps its entities as they are written; the weaker direction marks (U+200E, U+200F, U+061C) stay in text and are percent-encoded in addresses.
