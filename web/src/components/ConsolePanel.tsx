@@ -37,6 +37,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { ConsoleViewMenu } from '@/components/ConsoleViewMenu';
 import { TerminalView } from '@/components/terminal/TerminalView';
 import { ConnectionStatus } from '@/components/terminal/ConnectionStatus';
 import { useConsoleWebSocket } from '@/hooks/use-console-websocket';
@@ -174,11 +175,16 @@ export function ConsolePanel({
   const { data: statusResponse } = useServerStatus();
   const serverState = statusResponse?.data?.state;
 
-  // Get font size preferences
+  // Get the console's preferences
   const { preferences, setConsoleFontSize } = usePreferences();
 
   // The kept lines of the current source, and what the terminal shows of them
-  const [consoleScreen] = useState(() => new ConsoleScreen({ levelColors: false }));
+  const [consoleScreen] = useState(
+    () => new ConsoleScreen({ levelColors: preferences.consoleLevelColors })
+  );
+  useEffect(() => {
+    consoleScreen.setOptions({ levelColors: preferences.consoleLevelColors });
+  }, [consoleScreen, preferences.consoleLevelColors]);
   const handleConnectionOpen = useCallback(() => consoleScreen.connectionOpened(), [consoleScreen]);
   const handleConsoleMessage = useCallback(
     (data: string) => consoleScreen.receive(data, 'console'),
@@ -474,6 +480,7 @@ export function ConsolePanel({
                 >
                   <ArrowDownToLine className="h-3.5 w-3.5" />
                 </Button>
+                <ConsoleViewMenu />
               </div>
               {/* Font size controls */}
               <div className="flex items-center gap-1" data-testid="font-size-controls">

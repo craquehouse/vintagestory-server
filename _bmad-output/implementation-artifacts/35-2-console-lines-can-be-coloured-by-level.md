@@ -27,10 +27,10 @@ so that **I spot trouble while scrolling**.
   - [x] ADR-3: the real level names and their colours.
 - [x] Task 2: The preference + tests (AC: 1, 5)
   - [x] `PreferencesContext.tsx`: `consoleLevelColors`, false by default, validated on load, with a setter.
-- [ ] Task 3: The View menu and the settings page + tests (AC: 1, 2, 3)
-  - [ ] New `ConsoleViewMenu.tsx` in the console toolbar: a checkbox item for each view option; the menu stays open after a choice.
-  - [ ] `ConsolePanel.tsx` gives the option to the screen. `UIPreferencesPanel.tsx`: a switch in the "Console" group.
-  - [ ] Tests on xterm's real buffer: lines already shown, new lines, a log file.
+- [x] Task 3: The View menu and the settings page + tests (AC: 1, 2, 3)
+  - [x] New `ConsoleViewMenu.tsx` in the console toolbar: a checkbox item for each view option; the menu stays open after a choice.
+  - [x] `ConsolePanel.tsx` gives the option to the screen. `UIPreferencesPanel.tsx`: a switch in the "Console" group.
+  - [x] Tests on xterm's real buffer: lines already shown, new lines, a log file.
 - [ ] Task 4: Console text is readable in both themes + tests (AC: 4)
   - [ ] `TerminalView.tsx`: `minimumContrastRatio: 4.5`.
   - [ ] New `web/e2e/console-level-colours.spec.ts`, untagged: the contrast that is really drawn for every level in both themes, the menu at 320 px and by keyboard. `web/e2e/README.md`.
@@ -107,6 +107,9 @@ Claude Opus 5.6 (claude-opus-5-6).
 - `_bmad-output/planning-artifacts/architecture/epic-35-readable-searchable-console.md` (modified: the facts, ADR-3)
 - `_bmad-output/implementation-artifacts/35-2-console-lines-can-be-coloured-by-level.md` (new: this story)
 - `web/src/contexts/PreferencesContext.tsx`, `web/src/contexts/PreferencesContext.test.tsx` (modified: `consoleLevelColors`)
+- `web/src/components/ConsoleViewMenu.tsx` (new)
+- `web/src/components/ConsolePanel.tsx`, `web/src/components/ConsolePanel.reconnect.test.tsx` (modified: the menu, the option)
+- `web/src/features/settings/UIPreferencesPanel.tsx`, `web/src/features/settings/UIPreferencesPanel.test.tsx` (modified: the switch)
 
 ## Change Log
 

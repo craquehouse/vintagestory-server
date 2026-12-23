@@ -1,7 +1,7 @@
 /**
  * UIPreferencesPanel - User interface preferences settings.
  *
- * Manages theme selection, console font size, and the sidebar preference (Story 21.8:
+ * Manages theme selection, console font size and level colours, and the sidebar preference (Story 21.8:
  * Automatic, Expanded or Collapsed).
  * All preferences are persisted to cookies via PreferencesContext.
  *
@@ -11,6 +11,7 @@
 import { Sun, Moon, Monitor, Minus, Plus } from 'lucide-react';
 import { SettingGroup } from '@/components/SettingGroup';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import {
   usePreferences,
@@ -48,8 +49,13 @@ const sidebarLabels: Record<SidebarPreference, string> = {
  * All changes are immediately persisted to cookies.
  */
 export function UIPreferencesPanel({ className }: UIPreferencesPanelProps) {
-  const { preferences, setThemePreference, setConsoleFontSize, setSidebarPreference } =
-    usePreferences();
+  const {
+    preferences,
+    setThemePreference,
+    setConsoleFontSize,
+    setConsoleLevelColors,
+    setSidebarPreference,
+  } = usePreferences();
 
   return (
     <div className={className} data-testid="ui-preferences-panel">
@@ -121,6 +127,25 @@ export function UIPreferencesPanel({ className }: UIPreferencesPanelProps) {
             </div>
             <p className="text-xs text-muted-foreground">
               Adjust the console terminal font size ({FONT_SIZE_MIN}-{FONT_SIZE_MAX}px).
+            </p>
+          </div>
+
+          {/* Level colours (Story 35.2): also in the console's View menu */}
+          <div className="space-y-2">
+            <div className="flex items-center gap-3">
+              <Switch
+                id="console-level-colors"
+                checked={preferences.consoleLevelColors}
+                onCheckedChange={setConsoleLevelColors}
+                aria-describedby="console-level-colors-desc"
+              />
+              <label htmlFor="console-level-colors" className="text-sm font-medium text-foreground">
+                Colour lines by level
+              </label>
+            </div>
+            <p id="console-level-colors-desc" className="text-xs text-muted-foreground">
+              Shows errors, warnings, events, chat and debug lines of the console and the log files
+              in different colours.
             </p>
           </div>
         </SettingGroup>

@@ -1,9 +1,10 @@
 /**
  * The console panel with its real hooks, a fake WebSocket and the real xterm buffer
- * (Story 35.1): what a reconnect and a change of source leave on the screen.
+ * (Stories 35.1 and 35.2): what a reconnect, a change of source and a display option leave on
+ * the screen. The settings panel is beside it, because both change the same options.
  */
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect } from 'react';
 import type { Terminal } from '@xterm/xterm';
@@ -41,6 +42,7 @@ vi.mock('@/hooks/use-log-files', () => ({
 }));
 
 import { ConsolePanel } from './ConsolePanel';
+import { UIPreferencesPanel } from '@/features/settings/UIPreferencesPanel';
 import { PreferencesProvider } from '@/contexts/PreferencesContext';
 
 class FakeWebSocket {
@@ -81,6 +83,14 @@ function shownLines(): string[] {
   );
 }
 
+/** The palette colour each shown row starts with; -1 is the default colour. */
+function shownColours(): number[] {
+  const buffer = xterm.terminal!.buffer.active;
+  return Array.from({ length: buffer.baseY + buffer.cursorY }, (_, row) =>
+    buffer.getLine(row)!.getCell(0)!.getFgColor()
+  );
+}
+
 async function choose(source: string): Promise<void> {
   const user = userEvent.setup();
   await user.click(screen.getByTestId('source-selector'));
@@ -96,6 +106,7 @@ describe('ConsolePanel connections', () => {
     render(
       <PreferencesProvider>
         <ConsolePanel />
+        <UIPreferencesPanel />
       </PreferencesProvider>
     );
   });
@@ -103,6 +114,7 @@ describe('ConsolePanel connections', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    document.cookie = 'vs_ui_prefs=; path=/; max-age=0';
   });
 
   it.each(['Live Console', 'a.log'])('%s: a reconnect repeats no line', async (source) => {
@@ -170,5 +182,62 @@ describe('ConsolePanel connections', () => {
     const again = await connection(4);
     act(() => again.open('live one', 'live two'));
     await waitFor(() => expect(shownLines()).toEqual(['live one', 'live two']));
+  });
+
+  it('colours the lines by level from the View menu and the settings, shown and new ones', async () => {
+    const user = userEvent.setup();
+    const RED = 1;
+    const YELLOW = 3;
+    const MAGENTA = 5;
+    const live = await connection(1);
+    const stamp = '23.12.2026 04:10:35 [Server';
+    act(() =>
+      live.open(`${stamp} Warning] slow`, `${stamp} Chat] 0 | Bob: [Error]`, `${stamp} Error] boom`)
+    );
+    await waitFor(() => expect(shownColours()).toEqual([-1, -1, -1]));
+    const setting = screen.getByRole('switch', { name: 'Colour lines by level' });
+    expect(setting).not.toBeChecked();
+
+    // By keyboard; the menu stays open and says what is on
+    screen.getByRole('button', { name: 'View' }).focus();
+    await user.keyboard('{Enter}');
+    const item = await screen.findByRole('menuitemcheckbox', { name: 'Colour lines by level' });
+    expect(item).toHaveFocus();
+    expect(item).not.toBeChecked();
+    await user.keyboard(' ');
+    expect(item).toBeChecked();
+    await waitFor(() => expect(shownColours()).toEqual([YELLOW, MAGENTA, RED]));
+    act(() => live.onmessage?.(new MessageEvent('message', { data: 'at Game.Tick()' })));
+    await waitFor(() => expect(shownColours()).toEqual([YELLOW, MAGENTA, RED, RED]));
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('button', { name: 'View' })).toHaveFocus();
+    expect(setting).toBeChecked();
+
+    // A log file has the same colours
+    await choose('a.log');
+    const log = await connection(2);
+    act(() => log.open('23.12.2026 04:10:35.198 [Warning] late'));
+    await waitFor(() => expect(shownColours()).toEqual([YELLOW]));
+
+    // And off again from the settings
+    await user.click(setting);
+    await waitFor(() => expect(shownColours()).toEqual([-1]));
+    await user.click(screen.getByRole('button', { name: 'View' }));
+    expect(await screen.findByRole('menuitemcheckbox')).not.toBeChecked();
+  });
+
+  it('draws the lines once with the stored option when it opens', async () => {
+    document.cookie = `vs_ui_prefs=${encodeURIComponent('{"consoleLevelColors":true}')}; path=/`;
+    cleanup();
+    render(
+      <PreferencesProvider>
+        <ConsolePanel />
+      </PreferencesProvider>
+    );
+    const write = vi.spyOn(xterm.terminal!, 'write');
+    const live = await connection(FakeWebSocket.instances.length + 1);
+    act(() => live.open('23.12.2026 04:10:35 [Server Error] boom'));
+    await waitFor(() => expect(shownColours()).toEqual([1]));
+    expect(write).not.toHaveBeenCalled(); // one writeln, and no redraw
   });
 });
