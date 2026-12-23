@@ -582,6 +582,7 @@ async def logs_websocket(
         # Stream new content
         while True:
             # Wait for poll interval or client message
+            is_poll = False
             try:
                 # Use wait_for with a short timeout to allow polling
                 await asyncio.wait_for(
@@ -594,7 +595,7 @@ async def logs_websocket(
 
             except TimeoutError:
                 # No message received, check for new file content
-                pass
+                is_poll = True
 
             # Check for new content
             try:
@@ -621,7 +622,8 @@ async def logs_websocket(
                             read_new_lines,
                             file_path,
                             last_position,
-                            is_finished=current_size == last_size,
+                            # A client's message can come right after the last check
+                            is_finished=is_poll and current_size == last_size,
                         ),
                     )
 
@@ -629,7 +631,8 @@ async def logs_websocket(
                         if line:
                             await websocket.send_text(line)
 
-                last_size = current_size
+                if is_poll:
+                    last_size = current_size
 
             except FileNotFoundError:
                 logger.warning("logs_websocket_file_deleted", filename=file)

@@ -248,6 +248,28 @@ class TestLogsWebSocketStreaming:
             # Split at line endings only, as in the history
             assert receive_text_within(websocket) == "form\x0cfeed"
 
+    def test_logs_ws_client_messages_do_not_split_an_unfinished_line(
+        self, ws_client: TestClient, test_settings: Settings
+    ) -> None:
+        """A message from the client is no sign that the file stopped growing (Story 35.1)."""
+        admin_key = test_settings.api_key_admin
+        logs_dir = active_world(test_settings).data_dir / "Logs"
+        logs_dir.mkdir(parents=True, exist_ok=True)
+
+        log_file = logs_dir / "server-main.log"
+        log_file.write_text("Line 1\nLine")
+
+        with ws_client.websocket_connect(
+            f"/api/v1alpha1/console/logs/ws?file=server-main.log&api_key={admin_key}"
+        ) as websocket:
+            assert receive_text_within(websocket) == "Line 1"
+            websocket.send_text("ping")
+            websocket.send_text("ping")
+            time.sleep(0.3)  # Well within the poll interval, and enough to handle both
+            with open(log_file, "a") as f:
+                f.write(" 2\n")
+            assert receive_text_within(websocket) == "Line 2"
+
     def test_logs_ws_sends_a_last_line_without_a_newline(
         self, ws_client: TestClient, test_settings: Settings
     ) -> None:
