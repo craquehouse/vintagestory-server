@@ -1,6 +1,6 @@
 # Story 37.1: The Refusal Tests Can Fail
 
-Status: in-progress
+Status: review
 
 <!-- Implements Epic 37 ADR-1. FR462. No bead of its own; the epic's is VSS-a9oq. Branch story/37-1-the-refusal-tests-can-fail, from chore/epic-37-plan. -->
 
@@ -22,7 +22,7 @@ I want a test that names a refusal to fail when the refusal is gone, so that a l
 
 - [x] Task 1: The log WebSocket refusals (AC 1, 2, 3)
 - [x] Task 2: The other tests that cannot fail or promise more than they check (AC 4, 5)
-- [ ] Task 3: Validate (AC 6)
+- [x] Task 3: Validate (AC 6)
 
 ## Dev Notes
 
@@ -146,6 +146,13 @@ The breaks, made as in Task 1, with every test that failed among the changed fil
 - The three tests of `TestDebugLoggingGating` and `test_request_id_in_debug_logs` in `test_debug_logging.py` set up structlog themselves and run no product code.
 - `test_main.py::test_cors_logging_includes_method_and_path`, `..._user_agent` and `..._status_code` accept the field's name in place of its value.
 
+**Task 3: validation**
+
+- `just check` passed: 6906 API tests, 5933 web tests, and the script tests. E2E was not run.
+- API tests: 6919 before, 6906 after. 15 were deleted, and 2 cases were added by two parameters (CORS, unknown log level).
+- No product code changed: `git diff b50fa278 -- api/src web` is empty. No repaired test found a fault in the product.
+- The API run showed two warnings, "coroutine 'connect_tcp.<locals>.try_connect' was never awaited", in the job tests. They come and go; the tests of `b50fa278` give the same warning.
+
 ### File List
 
 - `_bmad-output/implementation-artifacts/37-1-the-refusal-tests-can-fail.md`
@@ -162,5 +169,6 @@ The breaks, made as in Task 1, with every test that failed among the changed fil
 - 2026-12-23: story created.
 - 2026-12-23: Task 1 done.
 - 2026-12-23: Task 2 done.
+- 2026-12-23: Task 3 done, status review.
 
 ### Review
