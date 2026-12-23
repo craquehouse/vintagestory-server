@@ -1,6 +1,6 @@
 # Story 35.1: The Console Keeps Its Lines
 
-Status: review
+Status: done
 
 <!-- Implements Epic 35 ADR-1 and ADR-2. FR445 and FR446. Branch story/35-1-the-console-keeps-its-lines, from plan/epic-35 at 74cdc734. -->
 
@@ -140,3 +140,22 @@ The view was on the same row after the 30 redraws in every case.
 
 - 2026-12-22: Story created.
 - 2026-12-22: Implemented; moved to review.
+- 2026-12-22: Reviewed three times, findings fixed; done.
+
+## Review
+
+Independent reviews by Gemini Helium (medium), 2026-12-22. The coordinator fixed the findings.
+
+1. **`74cdc734..35514da2`: PASS,** two medium and four low findings.
+   - Medium, fixed: one differing line (such as "Log file rotated") sent a scrolled reader to the oldest line after a reconnect. The lists are now lined up where the most lines agree.
+   - Medium, fixed: a log line read while it was being written arrived as two lines. The fault is older than this story and was handled here because the story changes the same code. Half a line now waits until it is complete, or until the file has not grown for one poll (1 s).
+   - Low, fixed: `list.pop(0)` became a `deque`; a view inside a wrapped line that is no longer kept goes to the first row of the oldest line.
+   - Low, left: the lines that wait while a client receives its history have no limit; they collect only during that time.
+   - Low, left: if a log file rotates between finding its end and reading it, some lines can show twice. None is lost.
+   - Low, left: the scrolled view E2E test waits a fixed 500 ms, so it could pass before the redraw. Unit tests with xterm's real buffer cover the behaviour.
+2. **`35514da2..894a232f`: CHANGES REQUIRED,** one medium and two low findings in those fixes, all fixed: a client's message no longer counts as a poll, two outputs that share a line by chance are not lined up on it, and a line that is gone gives the first row of the oldest line.
+3. **`894a232f..e77a2fa3`: PASS.** Taken from its suggestions: of two places with as many agreeing lines, the one where fewer differ. Left: a client that sends a message more than once a second would hold back a last line that has no newline; the web never sends on this socket.
+
+**Checks at `e77a2fa3`,** the parts of `just check` run separately: lint, typecheck, `test-scripts` exit 0; API 6917 passed; web 5447 passed.
+
+Files changed by the review: `api/src/vintagestory_api/routers/console.py`, `api/src/vintagestory_api/services/logs.py`, `api/tests/console/test_logs_streaming.py`, `api/tests/test_logs_service.py`, `web/src/lib/console-lines.ts`, `web/src/lib/console-screen.ts` and their tests.

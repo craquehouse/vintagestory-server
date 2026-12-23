@@ -332,7 +332,7 @@ development_status:
   34-6-the-web-imports-a-modpack: done
   epic-35: in-progress
   epic-35-retrospective: optional
-  35-1-the-console-keeps-its-lines: review
+  35-1-the-console-keeps-its-lines: done
   35-2-console-lines-can-be-coloured-by-level: review
   35-3-the-console-shows-the-games-markup-as-styling: backlog
   35-4-the-console-can-be-searched: backlog

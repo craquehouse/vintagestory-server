@@ -271,4 +271,11 @@ describe('findLineAfterReplacement', () => {
       )
     ).toBe(7);
   });
+
+  it('prefers the place where fewer lines differ when as many agree', () => {
+    // Moved up two lines, a and b agree out of four; in place, c and d agree out of six
+    const previous = ['x', 'y', 'a', 'b', 'c', 'd'].map(game);
+    const next = ['a', 'b', 'q', 'r', 'c', 'd'].map(game);
+    expect(findLineAfterReplacement(previous, 2, next)).toBe(0);
+  });
 });
