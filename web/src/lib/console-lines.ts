@@ -141,7 +141,8 @@ export function findLineAfterReplacement(
       if (before[i] === after[i + shift]) matches++;
     }
     const overlap = end - start;
-    if (matches > best.matches || (matches === best.matches && overlap > best.overlap)) {
+    // Of two with as many agreeing lines, the one where fewer differ
+    if (matches > best.matches || (matches === best.matches && overlap < best.overlap)) {
       best = { shift, matches, overlap };
     }
   }
