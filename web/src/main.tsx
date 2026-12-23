@@ -2,18 +2,12 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from '@/api/query-client';
+import { PRELOAD_WAIT_MS } from '@/lib/preload-wait';
 import { reloadForStaleChunk } from '@/lib/stale-chunk-reload';
 import App, { preloadPage } from './App.tsx';
 import './styles/index.css';
 
 window.addEventListener('vite:preloadError', () => reloadForStaleChunk());
-
-/**
- * How long the first render waits for the page's chunk. React keeps a fallback on screen for
- * at least 300 ms, so waiting this long never shows the page later than the fallback would.
- * After it, the layout and "Loading..." show while the chunk is still on its way.
- */
-const PRELOAD_WAIT_MS = 300;
 
 function renderApp() {
   createRoot(document.getElementById('root')!).render(

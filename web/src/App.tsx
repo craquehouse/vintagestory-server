@@ -182,8 +182,12 @@ function isLazyPage(value: unknown): value is LazyPage {
   return typeof value === 'function' && 'preload' in value;
 }
 
-/** Loads the chunk of the page at `pathname`, so that its first render shows no fallback. */
+/**
+ * Loads the chunk of the page at `pathname`, so that its first render shows no fallback.
+ * Without an API key the app shows the set-up screen instead of a page, so nothing is loaded.
+ */
 export async function preloadPage(pathname: string): Promise<void> {
+  if (!getApiKey()) return;
   const pages = (matchRoutes(routes, pathname) ?? [])
     .flatMap(({ route }) => [isValidElement(route.element) && route.element.type, route.handle])
     .filter(isLazyPage);
