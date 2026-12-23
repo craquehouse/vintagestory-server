@@ -154,7 +154,7 @@ jobs:
       # Placeholder keys and the seeded fixture only (scripts/e2e-ci.sh); no secret
       - run: just test-e2e-ci
       # Also when a test passed only on a retry: only a retry leaves a trace
-      - if: ${{ failure() || hashFiles('web/test-results*/**/trace.zip') != '' }}
+      - if: ${{ !cancelled() && (failure() || hashFiles('web/test-results*/**/trace.zip') != '') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-report

@@ -236,8 +236,9 @@ test.describe('Copy a mod list from another world (Story 32.6)', () => {
       await comparedAgain;
       await expect(dialog.getByTestId('copy-mods-loading')).toHaveCount(0, { timeout: 30_000 });
       if (await dialog.getByTestId('copy-mods-changed').isVisible()) {
-        // Another spec changed the active world's mods meanwhile; it compared again
-        expect(attempt, 'MODS_CHANGED on every attempt').toBeLessThan(3);
+        // Another spec changed the active world's mods meanwhile; it compared again. The one
+        // that does, add-mod-from-file-or-link.spec.ts, changes them three times
+        expect(attempt, 'MODS_CHANGED on every attempt').toBeLessThan(5);
         continue;
       }
       break;

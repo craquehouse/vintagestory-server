@@ -1,6 +1,15 @@
 import { defineConfig, devices } from '@playwright/test';
 import type { WideFontOptions } from './e2e/wide-font';
 
+/** The number of workers in CI. Playwright never ends with one that is not a number. */
+function ciWorkers(): number {
+  const value = process.env.E2E_WORKERS || '4';
+  if (!/^[1-9]\d?$/.test(value)) {
+    throw new Error(`E2E_WORKERS must be a whole number from 1 to 99, not "${value}"`);
+  }
+  return Number(value);
+}
+
 /**
  * Playwright configuration for E2E tests.
  *
@@ -23,7 +32,7 @@ export default defineConfig<WideFontOptions>({
   retries: process.env.CI ? 2 : 0,
   // CI's runners have 4 cores, shared with the API's container (Epic 36 ADR-2 decision 4).
   // The @worlds run always passes --workers=1, which wins (scripts/e2e-ci.sh)
-  workers: process.env.CI ? Number(process.env.E2E_WORKERS || 4) : undefined,
+  workers: process.env.CI ? ciWorkers() : undefined,
   // In CI the list reporter also names each failing test in the job log, and the github one
   // puts each failed or flaky test on the pull request: a retry can hide a race
   reporter: process.env.CI ? [['list'], ['github'], ['html']] : 'html',

@@ -27,8 +27,8 @@ so that **a pull request does not wait 11 minutes**.
 ## Dev Notes
 
 - **The number:** `E2E_WORKERS`, 4 when it is not set. A run started by hand takes it as an input: `gh workflow run ci.yml --ref <branch> -f e2e_workers=2`. Such runs no longer cancel each other, so several can be compared at once.
-- **`@worlds`** passes `--workers=1` on the command line, which wins over the configuration.
-- **A flaky test** gets an annotation from Playwright's `github` reporter, on the run's page and in the pull request's changed files, and the job still passes. Its report and trace are uploaded, which before happened only after a failure.
+- **`@worlds`** passes `--workers=1` last on the command line, which wins over the configuration and the caller's arguments.
+- **A flaky test** gets an annotation from Playwright's `github` reporter, on the page of the run, which the pull request's Checks tab shows, and in its changed files if the spec is one of them. The job still passes. Its report and trace are uploaded, which before happened only after a failure.
 - **Before:** one worker; the E2E job took 449 s in PR #342's run and `just test-e2e-ci` 358 s of the job in PR #343's.
 
 ## Dev Agent Record
