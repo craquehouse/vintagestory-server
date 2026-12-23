@@ -32,9 +32,9 @@ so that **I read messages without the tags**.
 - [x] Task 3: The option in the View menu, the settings and the preferences + tests (AC: 2, 3, 4)
   - [x] `PreferencesContext.tsx`: `consoleMarkup`, true by default, validated on load. `ConsoleViewMenu.tsx`, `UIPreferencesPanel.tsx`, `ConsolePanel.tsx`.
   - [x] Tests on xterm's real buffer: lines already shown, new lines, a log file, a reconnect.
-- [ ] Task 4: The drawn result in a browser: contrast in both themes, no link, no HTML + tests (AC: 2, 3, 5)
-  - [ ] New `web/e2e/console-markup.spec.ts`, untagged; `web/e2e/README.md`; the redraw time of 2000 lines.
-- [ ] Task 5: Epic 21 ADR-11 decision 7 says what PR #280 does (AC: 6)
+- [x] Task 4: The drawn result in a browser: contrast in both themes, no link, no HTML + tests (AC: 2, 3, 5)
+  - [x] New `web/e2e/console-markup.spec.ts`, untagged; `web/e2e/README.md`; the redraw time of 2000 lines.
+- [x] Task 5: Epic 21 ADR-11 decision 7 says what PR #280 does (AC: 6)
 - [ ] Task 6: Validate and move to review (AC: 7)
   - [ ] `just check`; console, settings and Content-Security-Policy E2E specs; no `act(...)` warnings.
   - [ ] Dev Agent Record, File List; `just sprint set 35-3-the-console-shows-the-games-markup-as-styling review`.
