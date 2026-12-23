@@ -383,27 +383,41 @@ async function openPage(
  * Wait until the layout no longer moves: no transition runs (buttons, the header and the page's
  * margin animate their size when a breakpoint is crossed) and every element has kept its place
  * and size for three frames. A spinner never ends and is left out; offsets ignore its turning.
+ * After 10 s it fails and names what still moves, instead of using up the test's time.
  */
 async function layoutSettled(page: Page) {
   await page.evaluate(async () => {
-    const isMoving = () =>
+    const name = (item: Element | null) =>
+      item ? `<${item.tagName.toLowerCase()} class="${item.getAttribute('class') ?? ''}">` : '?';
+    const animated = () =>
       document
         .getAnimations()
-        .some(
+        .filter(
           (animation) =>
             animation.playState === 'running' &&
             animation.effect?.getComputedTiming().endTime !== Infinity
-        );
+        )
+        .map(({ effect }) => name(effect instanceof KeyframeEffect ? effect.target : null));
     const places = () =>
-      [...document.querySelectorAll<HTMLElement>('body *')]
-        .map((item) => [item.offsetLeft, item.offsetTop, item.offsetWidth, item.offsetHeight])
-        .join();
-    let before = '';
+      new Map(
+        [...document.querySelectorAll<HTMLElement>('body *')].map((item) => [
+          item,
+          [item.offsetLeft, item.offsetTop, item.offsetWidth, item.offsetHeight].join(),
+        ])
+      );
+    const deadline = performance.now() + 10_000;
+    let before = places();
     let unchanged = 0;
     while (unchanged < 3) {
       await new Promise(requestAnimationFrame);
       const now = places();
-      unchanged = now === before && !isMoving() ? unchanged + 1 : 0;
+      const moved = [...now].filter(([item, place]) => before.get(item) !== place);
+      const moving = [...animated(), ...moved.map(([item]) => name(item))];
+      if (now.size < before.size) moving.push('an element that went away');
+      if (moving.length > 0 && performance.now() > deadline) {
+        throw new Error(`The layout still moves after 10 s: ${moving.slice(0, 5).join(', ')}`);
+      }
+      unchanged = moving.length === 0 ? unchanged + 1 : 0;
       before = now;
     }
   });

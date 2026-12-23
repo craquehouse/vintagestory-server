@@ -138,5 +138,12 @@ Claude Opus 5.6 (claude-opus-5-6)
 
 - 2026-12-23: story created.
 - 2026-12-23: implemented, ready for review.
+- 2026-12-23: reviewed; the wait for the layout has a limit of its own.
 
 ### Review
+
+**Reviewer:** Gemini Helium, medium, 2026-12-23. **Range:** `b50fa278..d56245c6`. **Verdict:** approved, one low finding.
+
+1. **Low, fixed by the coordinator:** `layoutSettled` had no limit of its own, so a layout that never settles used up the test's time without a reason. It now fails after 10 s and names up to five elements that still move. Tried with an element that changes its height all the time: six of the tests below 1024px failed with its name and the width. The whole spec then passed without it: 164 tests in 35 s.
+
+The fix came after the review and was not part of it.
