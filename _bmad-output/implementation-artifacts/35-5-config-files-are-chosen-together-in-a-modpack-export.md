@@ -1,6 +1,6 @@
 # Story 35.5: Config Files Are Chosen Together in a Modpack Export
 
-Status: review
+Status: done
 
 <!-- Implements Epic 35 ADR-7, FR453, VSS-64d0. Branch story/35-5-config-files-are-chosen-together-in-a-modpack-export, from plan/epic-35 at 74cdc734. Web only: no API change. -->
 
@@ -30,10 +30,10 @@ so that **an export with many files is quick**.
   - [x] Tests: select all, clear, mixed state and count, invert (some, none, all), keyboard, warning count and request keys after each, skipped and cut-off lists, a preview whose files change while a selection exists, disabled while loading.
 - [x] Task 3: The export E2E chooses files together (AC: 2, 3, 4)
   - [x] `modpack-export.spec.ts`: the test world gets three config files and one that cannot be included; tick one, invert, and the downloaded file holds exactly the other two. `web/e2e/README.md` says so.
-- [ ] Task 4: Check in a real browser and validate (AC: 1, 2, 3, 4, 5)
+- [x] Task 4: Check in a real browser and validate (AC: 1, 2, 3, 4, 5)
   - [x] Playwright on the dev server: narrow width and desktop, light and dark theme, a long list, keyboard only, the mixed state in the accessibility tree.
   - [x] The export specs with `just test-e2e-ci` under the epic's lock.
-  - [ ] `just check` green. Open only for a failure that is already on `main` (the Dockerfile's bun version, see Debug Log); everything else in it passes.
+  - [x] `just check` green, after the shared commit 18bf375f gave the image the bun version .mise.toml pins.
 
 ## Dev Notes
 
@@ -77,6 +77,8 @@ Claude Opus 5.6 (claude-opus-5-6).
 
 **`just check` (2026-12-22, about 10:47 PM ET):** its parts were run side by side, each with its own `just` recipe. `lint`, `typecheck`, `test-api` (6905 passed) and `test-web` (5408 passed, 209 files) exit 0. `test-scripts` exits 1 on one assertion of `test-docker-context.sh` (12/13): "the Dockerfile installs the bun version .mise.toml pins: expected '1.5.0', got '1.4.5'". Every other script test passes. `main`, `plan/epic-35` and the epic's other branches have the same mismatch: `54383def` (PR #315) raised bun in `.mise.toml` and Renovate does not update the Dockerfile. This story touches neither file, so it is left to the coordinator, and AC5 is not fully met until it is fixed.
 
+**`just check` again at `4ddf42a3` (2026-12-22, about 10:52 PM ET),** with `build/image-bun-1.5.0` (`18bf375f`) merged: all five parts exit 0 (API 6905, web 5408, `test-docker-context.sh` 13/13).
+
 **E2E (2026-12-22, 10:46 PM ET):** `just test-e2e-ci e2e/modpack-export.spec.ts` under the epic's lock, exit 0: both export tests passed (`@worlds` run), and the script's API E2E, 4 passed. The full set was not run here.
 
 **Red first:** 13 of the 14 new dialog tests failed against the old dialog; the 14th checks that nothing is offered when no file can be included.
@@ -91,7 +93,7 @@ Claude Opus 5.6 (claude-opus-5-6).
 - **AC2:** "Invert selection" is a button beside it.
 - **AC3:** `chosenKeysOf` gives the chosen keys that the preview lists; the header's count, the warning and the request use it, and the ticks read the same set. Select all, clear and invert replace the whole selection, so a file chosen earlier that is no longer listed cannot come back ticked. A file that is new in the list is never chosen by itself, also after "Select all".
 - **AC4:** only `configFiles` keys are ever chosen. The count of a cut-off list is of the files listed, and the existing note says it is cut off.
-- **AC5:** tests for all of it in `ExportModpackDialog.test.tsx`; `just check` has the one failure from `main` described above.
+- **AC5:** tests for all of it in `ExportModpackDialog.test.tsx`; `just check` is green since the shared bun commit `18bf375f`.
 - **Choices:** `GroupCheckbox` existed twice with the same code, so it was shared rather than copied a third time. The controls and the list are in a group named "Mod config files", so "Select all" has its context for a screen reader. No live region: the header's state and name change, but nothing is announced after "Invert selection", as the dialog's warning already is not.
 - **No ADR change.**
 
@@ -102,3 +104,8 @@ Claude Opus 5.6 (claude-opus-5-6).
 - `web/src/features/mods/CopyModsDialog.tsx`, `web/src/features/mods/ModpackPreview.tsx` (modified: import the shared `GroupCheckbox`)
 - `web/src/features/mods/ExportModpackDialog.tsx`, `web/src/features/mods/ExportModpackDialog.test.tsx` (modified: "Select all", "Invert selection", one list of chosen keys)
 - `web/e2e/modpack-export.spec.ts`, `web/e2e/README.md` (modified: three config files and one that cannot be included; all but one chosen by inverting)
+- `Dockerfile` (modified by the shared commit `18bf375f`: bun 1.5.0)
+
+### Review
+
+Independent review (Gemini Helium, medium, 2026-12-22) of `74cdc734..4ddf42a3`: PASS, no defects. One optional suggestion was not taken: making `GroupCheckbox`'s label optional, since all three dialogs pass one.
