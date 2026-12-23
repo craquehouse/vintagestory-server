@@ -351,7 +351,7 @@ development_status:
   37-2-the-layout-tests-load-each-page-once: done
   37-3-ci-skips-the-browsers-system-packages: done
   37-4-tests-that-repeat-others-are-gone: done
-  37-5-e2e-in-two-jobs: in-progress
+  37-5-e2e-in-two-jobs: review
 # RETRO ACTION ITEMS
 # Action items from retrospectives are now tracked in beads with the RETRO label.
 # Run: bd list --label RETRO --status open

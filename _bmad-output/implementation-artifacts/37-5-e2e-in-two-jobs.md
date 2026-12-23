@@ -1,6 +1,6 @@
 # Story 37.5: E2E in Two Jobs
 
-Status: in-progress
+Status: review
 
 <!-- Implements Epic 37 ADR-5. FR466. No bead of its own; the epic's is VSS-a9oq. Branch story/37-5-e2e-in-two-jobs, from main at 1dbdbbdd (Stories 37.1 to 37.4 merged). -->
 
@@ -23,7 +23,7 @@ As a maintainer, I want the E2E tests to run in two CI jobs side by side, so tha
 - [x] Task 1: `scripts/e2e-ci.sh` can run one part (AC 1, 2, 5)
 - [x] Task 2: Two CI jobs and the check that joins them (AC 1, 3, 4)
 - [x] Task 3: Documentation (AC 6)
-- [ ] Task 4: Validate (AC 2, 6)
+- [x] Task 4: Validate (AC 2, 6)
 - [ ] Task 5: Record the CI times (AC 7; coordinator, after the push)
 
 ## Dev Notes
@@ -38,3 +38,80 @@ Decisions: `_bmad-output/planning-artifacts/architecture/epic-37-tests-that-can-
 - Only one E2E run at a time fits on a developer's machine: names and ports are fixed.
 
 ## Dev Agent Record
+
+### Agent Model Used
+
+Claude Opus 5.6 (claude-opus-5-6)
+
+### Completion Notes List
+
+**Task 1.** `E2E_PART=layout` runs the untagged tests of `layout-widths.spec.ts` and the second pass; `E2E_PART=rest` runs every other untagged test, the `@worlds` tests and the API's. Unset runs everything, in the same order as before. Any other name stops the script before its exit trap is set, so nothing is built, started or removed.
+
+The script passes the part to the untagged run as `E2E_SPECS`, and `playwright.config.ts` leaves out the other part's files. It is not done with arguments because Playwright joins file arguments with "or", and a second `--grep` replaces the first, so a developer's own would have widened the part. The pattern matches the whole file name: in a scratch copy a spec named `more-layout-widths.spec.ts` ran in `rest` only. The `@worlds` and `@moddb` runs ignore the part's files and choose by tag alone, so a tagged test added to the layout spec would run too.
+
+**Task 2.** The `e2e` job is a matrix of `layout` and `rest` with `fail-fast: false`; its checks are named "E2E part (layout)" and "E2E part (rest)". The new job `e2e-result` is named "E2E tests" and runs `scripts/e2e-result.sh`, which passes for two results only: both parts passed, or they were skipped and the `changes` job succeeded and said `false`. It runs with `always()`: with `!cancelled()` a cancelled run would skip it, and a skipped required check counts as passed. The release commit skips it.
+
+GitHub gives a matrix one joined result, so the script sees one value for both parts. That it is `success` only when both succeeded is GitHub's rule; no local test can show it.
+
+**No test is lost.** From `playwright test --list` with the script's own tag patterns:
+
+| Run | Whole | `layout` | `rest` |
+|---|---|---|---|
+| Untagged | 336 | 164 (82 in each project) | 172 (9 of them wide-font) |
+| `@worlds` | 10 | - | 10 |
+| `@moddb` on recorded answers | 28 | 28 | - |
+| Together | 374 | 192 | 182 |
+
+The two parts sorted together are identical to the whole; none is in both. `web/playwright.config.test.ts` keeps checking this for the specs, and `test-e2e-ci.sh` for the runs, with stand-ins for docker, curl, bun and uv.
+
+**Breaks tried,** each in a scratch copy, and each made the named guard fail:
+
+| Break | Failed |
+|---|---|
+| `rest` always exits 0 | "part rest fails when ... fails" (3) |
+| The `@worlds` and API runs in no part | "part rest: ..." and others (13) |
+| Any part name accepted; or checked after the exit trap | "part ... is refused", "... touches nothing" |
+| `E2E_SPECS` inherited by the other runs | the lists of runs of all three ways (3) |
+| `rest` leaves out `worlds.spec.ts` too; or the wide-font project not split | "hold every test once" |
+| Matrix without `rest` | "ci.yml's parts together run everything, each once" |
+| `fail-fast: true`; one artifact name; `E2E_PART` not passed | the check for each |
+| Any skip passes; a failed `changes` job justifies a skip; cancelled passes | the combinations concerned (2, 3 and 12 of 48) |
+| `!cancelled()` for `always()`; the check renamed; `continue-on-error`; the joining job on a release commit | the check for each |
+
+**Task 3.** `web/e2e/README.md` has a section "Two jobs in CI"; the comments in the Justfile, `.gitignore` and `playwright.config.ts` match. `e2e-needed.sh` said that E2E takes about 9 minutes, which was long out of date.
+
+**Accepted, to know:** `wide-font.spec.ts` fails when the machine lacks a wide font. It now runs in `rest`, while most wide-font tests run in `layout`. Both jobs use `ubuntu-latest`, so it still speaks for both.
+
+**Task 4.** The recipes `just check` is made of ran one by one, some side by side, all green: `just lint` (with `lint-scripts` and `lint-workflows`), `just typecheck`, `just test-api` (6860 passed), `just test-web` (5836 passed), `just test-scripts` (`test-e2e-ci.sh` 136, `test-e2e-result.sh` 56). `just semgrep` against `main`: no finding.
+
+E2E on a 14-core Mac with `CI=1` (4 workers) and an image already built, one after the other, no retry:
+
+| Run | Passed | Time |
+|---|---|---|
+| `E2E_PART=layout` | 164 untagged, 28 `@moddb` | 57 s |
+| `E2E_PART=rest` | 172 untagged, 10 `@worlds`, 4 of the API's | 64 s |
+| Whole | 336 untagged, 10 `@worlds`, 28 `@moddb`, 4 of the API's | 101 s |
+
+These times do not predict CI. Its times, and how the joined check behaves on GitHub, need a push (Task 5).
+
+### File List
+
+- `.github/workflows/ci.yml`
+- `.gitignore`
+- `Justfile`
+- `scripts/e2e-ci.sh`
+- `scripts/e2e-needed.sh`
+- `scripts/e2e-result.sh` (new)
+- `scripts/tests/test-e2e-ci.sh`
+- `scripts/tests/test-e2e-result.sh` (new)
+- `scripts/tests/test-release.sh`
+- `web/e2e/README.md`
+- `web/e2e/tsconfig.json`
+- `web/playwright.config.test.ts` (new)
+- `web/playwright.config.ts`
+- `_bmad-output/implementation-artifacts/37-5-e2e-in-two-jobs.md`
+
+### Change Log
+
+- 2026-12-23: story created.
+- 2026-12-23: Tasks 1 to 4 implemented; status review. Task 5 waits for a push.
