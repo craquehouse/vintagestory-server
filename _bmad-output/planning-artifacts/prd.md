@@ -1221,4 +1221,4 @@ These complete FR25 and FR26.
 - FR463: The layout tests check every width they checked before, with one page load for a group of widths
 - FR464: CI's E2E job installs no system packages, and no E2E test waits for polls that a unit test covers
 - FR465: The unit tests hold no exact copies and no tests that only repeat a library's behaviour or a fixed class name
-- FR466: E2E runs in two CI jobs (waits for the maintainer's decision after FR463 and FR464 are measured)
+- FR466: E2E runs in two CI jobs (accepted 2026-12-23, after FR463 and FR464 were measured)

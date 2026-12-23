@@ -8,7 +8,7 @@ Decisions for Epic 37 (2026-12-23), the second pass over the tests after Epic 36
 | 37.2 The Layout Tests Load Each Page Once | ADR-2 |
 | 37.3 CI Skips the Browser's System Packages | ADR-3 |
 | 37.4 Tests That Repeat Others Are Gone | ADR-4 |
-| 37.5 E2E in Two Jobs (waits for a decision) | ADR-5 |
+| 37.5 E2E in Two Jobs | ADR-5 |
 
 ## Facts Measured
 
@@ -58,11 +58,13 @@ For upkeep, not speed.
 
 ## ADR-5: E2E in Two Jobs
 
-**Status:** waits for the maintainer, after 37.2 and 37.3 have been measured in CI.
+**Status:** accepted; the maintainer chose to try it on 2026-12-23, with the CI times of 37.2 and 37.3 (189 and 208 s, before that about 265 s).
 
-1. **The split would be** the layout spec in one job and everything else in the other, with a small job that keeps the required check's name, "E2E tests".
-2. **Estimate, not measured:** with 37.2, about 155 to 160 s. It costs about 70 s more runner time for each run.
-3. Epic 36 (ADR-2 decision 6) put a split off unless E2E takes more than 5 minutes.
+1. **One job runs the layout spec and the recorded mod database tests, the other everything else.** The first plan put only the layout spec in the first job. The CI times put that at about 110 s against 150 s; moving the mod database pass, which has its own containers, makes both about 125 s.
+2. **A small job keeps the required check's name, "E2E tests",** and fails unless both jobs passed or E2E was not needed.
+3. **"Everything else" is what the layout job leaves out,** not a list, so a new spec always runs.
+4. **Cost:** about 60 s more runner time for each run, and a third job to keep. If the wait does not get clearly shorter in CI, the split goes again.
+5. Epic 36 (ADR-2 decision 6) put a split off unless E2E takes more than 5 minutes. The maintainer's choice replaces that.
 
 ## Left Alone
 

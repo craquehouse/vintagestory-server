@@ -1,6 +1,6 @@
 # Story 37.1: The Refusal Tests Can Fail
 
-Status: review
+Status: done
 
 <!-- Implements Epic 37 ADR-1. FR462. No bead of its own; the epic's is VSS-a9oq. Branch story/37-1-the-refusal-tests-can-fail, from chore/epic-37-plan. -->
 
