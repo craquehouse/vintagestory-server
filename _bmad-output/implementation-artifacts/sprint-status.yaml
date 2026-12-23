@@ -330,6 +330,14 @@ development_status:
   34-4-a-new-world-from-a-modpack: done
   34-5-the-web-exports-a-modpack: done
   34-6-the-web-imports-a-modpack: done
+  epic-35: backlog
+  epic-35-retrospective: optional
+  35-1-the-console-keeps-its-lines: backlog
+  35-2-console-lines-can-be-coloured-by-level: backlog
+  35-3-the-console-shows-the-games-markup-as-styling: backlog
+  35-4-the-console-can-be-searched: backlog
+  35-5-config-files-are-chosen-together-in-a-modpack-export: backlog
+  35-6-the-page-opens-in-the-chosen-theme: backlog
 # RETRO ACTION ITEMS
 # Action items from retrospectives are now tracked in beads with the RETRO label.
 # Run: bd list --label RETRO --status open

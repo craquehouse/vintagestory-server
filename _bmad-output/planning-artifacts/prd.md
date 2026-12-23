@@ -11,8 +11,10 @@ documentCounts:
   research: 0
   brainstorming: 1
   projectDocs: 1
-lastUpdated: '2026-12-20'
+lastUpdated: '2026-12-22'
 updates:
+  - date: '2026-12-22'
+    description: 'Added FR445-FR455 for Epic 35 (A Console You Can Read and Search), scope chosen by the maintainer from the open beads (VSS-uk32, VSS-m16u, VSS-cb33, VSS-5ebd, VSS-64d0, VSS-08c5)'
   - date: '2026-12-20'
     description: 'Added FR435-FR444 for Epic 34 (RiftLauncher Modpacks), scope named by the maintainer in conversation (VSS-xw1f)'
   - date: '2026-12-20'
@@ -1179,3 +1181,19 @@ These complete FR25 and FR26.
 - FR442: An Admin can create a new world from a RiftLauncher modpack, with chosen mods and settings and the usual world generation choices; a failed download leaves nothing behind
 - FR443: A modpack RiftLauncher would refuse is refused with the reason; bookmarks or settings RiftLauncher would drop are dropped and reported, and the mods still import
 - FR444: An import stops at the first failure and says what was done, what failed and what was not tried; a restart is required only while the game runs
+
+### Epic 35: A Console You Can Read and Search
+
+#### Colours, Markup and Search in the Console, and Two Web Fixes (Matt, 2026-12-22)
+
+- FR445: The console keeps its latest 2000 lines, applies a display option to the lines already shown, and does not repeat lines after a reconnect
+- FR446: A control character in the game's output or a log file is shown as a symbol and never acts on the console
+- FR447: An Admin can colour console and log lines by level; the choice is off by default and remembered
+- FR448: Console text meets a contrast of 4.5:1 in the light and the dark theme, whatever colour the game or an option gives it
+- FR449: The game's markup in console and log lines is shown as styling from a fixed list of tags; anything else stays as text, and nothing becomes HTML or a clickable link
+- FR450: An Admin can show the markup as raw text; the choice is remembered
+- FR451: An Admin can search the console: matches are highlighted and counted, with next, previous and match case
+- FR452: Search works in the live console and in log files, and the count follows new lines without scrolling the view
+- FR453: A modpack export can select all config files, clear them or invert the selection in one action
+- FR454: The page opens in the chosen theme with no flash of the other one
+- FR455: Mod descriptions use the theme's text and background colours instead of their authors', except inside SVGs, and the planning documents say so

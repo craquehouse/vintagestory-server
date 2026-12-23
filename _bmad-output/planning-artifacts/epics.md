@@ -4,8 +4,10 @@ inputDocuments:
   - '_bmad-output/planning-artifacts/prd.md'
   - '_bmad-output/planning-artifacts/architecture.md'
   - '_bmad-output/planning-artifacts/ux-design-specification.md'
-lastUpdated: '2026-12-20'
+lastUpdated: '2026-12-22'
 updates:
+  - date: '2026-12-22'
+    description: 'Added Epic 35 (6 stories) for A Console You Can Read and Search; FR445-FR455, scope chosen by the maintainer from the open beads (VSS-uk32, VSS-m16u, VSS-cb33, VSS-5ebd, VSS-64d0, VSS-08c5)'
   - date: '2026-12-20'
     description: 'Added Epic 34 (6 stories) for RiftLauncher Modpacks; FR435-FR444, scope named by the maintainer in conversation (VSS-xw1f)'
   - date: '2026-12-20'
@@ -686,6 +688,17 @@ This document provides the complete epic and story breakdown for vintagestory-se
 | FR442 | Epic 34 | A new world from a modpack |
 | FR443 | Epic 34 | Refused and dropped parts are reported |
 | FR444 | Epic 34 | Import failures are reported |
+| FR445 | Epic 35 | The console keeps its lines |
+| FR446 | Epic 35 | Control characters are shown |
+| FR447 | Epic 35 | Colours by level |
+| FR448 | Epic 35 | Readable in both themes |
+| FR449 | Epic 35 | Markup shown as styling |
+| FR450 | Epic 35 | Raw text on request |
+| FR451 | Epic 35 | Search the console |
+| FR452 | Epic 35 | Search log files and new lines |
+| FR453 | Epic 35 | Choose config files together |
+| FR454 | Epic 35 | The first paint has the theme |
+| FR455 | Epic 35 | Author colours in descriptions |
 
 ## Epic List
 
@@ -9804,3 +9817,93 @@ As an administrator, I want to pick a modpack and choose what it changes, in the
 6. The README gains RiftLauncher modpacks.
 7. **Given** `env -u AI_AGENT -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT just test-web`, **then** no `act(...)` warning shows in the GameConfigPanel, ModsPage, ScheduledRestartsSetting, WorldBadge or EchoParent tests, and `just test-web` shows passing tests' console output whatever the environment, so new warnings are seen (closes `VSS-cm1p`).
 8. `just check` green; E2E for importing into the active world and creating a world from a pack in the CI set, with mod database answers from fixtures.
+
+## Epic 35: A Console You Can Read and Search
+
+**Goal:** An admin reads the console easily, with colours by level and the game's markup shown as styling, and finds a word in it or in a log file. Two small web fixes go with it.
+
+**Architecture:** `architecture/epic-35-readable-searchable-console.md` (ADR-1 to ADR-8, with the facts checked at `0034a3f4`).
+
+**Decided by the maintainer (Matt, 2026-12-22):** the scope: `VSS-uk32`, `VSS-m16u` and `VSS-cb33`, with `VSS-5ebd`, `VSS-64d0` and `VSS-08c5`. The design decisions are the planner's, listed for review in `sprint-change-proposal-2026-12-22-epic-35.md`, section 5. `VSS-5ebd` is decided: PR #280 is accepted, so mod descriptions keep the theme's colours.
+
+**FRs:** FR445 to FR455. Order: 35.1, 35.2, 35.3, 35.4 one after another (each changes `ConsolePanel.tsx`); 35.5 and 35.6 at any time. Each PR to `main`.
+
+### Story 35.1: The Console Keeps Its Lines
+
+As an administrator, I want the console to keep its lines and show them once, so that a dropped connection does not muddle what I am reading.
+
+**Acceptance criteria:**
+
+1. **Given** more than 2000 lines, **then** the panel keeps the last 2000 of the current source, and the terminal's scrollback is 10,000 rows (FR445; ADR-1 decisions 1 and 5).
+2. **Given** a dropped connection to the live console or a log file, **when** it reconnects, **then** no line shows twice and the lines written meanwhile show, as far as the server's history reaches (FR445; ADR-1 decision 4).
+3. **Given** a reconnect that sends no history, **then** the lines already shown stay (ADR-1 decision 4).
+4. **Given** a redraw, **then** a view at the bottom stays there and any other view stays on the same line; the time to redraw 2000 lines in a browser is recorded in the story (ADR-1 decision 3).
+5. **Given** a line with an escape sequence or another control character, **then** it shows as symbols and changes no colour, cursor, title or link; command echoes and manager errors keep their colours (FR446; ADR-2).
+6. **Given** Clear, Copy, the font size and changing the source, **then** they work as before.
+7. `just check` green; E2E for a reconnect without repeated lines in the CI set.
+
+### Story 35.2: Console Lines Can Be Coloured by Level
+
+As an administrator, I want warnings and errors to stand out by colour, so that I spot trouble while scrolling.
+
+**Acceptance criteria:**
+
+1. **Given** the toolbar's "View" menu or the UI preferences, **then** "Colour lines by level" turns the colours on and off for the lines already shown and new ones; it is off by default and kept in the preferences (FR447; ADR-3 decision 1).
+2. **Given** stdout lines (`[Server Warning]`) and log file lines (`[Warning]`, with or without milliseconds), **then** each gets its level's colour; a line without a stamp takes the level before it; the story lists the game's level names and where they were checked (FR447; ADR-3 decisions 2 to 4).
+3. **Given** a chat line that holds `[Error]`, **then** it has the chat colour (ADR-3 decision 2).
+4. **Given** either theme, **then** every level's colour meets 4.5:1 against the console's background (FR448; ADR-3 decision 5).
+5. **Given** a preferences cookie from before this story, or a wrong-typed value, **then** the default applies.
+6. `just check` green. Closes `VSS-uk32`.
+
+### Story 35.3: The Console Shows the Game's Markup as Styling
+
+As an administrator, I want the game's markup shown as styling, so that I read messages without the tags.
+
+**Acceptance criteria:**
+
+1. **Given** a running game, **then** real console and log lines with markup are recorded as fixtures before the parser is written, and ADR-4 decision 2's list is changed to match. If none can be produced, the story stops and asks the maintainer (ADR-4 decision 1).
+2. **Given** allowed tags, **then** their text shows with the colour, bold, italic or underline; a link shows its address and cannot be clicked (FR449; ADR-4 decisions 2 and 4).
+3. **Given** an unknown, malformed or unclosed tag, `<script>`, or a tag with an event attribute, **then** it adds no HTML, script or link, unknown tags stay as text, and no style reaches the next line (FR449; ADR-4 decisions 3 and 6).
+4. **Given** "Show markup as styling" turned off, **then** the raw text shows, for the lines already shown too; it is on by default and kept in the preferences (FR450; ADR-4 decision 5).
+5. **Given** a markup colour close to the background in either theme, **then** the text is still readable (FR448).
+6. **Given** the maintainer's decision on `VSS-5ebd` (PR #280 accepted), **then** Epic 21 ADR-11 decision 7 is amended to say that an author's inline styles win except for text and background colours outside SVGs; the code does not change (FR455; ADR-5).
+7. `just check` green. Closes `VSS-m16u` and `VSS-5ebd`.
+
+### Story 35.4: The Console Can Be Searched
+
+As an administrator, I want to search the console and the log files, so that I find a player or an error without reading everything.
+
+**Acceptance criteria:**
+
+1. **Given** the search bar and a word, **then** every match is highlighted, the active one differently, the count reads "3 of 41", and next and previous go round (FR451; ADR-6 decisions 3 and 4).
+2. **Given** no match, or more than 1000, **then** the bar says so (ADR-6 decision 4).
+3. **Given** Ctrl+F or Cmd+F, **then** the bar opens only when the focus is inside the panel; Enter, Shift+Enter and Escape work, and Escape clears the highlights and returns the focus (ADR-6 decision 3).
+4. **Given** new lines while searching, **then** the count follows and the view does not scroll; **given** another source or a changed display option, **then** the search runs again on what is shown (FR452; ADR-6 decision 5).
+5. **Given** a full list, **then** the bar says that only the latest 2000 lines are searched (ADR-6 decision 6).
+6. **Given** either theme, **then** the highlights are readable; the bar fits from 320px up.
+7. The README's console section, if there is one, gains the view options and search.
+8. `just check` green; E2E for searching the live console and a log file in the CI set, with no Content-Security-Policy violation. Closes `VSS-cb33`.
+
+### Story 35.5: Config Files Are Chosen Together in a Modpack Export
+
+As an administrator, I want to choose all config files at once, or all but a few, so that an export with many files is quick.
+
+**Acceptance criteria:**
+
+1. **Given** the listed config files, **then** "Select all" chooses every one and, when all are chosen, clears them; it shows the mixed state and the count when some are chosen (FR453; ADR-7 decision 1).
+2. **Given** some files ticked, **when** "Invert selection" is used, **then** exactly the others are chosen (FR453; ADR-7 decision 2).
+3. **Given** any of these actions, **then** the warning about passwords and keys has the right count, and the download holds exactly the ticked files.
+4. **Given** skipped files or a cut-off list, **then** they are unaffected and never chosen (ADR-7 decision 4).
+5. `just check` green, with tests for select all, clear and invert in `ExportModpackDialog.test.tsx`. Closes `VSS-64d0`.
+
+### Story 35.6: The Page Opens in the Chosen Theme
+
+As an administrator who uses the dark theme, I want the page to open dark, so that it does not flash white.
+
+**Acceptance criteria:**
+
+1. **Given** the current build with the dark theme, **then** the flash is confirmed in a browser and recorded before anything changes; without one, `VSS-08c5` is closed with that evidence and the rest is dropped (ADR-8 decision 1).
+2. **Given** a dark, light or system preference, **then** `<html>` has the right class before the first paint, also when the system's setting is the opposite (FR454; ADR-8 decision 2).
+3. **Given** no cookie, a broken one, or a `next-themes` copy that disagrees, **then** the script and the app choose the same theme (ADR-8 decision 4).
+4. **Given** the enforced Content-Security-Policy, **then** it is unchanged and nothing violates it (ADR-8 decision 3).
+5. `just check` green; E2E for the class before the app's script runs in the CI set. Closes `VSS-08c5`.
