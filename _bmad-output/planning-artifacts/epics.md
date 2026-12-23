@@ -9920,7 +9920,7 @@ As an administrator who uses the dark theme, I want the page to open dark, so th
 
 **Goal:** Pages open as soon as they have loaded, and a pull request's checks take about 5 minutes instead of about 11.5, with the same tests.
 
-**Architecture:** `architecture/epic-36-pages-and-tests-without-the-wait.md` (ADR-1 to ADR-4, with the measurements).
+**Architecture:** `architecture/epic-36-pages-and-tests-without-the-wait.md` (ADR-1 to ADR-5, with the measurements).
 
 **Decided by the maintainer (Matt, 2026-12-23):** the plan in five steps, and that the page-load fix comes first. The design decisions are the planner's, listed for review in `sprint-change-proposal-2026-12-23-epic-36.md`, section 5.
 

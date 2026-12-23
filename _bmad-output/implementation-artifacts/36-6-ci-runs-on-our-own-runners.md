@@ -1,6 +1,6 @@
 # Story 36.6: CI Runs on Our Own Runners
 
-Status: review
+Status: done
 
 <!-- Implements Epic 36 ADR-5. FR461. No bead of its own; the epic's is VSS-n735. Branch story/36-6-ci-runs-on-our-own-runners, from 655938bd, the head of PR #342, which is merged. The runners are defined in the maintainer's private infrastructure repository. -->
 
@@ -44,11 +44,11 @@ so that **its speed is mine to decide, without letting a stranger's code onto th
 
 A job waited 4 s for its runner in rounds 2 and 3. Our runners are as fast for the API tests and slower for the two short jobs.
 
-The network was tested from a pod with the runner's label, next to one without it: private addresses and the cluster could be reached only without the label, and the runner's pod held no cluster token.
+The network was tested from a pod with the runner's label, next to one without it: private addresses and the cluster could be reached only without the label, and the runner's pod held no cluster token. This differs from AC 3, which asks for a job: a job's log is public and would list private addresses.
 
 ### Task 4: E2E and the image build stay on GitHub's runners
 
-The maintainer decided this on 2026-12-23. The three other jobs stay on ours.
+The maintainer decided this on 2026-12-23. API, web and scripts stay on ours, though they are no faster there: the maintainer prefers the project's own hardware. The changed-files check and Semgrep stay on GitHub's (ADR-5 decision 1).
 
 - They need Docker, which on our runners means a privileged container. A compromised dependency in one of our own branches could then get out to the machine, past the limits of ADR-5 decision 4.
 - The trial gives no reason to expect them to be faster on ours.
@@ -72,7 +72,8 @@ Claude Opus 5.6 (claude-opus-5-6)
 ### Completion Notes List
 
 - Task 2: the maintainer applied the runner definition, closed the organization's default group to public repositories and set approval for all external contributors. The last one was read back through the API.
-- Task 1: `scripts/tests/test-ci-runners.sh` checks the runner of every job in both workflows.
+- Task 1: `scripts/tests/test-ci-runners.sh` checks the runner of every job in every workflow.
+- Task 4: the parts of `just check` passed on 2026-12-23: API 6919, web 5933, scripts, lint, type checks.
 
 ### File List
 
@@ -89,3 +90,15 @@ Claude Opus 5.6 (claude-opus-5-6)
 - 2026-12-23: story created; Task 1 drafted.
 - 2026-12-23: the runners exist; trial done.
 - 2026-12-23: E2E and the image build stay on GitHub's runners; story to review.
+- 2026-12-23: reviewed, the findings fixed; story done.
+
+### Review
+
+Independent review (Gemini Helium, high, 2026-12-23) of `main...9f296f3c`: CHANGES REQUESTED, with no critical or high finding, 4 medium and 5 low.
+
+- Medium, fixed: the guard test did not see a new job in `ci.yml` or a new workflow. It now reads the jobs from the files.
+- Medium, recorded: the network was tested from a pod, not from a job (see Trial).
+- Medium, fixed: the result of `just check` was not recorded.
+- Medium, fixed: FR461 and ADR-5 did not say why Semgrep and the changed-files check stay on GitHub's runners.
+- Low, fixed: a pull request whose fork was deleted would have used our runners; the three jobs had no time limit; the value of `CI_RUNNER` and the risk of approving a changed workflow were not described; stale references.
+- Low, not changed: `actions/checkout` keeps its read-only token during the job, on a public repository.
