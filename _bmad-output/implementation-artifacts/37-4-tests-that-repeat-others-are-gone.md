@@ -20,7 +20,7 @@ I want no copied tests and none that only test a library, so that a change to th
 ## Tasks / Subtasks
 
 - [x] Task 1: Exact copies, API and web (AC 1)
-- [ ] Task 2: `web/src/components/ui` (AC 2)
+- [x] Task 2: `web/src/components/ui` (AC 2)
 - [ ] Task 3: `test_mod_models.py` (AC 3)
 - [ ] Task 4: Coverage and validation (AC 4, 5)
 
