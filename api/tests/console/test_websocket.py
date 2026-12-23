@@ -44,7 +44,10 @@ class TestConsoleWebSocket:
             assert data["reason"] == "Unauthorized: Invalid API key"
 
     def test_websocket_rejects_monitor_role(self, ws_client: TestClient) -> None:
-        """Test that WebSocket rejects Monitor role (Admin only) (AC: 4)."""
+        """Test that WebSocket rejects Monitor role (Admin only) (AC: 4).
+
+        The rejection comes at connection time, so a Monitor can never send a command.
+        """
         with ws_client.websocket_connect(
             f"/api/v1alpha1/console/ws?api_key={TEST_MONITOR_KEY}"
         ) as ws:
@@ -53,14 +56,6 @@ class TestConsoleWebSocket:
             assert data["type"] == "websocket.close"
             assert data["code"] == 4003
             assert data["reason"] == "Forbidden: Admin role required"
-
-    def test_websocket_accepts_admin_key(self, ws_client: TestClient) -> None:
-        """Test that WebSocket accepts valid Admin API key (AC: 1)."""
-        with ws_client.websocket_connect(
-            f"/api/v1alpha1/console/ws?api_key={TEST_ADMIN_KEY}"
-        ) as ws:
-            # Connection should stay open - close it from client side
-            ws.close()
 
     # ======================================
     # History delivery tests (AC: 3, 6)
@@ -124,8 +119,10 @@ class TestConsoleWebSocket:
         with ws_client.websocket_connect(
             f"/api/v1alpha1/console/ws?api_key={TEST_ADMIN_KEY}"
         ) as ws:
-            # Connection should be open, we can close it
-            ws.close()
+            # The first message is the reply to this command: the connection is open and
+            # no history came before it
+            ws.send_json({"type": "command", "content": ""})
+            assert "Empty command" in receive_text_within(ws)
 
     def test_websocket_sends_lines_that_arrive_during_the_history(
         self,
@@ -191,34 +188,30 @@ class TestConsoleWebSocket:
         assert len(test_service.console_buffer._subscribers) == initial_subscribers
 
     def test_websocket_send_failure_unsubscribes(
-        self, ws_client: TestClient, test_service: ServerService
+        self,
+        ws_client: TestClient,
+        test_service: ServerService,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Test that WebSocket send failure causes unsubscribe (lines 357-363)."""
-        import asyncio
+        """A failed send removes the subscriber at once, not only when the socket closes."""
+        buffer = test_service.console_buffer
+
+        async def fail_to_send(websocket: WebSocket, data: str) -> None:
+            raise RuntimeError("send failed")
 
         with ws_client.websocket_connect(
             f"/api/v1alpha1/console/ws?api_key={TEST_ADMIN_KEY}"
         ) as ws:
-            # Get the subscriber callback that was registered
-            assert len(test_service.console_buffer._subscribers) == 1
-            subscriber = list(test_service.console_buffer._subscribers)[0]
+            # The reply shows that the history phase is over, so new lines are sent directly
+            ws.send_json({"type": "command", "content": ""})
+            assert "Empty command" in receive_text_within(ws)
+            assert len(buffer._subscribers) == 1
 
-            # Close the WebSocket from client side to cause send to fail
-            ws.close()
+            monkeypatch.setattr(WebSocket, "send_text", fail_to_send)
+            ws.portal.call(buffer.append, "Test line")
 
-            # Try to send a line through the buffer (this will fail)
-            # The subscriber should raise an exception and be removed
-            loop = asyncio.new_event_loop()
-            try:
-                loop.run_until_complete(subscriber("Test line"))
-            except Exception:
-                # Expected - the send should fail
-                pass
-            finally:
-                loop.close()
-
-        # Verify subscriber was removed (should be 0 since we're outside the context)
-        assert len(test_service.console_buffer._subscribers) == 0
+            # Still connected, so the endpoint's own clean-up has not run
+            assert len(buffer._subscribers) == 0
 
 
 class TestConsoleWebSocketCommands:
@@ -420,24 +413,3 @@ class TestConsoleWebSocketCommands:
             assert "[CMD]" in response
 
             ws.close()
-
-    # ======================================
-    # Role-based access tests (AC: 4)
-    # ======================================
-
-    def test_websocket_monitor_cannot_send_commands(
-        self, ws_client: TestClient, test_service: ServerService
-    ) -> None:
-        """Test that Monitor role cannot send commands via WebSocket (AC: 4).
-
-        Monitor users are rejected at connection time (code 4003), so they
-        never get the chance to send commands.
-        """
-        with ws_client.websocket_connect(
-            f"/api/v1alpha1/console/ws?api_key={TEST_MONITOR_KEY}"
-        ) as ws:
-            # Connection should be rejected with 4003
-            data = ws.receive()
-            assert data["type"] == "websocket.close"
-            assert data["code"] == 4003
-            assert data["reason"] == "Forbidden: Admin role required"

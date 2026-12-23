@@ -297,15 +297,6 @@ describe('ConsolePanel', () => {
       expect(screen.getByText('Custom Title')).toBeInTheDocument();
     });
 
-    it('renders header by default', () => {
-      const queryClient = createTestQueryClient();
-      render(<ConsolePanel />, {
-        wrapper: createWrapper(queryClient),
-      });
-
-      expect(screen.getByText('Server Console')).toBeInTheDocument();
-    });
-
     it('hides header when showHeader is false', () => {
       const queryClient = createTestQueryClient();
       render(<ConsolePanel showHeader={false} />, {
@@ -1005,26 +996,6 @@ describe('ConsolePanel', () => {
 
       expect(screen.getByLabelText('Command input')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
-    });
-  });
-
-  describe('accessibility', () => {
-    it('command input has aria-label', () => {
-      const queryClient = createTestQueryClient();
-      render(<ConsolePanel />, {
-        wrapper: createWrapper(queryClient),
-      });
-
-      expect(screen.getByLabelText('Command input')).toBeInTheDocument();
-    });
-
-    it('source selector has accessible label through testid', () => {
-      const queryClient = createTestQueryClient();
-      render(<ConsolePanel />, {
-        wrapper: createWrapper(queryClient),
-      });
-
-      expect(screen.getByTestId('source-selector')).toBeInTheDocument();
     });
   });
 

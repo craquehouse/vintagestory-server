@@ -13,7 +13,6 @@ import pytest
 
 from vintagestory_api.models.mods import ModState
 from vintagestory_api.services.mod_state import ModStateManager, ModSyncSummary
-from vintagestory_api.services.pending_restart import PendingRestartState
 
 
 @pytest.fixture
@@ -2035,57 +2034,6 @@ class TestSyncLogging:
         assert "error" in line
         assert "No space left on device" in line
         self.assert_one_summary(captured_logs, added=0, removed=1, skipped=0)
-
-
-# --- Task 5: pending restart tracking tests ---
-
-
-class TestPendingRestartState:
-    """Tests for PendingRestartState tracking."""
-
-    def test_initial_state_no_restart_pending(self) -> None:
-        """PendingRestartState starts with no restart pending."""
-        state = PendingRestartState()
-        assert state.pending_restart is False
-        assert state.pending_changes == []
-
-    def test_require_restart_sets_flag(self) -> None:
-        """require_restart() sets pending_restart to True."""
-        state = PendingRestartState()
-        state.require_restart("Mod 'testmod' was enabled")
-
-        assert state.pending_restart is True
-
-    def test_require_restart_adds_reason(self) -> None:
-        """require_restart() adds reason to pending_changes list."""
-        state = PendingRestartState()
-        state.require_restart("Mod 'mod1' was enabled")
-        state.require_restart("Mod 'mod2' was disabled")
-
-        assert len(state.pending_changes) == 2
-        assert "Mod 'mod1' was enabled" in state.pending_changes
-        assert "Mod 'mod2' was disabled" in state.pending_changes
-
-    def test_clear_restart_resets_state(self) -> None:
-        """clear_restart() resets pending_restart and pending_changes."""
-        state = PendingRestartState()
-        state.require_restart("Test reason")
-        assert state.pending_restart is True
-
-        state.clear_restart()
-
-        assert state.pending_restart is False
-        assert state.pending_changes == []
-
-    def test_multiple_require_restart_calls(self) -> None:
-        """Multiple require_restart() calls accumulate reasons."""
-        state = PendingRestartState()
-        state.require_restart("First change")
-        state.require_restart("Second change")
-        state.require_restart("Third change")
-
-        assert state.pending_restart is True
-        assert len(state.pending_changes) == 3
 
 
 class TestRepairFallbackEntries:

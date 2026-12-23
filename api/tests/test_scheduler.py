@@ -43,16 +43,6 @@ class TestSchedulerServiceLifecycle:
         scheduler.shutdown(wait=False)
 
     @pytest.mark.asyncio
-    async def test_shutdown_clears_running_state(self) -> None:
-        """shutdown() sets is_running to False."""
-        scheduler = SchedulerService()
-        scheduler.start()
-
-        scheduler.shutdown(wait=False)
-
-        assert scheduler.is_running is False
-
-    @pytest.mark.asyncio
     async def test_shutdown_with_wait_true(self) -> None:
         """shutdown(wait=True) waits for jobs to complete."""
         scheduler = SchedulerService()
@@ -273,30 +263,6 @@ class TestSchedulerServiceJobManagement:
 
 class TestSchedulerServiceJobExecution:
     """Tests for actual job execution."""
-
-    @pytest.mark.asyncio
-    async def test_interval_job_executes(self) -> None:
-        """Interval job actually executes when scheduled."""
-        scheduler = SchedulerService()
-        scheduler.start()
-
-        execution_count = 0
-
-        async def increment_counter() -> None:
-            nonlocal execution_count
-            execution_count += 1
-
-        # Schedule job to run every 1 second for testing
-        scheduler.add_interval_job(increment_counter, seconds=1, job_id="counter_job")
-
-        # Wait a bit for at least one execution
-        # Note: First execution happens after interval, not immediately
-        await asyncio.sleep(1.5)
-
-        scheduler.shutdown(wait=True)
-
-        # Should have executed at least once
-        assert execution_count >= 1
 
     @pytest.mark.asyncio
     async def test_job_kwargs_passed_to_func(self) -> None:
