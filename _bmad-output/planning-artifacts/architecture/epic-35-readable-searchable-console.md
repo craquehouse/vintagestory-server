@@ -30,7 +30,9 @@ The maintainer chose the scope on 2026-12-22: the three console beads (`VSS-uk32
 
 - A line starts with a date, a time and a level: `29.11.2026 18:48:50 [Server Notification] …` on stdout, `… [Notification] …` in a log file. Some log files add milliseconds to the time.
 - The development logs hold the levels Notification, Event, VerboseDebug, Debug and Warning. The tests also have Chat. The game's other level names were not checked. *(Story 35.2)* They are now: `EnumLogType` has Chat, Event, StoryEvent, Build, VerboseDebug, Debug, Notification, Warning, Error, Fatal, Audit and Worldgen, checked in the API source, the 1.22.8 assembly and a running server. StoryEvent is written as `[Event]`; VerboseDebug, StoryEvent, Build and Audit do not reach stdout.
-- The development logs hold no HTML-style tag at all. `VSS-m16u` names `<font color=...>`, `<strong>` and `<a href=...>`; real samples are still needed.
+- The development logs hold no HTML-style tag at all. `VSS-m16u` names `<font color=...>`, `<strong>` and `<a href=...>`; real samples are still needed. *(Story 35.3)* Recorded from a 1.22.8 server (`web/src/test/console-markup-samples.ts`): command answers and help use `<code>`, `<i>`, `<a href="chattype:///…">`, `<font scale="80%">`, `<br>`, `&lt;`, `&gt;` and `&nbsp;`; `/announce` adds `<strong><font color="orange">` around the message, tags in it included. A help text opens `<code>` and `<font>` on one line and closes them on a later one.
+- *(Story 35.3)* The game escapes `<` and `>` in a player's chat message before it logs it, so chat reaches the console as `&lt;…&gt;`. Text typed on the server console and `/announce` is not escaped, and a mod can log anything. Join and leave lines hold no markup, and a death is only in `server-audit.log`.
+- *(Story 35.3)* The game's own parser (`Common/Text/VtmlParser.cs` in its API source) reads colours with .NET's `ColorTranslator.FromHtml`: names, `#rgb`, `#rrggbb` and `#aarrggbb`. It decodes `&lt;`, `&gt;` and `&nbsp;` only. It knows no `<b>` and no `<em>`.
 
 **xterm and its search addon:**
 
@@ -82,11 +84,12 @@ The maintainer chose the scope on 2026-12-22: the three console beads (`VSS-uk32
 **Status:** Proposed (planner)
 
 1. **Samples first.** The story starts by recording real console and log lines with markup from a running game, as test fixtures. The list in decision 2 is changed to match them.
-2. **Allowed:** `<font color="…">` (a hex colour or a CSS colour name from a fixed list), `<strong>` and `<b>`, `<i>` and `<em>`, `<a href="…">`, and `<br>` as a space. Any other tag, a malformed one or a stray closing tag stays as text.
+2. **Allowed:** `<font>` (its `color` is a hex colour or a CSS colour name from a fixed list; the game's other font attributes, such as `scale`, are accepted and change nothing), `<strong>` and `<b>`, `<i>` and `<em>`, `<a href="…">`, `<code>` (without a style of its own: the console has one font), and `<br>` as a space. Any other tag stays as text, and so does one that is not understood completely: an attribute that is not listed, given twice or not closed, or an unknown colour; its closing tag stays with it. *(Story 35.3, from the samples)* `<code>` is added, the game's most common tag. A closing tag of an allowed name with nothing to close is left out instead of shown, because the game closes a tag on a later line than it opened it. `&lt;`, `&gt;` and `&nbsp;` are decoded after the tags are read, so escaped chat reads as it was typed and never becomes a tag.
 3. **No HTML.** A small parser makes styled pieces of text, and ADR-1's function turns them into escape codes. Nothing reaches `innerHTML` or the DOM.
-4. **Links are not clickable.** The link's text is underlined and followed by its address, because a player can choose both.
+4. **Links are not clickable.** The link's text is underlined and followed by its address, because a player can choose both. *(Story 35.3)* The address is always shown in full, in parentheses, in the line's own colour and without the markup's styles. Every character of it but printable ASCII is percent-encoded, spaces and look-alike letters included, and characters that reverse the direction of text are shown as `�` anywhere in a line with markup styled.
 5. **On by default,** as the preference `consoleMarkup`, beside the level colours. Off shows the raw text.
-6. **Markup never crosses a line.** Styles end with the line, and a markup colour wins over the level's colour.
+6. **Markup never crosses a line.** Styles end with the line, and a markup colour wins over the level's colour. *(Story 35.3)* Each kind of tag nests on its own: a closing tag ends the innermost open tag of its name, so crossed tags end where they say, and `</font>` returns to the colour around it or to the level's.
+7. **Only the game's lines** *(added by Story 35.3)*. A command echo and a manager error are shown as they are.
 
 ## ADR-5: Author Colours in Mod Descriptions
 

@@ -1,6 +1,6 @@
 # Story 35.3: The Console Shows the Game's Markup as Styling
 
-Status: ready-for-dev
+Status: in-progress
 
 <!-- Implements Epic 35 ADR-4 and ADR-5. FR448, FR449, FR450, FR455. Closes VSS-m16u and VSS-5ebd. Branch story/35-3-the-console-shows-the-games-markup-as-styling, from story/35-2-console-lines-can-be-coloured-by-level at a50f8894. -->
 
@@ -22,9 +22,9 @@ so that **I read messages without the tags**.
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: Real console and log lines with markup as fixtures (AC: 1)
-  - [ ] Record them from a throwaway 1.22.8 server; `web/src/test/console-markup-samples.ts`.
-  - [ ] ADR-4: the facts, the list of tags, closing tags on a later line, entities.
+- [x] Task 1: Real console and log lines with markup as fixtures (AC: 1)
+  - [x] Record them from a throwaway 1.22.8 server; `web/src/test/console-markup-samples.ts`.
+  - [x] ADR-4: the facts, the list of tags, closing tags on a later line, entities.
 - [ ] Task 2: A line's markup becomes styled pieces, and drawing makes them escape codes + tests (AC: 2, 3)
   - [ ] New `web/src/lib/console-markup.ts`: a parser with no HTML and no escape codes, in linear time.
   - [ ] `console-lines.ts`: `markup` in `ConsoleDrawOptions`; the pieces are drawn over the level's colour. `console-screen.ts`: `setOptions` compares it.
