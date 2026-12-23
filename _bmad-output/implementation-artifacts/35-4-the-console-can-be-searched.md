@@ -25,15 +25,15 @@ so that **I find a player or an error without reading everything**.
 
 - [x] Task 1: Check `@xterm/addon-search` against the criteria and correct ADR-6 (AC: 1, 2, 4, 5)
   - [x] Run 0.16.0 with xterm 6.0.0 in Chromium; record what it does; change ADR-6 decision 1.
-- [ ] Task 2: A search over the lines the terminal shows + tests (AC: 1, 2, 4, 5)
-  - [ ] New `web/src/lib/console-search.ts`: reads the shown lines, finds the matches, keeps the active one, highlights with xterm's decorations.
-  - [ ] `console-screen.ts` runs it after each write is parsed: new lines (throttled), redraw, reconnect, Clear, another source, resize.
-  - [ ] Tests on xterm's real buffer: wrapped lines, wide characters, special characters, very long queries, going round, 1000 and 1001 matches, the 2000 lines, the view.
+- [x] Task 2: A search over the lines the terminal shows + tests (AC: 1, 2, 4, 5)
+  - [x] New `web/src/lib/console-search.ts`: reads the shown lines, finds the matches, keeps the active one, highlights with xterm's decorations.
+  - [x] `console-screen.ts` runs it after each write is parsed: new lines (throttled), redraw, reconnect, Clear, another source, resize.
+  - [x] Highlight colours in `terminal-themes.ts`, with their contrast in unit tests.
+  - [x] Tests on xterm's real buffer: wrapped lines, wide characters, special characters, very long queries, going round, 1000 and 1001 matches, the 2000 lines, the view.
 - [ ] Task 3: The search bar, the button and the keys + tests (AC: 1, 2, 3, 5)
   - [ ] New `web/src/components/ConsoleSearchBar.tsx`; `ConsolePanel.tsx`; `TerminalView.tsx` (`allowProposedApi`).
   - [ ] Tests: focus inside and outside the panel, Enter, Shift+Enter, Escape, focus returned, the announcement, nothing sent to the game.
 - [ ] Task 4: The highlights are readable and the bar fits, measured in a browser + tests (AC: 4, 6, 8)
-  - [ ] Highlight colours in `terminal-themes.ts`, with their contrast in unit tests.
   - [ ] New `web/e2e/console-search.spec.ts`, untagged; `web/e2e/README.md`; the search times.
 - [ ] Task 5: The README names the view options and search (AC: 7)
 - [ ] Task 6: Validate and move to review (AC: 8)

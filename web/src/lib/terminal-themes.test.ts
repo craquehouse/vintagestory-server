@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { catppuccinMocha, catppuccinLatte, getTerminalTheme } from './terminal-themes';
+import {
+  catppuccinMocha,
+  catppuccinLatte,
+  getSearchColors,
+  getTerminalTheme,
+} from './terminal-themes';
 import { contrast } from '@/test/contrast';
 
 describe('terminal-themes', () => {
@@ -164,6 +169,16 @@ describe('terminal-themes', () => {
       expect(catppuccinMocha.foreground).toBeDefined();
       expect(catppuccinLatte.foreground).toBeDefined();
     });
+  });
+
+  it.each(['light', 'dark'] as const)('%s theme: the search highlights stand out', (mode) => {
+    const { match, active } = getSearchColors(mode);
+    const { background } = getTerminalTheme(mode);
+    expect(contrast(match.foreground, match.background)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(active.foreground, active.background)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(match.background, background!)).toBeGreaterThanOrEqual(3);
+    expect(contrast(active.background, background!)).toBeGreaterThanOrEqual(3);
+    expect(contrast(active.background, match.background)).toBeGreaterThanOrEqual(3);
   });
 
   describe('theme contrast', () => {

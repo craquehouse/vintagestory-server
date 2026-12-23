@@ -9,11 +9,21 @@ import {
   type ConsoleLine,
   type ConsoleLineSource,
 } from './console-lines';
+import {
+  ConsoleSearch,
+  type ConsoleSearchColors,
+  type ConsoleSearchQuery,
+  type ConsoleSearchResult,
+  type ConsoleSearchStep,
+} from './console-search';
+import { getSearchColors } from './terminal-themes';
 
 /** A new connection's history is drawn when its messages pause for this long. */
 export const REPLACEMENT_PAUSE_MS = 100;
 /** On a busy console, where they never pause, it is drawn after this long. */
 export const REPLACEMENT_LIMIT_MS = 2000;
+/** While lines arrive, an open search runs again at most this often. */
+export const SEARCH_INTERVAL_MS = 250;
 
 /** The line at the top of the view: how many lines are below it, and its first visible row. */
 interface TopLine {
@@ -32,10 +42,10 @@ function isLineStart(terminal: Terminal, row: number): boolean {
   return !terminal.buffer.active.getLine(row)?.isWrapped;
 }
 
-/** The line at the top of the view, or null when the view is at the bottom. */
-function readTopLine(terminal: Terminal): TopLine | null {
+/** The line at the top of the view, or null when the view follows the output at the bottom. */
+function readTopLine(terminal: Terminal, isHeld: boolean): TopLine | null {
   const { viewportY, baseY } = terminal.buffer.active;
-  if (viewportY >= baseY) return null;
+  if (viewportY >= baseY && !isHeld) return null;
 
   let start = viewportY;
   while (start > 0 && !isLineStart(terminal, start)) start--;
@@ -82,6 +92,17 @@ export class ConsoleScreen {
   private replacementTimer: ReturnType<typeof setTimeout> | null = null;
   private replacementDeadline = 0;
   private options: ConsoleDrawOptions;
+  private readonly search = new ConsoleSearch(
+    getSearchColors('dark'),
+    () => this.runSearch(null),
+    (result) => this.onSearchResult?.(result)
+  );
+  private searchTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Until when a new source's history is expected to arrive; an open search waits for it. */
+  private loadingDeadline = 0;
+
+  /** Called with what an open search found, each time it ran. */
+  onSearchResult: ((result: ConsoleSearchResult) => void) | null = null;
 
   constructor(options: ConsoleDrawOptions) {
     this.options = options;
@@ -100,12 +121,35 @@ export class ConsoleScreen {
     this.finishReplacement();
     this.terminal = terminal;
     if (this.lines.length > 0) terminal.write(drawConsoleScreen(this.lines, this.options));
+    this.runSearch(null);
   }
 
   /** The terminal is gone; the lines stay for the next one. */
   detach(): void {
     this.finishReplacement();
+    this.stopSearchTimer();
+    this.search.leaveTerminal();
     this.terminal = null;
+  }
+
+  /** Search for this text from now on and go to a match, or end the search with null. */
+  setSearch(query: ConsoleSearchQuery | null): void {
+    this.search.setQuery(query);
+    this.runSearch('first');
+  }
+
+  /** Go to the next match, or from the last one to the first. */
+  searchNext(): void {
+    this.runSearch('next');
+  }
+
+  /** Go to the match before, or from the first one to the last. */
+  searchPrevious(): void {
+    this.runSearch('previous');
+  }
+
+  setSearchColors(colors: ConsoleSearchColors): void {
+    this.search.setColors(colors);
   }
 
   /**
@@ -125,6 +169,8 @@ export class ConsoleScreen {
       if (this.terminal && this.lines.length > 0 && this.replacedLines === null) {
         this.replacedLines = this.lines;
         this.replacementDeadline = Date.now() + REPLACEMENT_LIMIT_MS;
+      } else {
+        this.loadingDeadline = Date.now() + REPLACEMENT_LIMIT_MS;
       }
       this.lines = [];
       // The history starts at an earlier line than the last one, so that one's level is not its
@@ -135,8 +181,12 @@ export class ConsoleScreen {
     keepLine(this.lines, line);
     if (this.replacedLines !== null) {
       this.scheduleReplacement();
-    } else {
-      this.terminal?.writeln(drawConsoleLine(line, this.options));
+      return;
+    }
+    this.terminal?.writeln(drawConsoleLine(line, this.options));
+    if (this.terminal && this.search.isOpen) {
+      this.holdView(this.terminal);
+      this.scheduleSearch();
     }
   }
 
@@ -154,7 +204,7 @@ export class ConsoleScreen {
     const shown = replaced ?? lines;
     let target: TopLine | null = null;
     terminal.write('', () => {
-      const top = readTopLine(terminal);
+      const top = readTopLine(terminal, this.search.holdsTop);
       if (!top) return;
       const index = shown.length - 1 - top.linesBelow;
       // The terminal can still show lines older than the kept ones
@@ -169,7 +219,10 @@ export class ConsoleScreen {
     });
     terminal.write(drawConsoleScreen(lines, this.options), () => {
       if (target) scrollToTopLine(terminal, target);
+      if (terminal.buffer.active.baseY > 0) this.search.holdsTop = false;
+      if (replaced) this.search.followReplacement(replaced, lines);
     });
+    this.runSearch(null);
   }
 
   /** Empty the console. A later reconnect brings the server's history back. */
@@ -178,6 +231,7 @@ export class ConsoleScreen {
     this.lines = [];
     const terminal = this.terminal;
     terminal?.write('', () => terminal.clear());
+    this.runSearch(null);
   }
 
   /** Another source is shown from here on: nothing of the last one stays. */
@@ -187,6 +241,46 @@ export class ConsoleScreen {
     this.lines = [];
     this.level = null;
     this.terminal?.write(drawConsoleScreen([], this.options));
+    this.runSearch(null);
+  }
+
+  /** Search what the terminal shows, when it has parsed everything written so far. */
+  private runSearch(step: ConsoleSearchStep | null): void {
+    this.stopSearchTimer();
+    const terminal = this.terminal;
+    if (!terminal || !this.search.isOpen) return;
+    // A copy, as in redraw(); the new history is not on the screen before it is drawn
+    const lines = [...(this.replacedLines ?? this.lines)];
+    terminal.write('', () => {
+      if (this.terminal === terminal) this.search.update(terminal, lines, step);
+    });
+  }
+
+  /** New lines came: search again soon, or when the history of a new source has arrived. */
+  private scheduleSearch(): void {
+    const untilLoaded = this.loadingDeadline - Date.now();
+    if (untilLoaded > 0) this.stopSearchTimer();
+    this.searchTimer ??= setTimeout(
+      () => {
+        this.loadingDeadline = 0;
+        this.runSearch(null);
+      },
+      untilLoaded > 0 ? Math.min(REPLACEMENT_PAUSE_MS, untilLoaded) : SEARCH_INTERVAL_MS
+    );
+  }
+
+  private stopSearchTimer(): void {
+    if (this.searchTimer !== null) clearTimeout(this.searchTimer);
+    this.searchTimer = null;
+  }
+
+  /** Keep the reader's place when a console of less than a page grows past it. */
+  private holdView(terminal: Terminal): void {
+    terminal.write('', () => {
+      if (!this.search.holdsTop || terminal.buffer.active.baseY === 0) return;
+      this.search.holdsTop = false;
+      terminal.scrollToLine(0);
+    });
   }
 
   private scheduleReplacement(): void {
