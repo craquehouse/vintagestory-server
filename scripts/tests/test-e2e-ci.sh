@@ -306,6 +306,18 @@ assert_eq "the browser cache holds ~/.cache/ms-playwright" "true" \
 assert_eq "the browser cache key comes from the playwright step" "true" \
     "$(i=${cache_index:-0} want="\${{ steps.playwright.outputs.key }}" \
         yq '.jobs.e2e.steps[env(i)].with.key == strenv(want)' "$ci")"
+# Several workers, a number a run started by hand can choose, and a test that passed only on
+# a retry shown on the pull request with its trace kept (Story 36.3)
+pw_config="$ROOT/web/playwright.config.ts"
+assert_eq "CI runs 4 E2E tests side by side, or E2E_WORKERS" "1" \
+    "$(grep -cxF "  workers: process.env.CI ? Number(process.env.E2E_WORKERS || 4) : undefined," "$pw_config")"
+assert_eq "CI reports failed and flaky tests on the pull request" "1" \
+    "$(grep -cxF "  reporter: process.env.CI ? [['list'], ['github'], ['html']] : 'html'," "$pw_config")"
+assert_eq "ci.yml passes the number of a run started by hand" "\${{ inputs.e2e_workers }}" \
+    "$(yq '.jobs.e2e.env.E2E_WORKERS' "$ci")"
+assert_eq "ci.yml keeps the report of a failed or flaky run" \
+    "\${{ failure() || hashFiles('web/test-results*/**/trace.zip') != '' }}" \
+    "$(yq '.jobs.e2e.steps[] | select(.uses | test("^actions/upload-artifact@")) | .if' "$ci")"
 secrets=$(grep -n 'secrets\.' "$ci" || true)
 assert_eq "ci.yml reads no secret" "" "$secrets"
 

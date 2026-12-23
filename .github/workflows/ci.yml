@@ -6,12 +6,18 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      e2e_workers:
+        description: E2E tests that run side by side (empty for the default)
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Runs started by hand do not cancel each other, so several can be compared
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -114,6 +120,8 @@ jobs:
     env:
       # The image the recipe starts; built below and never pushed
       E2E_IMAGE: vintagestory-server:e2e
+      # Empty except in a run started by hand: web/playwright.config.ts has the default
+      E2E_WORKERS: ${{ inputs.e2e_workers }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
@@ -145,7 +153,8 @@ jobs:
       - run: just install-e2e-browsers
       # Placeholder keys and the seeded fixture only (scripts/e2e-ci.sh); no secret
       - run: just test-e2e-ci
-      - if: ${{ failure() }}
+      # Also when a test passed only on a retry: only a retry leaves a trace
+      - if: ${{ failure() || hashFiles('web/test-results*/**/trace.zip') != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-report
