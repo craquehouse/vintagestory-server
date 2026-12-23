@@ -10,7 +10,7 @@ This project is developed with the assistance of AI coding tools (such as Claude
 
 - **Server lifecycle:** install any stable or unstable VintageStory version, or [Stratum](#stratum), a server-side fork, start, stop and restart the server, and see its status, uptime and pending restarts
 - **Worlds:** keep several worlds and run one at a time; create or reset a world with its play style, options and [height](#world-height), with the settings worldgen mods [recommend](#recommended-world-settings)
-- **Console:** live console streaming with history and command input
+- **Console:** the live console, with history and command input, and the game's log files; search either with Ctrl+F or Cmd+F inside the console, and choose in its **View** menu whether lines are coloured by level and whether the game's markup is shown as styling or as raw text
 - **Mods:** browse and search the mod database, install with compatibility checks, enable, disable and remove mods, see available updates, update one or all mods, and switch any mod to another release
 - **Update alerts:** scheduled update checks with a count in the navigation and Dashboard, and optional webhook alerts (Discord or any HTTP receiver)
 - **Configuration:** edit the game's JSON configuration files and server settings, and manage server files
