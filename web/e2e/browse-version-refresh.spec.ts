@@ -76,11 +76,10 @@ function browseBody(gameVersion: string) {
 
 /** Stub the status and the browse answer; both follow `stack.version`. */
 async function stubStatusAndBrowse(page: Page) {
-  const stack = { version: VERSION_A, statusAnswers: 0, browseRequests: 0 };
+  const stack = { version: VERSION_A, browseRequests: 0 };
 
   await page.route(STATUS_API, async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
-    stack.statusAnswers += 1;
     await route.fulfill({
       json: {
         status: 'ok',

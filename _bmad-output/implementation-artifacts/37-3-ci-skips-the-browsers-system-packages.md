@@ -90,5 +90,12 @@ With the change and the same delay, all 46 tests of the three files pass. The ch
 - 2026-12-23: story created.
 - 2026-12-23: AC 4 and Task 3 added by the coordinator; the validation is now AC 5 and Task 4.
 - 2026-12-23: implemented; status review.
+- 2026-12-23: reviewed; an unused counter removed.
 
 ### Review
+
+**Reviewer:** Gemini Helium, medium, 2026-12-23. **Range:** `d56245c6..94fd5cd3`. **Verdict:** approved, one low finding.
+
+1. **Low, fixed by the coordinator:** `statusAnswers` in `browse-version-refresh.spec.ts` was counted and never read. It is gone.
+
+The reviewer also noted that the unit test watches `invalidateQueries`, so a timer that fetched the browse page by itself would not be noticed. That is part of the loss ADR-3 decision 3 accepts.
