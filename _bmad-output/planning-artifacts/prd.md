@@ -11,8 +11,10 @@ documentCounts:
   research: 0
   brainstorming: 1
   projectDocs: 1
-lastUpdated: '2026-12-22'
+lastUpdated: '2026-12-23'
 updates:
+  - date: '2026-12-23'
+    description: 'Added FR456-FR460 for Epic 36 (Pages and Tests Without the Wait), scope from the test speed analysis the maintainer asked for'
   - date: '2026-12-22'
     description: 'Added FR445-FR455 for Epic 35 (A Console You Can Read and Search), scope chosen by the maintainer from the open beads (VSS-uk32, VSS-m16u, VSS-cb33, VSS-5ebd, VSS-64d0, VSS-08c5)'
   - date: '2026-12-20'
@@ -1197,3 +1199,13 @@ These complete FR25 and FR26.
 - FR453: A modpack export can select all config files, clear them or invert the selection in one action
 - FR454: The page opens in the chosen theme with no flash of the other one
 - FR455: Mod descriptions use the theme's text and background colours instead of their authors', except inside SVGs, and the planning documents say so
+
+### Epic 36: Pages and Tests Without the Wait
+
+#### Faster Page Opening and a Faster Test Suite (Matt, 2026-12-23)
+
+- FR456: A page opened by its address shows its content as soon as it has loaded, without "Loading..." first; only a slow connection sees that text
+- FR457: The E2E tests give the same result however many of them run at once
+- FR458: CI runs the E2E tests on several workers, and reports a test that passed only on a retry
+- FR459: The API's unit tests run in several processes, and in one process on request
+- FR460: The wide-font run repeats only the layout tests whose result can depend on the font
