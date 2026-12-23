@@ -10,7 +10,7 @@ from unittest.mock import patch
 import pytest
 import structlog
 from pydantic import ValidationError
-from structlog.contextvars import bind_contextvars, bound_contextvars, clear_contextvars
+from structlog.contextvars import bound_contextvars
 
 import vintagestory_api.config as config_module
 from vintagestory_api.config import (
@@ -692,108 +692,6 @@ class TestModDbUrl:
 
 class TestConfigureLoggingContextVars:
     """Tests for structlog contextvars integration (Story 9.4 Task 2)."""
-
-    def test_merge_contextvars_in_debug_mode(self) -> None:
-        """In debug mode, context vars are merged into log output.
-
-        Verifies that the merge_contextvars processor is correctly
-        configured to include bound context variables in log entries.
-        """
-        log_output = StringIO()
-
-        # Configure logging with custom output
-        structlog.configure(
-            processors=[
-                structlog.contextvars.merge_contextvars,
-                structlog.processors.TimeStamper(fmt="iso"),
-                structlog.stdlib.add_log_level,
-                structlog.dev.ConsoleRenderer(),
-            ],
-            wrapper_class=structlog.make_filtering_bound_logger(0),
-            context_class=dict,
-            logger_factory=structlog.PrintLoggerFactory(file=log_output),
-            cache_logger_on_first_use=False,
-        )
-
-        # Bind context var (like request_id)
-        clear_contextvars()
-        bind_contextvars(request_id="test-123", user="admin")
-
-        logger = structlog.get_logger()
-        logger.info("test_event", action="test")
-
-        output = log_output.getvalue()
-        assert "request_id" in output
-        assert "test-123" in output
-        assert "user" in output
-        assert "admin" in output
-
-        clear_contextvars()
-
-    def test_merge_contextvars_in_production_mode(self) -> None:
-        """In production mode, context vars are merged into JSON output.
-
-        Verifies that the merge_contextvars processor works correctly
-        with JSONRenderer as well as ConsoleRenderer.
-        """
-        log_output = StringIO()
-
-        # Configure logging with JSON output (production mode)
-        structlog.configure(
-            processors=[
-                structlog.contextvars.merge_contextvars,
-                structlog.processors.TimeStamper(fmt="iso"),
-                structlog.stdlib.add_log_level,
-                structlog.processors.JSONRenderer(),
-            ],
-            wrapper_class=structlog.make_filtering_bound_logger(0),
-            context_class=dict,
-            logger_factory=structlog.PrintLoggerFactory(file=log_output),
-            cache_logger_on_first_use=False,
-        )
-
-        # Bind context var
-        clear_contextvars()
-        bind_contextvars(request_id="prod-456")
-
-        logger = structlog.get_logger()
-        logger.info("production_event")
-
-        output = log_output.getvalue()
-        # JSON output should contain the request_id field
-        assert '"request_id"' in output or "request_id" in output
-        assert "prod-456" in output
-
-        clear_contextvars()
-
-    def test_context_vars_cleared_do_not_appear(self) -> None:
-        """After clearing context vars, they should not appear in logs.
-
-        Verifies that clear_contextvars() properly removes all
-        bound context from subsequent log entries.
-        """
-        log_output = StringIO()
-
-        structlog.configure(
-            processors=[
-                structlog.contextvars.merge_contextvars,
-                structlog.dev.ConsoleRenderer(),
-            ],
-            wrapper_class=structlog.make_filtering_bound_logger(0),
-            context_class=dict,
-            logger_factory=structlog.PrintLoggerFactory(file=log_output),
-            cache_logger_on_first_use=False,
-        )
-
-        # Bind and then clear context
-        bind_contextvars(request_id="should-not-appear")
-        clear_contextvars()
-
-        logger = structlog.get_logger()
-        logger.info("after_clear")
-
-        output = log_output.getvalue()
-        assert "should-not-appear" not in output
 
     def test_configure_logging_adds_merge_contextvars_debug(
         self, capsys: pytest.CaptureFixture[str]

@@ -170,12 +170,15 @@ The breaks, with the tests that failed in `test_logs_endpoint.py`, `test_main.py
 | CORS log with user agent "unknown" | `test_cors_logging_includes_user_agent` |
 | CORS log without the status code, or with an empty one | `test_cors_logging_includes_status_code` |
 
-Seen, not changed: `test_merge_contextvars_in_debug_mode`, `test_merge_contextvars_in_production_mode` and `test_context_vars_cleared_do_not_appear` in `test_config.py` also set up structlog themselves and run no product code. The first list of such tests missed them.
+The coordinator then changed four more:
+
+- Deleted: `test_config.py::test_merge_contextvars_in_debug_mode`, `test_merge_contextvars_in_production_mode` and `test_context_vars_cleared_do_not_appear`. They set up structlog themselves and ran no product code. The first two are covered by `test_configure_logging_adds_merge_contextvars_debug` and `..._production`, the third by the next one.
+- Repaired: `test_request_context.py::test_context_cleared_between_requests` passed with `clear_contextvars()` removed from the middleware. It now binds a value before the request and fails with that break.
 
 **Task 3: validation**
 
-- `just check` passed: 6903 API tests, 5933 web tests, and the script tests (6906 API tests before the review fixes). E2E was not run.
-- API tests: 6919 before, 6903 after. 19 were deleted (15 in tasks 1 and 2, 4 after the review), and 3 cases were added by parameters (CORS, unknown log level, path outside `Logs`).
+- `just check` passed: 6900 API tests, 5933 web tests, and the script tests (6906 API tests before the review fixes). E2E was not run.
+- API tests: 6919 before, 6900 after. 22 were deleted (15 in tasks 1 and 2, 7 after the review), and 3 cases were added by parameters (CORS, unknown log level, path outside `Logs`).
 - No product code changed: `git diff b50fa278 -- api/src web` is empty. No repaired test found a fault in the product.
 - The API run of Task 3 showed two warnings, "coroutine 'connect_tcp.<locals>.try_connect' was never awaited", in the job tests. They come and go: the tests of `b50fa278` give the same warning, and the run after the review fixes had none.
 
@@ -189,6 +192,7 @@ Seen, not changed: `test_merge_contextvars_in_debug_mode`, `test_merge_contextva
 - `api/tests/test_config.py`
 - `api/tests/test_debug_logging.py`
 - `api/tests/test_main.py`
+- `api/tests/test_request_context.py`
 
 ### Change Log
 
@@ -197,6 +201,7 @@ Seen, not changed: `test_merge_contextvars_in_debug_mode`, `test_merge_contextva
 - 2026-12-23: Task 2 done.
 - 2026-12-23: Task 3 done, status review.
 - 2026-12-23: review findings fixed; nine more weak tests repaired or deleted.
+- 2026-12-23: three more deleted and one repaired by the coordinator.
 
 ### Review
 
@@ -205,4 +210,4 @@ Seen, not changed: `test_merge_contextvars_in_debug_mode`, `test_merge_contextva
 1. **Low, fixed:** `test_logs_ws_rejects_path_traversal` still passed with only the path part of `validate_log_filename` off. The reviewer was right and the table was unclear. The break in the table replaced the whole filename check with an extension test, so the rule against hidden files was off too. With only the path part off, that rule still refused `../secret.log`, because the name starts with a dot. The test now also asks for `sub/../../secret.log`, and it fails for the reviewer's break. That path goes up twice, so that it leaves `Logs`; `sub/../secret.log` would stay inside. The table has both breaks.
 2. **Low, fixed:** `test_request_context_middleware_configured` accepted an empty `request_id`. It now asserts an ID of 36 characters, and it fails when the ID is empty.
 
-The fixes for these findings and the nine more weak tests came after this review and were not part of it.
+The fixes for these findings and the 13 more weak tests came after this review and were not part of it.
