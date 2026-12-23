@@ -1,6 +1,7 @@
 """Log file service for streaming VintageStory server logs."""
 
 import asyncio
+import io
 from pathlib import Path
 
 import structlog
@@ -55,6 +56,7 @@ async def tail_log_file(
     logs_dir: Path,
     filename: str,
     lines: int = 100,
+    end_position: int | None = None,
 ) -> list[str]:
     """Read the last N lines from a log file.
 
@@ -62,6 +64,8 @@ async def tail_log_file(
         logs_dir: Path to the logs directory.
         filename: Name of the log file (validated, no path traversal).
         lines: Number of lines to return from the end.
+        end_position: Byte position to stop reading at, so that a caller can go on from there
+            (None reads to the end of the file).
 
     Returns:
         List of lines from the end of the file.
@@ -116,9 +120,11 @@ async def tail_log_file(
     try:
         # Read file in a thread pool to avoid blocking
         def read_tail() -> list[str]:
-            with open(resolved_path, encoding="utf-8", errors="replace") as f:
-                # Read all lines and return last N
-                all_lines = f.readlines()
+            with open(resolved_path, "rb") as f:
+                content = f.read(-1 if end_position is None else end_position)
+            # Read all lines and return last N
+            with io.TextIOWrapper(io.BytesIO(content), encoding="utf-8", errors="replace") as text:
+                all_lines = text.readlines()
                 return [line.rstrip("\n\r") for line in all_lines[-lines:]]
 
         loop = asyncio.get_event_loop()

@@ -336,13 +336,14 @@ async def console_websocket(
     await websocket.accept()
     logger.info("websocket_connected", client_ip=client_ip)
 
-    # Send buffer history first (use settings default if not specified)
+    # Use settings default if not specified
     effective_history_lines = (
         history_lines if history_lines is not None else settings.console_history_lines
     )
-    history = service.console_buffer.get_history(limit=effective_history_lines)
-    for line in history:
-        await websocket.send_text(line)
+
+    # Lines that arrive while the history is being sent wait here, and follow it (Story 35.1)
+    waiting: list[str] = []
+    is_sending_history = True
 
     # Create callback for real-time streaming
     async def on_new_line(line: str) -> None:
@@ -351,6 +352,9 @@ async def console_websocket(
         Errors during send are logged but don't propagate - the ConsoleBuffer
         will automatically remove failed subscribers.
         """
+        if is_sending_history:
+            waiting.append(line)
+            return
         try:
             await websocket.send_text(line)
         except Exception as e:
@@ -361,10 +365,17 @@ async def console_websocket(
             )
             raise  # Re-raise so ConsoleBuffer removes this subscriber
 
-    # Subscribe to new lines
+    # Read the history and subscribe with no await in between, so no line is missed or repeated
+    history = service.console_buffer.get_history(limit=effective_history_lines)
     service.console_buffer.subscribe(on_new_line)
 
     try:
+        for line in history:
+            await websocket.send_text(line)
+        while waiting:
+            await websocket.send_text(waiting.pop(0))
+        is_sending_history = False
+
         # Receive and process client messages
         while True:
             message_text = await websocket.receive_text()
@@ -543,18 +554,20 @@ async def logs_websocket(
     logger.info("logs_websocket_connected", client_ip=client_ip, filename=file)
 
     try:
-        # Send history first
+        # Send history first. The streaming starts where the history ends, so a line written
+        # while the history is read or sent is neither missed nor repeated (Story 35.1)
         try:
-            history = await tail_log_file(logs_dir, file, lines=history_lines)
+            last_position = file_path.stat().st_size
+            history = await tail_log_file(
+                logs_dir, file, lines=history_lines, end_position=last_position
+            )
             for line in history:
                 await websocket.send_text(line)
-        except (LogFileNotFoundError, LogFileAccessError) as e:
+        except (LogFileNotFoundError, LogFileAccessError, OSError) as e:
             logger.warning("logs_websocket_history_failed", filename=file, error=str(e))
             await websocket.close(code=4005, reason=str(e))
             return
 
-        # Track file position for streaming
-        last_position = file_path.stat().st_size
         poll_interval = 1.0  # seconds
 
         # Stream new content
