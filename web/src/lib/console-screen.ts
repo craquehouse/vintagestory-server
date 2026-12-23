@@ -138,13 +138,15 @@ export class ConsoleScreen {
       const top = readTopLine(terminal);
       if (!top) return;
       const index = shown.length - 1 - top.linesBelow;
-      if (index < 0) {
-        // The terminal can still show lines older than the kept ones: go to the oldest of those
-        target = { linesBelow: lines.length - 1, rowInLine: 0 };
-        return;
+      // The terminal can still show lines older than the kept ones
+      let newIndex = index < 0 ? null : index;
+      if (replaced && newIndex !== null) {
+        newIndex = findLineAfterReplacement(replaced, newIndex, lines);
       }
-      const newIndex = replaced ? findLineAfterReplacement(replaced, index, lines) : index;
-      target = { ...top, linesBelow: lines.length - 1 - newIndex };
+      target =
+        newIndex === null
+          ? { linesBelow: lines.length - 1, rowInLine: 0 } // It is gone: the oldest line
+          : { ...top, linesBelow: lines.length - 1 - newIndex };
     });
     terminal.write(drawConsoleScreen(lines), () => {
       if (target) scrollToTopLine(terminal, target);

@@ -140,7 +140,7 @@ describe('findLineAfterReplacement', () => {
     expect(findLineAfterReplacement(previous, 2, [game('a'), game('b'), error, game('c')])).toBe(1);
     // An error line itself goes to the line above it
     expect(findLineAfterReplacement(previous, 1, games(1, 2).concat(game('a'), game('b')))).toBe(2);
-    expect(findLineAfterReplacement([error, game('a')], 0, [game('a')])).toBe(0);
+    expect(findLineAfterReplacement([error, game('a')], 0, [game('a')])).toBeNull();
   });
 
   it('lines the lists up although some lines differ', () => {
@@ -158,9 +158,26 @@ describe('findLineAfterReplacement', () => {
     expect(performance.now() - start).toBeLessThan(1000);
   });
 
-  it('goes to the oldest line when the line is gone', () => {
-    expect(findLineAfterReplacement(games(1, 100), 4, games(50, 150))).toBe(0);
-    expect(findLineAfterReplacement(games(1, 100), 50, games(500, 600))).toBe(0);
-    expect(findLineAfterReplacement(games(1, 100), 50, [])).toBe(0);
+  it('says when the line is gone', () => {
+    expect(findLineAfterReplacement(games(1, 100), 4, games(50, 150))).toBeNull();
+    expect(findLineAfterReplacement(games(1, 100), 50, games(500, 600))).toBeNull();
+    expect(findLineAfterReplacement(games(1, 100), 50, [])).toBeNull();
+  });
+
+  it('is not misled by a line that two different outputs share', () => {
+    const previous = [...games(1, 50), game('}'), ...games(51, 100)];
+    const next = [...games(500, 520), game('}'), ...games(521, 600)];
+    expect(findLineAfterReplacement(previous, 50, next)).toBeNull();
+  });
+
+  it('follows a line among equal ones', () => {
+    const equal = Array.from({ length: 20 }, () => game('same'));
+    expect(
+      findLineAfterReplacement(
+        equal,
+        7,
+        equal.map((line) => ({ ...line }))
+      )
+    ).toBe(7);
   });
 });

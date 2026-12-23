@@ -218,6 +218,20 @@ describe('ConsoleScreen', () => {
       settle();
       expect(topRow()).toBe('line 50');
     });
+
+    it('shows the first row of the oldest line when the view was inside a wrapped one', () => {
+      const long = (n: number) => `line ${n} ${'x'.repeat(100)}`;
+      const longs = (from: number, to: number) =>
+        Array.from({ length: to - from + 1 }, (_, i) => long(from + i));
+      receive(...longs(1, 60));
+      settle();
+      // The third row of line 5
+      terminal.scrollToLine(4 * 3 + 2);
+      consoleScreen.connectionOpened();
+      receive(...longs(30, 90));
+      settle();
+      expect(topRow()).toMatch(/^line 30 /);
+    });
   });
 
   describe('redraw', () => {

@@ -108,13 +108,13 @@ export function drawConsoleScreen(lines: readonly ConsoleLine[]): string {
  * stream adds notes to a log file ("Log file rotated") that its history does not have. Manager
  * errors and empty lines are skipped: the server does not send them in both.
  *
- * @returns The line's index in `next`, or 0 (the oldest line) when it is no longer there.
+ * @returns The line's index in `next`, or null when it is no longer there.
  */
 export function findLineAfterReplacement(
   previous: readonly ConsoleLine[],
   index: number,
   next: readonly ConsoleLine[]
-): number {
+): number | null {
   const isInBoth = (line: ConsoleLine) => line.kind !== 'error' && line.text !== '';
   // Lines as numbers, because every line is compared with every other
   const numbers = new Map<string, number>();
@@ -129,10 +129,10 @@ export function findLineAfterReplacement(
   const after = nextLines.map(numberOf);
   // The line itself, or for a skipped one the line above it
   const position = previous.slice(0, index + 1).filter(isInBoth).length - 1;
-  if (position < 0) return 0;
+  if (position < 0) return null;
 
   // shift: how much further down a line is in `after` than in `before`
-  let best = { shift: 0, matches: 0 };
+  let best = { shift: 0, matches: 0, overlap: 0 };
   for (let shift = 1 - before.length; shift < after.length; shift++) {
     const start = Math.max(0, -shift);
     const end = Math.min(before.length, after.length - shift);
@@ -140,8 +140,14 @@ export function findLineAfterReplacement(
     for (let i = start; i < end; i++) {
       if (before[i] === after[i + shift]) matches++;
     }
-    if (matches > best.matches) best = { shift, matches };
+    const overlap = end - start;
+    if (matches > best.matches || (matches === best.matches && overlap > best.overlap)) {
+      best = { shift, matches, overlap };
+    }
   }
-  const line = best.matches > 0 ? nextLines[position + best.shift] : undefined;
-  return line ? next.indexOf(line) : 0;
+  // A stray line that both have by chance ("}") does not line up two different outputs
+  const isSameOutput =
+    best.matches >= Math.min(2, before.length, after.length) && best.matches * 4 >= best.overlap;
+  const line = isSameOutput ? nextLines[position + best.shift] : undefined;
+  return line ? next.indexOf(line) : null;
 }
