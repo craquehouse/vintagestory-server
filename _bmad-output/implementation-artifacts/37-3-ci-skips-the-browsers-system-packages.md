@@ -14,13 +14,15 @@ I want the E2E job to skip set-up and waiting that check nothing, so that a slow
 1. **Given** the E2E job, **then** it installs the browsers without system packages, and a developer's `just install-e2e-browsers` still installs them (FR464; ADR-3 decision 1).
 2. **Given** `scripts/tests/test-e2e-ci.sh`, **then** it fails if the job goes back to installing system packages.
 3. **Given** the test "polls that report the same version fetch no browse page", **then** it is gone, and the unit test that covers it is named in the story, having been seen to fail with the rule broken (decision 3).
-4. The comments in `ci.yml` and the E2E documentation match. `just check` green, and the changed spec passes.
+4. **Given** a busy machine on which a chunk loaded on demand takes longer than 1 s, **then** `LazyMetricsChart.test.tsx` passes and still checks the skeleton, then the chart. Other unit tests with the same risk are named and treated the same way (added by the coordinator, 2026-12-23).
+5. The comments in `ci.yml` and the E2E documentation match. `just check` green, and the changed spec passes.
 
 ## Tasks / Subtasks
 
 - [x] Task 1: The E2E job installs only the browsers (AC 1, 2)
 - [x] Task 2: The same-version test goes (AC 3)
-- [ ] Task 3: Validate (AC 4)
+- [x] Task 3: The tests of on-demand chunks pass on a busy machine (AC 4; added by the coordinator)
+- [ ] Task 4: Validate (AC 5)
 
 ## Dev Notes
 
