@@ -311,6 +311,12 @@ ASSET_CACHE_CONTROL = "public, max-age=31536000, immutable"
 """Cache-Control of the files under /assets: the build puts a content hash in their names,
 so a changed file has another URL."""
 
+THEME_SCRIPT = "theme.js"
+"""The script that sets the theme before the first paint (Epic 35 ADR-8).
+
+Its name has no content hash and it must agree with the app it is served with, so it gets
+`Cache-Control: no-cache`; with no rule a browser may keep an old copy after an upgrade."""
+
 WEB_ROUTE_PREFIXES: tuple[str, ...] = ("game-server", "config", "mods")
 """First path segments of the web UI's own routes (web/src/App.tsx).
 
@@ -463,6 +469,8 @@ def register_frontend(target: FastAPI, static_dir: Path, settings: Settings) -> 
         resolved = _resolve_frontend_file(static_root, full_path)
         if resolved is None:
             return Response(status_code=404, headers=security_headers)
+        if resolved == static_root / THEME_SCRIPT:
+            return FileResponse(resolved, headers={**security_headers, "Cache-Control": "no-cache"})
         return FileResponse(resolved, headers=security_headers)
 
 
