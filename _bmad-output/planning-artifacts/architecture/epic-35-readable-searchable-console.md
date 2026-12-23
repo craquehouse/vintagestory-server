@@ -124,8 +124,8 @@ The maintainer chose the scope on 2026-12-22: the three console beads (`VSS-uk32
 **Status:** Proposed (planner)
 
 1. **See it first.** The story confirms the flash in a browser. If there is none, the story closes `VSS-08c5` with that evidence and changes nothing.
-2. **A small classic script,** `/theme.js` in `web/public`, loaded in `<head>`. It reads the theme from the `vs_ui_prefs` cookie, falls back to the system's setting on any doubt, and sets the class and `color-scheme` on `<html>` as `next-themes` does.
-3. **The policy is not changed.** The script is on our own origin.
+2. **A small classic script,** `/theme.js` in `web/public`, loaded in `<head>`. It reads the theme from the `vs_ui_prefs` cookie, falls back to the system's setting on any doubt, and sets the class and `color-scheme` on `<html>` as `next-themes` does. It also writes the theme to `next-themes`' own copy in `localStorage` when that differs, because `next-themes` applies its copy first while the app mounts and would put the other class back (amended in Story 35.6).
+3. **The policy is not changed.** The script is on our own origin. The API serves it with `Cache-Control: no-cache`: its name has no content hash, and an old copy could disagree with the app after an upgrade (amended in Story 35.6).
 4. **One test holds the two readers together:** the script and `PreferencesContext` give the same theme for the same cookies, bad ones included, also when `next-themes`' own copy disagrees.
 
 ## Deferred

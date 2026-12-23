@@ -11,7 +11,8 @@
  * The extras are opt-in (ADR-2 decisions 4 and 6): this server as a bookmark, disabled with
  * a hint linking to Settings while the public address is not set (ADR-5 decision 2); and
  * chosen ModConfig files, Admin only, with a warning that config files can hold passwords
- * or keys.
+ * or keys. The files can be chosen together: "Select all", or "Invert selection" to send all
+ * but a few (Story 35.5, Epic 35 ADR-7).
  */
 
 import { useId, useState, type ReactNode } from 'react';
@@ -38,6 +39,7 @@ import type {
   ModpackVariant,
   ModSource,
 } from '@/api/types';
+import { GroupCheckbox } from './GroupCheckbox';
 
 interface ExportModpackDialogProps {
   open: boolean;
@@ -215,6 +217,11 @@ function BookmarkOption({
   );
 }
 
+/** The chosen files that the preview shown offers, in its order: what is ticked, counted and sent. */
+function chosenKeysOf(data: ModpackExportPreview, chosen: ReadonlySet<string>): string[] {
+  return data.configFiles.map((file) => file.key).filter((key) => chosen.has(key));
+}
+
 function ConfigFilesOption({
   id,
   data,
@@ -223,6 +230,7 @@ function ConfigFilesOption({
   disabled,
   onIncludedChange,
   onChosenChange,
+  onChosenReplace,
 }: {
   id: string;
   data: ModpackExportPreview;
@@ -231,7 +239,9 @@ function ConfigFilesOption({
   disabled: boolean;
   onIncludedChange: (included: boolean) => void;
   onChosenChange: (key: string, chosen: boolean) => void;
+  onChosenReplace: (keys: string[]) => void;
 }) {
+  const allId = `${id}-all`;
   const hintId = `${id}-hint`;
   const hasFiles = data.configFiles.length > 0;
   const canInclude = data.canIncludeConfigs && (hasFiles || data.configFilesSkipped.length > 0);
@@ -243,7 +253,9 @@ function ConfigFilesOption({
   } else if (!isIncluded) {
     hint = 'Pick files from the ModConfig folder; players get them with the mods.';
   }
-  const chosenCount = data.configFiles.filter((file) => chosen.has(file.key)).length;
+  const listedKeys = data.configFiles.map((file) => file.key);
+  const chosenCount = chosenKeysOf(data, chosen).length;
+  const selectAllLabel = `Select all (${chosenCount} of ${listedKeys.length})`;
   return (
     <div className="min-w-0 space-y-1 text-sm">
       <label htmlFor={id} className="flex min-w-0 items-start gap-2">
@@ -269,30 +281,62 @@ function ConfigFilesOption({
         </p>
       )}
       {isIncluded && canInclude && (
-        <div className="min-w-0 space-y-2 pl-6" data-testid="export-modpack-config-files">
+        <div
+          role="group"
+          aria-label="Mod config files"
+          className="min-w-0 space-y-2 pl-6"
+          data-testid="export-modpack-config-files"
+        >
           {hasFiles ? (
-            <ul className="max-h-48 space-y-1 overflow-y-auto">
-              {data.configFiles.map((file, index) => (
-                <li key={file.key}>
-                  <label className="flex min-w-0 cursor-pointer items-start gap-2">
-                    <input
-                      type="checkbox"
-                      className="mt-0.5 h-4 w-4 shrink-0"
-                      aria-label={file.key}
-                      aria-describedby={`${id}-size-${index}`}
-                      checked={chosen.has(file.key)}
-                      disabled={disabled}
-                      onChange={(e) => onChosenChange(file.key, e.target.checked)}
-                      data-testid={`export-modpack-config-${file.key}`}
-                    />
-                    <span className="min-w-0 break-all font-mono text-xs">{file.key}</span>
-                    <span id={`${id}-size-${index}`} className="shrink-0 text-muted-foreground">
-                      {formatFileSize(file.size)}
-                    </span>
+            <>
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                <div className="flex min-w-0 items-start gap-2">
+                  <GroupCheckbox
+                    id={allId}
+                    label={selectAllLabel}
+                    checkedCount={chosenCount}
+                    total={listedKeys.length}
+                    disabled={disabled}
+                    onChange={(isChecked) => onChosenReplace(isChecked ? listedKeys : [])}
+                  />
+                  <label htmlFor={allId} className="min-w-0 cursor-pointer break-words">
+                    {selectAllLabel}
                   </label>
-                </li>
-              ))}
-            </ul>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={disabled}
+                  onClick={() => onChosenReplace(listedKeys.filter((key) => !chosen.has(key)))}
+                  data-testid="export-modpack-configs-invert"
+                >
+                  Invert selection
+                </Button>
+              </div>
+              <ul className="max-h-48 space-y-1 overflow-y-auto">
+                {data.configFiles.map((file, index) => (
+                  <li key={file.key}>
+                    <label className="flex min-w-0 cursor-pointer items-start gap-2">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 h-4 w-4 shrink-0"
+                        aria-label={file.key}
+                        aria-describedby={`${id}-size-${index}`}
+                        checked={chosen.has(file.key)}
+                        disabled={disabled}
+                        onChange={(e) => onChosenChange(file.key, e.target.checked)}
+                        data-testid={`export-modpack-config-${file.key}`}
+                      />
+                      <span className="min-w-0 break-all font-mono text-xs">{file.key}</span>
+                      <span id={`${id}-size-${index}`} className="shrink-0 text-muted-foreground">
+                        {formatFileSize(file.size)}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </>
           ) : (
             <p className="text-muted-foreground">No config file can be included.</p>
           )}
@@ -363,14 +407,20 @@ function ExportModpackContent({ onDone }: { onDone: () => void }) {
     });
   };
 
+  /**
+   * Select all, clear or invert: the whole selection is replaced, so a file chosen earlier
+   * that this preview does not list cannot come back ticked with a later one.
+   */
+  const chooseConfigs = (keys: string[]) => {
+    setExportError(null);
+    setChosenConfigs(new Set(keys));
+  };
+
   /** What the download asks for: only what the preview shown offers. */
   const requestOf = (shown: ModpackExportPreview) => ({
     variant,
     bookmark: isBookmarked && shown.bookmark.available,
-    configs:
-      isConfigsIncluded && shown.canIncludeConfigs
-        ? shown.configFiles.filter((file) => chosenConfigs.has(file.key)).map((file) => file.key)
-        : [],
+    configs: isConfigsIncluded && shown.canIncludeConfigs ? chosenKeysOf(shown, chosenConfigs) : [],
   });
 
   const pickVariant = (next: ModpackVariant) => {
@@ -529,6 +579,7 @@ function ExportModpackContent({ onDone }: { onDone: () => void }) {
               setIsConfigsIncluded(included);
             }}
             onChosenChange={chooseConfig}
+            onChosenReplace={chooseConfigs}
           />
         </fieldset>
       )}

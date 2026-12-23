@@ -74,6 +74,9 @@ interface Stub {
   download?: () => unknown;
 }
 
+/** The requests `stubApi` recorded. */
+type Requests = ReturnType<typeof stubApi>;
+
 /** Answers the preview and the download, recording each request's query. */
 function stubApi({
   preview: answerPreview = (variant) => ok(preview(variant)),
@@ -551,6 +554,255 @@ describe('ExportModpackDialog (Story 34.5)', () => {
 
       await waitFor(() => expect(downloads).toHaveLength(1));
       expect(downloads[0].getAll('configs')).toEqual([]);
+    });
+
+    describe('chosen together (Story 35.5)', () => {
+      const THREE = {
+        config_files: [
+          { key: 'a.json', size: 1 },
+          { key: 'b.json', size: 2 },
+          { key: 'sub/c.json', size: 3 },
+        ],
+        config_files_skipped: [{ path: 'latin1.json', reason: 'the file is not UTF-8 text' }],
+      };
+      const selectAll = () => screen.getByRole('checkbox', { name: /^Select all/ });
+      const invert = () => screen.getByRole('button', { name: 'Invert selection' });
+      const fileBox = (key: string) => screen.getByRole('checkbox', { name: key });
+
+      /** The ticks, the header and the warning all say that exactly `chosen` of `listed` go in. */
+      function expectChosen(chosen: string[], listed = ['a.json', 'b.json', 'sub/c.json']) {
+        for (const key of listed) {
+          if (chosen.includes(key)) expect(fileBox(key)).toBeChecked();
+          else expect(fileBox(key)).not.toBeChecked();
+        }
+        expect(selectAll()).toHaveAccessibleName(
+          `Select all (${chosen.length} of ${listed.length})`
+        );
+        if (chosen.length === 0) {
+          expect(selectAll()).not.toBeChecked();
+          expect(selectAll()).not.toBePartiallyChecked();
+        } else if (chosen.length === listed.length) {
+          expect(selectAll()).toBeChecked();
+          expect(selectAll()).not.toBePartiallyChecked();
+        } else {
+          expect(selectAll()).toBePartiallyChecked();
+        }
+        const warning = screen.queryByTestId('export-modpack-config-warning');
+        if (chosen.length === 0) expect(warning).toBeNull();
+        else {
+          expect(warning).toHaveTextContent(
+            chosen.length === 1 ? 'can read this file:' : `can read these ${chosen.length} files:`
+          );
+        }
+      }
+
+      /** The config files the download asks for. */
+      async function downloaded(user: ReturnType<typeof userEvent.setup>, stub: Requests) {
+        await user.click(screen.getByTestId('export-modpack-download'));
+        await waitFor(() => expect(stub.downloads).toHaveLength(1));
+        return stub.downloads[0].getAll('configs');
+      }
+
+      async function openFiles(overrides: Record<string, unknown> = THREE) {
+        const user = userEvent.setup();
+        const stub = stubApi({ preview: (variant) => ok(preview(variant, overrides)) });
+        renderDialog();
+        await previewShown();
+        await user.click(screen.getByTestId('export-modpack-configs'));
+        return { user, stub };
+      }
+
+      it('selects every file, and only the files that can be included', async () => {
+        const { user, stub } = await openFiles();
+        expectChosen([]);
+
+        await user.click(selectAll());
+
+        expectChosen(['a.json', 'b.json', 'sub/c.json']);
+        expect(await downloaded(user, stub)).toEqual(['a.json', 'b.json', 'sub/c.json']);
+      });
+
+      it('clears every file when all are chosen', async () => {
+        const { user, stub } = await openFiles();
+        await user.click(selectAll());
+        await user.click(selectAll());
+
+        expectChosen([]);
+        expect(await downloaded(user, stub)).toEqual([]);
+      });
+
+      it('is mixed with the count when some are chosen, and then selects the rest', async () => {
+        const { user } = await openFiles();
+        await user.click(fileBox('b.json'));
+        expectChosen(['b.json']);
+
+        await user.click(selectAll());
+        expectChosen(['a.json', 'b.json', 'sub/c.json']);
+
+        // All but one: select all, then untick it
+        await user.click(fileBox('a.json'));
+        expectChosen(['b.json', 'sub/c.json']);
+      });
+
+      it('inverts the selection: exactly the others are chosen', async () => {
+        const { user, stub } = await openFiles();
+        await user.click(fileBox('b.json'));
+
+        await user.click(invert());
+
+        expectChosen(['a.json', 'sub/c.json']);
+        expect(await downloaded(user, stub)).toEqual(['a.json', 'sub/c.json']);
+      });
+
+      it('inverts none to all, and all to none', async () => {
+        const { user } = await openFiles();
+        await user.click(invert());
+        expectChosen(['a.json', 'b.json', 'sub/c.json']);
+        await user.click(invert());
+        expectChosen([]);
+      });
+
+      it('works from the keyboard', async () => {
+        const { user } = await openFiles();
+        await user.tab();
+        expect(selectAll()).toHaveFocus();
+        await user.keyboard(' ');
+        expectChosen(['a.json', 'b.json', 'sub/c.json']);
+
+        await user.click(fileBox('a.json'));
+        await user.tab({ shift: true });
+        expect(invert()).toHaveFocus();
+        await user.keyboard('{Enter}');
+        expectChosen(['a.json']);
+      });
+
+      it('counts and selects only the files of a cut-off list', async () => {
+        const { user, stub } = await openFiles({ ...THREE, config_files_truncated: true });
+        await user.click(selectAll());
+        expectChosen(['a.json', 'b.json', 'sub/c.json']);
+        expect(screen.getByTestId('export-modpack-configs-truncated')).toHaveTextContent(
+          'Only the first 4 files are listed.'
+        );
+        expect(await downloaded(user, stub)).toEqual(['a.json', 'b.json', 'sub/c.json']);
+      });
+
+      it('is not offered when no file can be included', async () => {
+        await openFiles({ ...THREE, config_files: [] });
+        expect(screen.getByTestId('export-modpack-configs-skipped')).toBeInTheDocument();
+        expect(screen.queryByRole('checkbox', { name: /^Select all/ })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Invert selection' })).toBeNull();
+      });
+
+      it('clears an earlier refusal', async () => {
+        const user = userEvent.setup();
+        stubApi({
+          preview: (variant) => ok(preview(variant, THREE)),
+          download: () => refusal(422, 'MODPACK_TOO_LARGE', 'The modpack would be over 8 MiB'),
+        });
+        renderDialog();
+        await previewShown();
+        await user.click(screen.getByTestId('export-modpack-configs'));
+        for (const control of [selectAll, invert]) {
+          await user.click(screen.getByTestId('export-modpack-download'));
+          await screen.findByTestId('export-modpack-error');
+          await user.click(control());
+          expect(screen.queryByTestId('export-modpack-error')).toBeNull();
+        }
+      });
+
+      describe('when the preview lists other files than before', () => {
+        const A_B = { config_files: THREE.config_files.slice(0, 2) };
+        const A_C = { config_files: [THREE.config_files[0], THREE.config_files[2]] };
+
+        /** `all` lists a and b, `server` a and c. */
+        async function openChanging() {
+          const user = userEvent.setup();
+          const stub = stubApi({
+            preview: (variant) => ok(preview(variant, variant === 'all' ? A_B : A_C)),
+          });
+          renderDialog();
+          await previewShown();
+          await user.click(screen.getByTestId('export-modpack-configs'));
+          const show = async (variant: 'all' | 'server') => {
+            await user.click(screen.getByTestId(`export-modpack-variant-${variant}`));
+            await screen.findByRole('checkbox', {
+              name: variant === 'all' ? 'b.json' : 'sub/c.json',
+            });
+            await previewShown();
+          };
+          return { user, stub, show };
+        }
+
+        it('does not choose a new file because all were chosen', async () => {
+          const { user, stub, show } = await openChanging();
+          await user.click(selectAll());
+          expectChosen(['a.json', 'b.json'], ['a.json', 'b.json']);
+
+          await show('server');
+
+          expectChosen(['a.json'], ['a.json', 'sub/c.json']);
+          expect(await downloaded(user, stub)).toEqual(['a.json']);
+        });
+
+        it.each([
+          { action: 'clearing', clicks: 2 },
+          { action: 'selecting all', clicks: 1 },
+        ])('$action drops a chosen file that is no longer listed', async ({ clicks }) => {
+          const { user, show } = await openChanging();
+          await user.click(fileBox('b.json'));
+          await show('server');
+          expectChosen([], ['a.json', 'sub/c.json']);
+
+          for (let i = 0; i < clicks; i++) await user.click(selectAll());
+          await show('all');
+
+          // b.json is not ticked again behind the user's back
+          expectChosen(clicks === 2 ? [] : ['a.json'], ['a.json', 'b.json']);
+        });
+
+        it('inverting drops a chosen file that is no longer listed', async () => {
+          const { user, show } = await openChanging();
+          await user.click(fileBox('b.json'));
+          await show('server');
+
+          await user.click(invert());
+          expectChosen(['a.json', 'sub/c.json'], ['a.json', 'sub/c.json']);
+          await show('all');
+
+          expectChosen(['a.json'], ['a.json', 'b.json']);
+        });
+      });
+
+      it('waits while a cached preview is read again', async () => {
+        const user = userEvent.setup();
+        let release = () => {};
+        let isHeld = false;
+        stubApi({
+          preview: async (variant) => {
+            if (isHeld) await new Promise<void>((resolve) => (release = resolve));
+            return ok(preview(variant, THREE));
+          },
+        });
+        renderDialog();
+        await previewShown();
+        await user.click(screen.getByTestId('export-modpack-configs'));
+        await user.click(fileBox('a.json'));
+        await user.click(screen.getByTestId('export-modpack-variant-server'));
+        await previewShown();
+        isHeld = true;
+
+        await user.click(screen.getByTestId('export-modpack-variant-all'));
+
+        await screen.findByTestId('export-modpack-loading');
+        expect(selectAll()).toBeDisabled();
+        expect(invert()).toBeDisabled();
+        expectChosen(['a.json']);
+        release();
+        await previewShown();
+        expect(selectAll()).toBeEnabled();
+        expect(invert()).toBeEnabled();
+        expectChosen(['a.json']);
+      });
     });
 
     it("shows a config file's refusal, naming it", async () => {

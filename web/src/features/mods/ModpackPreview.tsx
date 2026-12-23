@@ -13,7 +13,7 @@
  * without checkboxes.
  */
 
-import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { memo, useId, useMemo, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { ModpackPreviewData, ModpackPreviewMod, ModpackPreviewSetting } from '@/api/types';
@@ -21,6 +21,7 @@ import { formatFileSize } from '@/lib/file-size';
 import { lineDiff, withContext } from '@/lib/line-diff';
 import type { ModpackChoice } from '@/lib/modpack-choice';
 import { packSettingText } from '@/lib/modpack-file';
+import { GroupCheckbox } from './GroupCheckbox';
 
 type GroupKind = 'added' | 'version' | 'enabled' | 'removed' | 'substitute' | 'blocked' | 'same';
 
@@ -120,41 +121,6 @@ function ModRow({ mod }: { mod: ModpackPreviewMod }) {
         </div>
       )}
     </div>
-  );
-}
-
-/** A group's checkbox: checks or clears the group, mixed when partly checked. */
-function GroupCheckbox({
-  id,
-  label,
-  checkedCount,
-  total,
-  disabled,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  checkedCount: number;
-  total: number;
-  disabled: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  const ref = useRef<HTMLInputElement>(null);
-  const isMixed = checkedCount > 0 && checkedCount < total;
-  useEffect(() => {
-    if (ref.current) ref.current.indeterminate = isMixed;
-  }, [isMixed]);
-  return (
-    <input
-      ref={ref}
-      id={id}
-      type="checkbox"
-      className="mt-0.5 h-4 w-4 shrink-0"
-      aria-label={label}
-      checked={total > 0 && checkedCount === total}
-      disabled={disabled}
-      onChange={(e) => onChange(e.target.checked)}
-    />
   );
 }
 

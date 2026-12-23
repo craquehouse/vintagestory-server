@@ -79,6 +79,25 @@ class TestFrontendFiles:
         assert response.status_code == 200
         assert "console.log('app');" in response.text
 
+    def test_the_theme_script_is_revalidated(self, client: TestClient, static_dir: Path) -> None:
+        """/theme.js has no hash in its name and must match the app it is served with, so a
+        browser asks for it again on every load (Story 35.6, Epic 35 ADR-8)."""
+        (static_dir / "theme.js").write_text("(() => {})();")
+
+        response = client.get("/theme.js")
+
+        assert response.status_code == 200
+        assert response.text == "(() => {})();"
+        # nosniff: a browser runs it only with a script type
+        assert response.headers["content-type"].startswith(
+            ("text/javascript", "application/javascript")
+        )
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert response.headers["cache-control"] == "no-cache"
+
+    def test_other_files_get_no_cache_rule(self, client: TestClient) -> None:
+        assert "cache-control" not in client.get("/favicon.ico").headers
+
     @pytest.mark.parametrize("path", ["/", "/dashboard", "/game-server/mods/browse"])
     def test_client_routes_fall_back_to_index(self, client: TestClient, path: str) -> None:
         assert_serves_index(client, path)

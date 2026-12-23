@@ -7,7 +7,7 @@ Playwright tests against a running Docker stack (the API serving the built web U
 - `just test-e2e-ci` runs the set CI runs on every pull request, in two passes, and removes
   everything it started afterwards, also after a failure. It never touches the dev stack,
   `./data` or `dev/`, and starts no game server.
-  - First pass: the tests with no tag (459, of which 163 run in the `chromium-wide-font`
+  - First pass: the tests with no tag (468, of which 163 run in the `chromium-wide-font`
     project: the width specs once more and the font check, below), then the `@worlds` tests (9) in a Playwright
     run of their own with one worker (its report goes to `playwright-report-worlds/` and
     `test-results-worlds/`), then the API's E2E tests, against a throwaway
@@ -52,7 +52,7 @@ carries `@moddb-live`, `@install` or `@game-server`:
 | `@worlds` | to change the active world, so it runs alone, after the untagged tests, in the first container (runs in CI) | `worlds.spec.ts`, `modpack-export.spec.ts`, `modpack-import.spec.ts` |
 
 `@moddb-live` replaces `@moddb` on a test; the first pass's pattern `@moddb` leaves it out as
-well. Of the 490 tests, CI runs 483: 446 untagged, 9 `@worlds` and 28 `@moddb`. The seven that stay
+well. Of the 512 tests, CI runs 505: 468 untagged, 9 `@worlds` and 28 `@moddb`. The seven that stay
 local-only are the live test of `browse-game-version.spec.ts` (`@moddb-live`: on recorded
 answers and a stack with no game server its game version is null, so it would check
 nothing), the three `@install` tests in `installed-status.spec.ts` and
@@ -144,9 +144,10 @@ new-directory spec, it runs only when `E2E_CONTAINER` is `vintagestory-manager-e
 
 `modpack-export.spec.ts` (Story 34.5, `@worlds`) creates a blank world named `E2E export …`,
 fills it with `docker exec` (two mod archives with their `mods.json` entries as mod database
-mods, one archive added by hand, a `ModConfig` file), records a game version in
+mods, one archive added by hand, `ModConfig` files), records a game version in
 `/data/vsmanager/current_version` (the container has no game server, and an export needs a
-game version), switches to the world and exports from the Installed tab; it also sets the
+game version), switches to the world and exports from the Installed tab, once with all
+config files but one, chosen by inverting the selection (Story 35.5); it also sets the
 public address. Each download is parsed and checked against the modpack rules (Epic 34
 ADR-1). A switch, a game version and the public address are read by every other spec, so
 it runs in the `@worlds` run. After each test, also after a failure, it makes the primary
