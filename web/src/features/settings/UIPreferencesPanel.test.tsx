@@ -180,6 +180,29 @@ describe('UIPreferencesPanel', () => {
     });
   });
 
+  describe('level colours (Story 35.2)', () => {
+    const theSwitch = () => screen.getByRole('switch', { name: 'Colour lines by level' });
+
+    it('is off by default and stores a change', async () => {
+      const user = userEvent.setup();
+      renderPanel();
+      expect(theSwitch()).not.toBeChecked();
+      expect(theSwitch()).toHaveAccessibleDescription(/errors, warnings/);
+
+      await user.click(theSwitch());
+      expect(theSwitch()).toBeChecked();
+      expect(mockedSetCookie).toHaveBeenLastCalledWith(
+        'vs_ui_prefs',
+        expect.stringContaining('"consoleLevelColors":true')
+      );
+    });
+
+    it('shows the stored value', () => {
+      renderPanel(JSON.stringify({ consoleLevelColors: true }));
+      expect(theSwitch()).toBeChecked();
+    });
+  });
+
   describe('sidebar preference (Story 21.8)', () => {
     /** The sidebar value of the last vs_ui_prefs cookie written. */
     function storedSidebar(): unknown {

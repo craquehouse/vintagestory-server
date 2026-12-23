@@ -105,6 +105,9 @@ export function TerminalView({
       fontFamily: 'JetBrains Mono, Menlo, Monaco, Consolas, monospace',
       convertEol: true,
       scrollback: SCROLLBACK_ROWS,
+      // WCAG AA: xterm changes a text colour as it draws it, where the palette's is too close
+      // to what is behind it (the dark theme's muted grey, coloured text that is selected)
+      minimumContrastRatio: 4.5,
       theme: getTerminalTheme(themeMode),
     });
 

@@ -10,24 +10,32 @@ import {
   type ConsoleLine,
 } from './console-lines';
 
-const game = (text: string): ConsoleLine => ({ kind: 'game', text });
+const game = (text: string, level: string | null = null): ConsoleLine => ({
+  kind: 'game',
+  text,
+  level,
+});
+const PLAIN = { levelColors: false };
+const COLORED = { levelColors: true };
 const games = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, i) => game(`line ${from + i}`));
 
 describe('readConsoleMessage', () => {
   it('reads a game line as it is', () => {
     const raw = '29.11.2026 18:48:50 [Server Notification] Hello';
-    expect(readConsoleMessage(raw, 'console')).toEqual(game(raw));
+    expect(readConsoleMessage(raw, 'console', null)).toEqual(game(raw, 'Notification'));
   });
 
   it("recognises the API's exact command echo", () => {
-    expect(readConsoleMessage('\x1b[36m[CMD] /help\x1b[0m', 'console')).toEqual({
+    expect(readConsoleMessage('\x1b[36m[CMD] /help\x1b[0m', 'console', null)).toEqual({
       kind: 'command',
       text: '/help',
+      level: null,
     });
-    expect(readConsoleMessage('\x1b[36m[CMD] a\nb\x1b[0m', 'console')).toEqual({
+    expect(readConsoleMessage('\x1b[36m[CMD] a\nb\x1b[0m', 'console', null)).toEqual({
       kind: 'command',
       text: 'a\nb',
+      level: null,
     });
   });
 
@@ -39,26 +47,80 @@ describe('readConsoleMessage', () => {
     '\x1b[31m[CMD] /op me\x1b[0m',
     '[CMD] /op me',
   ])('does not take %j for a command echo', (raw) => {
-    expect(readConsoleMessage(raw, 'console')).toEqual(game(raw));
+    expect(readConsoleMessage(raw, 'console', null)).toEqual(game(raw));
   });
 
   it('reads a manager error frame', () => {
-    expect(readConsoleMessage('{"type": "error", "content": "Empty command"}', 'console')).toEqual({
+    expect(
+      readConsoleMessage('{"type": "error", "content": "Empty command"}', 'console', null)
+    ).toEqual({
       kind: 'error',
       text: 'Empty command',
+      level: null,
     });
   });
 
   it.each(['{"type":"info","content":"ok"}', '{"type":"error","content":1}', '{not json}', '{}'])(
     'does not take %j for an error frame',
     (raw) => {
-      expect(readConsoleMessage(raw, 'console')).toEqual(game(raw));
+      expect(readConsoleMessage(raw, 'console', null)).toEqual(game(raw));
     }
   );
 
   it('finds neither echoes nor error frames in a log file', () => {
     for (const raw of ['\x1b[36m[CMD] /help\x1b[0m', '{"type":"error","content":"x"}']) {
-      expect(readConsoleMessage(raw, 'logfile')).toEqual(game(raw));
+      expect(readConsoleMessage(raw, 'logfile', null)).toEqual(game(raw));
+    }
+  });
+});
+
+describe("a line's level", () => {
+  const levelOf = (raw: string, before: string | null = null) =>
+    readConsoleMessage(raw, 'logfile', before).level;
+
+  // Every level of the game's EnumLogType (version 1.22.8, see Story 35.2)
+  it.each([
+    'Chat',
+    'Event',
+    'StoryEvent',
+    'Build',
+    'VerboseDebug',
+    'Debug',
+    'Notification',
+    'Warning',
+    'Error',
+    'Fatal',
+    'Audit',
+    'Worldgen',
+  ])('reads %s on stdout and in a log file', (level) => {
+    expect(levelOf(`23.12.2026 04:10:35 [Server ${level}] text`)).toBe(level);
+    expect(levelOf(`3.2.2026 04:10:35 [${level}] text`)).toBe(level);
+    expect(levelOf(`23.12.2026 04:10:35.198 [${level}] text`)).toBe(level);
+    expect(levelOf(`23.12.2026 04:10:35 [${level}]`)).toBe(level);
+  });
+
+  it.each([
+    '   at Levels.StartServerSide(ICoreServerAPI api)',
+    '[Error] no date',
+    ' 23.12.2026 04:10:35 [Error] indented',
+    '<Bob> 23.12.2026 04:10:35 [Error] pasted',
+    '\x1b[31m23.12.2026 04:10:35 [Error] after a code',
+    '23.12.2026 04:10:35 text [Error]',
+    '23.12.2026 04:10:35 [Two Words] text',
+    '',
+  ])('takes the level of the line before for %j', (raw) => {
+    expect(levelOf(raw, 'Warning')).toBe('Warning');
+    expect(levelOf(raw)).toBeNull();
+  });
+
+  it('is not changed by text later in the line', () => {
+    const chat = '23.12.2026 04:10:35 [Server Chat] 0 | Bob: [Error] 23.12.2026 04:10:35 [Error] x';
+    expect(levelOf(chat, 'Notification')).toBe('Chat');
+  });
+
+  it('passes through an echo and a manager error', () => {
+    for (const raw of ['\x1b[36m[CMD] /help\x1b[0m', '{"type":"error","content":"x"}']) {
+      expect(readConsoleMessage(raw, 'console', 'Error').level).toBe('Error');
     }
   });
 });
@@ -97,25 +159,54 @@ describe('showControlCharacters', () => {
 
 describe('drawConsoleLine', () => {
   it('draws escape sequences in a game line as symbols', () => {
-    expect(drawConsoleLine(game('\x1b[31mred\x1b[0m \x1b]0;title\x07 a\r\nb'))).toBe(
+    expect(drawConsoleLine(game('\x1b[31mred\x1b[0m \x1b]0;title\x07 a\r\nb'), PLAIN)).toBe(
       '␛[31mred␛[0m ␛]0;title␇ a␍␊b'
     );
   });
 
   it("draws an echo in cyan and an error in red, with their content's codes as symbols", () => {
-    expect(drawConsoleLine({ kind: 'command', text: '/say \x1b[0m\x1b[31mhi' })).toBe(
-      '\x1b[36m[CMD] /say ␛[0m␛[31mhi\x1b[0m'
-    );
-    expect(drawConsoleLine({ kind: 'error', text: 'bad \x1b[2J' })).toBe(
-      '\x1b[31mError: bad ␛[2J\x1b[0m'
-    );
+    const echo: ConsoleLine = {
+      kind: 'command',
+      text: '/say \x1b[0m\x1b[31mhi',
+      level: 'Warning',
+    };
+    const error: ConsoleLine = { kind: 'error', text: 'bad \x1b[2J', level: 'Warning' };
+    for (const options of [PLAIN, COLORED]) {
+      expect(drawConsoleLine(echo, options)).toBe('\x1b[36m[CMD] /say ␛[0m␛[31mhi\x1b[0m');
+      expect(drawConsoleLine(error, options)).toBe('\x1b[31mError: bad ␛[2J\x1b[0m');
+    }
   });
+
+  it.each([
+    ['Error', 31],
+    ['Fatal', 31],
+    ['Warning', 33],
+    ['Event', 32],
+    ['StoryEvent', 32],
+    ['Chat', 35],
+    ['Debug', 90],
+    ['VerboseDebug', 90],
+  ])('draws %s in its colour only when asked', (level, code) => {
+    expect(drawConsoleLine(game('a \x1b[0m b', level), COLORED)).toBe(
+      `\x1b[${code}ma ␛[0m b\x1b[0m`
+    );
+    expect(drawConsoleLine(game('a', level), PLAIN)).toBe('a');
+  });
+
+  it.each(['Notification', 'Build', 'Audit', 'Worldgen', 'Unknown', 'constructor', null])(
+    'leaves the level %s in the default colour',
+    (level) => {
+      expect(drawConsoleLine(game('a', level), COLORED)).toBe('a');
+    }
+  );
 });
 
 describe('drawConsoleScreen', () => {
   it('resets the terminal, then draws each line', () => {
-    expect(drawConsoleScreen([game('a'), game('b')])).toBe('\x1bca\r\nb\r\n');
-    expect(drawConsoleScreen([])).toBe('\x1bc');
+    expect(drawConsoleScreen([game('a'), game('b', 'Error')], COLORED)).toBe(
+      '\x1bca\r\n\x1b[31mb\x1b[0m\r\n'
+    );
+    expect(drawConsoleScreen([], PLAIN)).toBe('\x1bc');
   });
 });
 
@@ -130,12 +221,12 @@ describe('findLineAfterReplacement', () => {
   });
 
   it('tells repeated lines apart', () => {
-    const lines = ['a', 'x', 'b', 'x', 'c', 'x'].map(game);
+    const lines = ['a', 'x', 'b', 'x', 'c', 'x'].map((text) => game(text));
     expect(findLineAfterReplacement(lines, 3, [...lines.slice(1), game('d')])).toBe(2);
   });
 
   it('skips manager errors in both lists', () => {
-    const error: ConsoleLine = { kind: 'error', text: 'Server is not running' };
+    const error: ConsoleLine = { kind: 'error', text: 'Server is not running', level: null };
     const previous = [game('a'), error, game('b'), game('c')];
     expect(findLineAfterReplacement(previous, 2, [game('a'), game('b'), error, game('c')])).toBe(1);
     // An error line itself goes to the line above it
@@ -183,8 +274,8 @@ describe('findLineAfterReplacement', () => {
 
   it('prefers the place where fewer lines differ when as many agree', () => {
     // Moved up two lines, a and b agree out of four; in place, c and d agree out of six
-    const previous = ['x', 'y', 'a', 'b', 'c', 'd'].map(game);
-    const next = ['a', 'b', 'q', 'r', 'c', 'd'].map(game);
+    const previous = ['x', 'y', 'a', 'b', 'c', 'd'].map((text) => game(text));
+    const next = ['a', 'b', 'q', 'r', 'c', 'd'].map((text) => game(text));
     expect(findLineAfterReplacement(previous, 2, next)).toBe(0);
   });
 });

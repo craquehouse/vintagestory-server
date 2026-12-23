@@ -51,6 +51,7 @@ describe('PreferencesContext', () => {
       expect(result.current.preferences).toEqual({
         theme: 'system',
         consoleFontSize: FONT_SIZE_DEFAULT,
+        consoleLevelColors: false,
         sidebar: 'auto',
         gameServerNavExpanded: true,
         installedModsSort: { column: 'name', direction: 'asc' },
@@ -73,6 +74,7 @@ describe('PreferencesContext', () => {
       expect(result.current.preferences).toEqual({
         theme: 'dark',
         consoleFontSize: 16,
+        consoleLevelColors: false, // Story 35.2: not in a cookie from before it
         sidebar: 'collapsed', // Story 21.8: the old key, migrated
         gameServerNavExpanded: false,
         installedModsSort: { column: 'version', direction: 'desc' },
@@ -92,6 +94,7 @@ describe('PreferencesContext', () => {
       expect(result.current.preferences).toEqual({
         theme: 'system', // Default for invalid
         consoleFontSize: FONT_SIZE_DEFAULT, // Default for out of range
+        consoleLevelColors: false,
         sidebar: 'auto', // Default for missing
         gameServerNavExpanded: true, // Default for missing
         installedModsSort: { column: 'name', direction: 'asc' }, // Default for missing
@@ -106,6 +109,7 @@ describe('PreferencesContext', () => {
       expect(result.current.preferences).toEqual({
         theme: 'system',
         consoleFontSize: FONT_SIZE_DEFAULT,
+        consoleLevelColors: false,
         sidebar: 'auto',
         gameServerNavExpanded: true,
         installedModsSort: { column: 'name', direction: 'asc' },
@@ -233,6 +237,31 @@ describe('PreferencesContext', () => {
     });
   });
 
+  describe('setConsoleLevelColors (Story 35.2)', () => {
+    it.each([true, false])('stores %s and reads it back', (value) => {
+      mockedGetCookie.mockReturnValue(JSON.stringify({ consoleLevelColors: !value }));
+      const { result, unmount } = renderHook(() => usePreferences(), { wrapper: Wrapper });
+      act(() => result.current.setConsoleLevelColors(value));
+      expect(result.current.preferences.consoleLevelColors).toBe(value);
+
+      const [name, written] = mockedSetCookie.mock.calls.at(-1)!;
+      expect(name).toBe('vs_ui_prefs');
+      unmount();
+      mockedGetCookie.mockReturnValue(written);
+      const again = renderHook(() => usePreferences(), { wrapper: Wrapper });
+      expect(again.result.current.preferences.consoleLevelColors).toBe(value);
+    });
+
+    it.each(['true', 1, null, {}, []])('reads %j as off and keeps the others', (value) => {
+      mockedGetCookie.mockReturnValue(
+        JSON.stringify({ consoleLevelColors: value, consoleFontSize: 16 })
+      );
+      const { result } = renderHook(() => usePreferences(), { wrapper: Wrapper });
+      expect(result.current.preferences.consoleLevelColors).toBe(false);
+      expect(result.current.preferences.consoleFontSize).toBe(16);
+    });
+  });
+
   describe('the sidebar preference (Story 21.8)', () => {
     /** The JSON of the last vs_ui_prefs cookie written, parsed. */
     function lastWrittenPrefs(): Record<string, unknown> {
@@ -284,6 +313,7 @@ describe('PreferencesContext', () => {
         expect(result.current.preferences).toEqual({
           theme: 'system',
           consoleFontSize: FONT_SIZE_DEFAULT,
+          consoleLevelColors: false,
           sidebar: 'auto',
           gameServerNavExpanded: true,
           installedModsSort: { column: 'name', direction: 'asc' },

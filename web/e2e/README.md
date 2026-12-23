@@ -7,7 +7,7 @@ Playwright tests against a running Docker stack (the API serving the built web U
 - `just test-e2e-ci` runs the set CI runs on every pull request, in two passes, and removes
   everything it started afterwards, also after a failure. It never touches the dev stack,
   `./data` or `dev/`, and starts no game server.
-  - First pass: the tests with no tag (443, of which 163 run in the `chromium-wide-font`
+  - First pass: the tests with no tag (446, of which 163 run in the `chromium-wide-font`
     project: the width specs once more and the font check, below), then the `@worlds` tests (9) in a Playwright
     run of their own with one worker (its report goes to `playwright-report-worlds/` and
     `test-results-worlds/`), then the API's E2E tests, against a throwaway
@@ -52,7 +52,7 @@ carries `@moddb-live`, `@install` or `@game-server`:
 | `@worlds` | to change the active world, so it runs alone, after the untagged tests, in the first container (runs in CI) | `worlds.spec.ts`, `modpack-export.spec.ts`, `modpack-import.spec.ts` |
 
 `@moddb-live` replaces `@moddb` on a test; the first pass's pattern `@moddb` leaves it out as
-well. Of the 487 tests, CI runs 480: 443 untagged, 9 `@worlds` and 28 `@moddb`. The seven that stay
+well. Of the 490 tests, CI runs 483: 446 untagged, 9 `@worlds` and 28 `@moddb`. The seven that stay
 local-only are the live test of `browse-game-version.spec.ts` (`@moddb-live`: on recorded
 answers and a stack with no game server its game version is null, so it would check
 nothing), the three `@install` tests in `installed-status.spec.ts` and
@@ -180,6 +180,10 @@ removed, because the Content-Security-Policy spec streams the first log it finds
 runs only when `E2E_CONTAINER` is `vintagestory-manager-e2e`, and
 `scripts/tests/test-e2e-ci.sh` checks that the spec names that container. Its live console
 tests answer the page's WebSocket themselves, since the stack has no running game.
+
+`console-level-colours.spec.ts` (Story 35.2) answers the page's console WebSocket itself with a
+line at every level of the game, and measures the contrast of the text as xterm drew it, in
+both themes, selected text included. It writes nothing, so it runs on any stack.
 
 `player-records.spec.ts` (Story 30.3) writes private notes through the real API, each on a
 made-up player with a UID of the test's own, and removes them afterwards. It touches no other
