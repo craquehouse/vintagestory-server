@@ -1,0 +1,130 @@
+# Epic 35: A Console You Can Read and Search - Architecture Decisions
+
+Decisions for Epic 35 (2026-12-22). Facts were checked by reading the code at `0034a3f4` (`main`, after v0.3.0-rc.7), the installed `@xterm/xterm` 6.0.0, the `@xterm/addon-search` 0.16.0 package, and the log files of the local development data. Web paths are under `web/src/`, API paths under `api/src/vintagestory_api/`.
+
+The maintainer chose the scope on 2026-12-22: the three console beads (`VSS-uk32`, `VSS-m16u`, `VSS-cb33`), with `VSS-5ebd`, `VSS-64d0` and `VSS-08c5` added. The maintainer decided ADR-5 the same day. The other ADRs are the planner's proposals until the maintainer reviews them.
+
+| Story | Decisions |
+|---|---|
+| 35.1 The Console Keeps Its Lines | ADR-1, ADR-2 |
+| 35.2 Console Lines Can Be Coloured by Level | ADR-3 |
+| 35.3 The Console Shows the Game's Markup as Styling | ADR-4, ADR-5 |
+| 35.4 The Console Can Be Searched | ADR-6 |
+| 35.5 Config Files Are Chosen Together in a Modpack Export | ADR-7 |
+| 35.6 The Page Opens in the Chosen Theme | ADR-8 |
+
+## Facts Checked in the Code
+
+**The console panel:**
+
+- `components/ConsolePanel.tsx` writes each WebSocket message straight to xterm with `writeln` and keeps no copy. Lines are queued (at most 500) only until the terminal exists. A display option therefore cannot change a line already shown.
+- The live console and the log files share the panel, the terminal and `writeToTerminal`. Changing the source resets the terminal.
+- Both hooks ask for 100 lines of history on every connection, reconnections included (`hooks/use-console-websocket.ts:96`, `hooks/use-log-stream.ts:105`). The panel does not clear the terminal when a socket reconnects, so up to 100 lines already on screen are written again.
+- The API accepts `history_lines` up to 10,000 on both sockets, and its console buffer holds 10,000 lines (`routers/console.py`, `services/console.py`).
+- xterm's scrollback is not set, so it is the default 1000 rows. A wrapped line uses several rows.
+- The API sends the console's lines as the game wrote them, decoded and with trailing whitespace removed (`services/server.py:2311`). Neither side removes control characters, so an escape sequence in the game's output is interpreted by xterm. Whether the game lets a player put one in chat was not tested.
+- Two kinds of line carry escape codes on purpose: the API's cyan `[CMD]` echo (`services/server.py:2366`) and the red error text that `formatConsoleMessage` makes from a JSON error frame.
+- Preferences are in the `vs_ui_prefs` cookie, each field validated on load (`contexts/PreferencesContext.tsx`). The console font size is in the panel's toolbar and in the UI preferences' "Console" group (`features/settings/UIPreferencesPanel.tsx:86`).
+
+**The game's lines:**
+
+- A line starts with a date, a time and a level: `29.11.2026 18:48:50 [Server Notification] …` on stdout, `… [Notification] …` in a log file. Some log files add milliseconds to the time.
+- The development logs hold the levels Notification, Event, VerboseDebug, Debug and Warning. The tests also have Chat. The game's other level names were not checked.
+- The development logs hold no HTML-style tag at all. `VSS-m16u` names `<font color=...>`, `<strong>` and `<a href=...>`; real samples are still needed.
+
+**xterm and its search addon:**
+
+- `@xterm/addon-search` 0.16.0 has `findNext`, `findPrevious`, `clearDecorations` and `onDidChangeResults` (`resultIndex`, `resultCount`). It highlights at most 1000 matches by default, and past the limit `resultIndex` is -1. It fires results only when decorations are on. It searches again after new output.
+- Decorations use `registerDecoration`, which throws unless the terminal was made with `allowProposedApi: true`. The panel's terminal does not set it.
+- xterm's `minimumContrastRatio` changes a foreground colour as it draws, so that it meets the ratio against its background. The default, 1, does nothing.
+
+**The other two pages:**
+
+- `ConfigFilesOption` (`features/mods/ExportModpackDialog.tsx`) has one checkbox per file. The chosen keys are a `Set` in the dialog; the request holds only the chosen keys the preview lists.
+- PR #280 made `lib/mod-description.ts` remove an author's text and background colours outside SVGs. Epic 21 ADR-11 decision 7 still says an author's inline styles win.
+- `next-themes` sets the theme class when React mounts. The preference is read from the `vs_ui_prefs` cookie, then given to `next-themes`, which keeps its own copy in `localStorage`. The policy is `script-src 'self'`, so an inline script is blocked, and `index.html` already loads a classic script from the same origin (`/config.js`). The flash itself was found by reading the code and has not been seen in a browser.
+
+## ADR-1: The Panel Keeps the Lines and Draws From Them
+
+**Status:** Proposed (planner)
+
+1. **A bounded list of raw lines.** The panel keeps the last 2000 lines of the current source, as received, with their kind: game line, command echo or manager error. The queue for a terminal that is not ready yet is replaced by this list.
+2. **One pure function draws a line.** It takes the line, its level (ADR-3) and the display options, and returns the text for xterm. All escape codes are made there and nowhere else in the web.
+3. **An option change redraws.** The terminal is reset and the kept lines are written again in one write. The view stays at the bottom if it was there; otherwise it stays on the same line.
+4. **A reconnect replaces, and does not repeat.** The hooks ask for 2000 lines of history. The first line received on a new connection replaces the kept list. If the new connection sends nothing, the old lines stay.
+5. **Scrollback is 10,000 rows,** so 2000 lines fit when they wrap.
+6. **Clear empties the list too.** A later reconnect brings back the server's history, as it does today.
+
+**Consequence:** after the manager itself restarts, its buffer is new, so its first line replaces what the browser had. The log files still have the older lines.
+
+## ADR-2: Control Characters Are Shown, Never Obeyed
+
+**Status:** Proposed (planner)
+
+1. Every control character in a game or log line except tab is replaced with its visible symbol (escape becomes `␛`) before anything is drawn. The C1 range (U+0080 to U+009F) becomes `�`.
+2. The API's `[CMD]` echo is recognised by its exact form, the whole line inside its cyan codes, and is drawn with the web's own cyan. Its content gets the same replacement.
+3. The API is unchanged. `GET /console/history` keeps returning the lines as stored.
+
+## ADR-3: Colours by Level
+
+**Status:** Proposed (planner)
+
+1. **Off by default,** as the preference `consoleLevelColors`, in a "View" menu in the console toolbar and in the UI preferences' "Console" group.
+2. **The level is read from the start of the line only:** the date, the time with or without milliseconds, then `[<level>]` or `[Server <level>]`. Text later in the line never sets it, so chat cannot pretend to be an error.
+3. **A line with no stamp takes the level of the line before it,** so a stack trace stays with its error.
+4. **Colours come from the terminal theme's palette:** errors red, warnings yellow, events green, chat magenta, debug muted. Notification and an unknown level keep the default colour. Command echoes keep cyan.
+5. **`minimumContrastRatio` is 4.5** (WCAG AA), whatever the options are. It also covers ADR-4's colours.
+
+## ADR-4: Markup
+
+**Status:** Proposed (planner)
+
+1. **Samples first.** The story starts by recording real console and log lines with markup from a running game, as test fixtures. The list in decision 2 is changed to match them.
+2. **Allowed:** `<font color="…">` (a hex colour or a CSS colour name from a fixed list), `<strong>` and `<b>`, `<i>` and `<em>`, `<a href="…">`, and `<br>` as a space. Any other tag, a malformed one or a stray closing tag stays as text.
+3. **No HTML.** A small parser makes styled pieces of text, and ADR-1's function turns them into escape codes. Nothing reaches `innerHTML` or the DOM.
+4. **Links are not clickable.** The link's text is underlined and followed by its address, because a player can choose both.
+5. **On by default,** as the preference `consoleMarkup`, beside the level colours. Off shows the raw text.
+6. **Markup never crosses a line.** Styles end with the line, and a markup colour wins over the level's colour.
+
+## ADR-5: Author Colours in Mod Descriptions
+
+**Status:** Accepted (Matt, 2026-12-22; `VSS-5ebd`)
+
+1. **PR #280 is accepted.** Mod descriptions keep the theme's colours, and Epic 21 ADR-11 decision 7 is amended to say that an author's inline styles win except for text and background colours outside SVGs.
+2. **The console differs because it can.** xterm corrects a colour's contrast as it draws, so the game's colours stay readable. A description has no such correction.
+3. **Rejected:** restoring the authors' colours in descriptions, which brings back text that is unreadable in one theme.
+
+## ADR-6: Search
+
+**Status:** Proposed (planner)
+
+1. **`@xterm/addon-search`,** loaded by `TerminalView`, with `allowProposedApi: true` for its highlights. The story checks that 0.16.0 works with the installed xterm 6.0.0. The addon joins the lazy chunk xterm is in.
+2. **It searches what is shown.** With markup styled, a tag is not found; with raw text, it is.
+3. **The bar** opens from a toolbar button, or with Ctrl+F or Cmd+F while the focus is inside the panel. Elsewhere the browser's own search is untouched. Enter goes to the next match, Shift+Enter to the previous, Escape closes the bar and clears the highlights. Matching ignores case unless "Match case" is on.
+4. **The count** reads "3 of 41". Past 1000 matches it reads "More than 1000". With none it reads "No matches". It is announced politely to screen readers.
+5. **New lines** update the count and never scroll the view. A redraw or a change of source runs the open search again.
+6. **It covers the kept lines** (ADR-1), and says so when the list is full. Searching a whole log file on the server is deferred.
+
+## ADR-7: Choosing Config Files Together
+
+**Status:** Proposed (planner)
+
+1. **A header checkbox** above the list, "Select all (3 of 41)", with the mixed state when some are chosen. It chooses every file or clears them.
+2. **"Invert selection"** beside it. To send everything except two files, tick the two and invert, or select all and untick them.
+3. **No include and exclude modes.** `VSS-64d0` allows either shape. With a mode, a tick would mean two opposite things, in a dialog that can hand out passwords.
+4. The request is unchanged. Files that cannot be included are never chosen.
+
+## ADR-8: The Theme Before the First Paint
+
+**Status:** Proposed (planner)
+
+1. **See it first.** The story confirms the flash in a browser. If there is none, the story closes `VSS-08c5` with that evidence and changes nothing.
+2. **A small classic script,** `/theme.js` in `web/public`, loaded in `<head>`. It reads the theme from the `vs_ui_prefs` cookie, falls back to the system's setting on any doubt, and sets the class and `color-scheme` on `<html>` as `next-themes` does.
+3. **The policy is not changed.** The script is on our own origin.
+4. **One test holds the two readers together:** the script and `PreferencesContext` give the same theme for the same cookies, bad ones included, also when `next-themes`' own copy disagrees.
+
+## Deferred
+
+- Searching a log file beyond the lines kept in the browser.
+- Filtering the console by level.
+- Clickable links in the console.
