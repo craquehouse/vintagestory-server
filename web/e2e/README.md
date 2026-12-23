@@ -29,6 +29,9 @@ Playwright tests against a running Docker stack (the API serving the built web U
   mod database request that did not go to the replay. Pass Playwright arguments through,
   for example `just test-e2e-ci e2e/settings-as-saved.spec.ts`; they go to every
   Playwright run, and a run that then finds no test passes.
+
+  `E2E_PART=layout just test-e2e-ci` and `E2E_PART=rest just test-e2e-ci` run one part of
+  it, as CI does ([below](#two-jobs-in-ci)). Arguments narrow the part down.
 - `just test-e2e-web` runs every spec, tagged or not, against the dev stack on port 9080 (DOCKER_PORT)
   (`./data`, usually with a game server installed). It starts and stops the stack itself.
   Every `@moddb` test runs against the live mod database here, with no recordings and no
@@ -38,6 +41,27 @@ Run `just install-e2e-browsers` once first. On Linux it also installs the system
 Chromium needs. CI uses `just install-e2e-browsers-ci`, which leaves them out: GitHub's image
 has the libraries, and a slow package mirror would hold up the job. It lacks some fonts,
 mostly for Asian scripts, so no test may depend on those.
+
+## Two jobs in CI
+
+CI runs `just test-e2e-ci` in two jobs side by side, one for each part (Story 37.5, Epic 37
+ADR-5):
+
+| `E2E_PART` | Runs | Tests |
+|---|---|---|
+| `layout` | the untagged tests of `layout-widths.spec.ts`, in both projects, and the second pass | 164 + 28 |
+| `rest` | every other untagged test, the `@worlds` tests and the API's E2E tests | 172 + 10, and the API's |
+
+`rest` is what `layout` leaves out (`E2E_SPECS` in `playwright.config.ts`), so a new spec runs
+without being named anywhere. `web/playwright.config.test.ts` checks that every test is in
+exactly one part. Tests added to `layout-widths.spec.ts` make the first job longer, any
+others the second.
+
+A part that fails does not stop the other. Each uploads its report as
+`playwright-report-layout` or `playwright-report-rest`. The required check "E2E tests" is a
+third, small job: it passes when both parts passed or the change does not need E2E, and fails
+otherwise (`scripts/e2e-result.sh`). On one machine only one run fits at a time, since the
+container names and ports are fixed.
 
 ## Tags
 
@@ -226,7 +250,8 @@ layouts overflow (VSS-wshu). So `layout-widths.spec.ts` and
 `chromium-wide-font` project (`playwright.config.ts`), which forces Verdana or DejaVu Sans
 on every element (Story 32.5, Epic 32 ADR-5 decision 5). Both projects run in every
 Playwright run, so CI runs them too. `wide-font.spec.ts`, in that project only, fails when
-the machine has neither font, so the second run cannot pass by testing the normal font.
+the machine has neither font, so the second run cannot pass by testing the normal font. In CI it
+runs in the `rest` part, for both: the two jobs use the same runner image.
 
 ## Several widths in one page load
 

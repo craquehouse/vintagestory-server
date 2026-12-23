@@ -102,7 +102,7 @@ Thumbs.db
 # Playwright-mcp
 .playwright-mcp
 
-# Playwright output (local E2E runs write it; CI uploads it when the e2e job fails)
+# Playwright output (local E2E runs write it; CI uploads it when an e2e job fails)
 web/playwright-report/
 web/test-results/
 # The second pass of scripts/e2e-ci.sh, the @moddb tests on recorded answers (Story 20.6)

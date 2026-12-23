@@ -105,6 +105,7 @@ test-e2e-web *ARGS:
     exit ${TEST_EXIT:-0}
 
 # Run the untagged E2E tests (the CI set) on a throwaway seeded container on port 18080
+# E2E_PART=layout or E2E_PART=rest runs one part of it, as each of CI's two E2E jobs does
 # Examples: just test-e2e-ci | just test-e2e-ci e2e/settings-as-saved.spec.ts
 [positional-arguments]
 test-e2e-ci *ARGS:

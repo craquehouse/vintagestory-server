@@ -2,7 +2,7 @@
 # Prints "true" when a change needs the E2E tests, "false" when it only touches docs.
 #
 # Reads the changed paths, one per line, on stdin (from `git diff --name-only`). The E2E
-# tests take about 9 minutes and cannot be affected by documentation or planning files, so
+# tests take minutes and cannot be affected by documentation or planning files, so
 # CI skips them when every changed path is one of those. Anything else, or no paths at all,
 # prints "true": when in doubt, the tests run.
 set -euo pipefail
