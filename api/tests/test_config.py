@@ -1,6 +1,8 @@
 """Tests for application configuration."""
 
+import json
 import os
+import re
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
@@ -8,7 +10,7 @@ from unittest.mock import patch
 import pytest
 import structlog
 from pydantic import ValidationError
-from structlog.contextvars import bind_contextvars, clear_contextvars
+from structlog.contextvars import bound_contextvars
 
 import vintagestory_api.config as config_module
 from vintagestory_api.config import (
@@ -691,176 +693,31 @@ class TestModDbUrl:
 class TestConfigureLoggingContextVars:
     """Tests for structlog contextvars integration (Story 9.4 Task 2)."""
 
-    def test_merge_contextvars_in_debug_mode(self) -> None:
-        """In debug mode, context vars are merged into log output.
-
-        Verifies that the merge_contextvars processor is correctly
-        configured to include bound context variables in log entries.
-        """
-        log_output = StringIO()
-
-        # Configure logging with custom output
-        structlog.configure(
-            processors=[
-                structlog.contextvars.merge_contextvars,
-                structlog.processors.TimeStamper(fmt="iso"),
-                structlog.stdlib.add_log_level,
-                structlog.dev.ConsoleRenderer(),
-            ],
-            wrapper_class=structlog.make_filtering_bound_logger(0),
-            context_class=dict,
-            logger_factory=structlog.PrintLoggerFactory(file=log_output),
-            cache_logger_on_first_use=False,
-        )
-
-        # Bind context var (like request_id)
-        clear_contextvars()
-        bind_contextvars(request_id="test-123", user="admin")
-
-        logger = structlog.get_logger()
-        logger.info("test_event", action="test")
-
-        output = log_output.getvalue()
-        assert "request_id" in output
-        assert "test-123" in output
-        assert "user" in output
-        assert "admin" in output
-
-        clear_contextvars()
-
-    def test_merge_contextvars_in_production_mode(self) -> None:
-        """In production mode, context vars are merged into JSON output.
-
-        Verifies that the merge_contextvars processor works correctly
-        with JSONRenderer as well as ConsoleRenderer.
-        """
-        log_output = StringIO()
-
-        # Configure logging with JSON output (production mode)
-        structlog.configure(
-            processors=[
-                structlog.contextvars.merge_contextvars,
-                structlog.processors.TimeStamper(fmt="iso"),
-                structlog.stdlib.add_log_level,
-                structlog.processors.JSONRenderer(),
-            ],
-            wrapper_class=structlog.make_filtering_bound_logger(0),
-            context_class=dict,
-            logger_factory=structlog.PrintLoggerFactory(file=log_output),
-            cache_logger_on_first_use=False,
-        )
-
-        # Bind context var
-        clear_contextvars()
-        bind_contextvars(request_id="prod-456")
-
-        logger = structlog.get_logger()
-        logger.info("production_event")
-
-        output = log_output.getvalue()
-        # JSON output should contain the request_id field
-        assert '"request_id"' in output or "request_id" in output
-        assert "prod-456" in output
-
-        clear_contextvars()
-
-    def test_context_vars_cleared_do_not_appear(self) -> None:
-        """After clearing context vars, they should not appear in logs.
-
-        Verifies that clear_contextvars() properly removes all
-        bound context from subsequent log entries.
-        """
-        log_output = StringIO()
-
-        structlog.configure(
-            processors=[
-                structlog.contextvars.merge_contextvars,
-                structlog.dev.ConsoleRenderer(),
-            ],
-            wrapper_class=structlog.make_filtering_bound_logger(0),
-            context_class=dict,
-            logger_factory=structlog.PrintLoggerFactory(file=log_output),
-            cache_logger_on_first_use=False,
-        )
-
-        # Bind and then clear context
-        bind_contextvars(request_id="should-not-appear")
-        clear_contextvars()
-
-        logger = structlog.get_logger()
-        logger.info("after_clear")
-
-        output = log_output.getvalue()
-        assert "should-not-appear" not in output
-
-    def test_configure_logging_adds_merge_contextvars_debug(self) -> None:
-        """configure_logging(debug=True) adds merge_contextvars as first processor.
-
-        This is the actual function being modified in Task 2.
-        """
-        log_output = StringIO()
-
-        # Call the actual configure_logging function
+    def test_configure_logging_adds_merge_contextvars_debug(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """configure_logging(debug=True) writes the bound request ID in console output."""
         configure_logging(debug=True)
 
-        # Reconfigure with our capture mechanism but same processor chain
-        # We verify the config includes merge_contextvars by testing behavior
-        structlog.configure(
-            processors=[
-                structlog.contextvars.merge_contextvars,
-                structlog.processors.TimeStamper(fmt="iso"),
-                structlog.stdlib.add_log_level,
-                structlog.dev.ConsoleRenderer(),
-            ],
-            wrapper_class=structlog.make_filtering_bound_logger(0),
-            context_class=dict,
-            logger_factory=structlog.PrintLoggerFactory(file=log_output),
-            cache_logger_on_first_use=False,
-        )
+        with bound_contextvars(request_id="verify-config"):
+            structlog.get_logger().info("config_test")
 
-        clear_contextvars()
-        bind_contextvars(request_id="verify-config")
+        out = re.sub(r"\x1b\[[0-9;]*m", "", capsys.readouterr().out)
+        assert "config_test" in out
+        assert "request_id=verify-config" in out
 
-        logger = structlog.get_logger()
-        logger.info("config_test")
-
-        output = log_output.getvalue()
-        assert "request_id" in output
-        assert "verify-config" in output
-
-        clear_contextvars()
-
-    def test_configure_logging_adds_merge_contextvars_production(self) -> None:
-        """configure_logging(debug=False) adds merge_contextvars for JSON output."""
-        log_output = StringIO()
-
-        # Call actual configure_logging with production mode
+    def test_configure_logging_adds_merge_contextvars_production(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """configure_logging(debug=False) writes the bound request ID in JSON output."""
         configure_logging(debug=False)
 
-        # Test with JSON output
-        structlog.configure(
-            processors=[
-                structlog.contextvars.merge_contextvars,
-                structlog.processors.TimeStamper(fmt="iso"),
-                structlog.stdlib.add_log_level,
-                structlog.processors.JSONRenderer(),
-            ],
-            wrapper_class=structlog.make_filtering_bound_logger(0),
-            context_class=dict,
-            logger_factory=structlog.PrintLoggerFactory(file=log_output),
-            cache_logger_on_first_use=False,
-        )
+        with bound_contextvars(request_id="prod-verify"):
+            structlog.get_logger().info("prod_config_test")
 
-        clear_contextvars()
-        bind_contextvars(request_id="prod-verify")
-
-        logger = structlog.get_logger()
-        logger.info("prod_config_test")
-
-        output = log_output.getvalue()
-        assert "prod-verify" in output
-
-        clear_contextvars()
+        entry = json.loads(capsys.readouterr().out)
+        assert entry["event"] == "prod_config_test"
+        assert entry["request_id"] == "prod-verify"
 
 
 class TestDebugStateManagement:
@@ -952,17 +809,17 @@ class TestDebugStateManagement:
 class TestConfigureLoggingWithLogLevel:
     """Tests for configure_logging with custom log level."""
 
-    def test_configure_logging_with_valid_log_level(self) -> None:
-        """configure_logging accepts valid log level override."""
-        # Should not raise
-        configure_logging(debug=False, log_level="WARNING")
-        configure_logging(debug=False, log_level="ERROR")
-        configure_logging(debug=True, log_level="INFO")
+    @pytest.mark.parametrize("debug", [True, False])
+    def test_configure_logging_with_invalid_log_level(
+        self, capsys: pytest.CaptureFixture[str], debug: bool
+    ) -> None:
+        """An unknown level falls back to DEBUG in debug mode and to INFO otherwise."""
+        configure_logging(debug=debug, log_level="INVALID_LEVEL")
 
-    def test_configure_logging_with_invalid_log_level(self) -> None:
-        """configure_logging falls back to default for invalid log level."""
-        # Should not raise, just fall back to default level
-        configure_logging(debug=True, log_level="INVALID_LEVEL")
-        # If debug=True, should fall back to DEBUG level
-        # If debug=False, should fall back to INFO level
-        configure_logging(debug=False, log_level="NOT_A_LEVEL")
+        logger = structlog.get_logger()
+        logger.debug("line_at_debug")
+        logger.info("line_at_info")
+
+        out = capsys.readouterr().out
+        assert ("line_at_debug" in out) is debug
+        assert "line_at_info" in out

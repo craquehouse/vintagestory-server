@@ -214,113 +214,91 @@ class TestListLogFilesEndpoint:
         assert files[0]["name"] == "good.log"
 
 
+def refusal(ws_client: TestClient, file: str, api_key: str) -> tuple[int, str]:
+    """Open the log stream, which must be closed before any text, and return code and reason."""
+    with ws_client.websocket_connect(
+        f"/api/v1alpha1/console/logs/ws?file={file}&api_key={api_key}"
+    ) as websocket:
+        with pytest.raises(WebSocketDisconnect) as closed:
+            receive_text_within(websocket)
+    return closed.value.code, closed.value.reason
+
+
 class TestLogsWebSocket:
-    """API tests for WebSocket /api/v1alpha1/console/logs/ws endpoint."""
+    """API tests for WebSocket /api/v1alpha1/console/logs/ws endpoint.
+
+    A missing and an invalid key are refused with 4001 in test_auth_logging.py.
+    """
 
     # ======================================
     # Authentication tests
     # ======================================
 
-    def test_logs_ws_requires_api_key(self, ws_client: TestClient, test_settings: Settings) -> None:
-        """Test that logs WebSocket requires API key."""
-        # Create a log file first
-        logs_dir = active_world(test_settings).data_dir / "Logs"
-        logs_dir.mkdir(parents=True, exist_ok=True)
-        (logs_dir / "server-main.log").write_text("test content\n")
-
-        with ws_client.websocket_connect(
-            "/api/v1alpha1/console/logs/ws?file=server-main.log"
-        ) as websocket:
-            # Should receive close with 4001 code
-            # TestClient doesn't expose close code directly, but connection should close
-            try:
-                websocket.receive_text()
-            except Exception:
-                pass  # Expected to fail
-
-    def test_logs_ws_rejects_invalid_key(
-        self, ws_client: TestClient, test_settings: Settings
-    ) -> None:
-        """Test that invalid API key is rejected."""
-        logs_dir = active_world(test_settings).data_dir / "Logs"
-        logs_dir.mkdir(parents=True, exist_ok=True)
-        (logs_dir / "server-main.log").write_text("test content\n")
-
-        with ws_client.websocket_connect(
-            "/api/v1alpha1/console/logs/ws?file=server-main.log&api_key=invalid-key"
-        ) as websocket:
-            try:
-                websocket.receive_text()
-            except Exception:
-                pass
-
     def test_logs_ws_rejects_monitor_role(
         self, ws_client: TestClient, test_settings: Settings
     ) -> None:
-        """Test that monitor role cannot access logs WebSocket."""
+        """A Monitor API key is refused with 4003, for a file an Admin could read."""
         logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
         (logs_dir / "server-main.log").write_text("test content\n")
-
         monitor_key = test_settings.api_key_monitor
-        with ws_client.websocket_connect(
-            f"/api/v1alpha1/console/logs/ws?file=server-main.log&api_key={monitor_key}"
-        ) as websocket:
-            try:
-                websocket.receive_text()
-            except Exception:
-                pass
+        assert monitor_key
+
+        assert refusal(ws_client, "server-main.log", monitor_key) == (
+            4003,
+            "Forbidden: Admin role required",
+        )
 
     # ======================================
     # File validation tests
+    #
+    # tail_log_file repeats the two file checks and also ends in 4005. Its reasons differ
+    # ("Invalid log filename", "Path traversal attempt detected"), so the reason shows that
+    # the endpoint's own check refused.
     # ======================================
 
+    @pytest.mark.parametrize("file", ["../secret.log", "sub/../../secret.log"])
     def test_logs_ws_rejects_path_traversal(
-        self, ws_client: TestClient, test_settings: Settings
+        self, ws_client: TestClient, test_settings: Settings, file: str
     ) -> None:
-        """Test that path traversal attempts are rejected."""
-        admin_key = test_settings.api_key_admin
+        """The filename check refuses a path to a real log file outside Logs.
 
-        with ws_client.websocket_connect(
-            f"/api/v1alpha1/console/logs/ws?file=../../../etc/passwd&api_key={admin_key}"
-        ) as websocket:
-            try:
-                websocket.receive_text()
-            except Exception:
-                pass
+        The check also refuses names that start with a dot, so only the second path shows
+        that it looks for a path.
+        """
+        data_dir = active_world(test_settings).data_dir
+        (data_dir / "Logs" / "sub").mkdir(parents=True, exist_ok=True)
+        (data_dir / "secret.log").write_text("sensitive data\n")
+
+        assert refusal(ws_client, file, test_settings.api_key_admin) == (
+            4005,
+            f"Invalid filename: {file}",
+        )
 
     def test_logs_ws_rejects_missing_file(
         self, ws_client: TestClient, test_settings: Settings
     ) -> None:
-        """Test that non-existent file is rejected."""
-        admin_key = test_settings.api_key_admin
+        """A file that does not exist is refused with 4004."""
         logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
 
-        with ws_client.websocket_connect(
-            f"/api/v1alpha1/console/logs/ws?file=nonexistent.log&api_key={admin_key}"
-        ) as websocket:
-            try:
-                websocket.receive_text()
-            except Exception:
-                pass
+        assert refusal(ws_client, "nonexistent.log", test_settings.api_key_admin) == (
+            4004,
+            "Log file not found: nonexistent.log",
+        )
 
     def test_logs_ws_rejects_invalid_extension(
         self, ws_client: TestClient, test_settings: Settings
     ) -> None:
-        """Test that files with invalid extensions are rejected."""
-        admin_key = test_settings.api_key_admin
+        """The filename check refuses a file in Logs that is not a .log or .txt file."""
         logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
-        (logs_dir / "config.json").write_text("{}")
+        (logs_dir / "config.json").write_text("{}\n")
 
-        with ws_client.websocket_connect(
-            f"/api/v1alpha1/console/logs/ws?file=config.json&api_key={admin_key}"
-        ) as websocket:
-            try:
-                websocket.receive_text()
-            except Exception:
-                pass
+        assert refusal(ws_client, "config.json", test_settings.api_key_admin) == (
+            4005,
+            "Invalid filename: config.json",
+        )
 
     # ======================================
     # Streaming tests
@@ -391,32 +369,17 @@ class TestLogsWebSocket:
     def test_logs_ws_rejects_symlink_attack(
         self, ws_client: TestClient, test_settings: Settings
     ) -> None:
-        """Test that symlink path traversal is rejected (lines 527-535)."""
-        admin_key = test_settings.api_key_admin
-        logs_dir = active_world(test_settings).data_dir / "Logs"
+        """The containment check refuses a symlink in Logs to a file outside it."""
+        data_dir = active_world(test_settings).data_dir
+        logs_dir = data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
+        (data_dir / "secret.txt").write_text("sensitive data\n")
+        (logs_dir / "evil.log").symlink_to(data_dir / "secret.txt")
 
-        # Create a sensitive file outside logs dir
-        sensitive_file = active_world(test_settings).data_dir / "secret.txt"
-        sensitive_file.write_text("sensitive data")
-
-        # Try to create a symlink to the sensitive file
-        symlink_path = logs_dir / "evil.log"
-        try:
-            symlink_path.symlink_to(sensitive_file)
-        except OSError:
-            # If we can't create symlinks (Windows without admin), skip this test
-            pytest.skip("Cannot create symlinks on this system")
-
-        # Try to access via WebSocket
-        with ws_client.websocket_connect(
-            f"/api/v1alpha1/console/logs/ws?file=evil.log&api_key={admin_key}"
-        ) as websocket:
-            # Should be rejected with 4005 (path validation failed)
-            try:
-                websocket.receive_text()
-            except Exception:
-                pass
+        assert refusal(ws_client, "evil.log", test_settings.api_key_admin) == (
+            4005,
+            "Invalid path: evil.log",
+        )
 
     def test_logs_ws_handles_tail_file_not_found_error(
         self, ws_client: TestClient, test_settings: Settings
@@ -444,26 +407,6 @@ class TestLogsWebSocket:
                 with pytest.raises(WebSocketDisconnect) as closed:
                     receive_text_within(websocket)
                 assert closed.value.code == 4005
-
-    def test_logs_ws_handles_tail_file_access_error(
-        self, ws_client: TestClient, test_settings: Settings
-    ) -> None:
-        """Test that LogFileAccessError during tail is handled (lines 558-561)."""
-        # Test with invalid filename that passes basic validation but fails in tail_log_file
-        # The path traversal check in validate_log_filename is what rejects these
-        admin_key = test_settings.api_key_admin
-
-        # Try a file that will fail path resolution
-        # Use a file that doesn't exist - this will trigger LogFileNotFoundError in tail_log_file
-        with ws_client.websocket_connect(
-            f"/api/v1alpha1/console/logs/ws?file=nonexistent.log&api_key={admin_key}"
-        ) as websocket:
-            # Should receive close with 4004 (file not found)
-            try:
-                websocket.receive()
-                # Connection should close
-            except Exception:
-                pass
 
 
 class TestLogServiceValidation:

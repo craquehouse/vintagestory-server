@@ -14,6 +14,7 @@ import pytest
 import structlog
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
+from structlog.contextvars import bound_contextvars
 
 import vintagestory_api.config as config_module
 from vintagestory_api.middleware.request_context import RequestContextMiddleware
@@ -156,25 +157,15 @@ class TestRequestContextMiddleware:
     def test_context_cleared_between_requests(
         self, request_context_app: tuple[TestClient, StringIO]
     ) -> None:
-        """Verify that context vars are cleared between requests."""
+        """Context left over from earlier work does not appear in a request's logs."""
         client, log_output = request_context_app
 
-        # First request
-        client.get("/test")
+        with bound_contextvars(left_over="from-earlier-work"):
+            client.get("/test")
 
-        # Clear log output
-        log_output.truncate(0)
-        log_output.seek(0)
-
-        # Second request - should only have new request_id
-        client.get("/test")
         logs = log_output.getvalue()
-
-        matches = extract_request_ids(logs)
-
-        # All IDs in second request should be the same (not mixed with first)
-        unique_ids = set(matches)
-        assert len(unique_ids) == 1, f"Expected single request_id per request, got: {unique_ids}"
+        assert len(extract_request_ids(logs)) == 1
+        assert "from-earlier-work" not in logs
 
 
 class TestRequestContextMiddlewareIntegration:

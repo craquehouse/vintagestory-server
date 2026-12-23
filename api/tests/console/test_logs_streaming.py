@@ -115,30 +115,6 @@ class TestLogsWebSocketStreaming:
                 receive_text_within(websocket)
             assert closed.value.code == 4004
 
-    def test_logs_ws_handles_oserror_during_streaming(
-        self, ws_client: TestClient, test_settings: Settings, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Test that OSError during file reading is handled gracefully (line 630-631)."""
-        admin_key = test_settings.api_key_admin
-        logs_dir = active_world(test_settings).data_dir / "Logs"
-        logs_dir.mkdir(parents=True, exist_ok=True)
-
-        log_file = logs_dir / "server-main.log"
-        log_file.write_text("Content\n")
-
-        # We can't easily test this with TestClient since the streaming logic
-        # runs in a background loop. The OSError path (line 630-631) logs a warning
-        # but continues the loop, which is hard to verify in integration tests.
-        # This is better tested in unit tests of the streaming logic.
-
-        # For now, verify the connection works normally
-        with ws_client.websocket_connect(
-            f"/api/v1alpha1/console/logs/ws?file=server-main.log&api_key={admin_key}&history_lines=1"
-        ) as websocket:
-            websocket.receive_text()
-            # Connection successful
-            websocket.close()
-
     def test_logs_ws_reads_new_content_in_chunks(
         self, ws_client: TestClient, test_settings: Settings
     ) -> None:
@@ -290,67 +266,31 @@ class TestLogsWebSocketStreaming:
 class TestLogsWebSocketPathValidation:
     """Tests for path validation edge cases."""
 
-    def test_logs_ws_rejects_path_with_valueerror(
-        self, ws_client: TestClient, test_settings: Settings, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Test that ValueError during path resolution is handled (lines 527-535)."""
-        admin_key = test_settings.api_key_admin
-        logs_dir = active_world(test_settings).data_dir / "Logs"
-        logs_dir.mkdir(parents=True, exist_ok=True)
-
-        # Create a valid file
-        (logs_dir / "test.log").write_text("content")
-
-        # Mock relative_to to raise ValueError (path traversal detected)
-        original_relative_to = Path.relative_to
-
-        def mock_relative_to(self: Path, other: Path):
-            if "test.log" in str(self):
-                raise ValueError("Path is not relative")
-            return original_relative_to(self, other)
-
-        monkeypatch.setattr(Path, "relative_to", mock_relative_to)
-
-        with ws_client.websocket_connect(
-            f"/api/v1alpha1/console/logs/ws?file=test.log&api_key={admin_key}"
-        ) as websocket:
-            # Should receive close with 4005 (invalid path)
-            try:
-                websocket.receive()
-                # Should be closed or receive close message
-            except Exception:
-                pass
-
     def test_logs_ws_rejects_path_with_oserror(
         self, ws_client: TestClient, test_settings: Settings, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Test that OSError during path resolution is handled (lines 527-535)."""
+        """The endpoint refuses a path that cannot be resolved."""
         admin_key = test_settings.api_key_admin
         logs_dir = active_world(test_settings).data_dir / "Logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
+        (logs_dir / "test.log").write_text("content\n")
 
-        # Create a valid file
-        (logs_dir / "test.log").write_text("content")
-
-        # Mock resolve to raise OSError
         original_resolve = Path.resolve
 
-        def mock_resolve(self: Path):
-            if "test.log" in str(self):
+        def mock_resolve(self: Path, strict: bool = False) -> Path:
+            if self.name == "test.log":
                 raise OSError("Cannot resolve path")
-            return original_resolve(self)
+            return original_resolve(self, strict)
 
         monkeypatch.setattr(Path, "resolve", mock_resolve)
 
         with ws_client.websocket_connect(
             f"/api/v1alpha1/console/logs/ws?file=test.log&api_key={admin_key}"
         ) as websocket:
-            # Should receive close with 4005 (invalid path)
-            try:
-                websocket.receive()
-                # Should be closed or receive close message
-            except Exception:
-                pass
+            with pytest.raises(WebSocketDisconnect) as closed:
+                receive_text_within(websocket)
+        # tail_log_file resolves the path again; its reason is "Path traversal attempt detected"
+        assert (closed.value.code, closed.value.reason) == (4005, "Invalid path: test.log")
 
 
 class TestLogsWebSocketLargeFiles:
