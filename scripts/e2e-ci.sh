@@ -3,10 +3,11 @@
 # with three runs of Playwright.
 #
 # First pass: a container from the image with a data directory that holds only the seeded
-# web/e2e/fixtures/serverconfig.json and two seeded empty directories, placeholder keys
-# and no game server; the untagged Playwright tests, then the @worlds tests on their own
-# with one worker (they switch the active world, which every other spec reads; Story 31.4),
-# and the API's E2E tests run against it.
+# web/e2e/fixtures/serverconfig.json, the seeded directories Logs/Archive and ModConfig and
+# one log file, placeholder keys and no game server; the untagged Playwright tests, then the
+# @worlds tests on their own with one worker (they switch the active world, which every other
+# spec reads, or need it to themselves; Stories 31.4, 36.2), and the API's E2E tests run
+# against it.
 # Second pass: a replay container answers mod database requests from the recordings in
 # web/e2e/fixtures/moddb/ (scripts/moddb-replay.py), and a second API container with
 # VS_DEBUG=true and VS_MOD_DB_URL pointed at the replay runs the @moddb tests that are not
@@ -118,6 +119,8 @@ start_api_container() {
     # Two specs write config files into it while others list the directories: it exists from
     # the start, so the list does not change under them (Story 36.2)
     docker exec "$name" mkdir -p /data/serverdata/ModConfig
+    # A log file for the Content-Security-Policy spec, whichever specs ran before it
+    docker exec "$name" sh -c 'echo "seeded for the E2E tests" >/data/serverdata/Logs/e2e-seeded.log'
     docker exec "$name" ls -ld "/data/serverdata/$SEEDED_DIR"
 }
 
@@ -156,9 +159,9 @@ export PLAYWRIGHT_HTML_OPEN=never
 
 failed=0
 (cd web && bun run test:e2e --grep-invert "$TAGS" "${no_tests[@]}" "$@") || failed=1
-# Story 31.4: the @worlds tests switch the active world, so they run alone, one at a time,
-# after the untagged tests, against the same container. Their own report and results
-# directories, so a failure in the untagged run keeps its report
+# Story 31.4: the @worlds tests switch the active world or need it to themselves, so they run
+# alone, one at a time, after the untagged tests, against the same container. Their own report
+# and results directories, so a failure in the untagged run keeps its report
 (cd web && PLAYWRIGHT_HTML_OUTPUT_DIR=playwright-report-worlds \
     bun run test:e2e --grep '@worlds' --workers=1 \
     --output test-results-worlds "${no_tests[@]}" "$@") || failed=1

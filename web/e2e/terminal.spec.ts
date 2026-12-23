@@ -71,7 +71,8 @@ test.describe('Console page', () => {
     // Start at dashboard
     await page.goto('/');
 
-    await page.getByRole('navigation').getByRole('link', { name: 'Console', exact: true }).click();
+    const navigation = page.getByRole('navigation', { name: 'Main navigation' });
+    await navigation.getByRole('link', { name: 'Console', exact: true }).click();
 
     await expect(page).toHaveURL(CONSOLE);
     await expect(page.getByRole('heading', { level: 1, name: 'Server Console' })).toBeVisible();

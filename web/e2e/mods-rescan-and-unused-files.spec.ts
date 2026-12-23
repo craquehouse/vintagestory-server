@@ -51,20 +51,23 @@ test.describe('Rescan and unused files (Story 24.6)', () => {
     await pretendServerInstalled(page);
   });
 
-  test('Rescan lists a mod copied into the mods folder by hand', async ({ page, request }) => {
+  // @worlds: needs the active world's mods to itself. Copying mods (copy-mod-list.spec.ts) ends
+  // with the sync Rescan does, and would list the mod first
+  const rescan = 'Rescan lists a mod copied into the mods folder by hand';
+  test(rescan, { tag: '@worlds' }, async ({ page, request }) => {
     const modid = `e2erescan${randomUUID().slice(0, 8)}`;
-    await page.goto('/game-server/mods/installed');
-    await expect(page.getByTestId('installed-tab-content')).toBeVisible({ timeout: 30000 });
-    // Only now, so the open page cannot list it before Rescan: a copy in another spec
-    // (copy-mod-list.spec.ts) ends with the same sync and could list it for a page opened later
     writeModArchive(`${MODS_DIR}/${modid}_1.0.0.zip`, modid);
 
     try {
+      await page.goto('/game-server/mods/installed');
+      await expect(page.getByTestId('installed-tab-content')).toBeVisible({ timeout: 30000 });
       await expect(page.getByText(`E2E ${modid}`)).toHaveCount(0);
+
       await page.getByTestId('mods-rescan').click();
 
       await expect(page.getByText(`E2E ${modid}`).first()).toBeVisible();
       await expect(page.getByText('Rescanned the mods folder')).toBeVisible();
+      await expect(page.getByText('1 added, 0 removed, 0 skipped.')).toBeVisible();
     } finally {
       // Through the API, so the entry and the file both go
       const removed = await request.delete(`/api/v1alpha1/mods/${modid}`, {

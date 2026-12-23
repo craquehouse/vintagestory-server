@@ -7,12 +7,12 @@ Playwright tests against a running Docker stack (the API serving the built web U
 - `just test-e2e-ci` runs the set CI runs on every pull request, in two passes, and removes
   everything it started afterwards, also after a failure. It never touches the dev stack,
   `./data` or `dev/`, and starts no game server.
-  - First pass: the tests with no tag (482, of which 163 run in the `chromium-wide-font`
-    project: the width specs once more and the font check, below), then the `@worlds` tests (9) in a Playwright
+  - First pass: the tests with no tag (481, of which 163 run in the `chromium-wide-font`
+    project: the width specs once more and the font check, below), then the `@worlds` tests (10) in a Playwright
     run of their own with one worker (its report goes to `playwright-report-worlds/` and
     `test-results-worlds/`), then the API's E2E tests, against a throwaway
     container (`vintagestory-manager-e2e` on `127.0.0.1:18080`) from the image, seeded with
-    `fixtures/serverconfig.json`, the empty directories `Logs/Archive` and `ModConfig`, placeholder keys and
+    `fixtures/serverconfig.json`, the empty directories `Logs/Archive` and `ModConfig`, a log file, placeholder keys and
     no game server. It exports `E2E_CONTAINER` for the specs that change it (below).
   - Second pass: the `@moddb` tests that are not `@moddb-live` or `@install` (28), on
     recorded mod database answers (below). It starts a replay container
@@ -49,10 +49,10 @@ carries `@moddb-live`, `@install` or `@game-server`:
 | `@moddb-live` | the live mod database: the test compares with live data (local only) | the live test of `browse-game-version.spec.ts` |
 | `@game-server` | a game server that is installed or has run: files it wrote, a running process | `entity-spawning.spec.ts` |
 | `@install` | to install or remove a real mod (always with `@moddb`; local only) | the real-API block of `mod-install-release.spec.ts` |
-| `@worlds` | to change the active world, so it runs alone, after the untagged tests, in the first container (runs in CI) | `worlds.spec.ts`, `modpack-export.spec.ts`, `modpack-import.spec.ts` |
+| `@worlds` | to change the active world, or to have it to itself, so it runs alone, after the untagged tests, in the first container (runs in CI) | `worlds.spec.ts`, `modpack-export.spec.ts`, `modpack-import.spec.ts`, the Rescan test of `mods-rescan-and-unused-files.spec.ts` |
 
 `@moddb-live` replaces `@moddb` on a test; the first pass's pattern `@moddb` leaves it out as
-well. Of the 526 tests, CI runs 519: 482 untagged, 9 `@worlds` and 28 `@moddb`. The seven that stay
+well. Of the 526 tests, CI runs 519: 481 untagged, 10 `@worlds` and 28 `@moddb`. The seven that stay
 local-only are the live test of `browse-game-version.spec.ts` (`@moddb-live`: on recorded
 answers and a stack with no game server its game version is null, so it would check
 nothing), the three `@install` tests in `installed-status.spec.ts` and
@@ -88,7 +88,10 @@ theirs. A test must therefore pass whatever the others do meanwhile (Story 36.2)
 - Do not compare two readings of something another test can change (worlds, installed mods,
   directories). Stub the answer with `page.route`, or look only for your own entry.
 - Hold a stubbed answer with a promise the test releases, not with a delay it must beat.
-- A test that changes what every page reads, such as the active world, is `@worlds`.
+- A test that changes what every page reads, such as the active world, or that another test's
+  change would break and nothing above helps, is `@worlds`.
+- Find a sidebar link in the navigation named "Main navigation", by its exact name: pages
+  link to each other too, once their data has loaded.
 
 ## Recorded mod database answers
 

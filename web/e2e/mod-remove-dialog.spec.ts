@@ -209,6 +209,11 @@ test.describe('Remove mod dialog waits for the removal (Story 21.4)', () => {
     await pretendServerInstalled(page);
   });
 
+  // Drop a removal still held when a test fails before it releases it
+  test.afterEach(async ({ page }) => {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  });
+
   test('table: stays open until the removal succeeds, then one toast', async ({ page }) => {
     const stub = await fakeInstalledMods(page, [ALPHA, BETA], 'success');
     await page.setViewportSize(DESKTOP);
