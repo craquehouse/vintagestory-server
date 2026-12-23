@@ -34,7 +34,8 @@ api_processes := "-n 6 --maxschedchunk 1"
 
 # Run API tests (Python/pytest) - accepts optional pytest args
 # The whole suite runs in several processes; with arguments pytest runs in one, which is
-# faster for a few tests and is what -s and --pdb need (add -n 6 to spread them anyway)
+# faster for a few tests and is what -s and --pdb need (-n 0 alone does the same for the
+# whole suite; -n 6 --maxschedchunk 1 spreads it with other arguments)
 # Excludes E2E tests by default (run with just test-e2e-api)
 # Examples: just test-api -k "restart or install" | just test-api tests/test_health.py -xvs
 [positional-arguments]
