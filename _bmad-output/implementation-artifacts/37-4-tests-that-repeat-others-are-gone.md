@@ -1,6 +1,6 @@
 # Story 37.4: Tests That Repeat Others Are Gone
 
-Status: in-progress
+Status: review
 
 <!-- Implements Epic 37 ADR-4. FR465. No bead of its own; the epic's is VSS-a9oq. Branch story/37-4-tests-that-repeat-others-are-gone, from chore/epic-37-plan. -->
 
@@ -22,7 +22,7 @@ I want no copied tests and none that only test a library, so that a change to th
 - [x] Task 1: Exact copies, API and web (AC 1)
 - [x] Task 2: `web/src/components/ui` (AC 2)
 - [x] Task 3: `test_mod_models.py` (AC 3)
-- [ ] Task 4: Coverage and validation (AC 4, 5)
+- [x] Task 4: Coverage and validation (AC 4, 5)
 
 ## Dev Notes
 
@@ -42,12 +42,105 @@ Line numbers are at `a6be0e94`.
 
 ### Agent Model Used
 
+Claude Opus 5.6 (claude-opus-5-6)
+
 ### Completion Notes List
 
+**Counts**
+
+| | Before | After | Removed |
+|---|---|---|---|
+| API tests | 6919 | 6883 | 36 (10 copies, 1 of APScheduler itself, 25 in `test_mod_models.py`) |
+| Web tests | 5933 | 5833 | 100 (8 copies, 92 in `components/ui`) |
+| `components/ui` tests | 223 (3377 lines) | 131 (2156 lines) | 92 |
+| `test_mod_models.py` test functions | 54 (1234 lines) | 29 (721 lines) | 25 |
+
+**Coverage**
+
+| | Before | After |
+|---|---|---|
+| API, `src/` | 15345 statements, 311 missed | the same, and the same missed lines in every file |
+| Web, all files | 97.52 / 94.42 / 98.05 / 98.52 | 97.53 / 94.43 / 98.05 / 98.52 |
+
+(Web: statements, branches, functions, lines.) No line or branch lost coverage. The web was compared statement by statement, function by function and branch by branch: the only difference is `DurationSettingField.tsx:246`, covered in the second run and not in the first. This story does not touch that component or its tests.
+
+**Task 1: exact copies removed.** Each pair was read with its fixtures, `beforeEach` and mocks. All were real copies.
+
+| File | Removed | Kept |
+|---|---|---|
+| `test_mod_state_coverage.py` | 4 single `..` and `/` tests of `get_cached_metadata` | `test_mod_state.py`, `TestGetCachedMetadata`; both files build the same `state_manager` |
+| `test_health.py` | `test_healthz_returns_200`, `test_readyz_returns_200` | the two in `TestHealthEndpointsNoAuth`, whose names also say why the request has no key |
+| `test_scheduler.py` | `test_shutdown_clears_running_state` | `test_shutdown_with_wait_false` |
+| `test_mod_state.py` | `test_initial_state_no_restart_pending` | `test_init_no_restart_pending` in `test_pending_restart.py` |
+| `console/test_websocket.py` | `test_websocket_monitor_cannot_send_commands` | `test_websocket_rejects_monitor_role`; its docstring took over the reason |
+| `console/test_websocket.py` | `test_websocket_accepts_admin_key` | `test_websocket_legacy_api_key_still_works` in `test_websocket_token_auth.py`, a file this story does not change |
+| `ConsolePanel.test.tsx` | "renders header by default", "command input has aria-label", "source selector has accessible label through testid" | "renders default title", "renders command input", "renders source selector button" |
+| `use-browse-mods.test.tsx` | "handles game version filtering" | "accepts version (flat format)" |
+| `utils.test.ts` | the 4 "boundary conditions" tests | the same values under each suffix |
+
+**Task 2: `components/ui`.**
+
+| File | Removed | Reason |
+|---|---|---|
+| `card.test.tsx` | 21 | 7 fixed slot, 7 tag, 7 fixed class |
+| `dialog.test.tsx` | 16 | 7 slot (one of them checked only that the trigger renders), 2 tag, 5 fixed class, and the "portal" and "overlay" tests, which had one body and checked neither |
+| `dropdown-menu.test.tsx` | 27 | 13 slot, 2 tag, 7 fixed class, 3 copies in the same file (`aria-haspopup`, `aria-expanded`, separator role), and 2 that repeated another test's render with a weaker check ("uses default sideOffset of 4", "renders sub menu structure") |
+| `select.test.tsx` | 9 | 5 slot, 1 tag, 2 fixed class, 1 copy (`aria-expanded`) |
+| `table.test.tsx` | 19 | 8 slot, 8 tag, 3 fixed class |
+
+Merged or changed in the tests that stay:
+- Table: "renders full table with all components" now checks the roles (named table, row groups, column headers, row, cells). That is what the tag tests were worth.
+- Dialog: "renders content with overlay" now checks the overlay, and that both are outside the parent.
+- Table: the class tests of `TableHead` and `TableCell` check only `whitespace-nowrap`. Epic 18 decided to keep it there.
+- The test of `DropdownMenuPortal` has a name that says what it checks.
+
+Class and slot tests kept, with the reason:
+- `card-action` and `select-value` slots: `CardHeader` and `SelectTrigger` style by them.
+- `TableRow` hover: a state.
+- `sr-only` on the close text, the 44px close buttons, the scroll limits of tall dialogs, the destructive colours and the muted skeleton: accessibility or a documented decision.
+- `data-size`, `data-variant`, `data-inset`: variants.
+- Custom `className` and `cn()` merge tests, `type="button"` and "renders children": not a fixed class, slot or tag, so in doubt and kept.
+
+**Task 3: `test_mod_models.py`.** 25 tests removed:
+- `ModMetadata` 2, `ModState` 1, `ModInfo` 1, `ModRelease` 1, `ModLookupResponse` 3, `ModBrowseItem` 3, `PaginationMeta` 6, `ModBrowseResponse` 4: each set fields and read them back, directly, through JSON, or nested. Defaults and exact response forms have their own tests, which stay.
+- `CompatibilityInfo` 4: three set one status each and read it back, one did so through JSON. Taking each status out of the model in turn (not committed) made lookup tests in `test_mod_service.py` fail, so all three stay protected.
+
+Changed: `test_create_with_releases_and_metadata` checks only the response now, with the fields it used to read back, and is named for that. Kept in doubt: the `ModState` JSON round trip, because the server reads that file back.
+
+**The two 1.5 s tests in `test_scheduler.py`**
+- `test_interval_job_executes` removed. Our part is tested in `test_jobs_registration.py`: `test_mod_cache_refresh_uses_correct_interval` checks the interval given to APScheduler, and `test_running_execution_finishes_when_interval_changes` runs a function handed to `add_interval_job`. The rest is APScheduler repeating a job.
+- `test_job_kwargs_passed_to_func` kept. No other test shows that `add_interval_job` passes extra arguments on.
+
+**Seen, not changed**
+- `test_websocket_legacy_api_key_still_works` closes without reading, so it would pass if the server refused the key. The removed copy had the same weakness. `test_websocket_sends_history_on_connect` does show that an Admin key works.
+- The other four tests of `TestPendingRestartState` in `test_mod_state.py` nearly repeat `test_pending_restart.py`. They were not on the list.
+- "accepts placeholder prop" in `select.test.tsx` does not check the placeholder.
+- On a loaded machine the API suite can print "coroutine `connect_tcp...try_connect` was never awaited", in a different test each time. The tests at `b50fa278` print it too, so it is not from this story. All tests pass.
+
+**Validation:** `just check` green: 6883 API tests, 5833 web tests, lint, type checks and script tests. No E2E run, as the coordinator asked. No product code changed.
+
 ### File List
+
+- `_bmad-output/implementation-artifacts/37-4-tests-that-repeat-others-are-gone.md`
+- `api/tests/console/test_websocket.py`
+- `api/tests/test_health.py`
+- `api/tests/test_mod_models.py`
+- `api/tests/test_mod_state.py`
+- `api/tests/test_mod_state_coverage.py`
+- `api/tests/test_scheduler.py`
+- `web/src/components/ConsolePanel.test.tsx`
+- `web/src/components/ui/card.test.tsx`
+- `web/src/components/ui/dialog.test.tsx`
+- `web/src/components/ui/dropdown-menu.test.tsx`
+- `web/src/components/ui/select.test.tsx`
+- `web/src/components/ui/table.test.tsx`
+- `web/src/hooks/use-browse-mods.test.tsx`
+- `web/src/lib/utils.test.ts`
 
 ### Change Log
 
 - 2026-12-23: story created.
+- 2026-12-23: the Dev Notes give `test_websocket.py` and `test_websocket_token_auth.py` to this story, as the coordinator confirmed.
+- 2026-12-23: tasks 1 to 4 done, moved to review.
 
 ### Review
