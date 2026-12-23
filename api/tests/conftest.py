@@ -27,6 +27,7 @@ import vintagestory_api.main as main_module
 from vintagestory_api.config import Settings
 from vintagestory_api.main import app
 from vintagestory_api.services.install_errors import DownloadServerError
+from vintagestory_api.services.mods import get_restart_state
 from vintagestory_api.services.stratum_releases import StratumRelease
 from vintagestory_api.services.worlds import set_registry
 
@@ -74,6 +75,18 @@ def restore_active_world() -> Generator[None]:
     """
     yield
     set_registry(None)
+
+
+@pytest.fixture(autouse=True)
+def clear_pending_restart() -> Generator[None]:
+    """Leave no restart pending after each test (Story 36.4).
+
+    The state is shared by the whole process, and the API reports it. The whole suite runs in
+    several processes, in an order that varies, so a test that left a restart pending would
+    fail another one now and then.
+    """
+    yield
+    get_restart_state().clear_restart()
 
 
 class PrepareModFilesRecorder:
