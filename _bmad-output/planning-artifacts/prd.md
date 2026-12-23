@@ -1208,5 +1208,5 @@ These complete FR25 and FR26.
 - FR457: The E2E tests give the same result however many of them run at once
 - FR458: CI runs the E2E tests on several workers, and reports a test that passed only on a retry
 - FR459: The API's unit tests run in several processes, and in one process on request
-- FR460: The wide-font run repeats only the layout tests whose result can depend on the font
+- FR460: The wide-font run repeats only the layout tests whose result can depend on the font (withdrawn 2026-12-23: with four E2E workers it would save an estimated 10 to 20 seconds; Epic 36 ADR-4)
 - FR461: The API, web and release script jobs of CI run on the maintainer's own runners; the other jobs, and pull requests from a fork, run on GitHub's

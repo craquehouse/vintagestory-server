@@ -705,7 +705,7 @@ This document provides the complete epic and story breakdown for vintagestory-se
 | FR457 | Epic 36 | E2E tests can run together |
 | FR458 | Epic 36 | CI runs E2E on several workers |
 | FR459 | Epic 36 | API tests in several processes |
-| FR460 | Epic 36 | Wide font only where it matters |
+| FR460 | Epic 36 | Wide font only where it matters (withdrawn) |
 | FR461 | Epic 36 | CI on our own runners |
 
 ## Epic List
@@ -9975,7 +9975,9 @@ As a maintainer, I want the API tests to run in several processes, so that `just
 4. **Given** five runs in a row, **then** all pass; the times before and after are recorded in the story.
 5. `just check` green.
 
-### Story 36.5: The Wide Font Runs Only Where It Matters
+### Story 36.5: The Wide Font Runs Only Where It Matters (withdrawn)
+
+**Withdrawn by the maintainer on 2026-12-23, not built:** ADR-4 has the reason.
 
 As a maintainer, I want the wide-font run to repeat only tests the font can change, so that it costs no time where it proves nothing.
 

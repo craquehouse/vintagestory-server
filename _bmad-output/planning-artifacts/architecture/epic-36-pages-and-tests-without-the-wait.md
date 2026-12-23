@@ -8,7 +8,7 @@ Decisions for Epic 36 (2026-12-23). Facts were measured at `46e492d3` (`main`, a
 | 36.2 E2E Tests Can Run Together | ADR-2 decisions 1 to 3 |
 | 36.3 CI Runs the E2E Tests on Several Workers | ADR-2 decisions 4 and 5 |
 | 36.4 The API Tests Run in Several Processes | ADR-3 |
-| 36.5 The Wide Font Runs Only Where It Matters | ADR-4 |
+| 36.5 The Wide Font Runs Only Where It Matters (withdrawn) | ADR-4 |
 | 36.6 CI Runs on Our Own Runners | ADR-5 |
 
 ## Facts Measured
@@ -62,7 +62,7 @@ The races were found by reading the specs. None was seen to fail.
 
 ## ADR-4: The Wide Font Only Where It Matters
 
-**Status:** Proposed (planner)
+**Status:** Withdrawn (the maintainer, 2026-12-23). When it was planned, the E2E tests ran one at a time and took about 9 minutes. With the four workers of Story 36.3, leaving out about 47 short tests would save an estimated 10 to 20 seconds, which is not worth the loss in decision 3. The wide-font run keeps all its tests.
 
 1. **Left out of the wide-font project:** about 47 tests of `layout-widths.spec.ts` (content width and centring, the sidebar, Game Settings from 1024px, keyboard use of tabs, fixed control sizes). They still run in the `chromium` project.
 2. **Kept:** Game Settings at 1024px, the narrowest desktop width, where wide text is most likely to overflow.
