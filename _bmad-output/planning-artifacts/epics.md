@@ -713,7 +713,7 @@ This document provides the complete epic and story breakdown for vintagestory-se
 | FR463 | Epic 37 | One page load, several widths |
 | FR464 | Epic 37 | Less set-up and waiting in E2E |
 | FR465 | Epic 37 | No repeated tests |
-| FR466 | Epic 37 | E2E in two jobs (undecided) |
+| FR466 | Epic 37 | E2E in two jobs |
 
 ## Epic List
 
