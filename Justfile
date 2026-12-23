@@ -28,12 +28,18 @@ default:
 # Run all tests (api + web + scripts)
 test: test-api test-web test-scripts
 
+# How the whole API suite is spread over processes (Epic 36 ADR-3). One test at a time, since
+# the slow ones sit next to each other and one process would get them all
+api_processes := "-n 6 --maxschedchunk 1"
+
 # Run API tests (Python/pytest) - accepts optional pytest args
+# The whole suite runs in several processes; with arguments pytest runs in one, which is
+# faster for a few tests and is what -s and --pdb need (add -n 6 to spread them anyway)
 # Excludes E2E tests by default (run with just test-e2e-api)
 # Examples: just test-api -k "restart or install" | just test-api tests/test_health.py -xvs
 [positional-arguments]
 test-api *ARGS:
-    VS_DATA_DIR=../dev mise exec -C api -- uv run pytest --ignore=tests/e2e "$@"
+    VS_DATA_DIR=../dev mise exec -C api -- uv run pytest --ignore=tests/e2e {{ if ARGS == "" { api_processes } else { "" } }} "$@"
 
 # Run web tests (Vitest) - accepts optional vitest args
 [positional-arguments]
@@ -134,7 +140,7 @@ coverage: coverage-api coverage-web
 # Run API tests with coverage report
 [positional-arguments]
 coverage-api *ARGS:
-    VS_DATA_DIR=../dev mise exec -C api -- uv run pytest --ignore=tests/e2e --cov --cov-report=term-missing "$@"
+    VS_DATA_DIR=../dev mise exec -C api -- uv run pytest --ignore=tests/e2e --cov --cov-report=term-missing {{ if ARGS == "" { api_processes } else { "" } }} "$@"
 
 # Run web tests with coverage report
 [positional-arguments]
