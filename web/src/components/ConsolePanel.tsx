@@ -180,10 +180,10 @@ export function ConsolePanel({
 
   // The kept lines of the current source, and what the terminal shows of them
   const [consoleScreen] = useState(
-    () => new ConsoleScreen({ levelColors: preferences.consoleLevelColors })
+    () => new ConsoleScreen({ levelColors: preferences.consoleLevelColors, markup: false })
   );
   useEffect(() => {
-    consoleScreen.setOptions({ levelColors: preferences.consoleLevelColors });
+    consoleScreen.setOptions({ levelColors: preferences.consoleLevelColors, markup: false });
   }, [consoleScreen, preferences.consoleLevelColors]);
   const handleConnectionOpen = useCallback(() => consoleScreen.connectionOpened(), [consoleScreen]);
   const handleConsoleMessage = useCallback(

@@ -25,10 +25,10 @@ so that **I read messages without the tags**.
 - [x] Task 1: Real console and log lines with markup as fixtures (AC: 1)
   - [x] Record them from a throwaway 1.22.8 server; `web/src/test/console-markup-samples.ts`.
   - [x] ADR-4: the facts, the list of tags, closing tags on a later line, entities.
-- [ ] Task 2: A line's markup becomes styled pieces, and drawing makes them escape codes + tests (AC: 2, 3)
-  - [ ] New `web/src/lib/console-markup.ts`: a parser with no HTML and no escape codes, in linear time.
-  - [ ] `console-lines.ts`: `markup` in `ConsoleDrawOptions`; the pieces are drawn over the level's colour. `console-screen.ts`: `setOptions` compares it.
-  - [ ] Tests: the samples, nesting, crossed, stray and unclosed tags, attributes, entities, hostile addresses and sizes.
+- [x] Task 2: A line's markup becomes styled pieces, and drawing makes them escape codes + tests (AC: 2, 3)
+  - [x] New `web/src/lib/console-markup.ts`: a parser with no HTML and no escape codes, in linear time.
+  - [x] `console-lines.ts`: `markup` in `ConsoleDrawOptions`; the pieces are drawn over the level's colour. `console-screen.ts`: `setOptions` compares it.
+  - [x] Tests: the samples, nesting, crossed, stray and unclosed tags, attributes, entities, hostile addresses and sizes.
 - [ ] Task 3: The option in the View menu, the settings and the preferences + tests (AC: 2, 3, 4)
   - [ ] `PreferencesContext.tsx`: `consoleMarkup`, true by default, validated on load. `ConsoleViewMenu.tsx`, `UIPreferencesPanel.tsx`, `ConsolePanel.tsx`.
   - [ ] Tests on xterm's real buffer: lines already shown, new lines, a log file, a reconnect.

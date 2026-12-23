@@ -1,8 +1,9 @@
 /**
  * The console's lines: how a message becomes a line, how many are kept, and how a line is
- * drawn (Epic 35 ADR-1 to ADR-3). Every escape code the web sends to the terminal is made
+ * drawn (Epic 35 ADR-1 to ADR-4). Every escape code the web sends to the terminal is made
  * in this file; control characters in the content are shown as symbols, never obeyed.
  */
+import { readMarkup, type MarkupPiece } from './console-markup';
 
 /** Lines kept for the current source, and lines of history asked for on every connection. */
 export const MAX_KEPT_LINES = 2000;
@@ -29,6 +30,8 @@ export interface ConsoleLine {
 /** The display options of the console's "View" menu. */
 export interface ConsoleDrawOptions {
   levelColors: boolean;
+  /** Show the game's markup as styling, instead of the raw text with its tags. */
+  markup: boolean;
 }
 
 // Entries of the terminal theme's palette, so they follow the theme without a redraw
@@ -40,6 +43,10 @@ const CYAN = '\x1b[36m';
 /** Not the dim style: xterm gives dim text only half of the minimum contrast. */
 const MUTED = '\x1b[90m';
 const RESET_STYLE = '\x1b[0m';
+// Styles of the game's markup; xterm keeps any colour it gives readable (`minimumContrastRatio`)
+const BOLD = '\x1b[1m';
+const ITALIC = '\x1b[3m';
+const UNDERLINE = '\x1b[4m';
 /** ESC c, a full reset. In the stream, so that lines still waiting to be parsed go too. */
 const RESET_TERMINAL = '\x1bc';
 const END_OF_LINE = '\r\n';
@@ -132,6 +139,22 @@ export function showControlCharacters(text: string): string {
   });
 }
 
+/** The code of a colour given as `#rrggbb`. */
+function textColor(color: string): string {
+  const channels = [1, 3, 5].map((start) => parseInt(color.slice(start, start + 2), 16));
+  return `\x1b[38;2;${channels.join(';')}m`;
+}
+
+/** A piece of a line in its style. Its own colour wins over the line's. */
+function drawPiece(piece: MarkupPiece, lineColor: string): string {
+  const style =
+    (piece.color === null ? lineColor : textColor(piece.color)) +
+    (piece.bold ? BOLD : '') +
+    (piece.italic ? ITALIC : '') +
+    (piece.underline ? UNDERLINE : '');
+  return style ? style + piece.text + RESET_STYLE : piece.text;
+}
+
 /** The text that draws one line, without the end of line. */
 export function drawConsoleLine(line: ConsoleLine, options: ConsoleDrawOptions): string {
   const text = showControlCharacters(line.text);
@@ -141,8 +164,14 @@ export function drawConsoleLine(line: ConsoleLine, options: ConsoleDrawOptions):
     case 'error':
       return `${RED}Error: ${text}${RESET_STYLE}`;
     case 'game': {
-      const color = options.levelColors && line.level !== null && LEVEL_COLORS.get(line.level);
-      return color ? color + text + RESET_STYLE : text;
+      const levelColor = options.levelColors && line.level !== null && LEVEL_COLORS.get(line.level);
+      const lineColor = levelColor || '';
+      if (options.markup) {
+        return readMarkup(text)
+          .map((piece) => drawPiece(piece, lineColor))
+          .join('');
+      }
+      return lineColor ? lineColor + text + RESET_STYLE : text;
     }
   }
 }

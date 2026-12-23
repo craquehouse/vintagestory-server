@@ -15,8 +15,9 @@ const game = (text: string, level: string | null = null): ConsoleLine => ({
   text,
   level,
 });
-const PLAIN = { levelColors: false };
-const COLORED = { levelColors: true };
+const PLAIN = { levelColors: false, markup: false };
+const COLORED = { levelColors: true, markup: false };
+const STYLED = { levelColors: false, markup: true };
 const games = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, i) => game(`line ${from + i}`));
 
@@ -199,6 +200,72 @@ describe('drawConsoleLine', () => {
       expect(drawConsoleLine(game('a', level), COLORED)).toBe('a');
     }
   );
+});
+
+describe('drawConsoleLine with markup', () => {
+  const ORANGE = '\x1b[38;2;255;165;0m';
+  const draw = (text: string, level: string | null = null, levelColors = false) =>
+    drawConsoleLine(game(text, level), { levelColors, markup: true });
+
+  it('draws colour, bold, italic and underline', () => {
+    expect(draw('a <font color="orange">b</font> <strong>c</strong> <i>d</i>')).toBe(
+      `a ${ORANGE}b\x1b[0m \x1b[1mc\x1b[0m \x1b[3md\x1b[0m`
+    );
+    expect(draw('<strong><font color="orange"><i>all</i></font></strong>')).toBe(
+      `${ORANGE}\x1b[1m\x1b[3mall\x1b[0m`
+    );
+    expect(draw('<a href="https://example.com">site</a>.')).toBe(
+      '\x1b[4msite\x1b[0m (https://example.com).'
+    );
+  });
+
+  it("lets a markup colour win over the level's, which comes back after it", () => {
+    expect(draw('a <font color="orange">b</font> <b>c</b>', 'Warning', true)).toBe(
+      `\x1b[33ma \x1b[0m${ORANGE}b\x1b[0m\x1b[33m \x1b[0m\x1b[33m\x1b[1mc\x1b[0m`
+    );
+  });
+
+  it('draws a line without markup as before', () => {
+    const line = game('23.12.2026 04:10:35 [Server Error] a [b] & c', 'Error');
+    for (const levelColors of [true, false]) {
+      expect(drawConsoleLine(line, { levelColors, markup: true })).toBe(
+        drawConsoleLine(line, { levelColors, markup: false })
+      );
+    }
+    expect(draw('')).toBe('');
+  });
+
+  it('leaves no style open at the end of a line', () => {
+    const screen = drawConsoleScreen(
+      [game('<strong><font color="red"><a href="x:y">open'), game('next')],
+      STYLED
+    );
+    expect(screen.endsWith('\x1b[0m (x:y)\r\nnext\r\n')).toBe(true);
+  });
+
+  it('obeys no escape code, wherever it is, not even one for a link (OSC 8)', () => {
+    const osc8 = '\x1b]8;;https://evil.example\x07';
+    for (const text of [
+      `${osc8}click\x1b]8;;\x07`,
+      `<strong>${osc8}</strong>`,
+      `<a href="${osc8}">x</a>`,
+      `<font color="${osc8}">x</font>`,
+      `<${osc8}>`,
+      '<strong>\x1b[31m</strong>\x9b31m\u009d8;;x\x07',
+    ]) {
+      const drawn = draw(text, 'Error', true);
+      // Only the codes this module makes
+      const withoutStyles = drawn.replace(/\p{Cc}\[[\d;]+m/gu, '');
+      expect(withoutStyles).not.toMatch(/\p{Cc}/u);
+      expect(drawn).toContain('␛');
+    }
+  });
+
+  it('does not style an echo or a manager error', () => {
+    const text = '/say <strong>hi</strong>';
+    expect(drawConsoleLine({ kind: 'command', text, level: null }, STYLED)).toContain(text);
+    expect(drawConsoleLine({ kind: 'error', text, level: null }, STYLED)).toContain(text);
+  });
 });
 
 describe('drawConsoleScreen', () => {
