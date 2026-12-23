@@ -93,7 +93,8 @@ test('Config Files is a Game Server page, not a VSManager tab (Story 29.2)', asy
   await expect(page.getByTestId('ui-preferences-tab')).toBeVisible({ timeout: 30000 });
   await expect(page.getByTestId('file-manager-tab')).toHaveCount(0);
 
-  await page.getByRole('link', { name: 'Config Files' }).click();
+  const navigation = page.getByRole('navigation', { name: 'Main navigation' });
+  await navigation.getByRole('link', { name: 'Config Files', exact: true }).click();
   await expect(page).toHaveURL(/\/game-server\/files$/);
   await expect(page.getByRole('heading', { name: 'Config Files' })).toBeVisible();
   await expect(page.getByTestId('file-item-serverconfig.json')).toBeVisible({ timeout: 30000 });
