@@ -28,8 +28,8 @@ so that **an export with many files is quick**.
   - [x] The chosen keys that the preview lists are worked out in one place; the count, the header, the warning and the request all use that list.
   - [x] Select all, clear and invert replace the whole selection, so a key the preview no longer lists is not kept behind the user's back.
   - [x] Tests: select all, clear, mixed state and count, invert (some, none, all), keyboard, warning count and request keys after each, skipped and cut-off lists, a preview whose files change while a selection exists, disabled while loading.
-- [ ] Task 3: The export E2E chooses files together (AC: 2, 3, 4)
-  - [ ] `modpack-export.spec.ts`: the test world gets three config files and one that cannot be included; tick one, invert, and the downloaded file holds exactly the other two. `web/e2e/README.md` says so.
+- [x] Task 3: The export E2E chooses files together (AC: 2, 3, 4)
+  - [x] `modpack-export.spec.ts`: the test world gets three config files and one that cannot be included; tick one, invert, and the downloaded file holds exactly the other two. `web/e2e/README.md` says so.
 - [ ] Task 4: Check in a real browser and validate (AC: 1, 2, 3, 4, 5)
   - [ ] Playwright on the dev server: narrow width and desktop, light and dark theme, a long list, keyboard only, the mixed state in the accessibility tree.
   - [ ] `just check`; the export specs with `just test-e2e-ci` under the epic's lock.
@@ -82,3 +82,4 @@ Claude Opus 5.6 (claude-opus-5-6).
 - `web/src/features/mods/GroupCheckbox.tsx`, `web/src/features/mods/GroupCheckbox.test.tsx` (new)
 - `web/src/features/mods/CopyModsDialog.tsx`, `web/src/features/mods/ModpackPreview.tsx` (modified: import the shared `GroupCheckbox`)
 - `web/src/features/mods/ExportModpackDialog.tsx`, `web/src/features/mods/ExportModpackDialog.test.tsx` (modified: "Select all", "Invert selection", one list of chosen keys)
+- `web/e2e/modpack-export.spec.ts`, `web/e2e/README.md` (modified: three config files and one that cannot be included; all but one chosen by inverting)

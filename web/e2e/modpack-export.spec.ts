@@ -19,15 +19,15 @@ import { zipOf } from './zip';
  * Each test makes a blank world of its own and fills it as a world with mod database mods
  * would be: two mod archives with their `mods.json` entries (source `moddb`) and cached
  * `modinfo.json` (one mod for both sides, one client-side only), a third archive added by
- * hand (picked up by a rescan, source `folder`) and a `ModConfig` file; the container has
+ * hand (picked up by a rescan, source `folder`) and `ModConfig` files; the container has
  * no game server, so the game version is recorded in `current_version`, which is where the
  * API reads the installed version. Then it switches to that world.
  *
  * - Admin: the bookmark is disabled while the public address is not set; its Settings link
  *   leads to "Public address", which refuses an address with a port and saves one without.
  *   Then two downloads: all enabled mods with nothing else, and the server-side mods with
- *   the bookmark and the config file (the dialog warns about passwords or keys). Each file
- *   is parsed and checked against ADR-1's rules.
+ *   the bookmark and all config files but one, chosen by inverting (Story 35.5; the dialog
+ *   warns about passwords or keys). Each file is parsed and checked against ADR-1's rules.
  * - Monitor: the same dialog, without the config file option; downloads the pack.
  *
  * The active world, a game version and the public address are read by every other spec, so
@@ -77,15 +77,17 @@ interface ApiWorlds {
   worlds: ApiWorld[];
 }
 
-/** The world a test made, and the mod IDs and config file it put in. */
+/** The world a test made, and the mod IDs and config files it put in. */
 interface Seeded {
   id: string;
   name: string;
   both: string;
   clientOnly: string;
   handMade: string;
-  configKey: string;
-  configText: string;
+  /** The ModConfig files an export can include: their text by key */
+  configs: Record<string, string>;
+  /** A ModConfig file it cannot (not UTF-8 text) */
+  skippedConfig: string;
   /** The new world's ServerName and Port, which its bookmark takes */
   serverName: string;
   port: number;
@@ -175,8 +177,12 @@ async function seedWorld(request: APIRequestContext): Promise<Seeded> {
     both: `e2eexport${hex}both`,
     clientOnly: `e2eexport${hex}client`,
     handMade: `e2eexport${hex}hand`,
-    configKey: `e2eexport${hex}/settings.json`,
-    configText: '{\n  "Enabled": true,\n  "Greeting": "héllo"\n}\n',
+    configs: {
+      [`e2eexport${hex}/first.json`]: '{\n  "Enabled": true,\n  "Greeting": "héllo"\n}\n',
+      [`e2eexport${hex}/second.json`]: '{ "Password": "e2e-not-to-be-sent" }\n',
+      [`e2eexport${hex}/third.json`]: '{ "Count": 3 }\n',
+    },
+    skippedConfig: `e2eexport${hex}/latin1.json`,
   };
   const mods: Record<string, unknown> = {};
   const installedAt = new Date().toISOString();
@@ -215,7 +221,13 @@ async function seedWorld(request: APIRequestContext): Promise<Seeded> {
       }),
     })
   );
-  writeInContainer(`${worldDataDir(id)}/ModConfig/${seeded.configKey}`, seeded.configText);
+  for (const [key, text] of Object.entries(seeded.configs)) {
+    writeInContainer(`${worldDataDir(id)}/ModConfig/${key}`, text);
+  }
+  writeInContainer(
+    `${worldDataDir(id)}/ModConfig/${seeded.skippedConfig}`,
+    Buffer.from('{ "Greeting": "h\u00e9llo" }', 'latin1')
+  );
   writeInContainer(VERSION_FILE, FIXTURE_GAME_VERSION);
 
   const activate = await request.post(`${WORLDS_URL}/${id}/activate`, { headers: HEADERS });
@@ -478,7 +490,7 @@ test.describe('Export a modpack (Story 34.5)', { tag: '@worlds' }, () => {
       modids: [world.both, world.clientOnly],
     });
 
-    // Server-side mods only, with the bookmark and the config file (AC1, AC3)
+    // Server-side mods only, with the bookmark and config files (AC1, AC3)
     dialog = await openExport(page);
     await dialog.getByTestId('export-modpack-variant-server').check();
     await expect(dialog.getByTestId('export-modpack-summary')).toContainText(
@@ -496,17 +508,37 @@ test.describe('Export a modpack (Story 34.5)', { tag: '@worlds' }, () => {
     await dialog.getByTestId('export-modpack-bookmark').check();
     await dialog.getByTestId('export-modpack-configs').check();
     await expect(dialog.getByTestId('export-modpack-config-warning')).toHaveCount(0);
-    await dialog.getByRole('checkbox', { name: world.configKey, exact: true }).check();
-    await expect(dialog.getByTestId('export-modpack-config-warning')).toContainText(
-      'Config files can hold passwords or keys'
+    // Story 35.5: all but one, by ticking the one to leave out and inverting; the file that
+    // cannot be included stays out
+    const [first, second, third] = Object.keys(world.configs);
+    const fileBox = (key: string) => dialog.getByRole('checkbox', { name: key, exact: true });
+    const selectAll = dialog.getByRole('checkbox', { name: /^Select all/ });
+    const warning = dialog.getByTestId('export-modpack-config-warning');
+    await expect(selectAll).toHaveAccessibleName('Select all (0 of 3)');
+    await expect(dialog.getByTestId('export-modpack-configs-skipped')).toContainText(
+      world.skippedConfig
     );
+    await selectAll.click();
+    await expect(selectAll).toHaveAccessibleName('Select all (3 of 3)');
+    await expect(warning).toContainText('these 3 files');
+    await selectAll.click();
+    await expect(warning).toHaveCount(0);
+    await fileBox(second).check();
+    await expect(selectAll).toBeChecked({ indeterminate: true });
+    await dialog.getByRole('button', { name: 'Invert selection' }).click();
+    await expect(selectAll).toHaveAccessibleName('Select all (2 of 3)');
+    await expect(fileBox(first)).toBeChecked();
+    await expect(fileBox(second)).not.toBeChecked();
+    await expect(fileBox(third)).toBeChecked();
+    await expect(warning).toContainText('Config files can hold passwords or keys');
+    await expect(warning).toContainText('these 2 files');
     const server = await downloadFrom(page, dialog);
     expect(server.suggestedFilename()).toBe(`${world.name} (Server).json`);
     await checkModpack(server, {
       name: `${world.name} (Server)`,
       modids: [world.both],
       bookmark: { name: world.serverName, host: PUBLIC_HOST, port: world.port },
-      settings: { [world.configKey]: world.configText },
+      settings: { [first]: world.configs[first], [third]: world.configs[third] },
     });
   });
 
