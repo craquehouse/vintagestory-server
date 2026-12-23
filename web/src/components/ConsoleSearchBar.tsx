@@ -48,6 +48,11 @@ function useAnnouncedCount(count: string): { announced: string; noteAction: () =
   const lastAction = useRef(0);
   const timer = useRef<{ id: number; due: number } | null>(null);
 
+  // Opening the bar is an action too: a search text that was kept is answered soon
+  useEffect(() => {
+    lastAction.current = Date.now();
+  }, []);
+
   useEffect(() => {
     latest.current = count;
     const now = Date.now();

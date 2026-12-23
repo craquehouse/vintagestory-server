@@ -107,6 +107,14 @@ describe('ConsoleSearchBar', () => {
     expect(announced()).toBe('1 of 41');
   });
 
+  it('announces the count of a kept search text soon after the bar opens', () => {
+    const { rerender } = render(bar(null));
+    advance(250);
+    rerender(bar(found(1, 41)));
+    advance(ANNOUNCE_DELAY_MS);
+    expect(announced()).toBe('1 of 41');
+  });
+
   it('announces new lines now and then, not one by one', () => {
     const { rerender } = render(bar(found(1, 1)));
     advance(ANNOUNCE_INTERVAL_MS);
