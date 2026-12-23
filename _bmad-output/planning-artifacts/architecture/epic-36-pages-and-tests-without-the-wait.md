@@ -55,8 +55,9 @@ The races were found by reading the specs. None was seen to fail.
 
 **Status:** Proposed (planner)
 
-1. **`pytest-xdist` as a development dependency,** with the number of processes in `just test-api`, so that `-n 0` on the command line replaces it.
+1. **`pytest-xdist` as a development dependency,** used by `just test-api` and `just coverage-api` when they run the whole suite. With arguments they use one process *(amended by Story 36.4)*: a single file takes 0.2 s that way and 5 s with processes to start, and `-s` does not work across processes.
 2. **The short waits stay.** The slowest tests wait 1 to 2 s for real log polling. Running side by side makes that cheap without changing what they check.
+3. **Six processes, one test at a time** *(added by Story 36.4)*. By default xdist hands out blocks, and one process got nearly all the slow log-stream tests: with 8 processes it ran for 28 s and the others for 10 s. On 4 cores, 6 processes took 27 s, 4 took 33 s and 8 no less than 6.
 
 ## ADR-4: The Wide Font Only Where It Matters
 

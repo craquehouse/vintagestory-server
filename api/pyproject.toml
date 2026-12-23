@@ -23,6 +23,7 @@ dev = [
     "pytest-cov>=7.0.0",
     "pytest-playwright>=0.7.2",
     "pytest-timeout>=2.3.1",
+    "pytest-xdist>=3.8.0",
     "respx>=0.22.0",
     "ruff>=0.14.10",
 ]

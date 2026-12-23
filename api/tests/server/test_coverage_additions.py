@@ -503,12 +503,14 @@ class TestMonitorProcessEdgeCases:
 class TestGetServerServiceSingleton:
     """Tests for get_server_service singleton function (lines 57-59)."""
 
-    def test_get_server_service_creates_singleton(self, test_settings: Settings) -> None:
+    def test_get_server_service_creates_singleton(
+        self, test_settings: Settings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """get_server_service creates singleton on first call (lines 57-59)."""
         from vintagestory_api.services import server as server_module
 
-        # Reset the singleton
-        server_module._server_service = None
+        # No service yet; monkeypatch puts the old one back
+        monkeypatch.setattr(server_module, "_server_service", None)
 
         # First call should create the singleton
         service1 = server_module.get_server_service()

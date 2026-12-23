@@ -131,10 +131,12 @@ The VintageStory mod database API is documented in `agentdocs/vintagestory-modap
 ```bash
 # Testing - ALWAYS use just for tests
 just test                                    # Run all tests (api + web)
-just test-api                                # Run all API tests
+just test-api                                # Run all API tests, in several processes
 just test-api -k "restart or install"        # Run tests matching an expression (quote it)
 just test-api tests/test_health.py -xvs      # Run specific file, verbose
-just test-api --tb=short                     # Run with short traceback
+just test-api --tb=short                     # Any argument: one process (-s and --pdb need that)
+just test-api -n 0                           # The whole suite in one process
+just test-api -n 6 --maxschedchunk 1 --tb=short  # The whole suite with arguments, in several processes
 just test-web                                # Run all web tests
 just test-e2e-ci                             # Untagged E2E tests (the CI set) on a throwaway container
 
