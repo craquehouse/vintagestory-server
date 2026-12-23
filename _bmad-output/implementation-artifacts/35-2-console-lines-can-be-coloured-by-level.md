@@ -1,6 +1,6 @@
 # Story 35.2: Console Lines Can Be Coloured by Level
 
-Status: ready-for-dev
+Status: in-progress
 
 <!-- Implements Epic 35 ADR-3. FR447 and FR448. Closes VSS-uk32. Branch story/35-2-console-lines-can-be-coloured-by-level, from story/35-1-the-console-keeps-its-lines at e77a2fa3. -->
 
@@ -21,10 +21,10 @@ so that **I spot trouble while scrolling**.
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: A line knows its level and can be drawn in its colour + tests (AC: 2, 3)
-  - [ ] `console-lines.ts`: `level` on a line, read from the stamp only; without a stamp, the level before it. Drawing options with `levelColors`; the level's colour is made in `drawConsoleLine`.
-  - [ ] `console-screen.ts`: remembers the last level itself, so that dropping lines, Clear, an echo or an error does not lose it; a new connection and a new source start without one. `setOptions` redraws when an option changed.
-  - [ ] ADR-3: the real level names and their colours.
+- [x] Task 1: A line knows its level and can be drawn in its colour + tests (AC: 2, 3)
+  - [x] `console-lines.ts`: `level` on a line, read from the stamp only; without a stamp, the level before it. Drawing options with `levelColors`; the level's colour is made in `drawConsoleLine`.
+  - [x] `console-screen.ts`: remembers the last level itself, so that dropping lines, Clear, an echo or an error does not lose it; a new connection and a new source start without one. `setOptions` redraws when an option changed.
+  - [x] ADR-3: the real level names and their colours.
 - [ ] Task 2: The preference + tests (AC: 1, 5)
   - [ ] `PreferencesContext.tsx`: `consoleLevelColors`, false by default, validated on load, with a setter.
 - [ ] Task 3: The View menu and the settings page + tests (AC: 1, 2, 3)
@@ -101,6 +101,11 @@ Claude Opus 5.6 (claude-opus-5-6).
 ### Completion Notes List
 
 ### File List
+
+- `web/src/lib/console-lines.ts`, `web/src/lib/console-lines.test.ts` (modified: the level, its colour)
+- `web/src/lib/console-screen.ts`, `web/src/lib/console-screen.test.ts` (modified: the last level, `setOptions`)
+- `_bmad-output/planning-artifacts/architecture/epic-35-readable-searchable-console.md` (modified: the facts, ADR-3)
+- `_bmad-output/implementation-artifacts/35-2-console-lines-can-be-coloured-by-level.md` (new: this story)
 
 ## Change Log
 

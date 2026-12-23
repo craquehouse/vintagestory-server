@@ -55,7 +55,7 @@ function scrollTo(text: string): void {
 beforeEach(() => {
   vi.useFakeTimers();
   terminal = newTerminal();
-  consoleScreen = new ConsoleScreen();
+  consoleScreen = new ConsoleScreen({ levelColors: false });
   consoleScreen.attach(terminal);
   consoleScreen.connectionOpened();
 });
@@ -292,6 +292,109 @@ describe('ConsoleScreen', () => {
       vi.advanceTimersByTime(1);
       expect(shownLines()).toEqual(numbered(5, 60));
       expect(topRow()).toBe('line 20');
+    });
+  });
+
+  describe('level colours', () => {
+    const stamped = (level: string, text: string) =>
+      `23.12.2026 04:10:35 [Server ${level}] ${text}`;
+    const TRACE = '   at Game.Tick()';
+    const RED = 1;
+    const YELLOW = 3;
+    const CYAN = 6;
+    const DEFAULT = -1;
+
+    /** The palette colour of each shown line's first character that is not a space. */
+    function colours(): number[] {
+      const buffer = terminal.buffer.active;
+      const found: number[] = [];
+      for (let row = 0; row < buffer.baseY + buffer.cursorY; row++) {
+        const line = buffer.getLine(row)!;
+        if (line.isWrapped) continue;
+        const col = line.translateToString(true).search(/\S/);
+        found.push(line.getCell(Math.max(col, 0))!.getFgColor());
+      }
+      return found;
+    }
+
+    it('changes the lines already shown and new ones, both ways', () => {
+      receive(stamped('Error', 'a'), TRACE, stamped('Notification', 'b'));
+      settle();
+      expect(colours()).toEqual([DEFAULT, DEFAULT, DEFAULT]);
+
+      consoleScreen.setOptions({ levelColors: true });
+      receive(stamped('Warning', 'c'), TRACE);
+      settle();
+      expect(colours()).toEqual([RED, RED, DEFAULT, YELLOW, YELLOW]);
+
+      consoleScreen.setOptions({ levelColors: false });
+      receive(TRACE);
+      settle();
+      expect(colours()).toEqual(Array(6).fill(DEFAULT));
+    });
+
+    it('draws nothing again when no option changed', () => {
+      const write = vi.spyOn(terminal, 'write');
+      consoleScreen.setOptions({ levelColors: false });
+      expect(write).not.toHaveBeenCalled();
+    });
+
+    it('keeps the view on the same line', () => {
+      receive(...numbered(1, 100));
+      settle();
+      scrollTo('line 40');
+      consoleScreen.setOptions({ levelColors: true });
+      settle();
+      expect(topRow()).toBe('line 40');
+    });
+
+    it('keeps the level through an echo and a manager error', () => {
+      consoleScreen.setOptions({ levelColors: true });
+      receive(stamped('Warning', 'a'), '\x1b[36m[CMD] /help\x1b[0m', TRACE);
+      receive('{"type":"error","content":"Empty command"}', TRACE);
+      settle();
+      expect(colours()).toEqual([YELLOW, CYAN, YELLOW, RED, YELLOW]);
+    });
+
+    it('keeps the level when its line is no longer kept, or was cleared', () => {
+      consoleScreen.setOptions({ levelColors: true });
+      receive(stamped('Error', 'a'), ...Array<string>(MAX_KEPT_LINES).fill(TRACE));
+      consoleScreen.redraw();
+      receive(TRACE);
+      settle();
+      expect(shownLines()[0]).toBe(TRACE);
+      expect(new Set(colours())).toEqual(new Set([RED]));
+
+      consoleScreen.clear();
+      receive(TRACE);
+      settle();
+      expect(colours()).toEqual([RED]);
+    });
+
+    it('starts a new history and a new source without a level', () => {
+      consoleScreen.setOptions({ levelColors: true });
+      receive(stamped('Error', 'a'));
+      settle();
+      consoleScreen.connectionOpened();
+      receive(TRACE, stamped('Warning', 'b'), TRACE);
+      settle();
+      expect(colours()).toEqual([DEFAULT, YELLOW, YELLOW]);
+
+      consoleScreen.changeSource();
+      consoleScreen.receive(TRACE, 'logfile');
+      consoleScreen.receive('23.12.2026 04:10:35.198 [Error] c', 'logfile');
+      settle();
+      expect(colours()).toEqual([DEFAULT, RED]);
+    });
+
+    it('draws a pending replacement with the new option', () => {
+      receive(stamped('Notification', 'a'));
+      settle();
+      consoleScreen.connectionOpened();
+      receive(stamped('Error', 'b'));
+      consoleScreen.setOptions({ levelColors: true });
+      settle();
+      expect(colours()).toEqual([RED]);
     });
   });
 

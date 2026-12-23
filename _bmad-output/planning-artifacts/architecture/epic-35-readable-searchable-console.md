@@ -29,7 +29,7 @@ The maintainer chose the scope on 2026-12-22: the three console beads (`VSS-uk32
 **The game's lines:**
 
 - A line starts with a date, a time and a level: `29.11.2026 18:48:50 [Server Notification] …` on stdout, `… [Notification] …` in a log file. Some log files add milliseconds to the time.
-- The development logs hold the levels Notification, Event, VerboseDebug, Debug and Warning. The tests also have Chat. The game's other level names were not checked.
+- The development logs hold the levels Notification, Event, VerboseDebug, Debug and Warning. The tests also have Chat. The game's other level names were not checked. *(Story 35.2)* They are now: `EnumLogType` has Chat, Event, StoryEvent, Build, VerboseDebug, Debug, Notification, Warning, Error, Fatal, Audit and Worldgen, checked in the API source, the 1.22.8 assembly and a running server. StoryEvent is written as `[Event]`; VerboseDebug, StoryEvent, Build and Audit do not reach stdout.
 - The development logs hold no HTML-style tag at all. `VSS-m16u` names `<font color=...>`, `<strong>` and `<a href=...>`; real samples are still needed.
 
 **xterm and its search addon:**
@@ -73,8 +73,8 @@ The maintainer chose the scope on 2026-12-22: the three console beads (`VSS-uk32
 
 1. **Off by default,** as the preference `consoleLevelColors`, in a "View" menu in the console toolbar and in the UI preferences' "Console" group.
 2. **The level is read from the start of the line only:** the date, the time with or without milliseconds, then `[<level>]` or `[Server <level>]`. Text later in the line never sets it, so chat cannot pretend to be an error.
-3. **A line with no stamp takes the level of the line before it,** so a stack trace stays with its error.
-4. **Colours come from the terminal theme's palette:** errors red, warnings yellow, events green, chat magenta, debug muted. Notification and an unknown level keep the default colour. Command echoes keep cyan.
+3. **A line with no stamp takes the level of the line before it,** so a stack trace stays with its error. *(Story 35.2)* The level is stored on the line when it arrives, so it survives a dropped line, Clear, and an echo or manager error in between. The history of a new connection starts without one: lines before its first stamp keep the default colour.
+4. **Colours come from the terminal theme's palette:** errors red (Error, Fatal), warnings yellow, events green (Event, StoryEvent), chat magenta, debug muted (Debug, VerboseDebug). Notification, Build, Audit, Worldgen and an unknown level keep the default colour. Command echoes keep cyan.
 5. **`minimumContrastRatio` is 4.5** (WCAG AA), whatever the options are. It also covers ADR-4's colours.
 
 ## ADR-4: Markup

@@ -178,7 +178,7 @@ export function ConsolePanel({
   const { preferences, setConsoleFontSize } = usePreferences();
 
   // The kept lines of the current source, and what the terminal shows of them
-  const [consoleScreen] = useState(() => new ConsoleScreen());
+  const [consoleScreen] = useState(() => new ConsoleScreen({ levelColors: false }));
   const handleConnectionOpen = useCallback(() => consoleScreen.connectionOpened(), [consoleScreen]);
   const handleConsoleMessage = useCallback(
     (data: string) => consoleScreen.receive(data, 'console'),

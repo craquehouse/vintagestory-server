@@ -5,6 +5,7 @@ import {
   findLineAfterReplacement,
   keepLine,
   readConsoleMessage,
+  type ConsoleDrawOptions,
   type ConsoleLine,
   type ConsoleLineSource,
 } from './console-lines';
@@ -73,17 +74,31 @@ function scrollToTopLine(terminal: Terminal, { linesBelow, rowInLine }: TopLine)
 export class ConsoleScreen {
   private terminal: Terminal | null = null;
   private lines: ConsoleLine[] = [];
+  /** The last line's level. Not read from the list, which can have dropped or cleared it. */
+  private level: string | null = null;
   private isNewConnection = false;
   /** The replaced lines, while the terminal still shows them; null when nothing is pending. */
   private replacedLines: ConsoleLine[] | null = null;
   private replacementTimer: ReturnType<typeof setTimeout> | null = null;
   private replacementDeadline = 0;
+  private options: ConsoleDrawOptions;
+
+  constructor(options: ConsoleDrawOptions) {
+    this.options = options;
+  }
+
+  /** Change the display options, for the lines already shown too. */
+  setOptions(options: ConsoleDrawOptions): void {
+    if (options.levelColors === this.options.levelColors) return;
+    this.options = options;
+    this.redraw();
+  }
 
   /** A terminal is ready: draw the lines received so far. */
   attach(terminal: Terminal): void {
     this.finishReplacement();
     this.terminal = terminal;
-    if (this.lines.length > 0) terminal.write(drawConsoleScreen(this.lines));
+    if (this.lines.length > 0) terminal.write(drawConsoleScreen(this.lines, this.options));
   }
 
   /** The terminal is gone; the lines stay for the next one. */
@@ -101,7 +116,7 @@ export class ConsoleScreen {
   }
 
   receive(raw: string, source: ConsoleLineSource): void {
-    const line = readConsoleMessage(raw, source);
+    let line = readConsoleMessage(raw, source, this.level);
 
     // An error is the manager's answer to a command, not the start of the history
     if (this.isNewConnection && line.kind !== 'error') {
@@ -111,13 +126,16 @@ export class ConsoleScreen {
         this.replacementDeadline = Date.now() + REPLACEMENT_LIMIT_MS;
       }
       this.lines = [];
+      // The history starts at an earlier line than the last one, so that one's level is not its
+      line = readConsoleMessage(raw, source, null);
     }
 
+    this.level = line.level;
     keepLine(this.lines, line);
     if (this.replacedLines !== null) {
       this.scheduleReplacement();
     } else {
-      this.terminal?.writeln(drawConsoleLine(line));
+      this.terminal?.writeln(drawConsoleLine(line, this.options));
     }
   }
 
@@ -148,7 +166,7 @@ export class ConsoleScreen {
           ? { linesBelow: lines.length - 1, rowInLine: 0 } // It is gone: the oldest line
           : { ...top, linesBelow: lines.length - 1 - newIndex };
     });
-    terminal.write(drawConsoleScreen(lines), () => {
+    terminal.write(drawConsoleScreen(lines, this.options), () => {
       if (target) scrollToTopLine(terminal, target);
     });
   }
@@ -166,7 +184,8 @@ export class ConsoleScreen {
     this.finishReplacement();
     this.isNewConnection = false;
     this.lines = [];
-    this.terminal?.write(drawConsoleScreen([]));
+    this.level = null;
+    this.terminal?.write(drawConsoleScreen([], this.options));
   }
 
   private scheduleReplacement(): void {

@@ -1,6 +1,6 @@
 /**
  * The console's lines: how a message becomes a line, how many are kept, and how a line is
- * drawn (Epic 35 ADR-1 and ADR-2). Every escape code the web sends to the terminal is made
+ * drawn (Epic 35 ADR-1 to ADR-3). Every escape code the web sends to the terminal is made
  * in this file; control characters in the content are shown as symbols, never obeyed.
  */
 
@@ -18,10 +18,27 @@ export interface ConsoleLine {
   kind: 'game' | 'command' | 'error';
   /** The content as received, without the echo's colour codes or the error frame's JSON */
   text: string;
+  /**
+   * The level in the stamp at the start of the line, as the game names it; without a stamp,
+   * the level of the line before it, so that a stack trace stays with its error. Null when no
+   * line had one yet.
+   */
+  level: string | null;
 }
 
-const CYAN = '\x1b[36m';
+/** The display options of the console's "View" menu. */
+export interface ConsoleDrawOptions {
+  levelColors: boolean;
+}
+
+// Entries of the terminal theme's palette, so they follow the theme without a redraw
 const RED = '\x1b[31m';
+const GREEN = '\x1b[32m';
+const YELLOW = '\x1b[33m';
+const MAGENTA = '\x1b[35m';
+const CYAN = '\x1b[36m';
+/** Not the dim style: xterm gives dim text only half of the minimum contrast. */
+const MUTED = '\x1b[90m';
 const RESET_STYLE = '\x1b[0m';
 /** ESC c, a full reset. In the stream, so that lines still waiting to be parsed go too. */
 const RESET_TERMINAL = '\x1bc';
@@ -29,6 +46,28 @@ const END_OF_LINE = '\r\n';
 
 /** The API's echo starts and ends exactly like this (`send_command` in services/server.py). */
 const ECHO_START = `${CYAN}[CMD] `;
+
+/**
+ * The game's stamp: `29.11.2026 18:48:50 [Server Warning] ` on stdout, `[Warning]` without
+ * "Server" in a log file, where the time can have milliseconds. Only the start of the line
+ * counts, so a chat message that holds "[Error]" is still chat.
+ */
+const STAMP = /^\d{1,2}\.\d{1,2}\.\d{4} \d{2}:\d{2}:\d{2}(?:\.\d+)? \[(?:Server )?(\w+)\]/;
+
+/**
+ * The colours of the game's levels (`EnumLogType` in its API). The others keep the default
+ * colour: Notification, Build, Audit, Worldgen, and any the game adds.
+ */
+const LEVEL_COLORS: ReadonlyMap<string, string> = new Map([
+  ['Error', RED],
+  ['Fatal', RED],
+  ['Warning', YELLOW],
+  ['Event', GREEN],
+  ['StoryEvent', GREEN],
+  ['Chat', MAGENTA],
+  ['Debug', MUTED],
+  ['VerboseDebug', MUTED],
+]);
 
 /** The text of a manager error frame (`{"type": "error", "content": "..."}`), or null. */
 function errorFrameText(raw: string): string | null {
@@ -52,16 +91,26 @@ function errorFrameText(raw: string): string | null {
   return null;
 }
 
-/** Turn a WebSocket message into a line. */
-export function readConsoleMessage(raw: string, source: ConsoleLineSource): ConsoleLine {
+/**
+ * Turn a WebSocket message into a line.
+ *
+ * @param levelBefore The level of the line before it. An echo or an error frame has none of
+ *   its own and passes it on.
+ */
+export function readConsoleMessage(
+  raw: string,
+  source: ConsoleLineSource,
+  levelBefore: string | null
+): ConsoleLine {
   if (source === 'console') {
     const error = errorFrameText(raw);
-    if (error !== null) return { kind: 'error', text: error };
+    if (error !== null) return { kind: 'error', text: error, level: levelBefore };
     if (raw.startsWith(ECHO_START) && raw.endsWith(RESET_STYLE)) {
-      return { kind: 'command', text: raw.slice(ECHO_START.length, -RESET_STYLE.length) };
+      const text = raw.slice(ECHO_START.length, -RESET_STYLE.length);
+      return { kind: 'command', text, level: levelBefore };
     }
   }
-  return { kind: 'game', text: raw };
+  return { kind: 'game', text: raw, level: STAMP.exec(raw)?.[1] ?? levelBefore };
 }
 
 /** Add a line to the list, dropping the oldest ones past the limit. */
@@ -84,21 +133,28 @@ export function showControlCharacters(text: string): string {
 }
 
 /** The text that draws one line, without the end of line. */
-export function drawConsoleLine(line: ConsoleLine): string {
+export function drawConsoleLine(line: ConsoleLine, options: ConsoleDrawOptions): string {
   const text = showControlCharacters(line.text);
   switch (line.kind) {
     case 'command':
       return `${CYAN}[CMD] ${text}${RESET_STYLE}`;
     case 'error':
       return `${RED}Error: ${text}${RESET_STYLE}`;
-    case 'game':
-      return text;
+    case 'game': {
+      const color = options.levelColors && line.level !== null && LEVEL_COLORS.get(line.level);
+      return color ? color + text + RESET_STYLE : text;
+    }
   }
 }
 
 /** The text that empties the terminal and draws these lines. */
-export function drawConsoleScreen(lines: readonly ConsoleLine[]): string {
-  return RESET_TERMINAL + lines.map((line) => drawConsoleLine(line) + END_OF_LINE).join('');
+export function drawConsoleScreen(
+  lines: readonly ConsoleLine[],
+  options: ConsoleDrawOptions
+): string {
+  return (
+    RESET_TERMINAL + lines.map((line) => drawConsoleLine(line, options) + END_OF_LINE).join('')
+  );
 }
 
 /**
