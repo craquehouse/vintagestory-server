@@ -7,7 +7,7 @@ Playwright tests against a running Docker stack (the API serving the built web U
 - `just test-e2e-ci` runs the set CI runs on every pull request, in two passes, and removes
   everything it started afterwards, also after a failure. It never touches the dev stack,
   `./data` or `dev/`, and starts no game server.
-  - First pass: the tests with no tag (337, of which 91 run in the `chromium-wide-font`
+  - First pass: the tests with no tag (336, of which 91 run in the `chromium-wide-font`
     project: the width specs once more and the font check, below), then the `@worlds` tests (10) in a Playwright
     run of their own with one worker (its report goes to `playwright-report-worlds/` and
     `test-results-worlds/`), then the API's E2E tests, against a throwaway
@@ -34,7 +34,10 @@ Playwright tests against a running Docker stack (the API serving the built web U
   Every `@moddb` test runs against the live mod database here, with no recordings and no
   `VS_MOD_DB_URL`. No workflow runs the tests against the live service on a schedule.
 
-Run `just install-e2e-browsers` once first.
+Run `just install-e2e-browsers` once first. On Linux it also installs the system packages
+Chromium needs. CI uses `just install-e2e-browsers-ci`, which leaves them out: GitHub's image
+has the libraries, and a slow package mirror would hold up the job. It lacks some fonts,
+mostly for Asian scripts, so no test may depend on those.
 
 ## Tags
 
@@ -52,7 +55,7 @@ carries `@moddb-live`, `@install` or `@game-server`:
 | `@worlds` | to change the active world, or to have it to itself, so it runs alone, after the untagged tests, in the first container (runs in CI) | `worlds.spec.ts`, `modpack-export.spec.ts`, `modpack-import.spec.ts`, the Rescan test of `mods-rescan-and-unused-files.spec.ts` |
 
 `@moddb-live` replaces `@moddb` on a test; the first pass's pattern `@moddb` leaves it out as
-well. Of the 382 tests, CI runs 375: 337 untagged, 10 `@worlds` and 28 `@moddb`. The seven that stay
+well. Of the 381 tests, CI runs 374: 336 untagged, 10 `@worlds` and 28 `@moddb`. The seven that stay
 local-only are the live test of `browse-game-version.spec.ts` (`@moddb-live`: on recorded
 answers and a stack with no game server its game version is null, so it would check
 nothing), the three `@install` tests in `installed-status.spec.ts` and

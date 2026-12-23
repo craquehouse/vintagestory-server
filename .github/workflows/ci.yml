@@ -158,8 +158,9 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: ${{ steps.playwright.outputs.key }}
-      # Downloads only what the cache did not restore; --with-deps still installs system packages
-      - run: just install-e2e-browsers
+      # Downloads only what the cache did not restore, and installs no system packages: the
+      # runner's image has the libraries Chromium needs (Epic 37 ADR-3)
+      - run: just install-e2e-browsers-ci
       # Placeholder keys and the seeded fixture only (scripts/e2e-ci.sh); no secret
       - run: just test-e2e-ci
       # Also when a test passed only on a retry: only a retry leaves a trace

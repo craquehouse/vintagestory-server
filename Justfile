@@ -122,6 +122,12 @@ install-e2e-browsers:
     mise exec -C web -- bunx playwright install --with-deps chromium
     mise exec -C api -- uv run playwright install chromium
 
+# The same without the system packages, for CI: GitHub's image has every library Chromium
+# needs, and a slow package mirror held the job up for minutes (Story 37.3)
+install-e2e-browsers-ci:
+    mise exec -C web -- bunx playwright install chromium
+    mise exec -C api -- uv run playwright install chromium
+
 # Print the Playwright versions of the web and the API (the e2e job's browser cache key)
 playwright-versions:
     @echo "web-$(mise exec -C web -- bunx playwright --version | cut -d' ' -f2)-api-$(mise exec -C api -- uv run playwright --version | cut -d' ' -f2)"

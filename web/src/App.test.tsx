@@ -21,6 +21,9 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode } from 'react';
 import App, { ModsRedirect, NotFoundPage, PageLoading } from './App';
+// Loads the chunk before the tests: on a busy machine that can take longer than the 1 s a
+// test waits. React.lazy still shows its fallback first (Story 37.3)
+import '@/features/game-server/WorldsPage';
 import { setTestUrl } from '../tests/location';
 import { twoWorlds, worldsResponse } from '../tests/worlds';
 
