@@ -1,5 +1,6 @@
-import { test, expect, type Page, type APIRequestContext } from '@playwright/test';
+import type { Page, APIRequestContext } from '@playwright/test';
 import { serveConfigKey } from './config-js';
+import { expect, test } from './test';
 
 /**
  * E2E tests for directory navigation in the file manager (Game Server → Config Files).

@@ -1,5 +1,6 @@
-import { test, expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { pretendServerInstalled, serveConfigKey } from './config-js';
+import { expect, test } from './test';
 import { PRELOAD_WAIT_MS } from '../src/lib/preload-wait';
 
 /**
@@ -43,11 +44,6 @@ test.describe('Pages open without a wait (Story 36.1)', () => {
     await serveConfigKey(page, API_KEY);
     await pretendServerInstalled(page);
     await recordLoading(page);
-  });
-
-  // Drop status requests still in flight when a test ends
-  test.afterEach(async ({ page }) => {
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 
   for (const { url, ready } of [

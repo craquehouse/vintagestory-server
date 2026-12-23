@@ -466,12 +466,6 @@ async function atEachWidth(
   }
 }
 
-// Every page asks for the server's status again and again: drop requests still in flight when a
-// test ends, or their stubs fail it
-test.afterEach(async ({ page }) => {
-  await page.unrouteAll({ behavior: 'ignoreErrors' });
-});
-
 const SIDEBAR = [
   { collapsed: false, label: 'sidebar expanded' },
   { collapsed: true, label: 'sidebar collapsed' },

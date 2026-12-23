@@ -115,3 +115,13 @@ These times do not predict CI. Its times, and how the joined check behaves on Gi
 
 - 2026-12-23: story created.
 - 2026-12-23: Tasks 1 to 4 implemented; status review. Task 5 waits for a push.
+
+### Added by the coordinator: a stub at work when a test ends (2026-12-23)
+
+The first CI run on `main` with Stories 37.1 to 37.4 (run 51465171750, E2E job 232 s) had one flaky test: `console-reconnect.spec.ts:79` failed with "apiResponse.json: Response has been disposed" in `pretendServerInstalled`, and passed on the retry. The test itself had ended; the stub was still reading the API's answer to a status poll. The fault is older than the epic. Story 37.2 had fixed it for the layout spec only, and two other specs had the same clean-up.
+
+`web/e2e/test.ts` now does it for every spec, and the three clean-ups are gone. Tried with a throwaway spec whose stub is always at work at the end: with Playwright's own `test` 40 of 40 runs failed with the error from CI, with the shared one none of 40. A stub that throws during the test still fails it. The guard on the imports was seen to fail.
+
+### Review
+
+Gemini Helium (medium) on `efb55416..df0f8843`: approved, no findings.

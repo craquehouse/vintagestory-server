@@ -106,6 +106,14 @@ stack gets a tag only when it needs what the tag names. When it needs one answer
 stack cannot give (for example the mod database's game version list), stub that answer
 with `page.route` and say why. Anything else is a bug in the test or in the product.
 
+## Where `test` comes from
+
+Import `test` and `expect` from `./test` (the width specs from `./wide-font`), not from
+Playwright. It drops the `page.route` stubs still at work when a test ends, such as the one
+for the server's status, which the page asks for again and again. With Playwright's own
+`test`, a stub that is reading the API's answer just then fails a test that passed.
+`scripts/tests/test-e2e-ci.sh` checks the imports.
+
 ## Tests that run at the same time
 
 Untagged tests share one container and run side by side, and so do the `@moddb` tests in

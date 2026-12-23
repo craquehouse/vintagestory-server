@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { test, expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { fetchOnNewConnection, serveConfigKey } from './config-js';
+import { expect, test } from './test';
 
 /**
  * E2E test for the server build choice in the install dialog (Story 33.6, AC 1 and 3;

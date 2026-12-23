@@ -1,5 +1,5 @@
-import { test, expect } from '@playwright/test';
 import { pretendServerInstalled, serveConfigKey } from './config-js';
+import { expect, test } from './test';
 
 /**
  * E2E tests for the Console page (`/game-server/console`).

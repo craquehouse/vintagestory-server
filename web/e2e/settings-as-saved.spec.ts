@@ -1,5 +1,6 @@
-import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { fetchOnNewConnection, pretendServerInstalled, serveConfigKey } from './config-js';
+import { expect, test } from './test';
 
 /**
  * E2E tests for settings that behave as saved.

@@ -440,6 +440,11 @@ assert_eq "one part's failure does not cancel the other" "false" "$(yq '.jobs.e2
 assert_eq "each part uploads its report under its own name" "playwright-report-\${{ matrix.part }}" \
     "$(yq '.jobs.e2e.steps[] | select(.uses | test("^actions/upload-artifact@")) | .with.name' "$ci")"
 
+# Every spec takes `test` from web/e2e/test.ts or wide-font.ts, which drop the stubs still at
+# work when a test ends; with Playwright's own, such a stub fails a test that passed
+own_test=$(grep -lE "^(import \{|\}) .*from '@playwright/test'|^\} from '@playwright/test'" "$ROOT"/web/e2e/*.spec.ts || true)
+assert_eq "no spec imports test from Playwright itself" "" "$own_test"
+
 # A pull request that only changes docs skips E2E; anything else, or no paths, runs it
 needed="$ROOT/scripts/e2e-needed.sh"
 e2e_needed() { printf '%s' "$1" | "$needed"; }

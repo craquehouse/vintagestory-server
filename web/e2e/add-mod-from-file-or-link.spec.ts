@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { test, expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { pretendServerInstalled, serveConfigKey } from './config-js';
+import { expect, test } from './test';
 import { zipOf } from './zip';
 
 /**

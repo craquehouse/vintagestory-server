@@ -1,15 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import {
-  test,
-  expect,
-  type APIRequestContext,
-  type Download,
-  type Locator,
-  type Page,
-} from '@playwright/test';
+import type { APIRequestContext, Download, Locator, Page } from '@playwright/test';
 import { FIXTURE_GAME_VERSION, pretendServerInstalled, serveConfigKey } from './config-js';
+import { expect, test } from './test';
 import { zipOf } from './zip';
 
 /**

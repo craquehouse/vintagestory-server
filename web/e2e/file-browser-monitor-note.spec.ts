@@ -1,5 +1,6 @@
-import { test, expect, type APIRequestContext, type Page, type Route } from '@playwright/test';
+import type { APIRequestContext, Page, Route } from '@playwright/test';
 import { serveConfigKey } from './config-js';
+import { expect, test } from './test';
 
 /**
  * E2E tests for the file browser with a Monitor key.

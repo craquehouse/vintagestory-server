@@ -1,8 +1,9 @@
-import { test, expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { contrast } from '../src/test/contrast';
 import { ANNOUNCED, PLAYER_CHAT, SUBCOMMANDS } from '../src/test/console-markup-samples';
 import { pretendServerInstalled, serveConfigKey } from './config-js';
 import { drawnConsole, type DrawnText } from './drawn-console';
+import { expect, test } from './test';
 
 /**
  * E2E tests: the game's markup shown as styling (Story 35.3).

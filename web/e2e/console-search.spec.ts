@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
+import type { Page, WebSocketRoute } from '@playwright/test';
 import { contrast } from '../src/test/contrast';
 import { pretendServerInstalled, serveConfigKey } from './config-js';
 import { drawnConsole, type DrawnText } from './drawn-console';
+import { expect, test } from './test';
 
 /**
  * E2E tests: searching the console (Story 35.4).

@@ -1,5 +1,6 @@
-import { test, expect, type Page, type WebSocket } from '@playwright/test';
+import type { Page, WebSocket } from '@playwright/test';
 import { serveConfigKey } from './config-js';
+import { expect, test } from './test';
 
 /**
  * E2E tests for the web UI's Content-Security-Policy.

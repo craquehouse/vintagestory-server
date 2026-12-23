@@ -1,5 +1,5 @@
-import { test, expect } from '@playwright/test';
 import { serveConfigKey } from './config-js';
+import { expect, test } from './test';
 
 /**
  * E2E tests for changing players on a running game: adding and removing a whitelisted
