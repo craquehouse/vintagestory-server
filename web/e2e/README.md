@@ -7,7 +7,7 @@ Playwright tests against a running Docker stack (the API serving the built web U
 - `just test-e2e-ci` runs the set CI runs on every pull request, in two passes, and removes
   everything it started afterwards, also after a failure. It never touches the dev stack,
   `./data` or `dev/`, and starts no game server.
-  - First pass: the tests with no tag (460, of which 163 run in the `chromium-wide-font`
+  - First pass: the tests with no tag (468, of which 163 run in the `chromium-wide-font`
     project: the width specs once more and the font check, below), then the `@worlds` tests (9) in a Playwright
     run of their own with one worker (its report goes to `playwright-report-worlds/` and
     `test-results-worlds/`), then the API's E2E tests, against a throwaway
@@ -52,7 +52,7 @@ carries `@moddb-live`, `@install` or `@game-server`:
 | `@worlds` | to change the active world, so it runs alone, after the untagged tests, in the first container (runs in CI) | `worlds.spec.ts`, `modpack-export.spec.ts`, `modpack-import.spec.ts` |
 
 `@moddb-live` replaces `@moddb` on a test; the first pass's pattern `@moddb` leaves it out as
-well. Of the 504 tests, CI runs 497: 460 untagged, 9 `@worlds` and 28 `@moddb`. The seven that stay
+well. Of the 512 tests, CI runs 505: 468 untagged, 9 `@worlds` and 28 `@moddb`. The seven that stay
 local-only are the live test of `browse-game-version.spec.ts` (`@moddb-live`: on recorded
 answers and a stack with no game server its game version is null, so it would check
 nothing), the three `@install` tests in `installed-status.spec.ts` and
@@ -189,6 +189,12 @@ both themes, selected text included. It writes nothing, so it runs on any stack.
 `console-markup.spec.ts` (Story 35.3) does the same with real lines of the game that hold
 markup (`web/src/test/console-markup-samples.ts`) and with hostile ones: the contrast of the
 markup's colours, and that a line adds no element, script or link to the page.
+
+`console-search.spec.ts` (Story 35.4) searches the console: the contrast of the highlights as
+drawn, the keys, new lines while a search is open, and the bar from 320px. Every test fails on
+a Content-Security-Policy violation. Its log file test writes a file of its own like
+`console-reconnect.spec.ts`, so it runs only in the throwaway container, and
+`scripts/tests/test-e2e-ci.sh` checks the name.
 
 `player-records.spec.ts` (Story 30.3) writes private notes through the real API, each on a
 made-up player with a UID of the test's own, and removes them afterwards. It touches no other

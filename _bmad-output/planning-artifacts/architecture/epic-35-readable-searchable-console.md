@@ -36,7 +36,7 @@ The maintainer chose the scope on 2026-12-22: the three console beads (`VSS-uk32
 
 **xterm and its search addon:**
 
-- `@xterm/addon-search` 0.16.0 has `findNext`, `findPrevious`, `clearDecorations` and `onDidChangeResults` (`resultIndex`, `resultCount`). It highlights at most 1000 matches by default, and past the limit `resultIndex` is -1. It fires results only when decorations are on. It searches again after new output.
+- `@xterm/addon-search` 0.16.0 has `findNext`, `findPrevious`, `clearDecorations` and `onDidChangeResults` (`resultIndex`, `resultCount`). It highlights at most 1000 matches by default, and past the limit `resultIndex` is -1. It fires results only when decorations are on. It searches again after new output. *(Story 35.4)* It works with 6.0.0, but not for this console: see ADR-6 decision 1.
 - Decorations use `registerDecoration`, which throws unless the terminal was made with `allowProposedApi: true`. The panel's terminal does not set it.
 - xterm's `minimumContrastRatio` changes a foreground colour as it draws, so that it meets the ratio against its background. The default, 1, does nothing.
 
@@ -103,12 +103,12 @@ The maintainer chose the scope on 2026-12-22: the three console beads (`VSS-uk32
 
 **Status:** Proposed (planner)
 
-1. **`@xterm/addon-search`,** loaded by `TerminalView`, with `allowProposedApi: true` for its highlights. The story checks that 0.16.0 works with the installed xterm 6.0.0. The addon joins the lazy chunk xterm is in.
+1. **Our own search on xterm's decorations** (`lib/console-search.ts`), with `allowProposedApi: true` for the highlights. *(Changed by Story 35.4; the plan was `@xterm/addon-search`.)* The addon 0.16.0 loads with xterm 6.0.0, but it cannot do what this ADR asks: its count stands still while lines keep arriving, it searches lines older than the kept ones, a click or a redraw moves its active match, 1000 matches and more look the same, and a very long wrapped line overflows the stack. The story file has the measurements. No dependency is added.
 2. **It searches what is shown.** With markup styled, a tag is not found; with raw text, it is.
 3. **The bar** opens from a toolbar button, or with Ctrl+F or Cmd+F while the focus is inside the panel. Elsewhere the browser's own search is untouched. Enter goes to the next match, Shift+Enter to the previous, Escape closes the bar and clears the highlights. Matching ignores case unless "Match case" is on.
 4. **The count** reads "3 of 41". Past 1000 matches it reads "More than 1000". With none it reads "No matches". It is announced politely to screen readers.
-5. **New lines** update the count and never scroll the view. A redraw or a change of source runs the open search again.
-6. **It covers the kept lines** (ADR-1), and says so when the list is full. Searching a whole log file on the server is deferred.
+5. **New lines** update the count and never scroll the view. A redraw or a change of source runs the open search again. *(Story 35.4)* The active match stays the same one while its line is kept. Going to a match stops the view from following the output, as scrolling up does.
+6. **It covers the kept lines** (ADR-1), and says so when the list is full. *(Story 35.4)* When long lines on a narrow screen need more than the 10,000 rows, it says how many lines are left to search. Searching a whole log file on the server is deferred.
 
 ## ADR-7: Choosing Config Files Together
 
