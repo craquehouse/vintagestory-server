@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { pretendServerInstalled, serveConfigKey } from './config-js';
+import { PRELOAD_WAIT_MS } from '../src/lib/preload-wait';
 
 /**
  * E2E tests for opening a page by its address.
@@ -9,7 +10,8 @@ import { pretendServerInstalled, serveConfigKey } from './config-js';
  *   keeps that text on screen for at least 300 ms once it has shown it.
  * - The first render does not depend on the 300 ms limit: a page opens although it never passes.
  * - A slow chunk shows the layout and "Loading..." in the meantime, then the page.
- * - A chunk that fails to load ends in the error page.
+ * - A slow chunk is requested once, although the preload and then the page ask for it.
+ * - A chunk that fails to load reloads the page once, then ends in the error page.
  *
  * Reads only. Needs only the stack (no mod database, no game server).
  */
@@ -64,12 +66,12 @@ test.describe('Pages open without a wait (Story 36.1)', () => {
   ]) {
     test(`${url} opens with no loading text, although the limit never passes`, async ({ page }) => {
       // Without the limit, a first render that waits for it never comes
-      await page.addInitScript(() => {
+      await page.addInitScript((limit) => {
         const original = window.setTimeout.bind(window);
         const withoutLimit = (handler: TimerHandler, delay?: number, ...args: unknown[]) =>
-          delay === 300 ? 0 : original(handler, delay, ...args);
+          delay === limit ? 0 : original(handler, delay, ...args);
         window.setTimeout = withoutLimit as typeof window.setTimeout;
-      });
+      }, PRELOAD_WAIT_MS);
       await page.goto(url);
 
       await expect(page.getByTestId(ready)).toBeVisible();
@@ -82,7 +84,9 @@ test.describe('Pages open without a wait (Story 36.1)', () => {
     const released = new Promise<void>((resolve) => {
       release = resolve;
     });
+    let requests = 0;
     await page.route(PLAYERS_CHUNK, async (route) => {
+      requests++;
       await released;
       await route.continue();
     });
@@ -93,13 +97,23 @@ test.describe('Pages open without a wait (Story 36.1)', () => {
     release();
     await expect(page.getByTestId('page-loading')).toBeHidden();
     await expect(page.getByTestId('players-page')).toBeVisible();
+    expect(requests).toBe(1);
   });
 
-  test('a page that cannot be loaded ends in the error page', async ({ page }) => {
+  test('a page that cannot be loaded reloads once, then ends in the error page', async ({
+    page,
+  }) => {
+    let documents = 0;
+    page.on('request', (request) => {
+      if (request.resourceType() === 'document') documents++;
+    });
     await page.route(PLAYERS_CHUNK, (route) => route.abort());
     await page.goto('/game-server/players');
 
+    // The error page can show for a moment before the reload, so the count comes first
+    await expect.poll(() => documents).toBe(2);
     await expect(page.getByTestId('page-error')).toBeVisible();
     await expect(page.locator('header')).toBeVisible();
+    expect(documents).toBe(2);
   });
 });
