@@ -1,6 +1,6 @@
 # Story 37.1: The Refusal Tests Can Fail
 
-Status: ready-for-dev
+Status: in-progress
 
 <!-- Implements Epic 37 ADR-1. FR462. No bead of its own; the epic's is VSS-a9oq. Branch story/37-1-the-refusal-tests-can-fail, from chore/epic-37-plan. -->
 
@@ -20,7 +20,7 @@ I want a test that names a refusal to fail when the refusal is gone, so that a l
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: The log WebSocket refusals (AC 1, 2, 3)
+- [x] Task 1: The log WebSocket refusals (AC 1, 2, 3)
 - [ ] Task 2: The other tests that cannot fail or promise more than they check (AC 4, 5)
 - [ ] Task 3: Validate (AC 6)
 
@@ -41,12 +41,68 @@ Line numbers are at `a6be0e94`.
 
 ### Agent Model Used
 
+Claude Opus 5.6 (`claude-opus-5-6`)
+
 ### Completion Notes List
 
+**Task 1: the log WebSocket refusals**
+
+- The refusal tests assert the close code and the reason. A lost check makes them fail: they expect the connection to close before any text.
+- `tail_log_file` repeats the two file checks and also ends in 4005, but with other reasons: "Invalid log filename" and "Path traversal attempt detected". The endpoint says "Invalid filename" and "Invalid path". The reason therefore shows which layer refused.
+- The path test now asks for a log file that exists outside `Logs`. The symlink test no longer skips when a symlink cannot be made.
+
+Deleted, with the test that covers each:
+
+| Deleted test | Covered by |
+|---|---|
+| `test_logs_endpoint.py::test_logs_ws_requires_api_key`, `test_logs_ws_rejects_invalid_key` | `test_auth_logging.py::test_rejected_key_is_not_logged` (log WebSocket cases: 4001 and the logged reason) |
+| `test_logs_endpoint.py::test_logs_ws_handles_tail_file_access_error` (it asked for a missing file) | `test_coverage_additions.py::test_logs_ws_tail_file_access_exception` (repaired) and `test_logs_ws_rejects_missing_file` (repaired) |
+| `test_logs_streaming.py::test_logs_ws_rejects_path_with_valueerror` | `test_logs_ws_rejects_symlink_attack` (repaired): a real symlink raises the same `ValueError` |
+| `test_logs_streaming.py::test_logs_ws_handles_oserror_during_streaming`; `test_coverage_additions.py::test_logs_ws_with_permission_error_simulation`, `test_logs_ws_oserror_during_file_stat` | `test_logs_endpoint.py::test_logs_ws_keeps_streaming_after_read_error` |
+| `test_coverage_additions.py::test_logs_ws_tail_file_not_found_exception` | `test_logs_ws_handles_missing_file_during_tail` in the same file, and `test_logs_endpoint.py::test_logs_ws_handles_tail_file_not_found_error` |
+| `test_coverage_additions.py::test_logs_ws_with_actual_file_growth` | `test_logs_streaming.py::test_logs_ws_reads_new_content_in_chunks` and `test_logs_ws_streams_lines_written_while_the_history_is_sent` |
+| `test_coverage_additions.py::test_logs_ws_with_file_rotation_simulation` | `test_logs_streaming.py::test_logs_ws_detects_file_rotation` |
+| `test_coverage_additions.py::test_logs_ws_with_file_deletion_during_streaming` | `test_logs_streaming.py::test_logs_ws_handles_file_deletion` |
+
+**The breaks (AC 3)**
+
+Each break was made alone in a copy of `api/src` outside the repository. The tests of `tests/console` ran against that copy, and for all but the third row `tests/test_logs_service.py` too. All breaks are in `logs_websocket`; `tail_log_file` stayed as it is. The table lists every test that failed.
+
+| Break | Tests that failed |
+|---|---|
+| Missing key accepted as Admin | `test_rejected_key_is_not_logged[missing_key, logs/ws]` |
+| Invalid key accepted as Admin | `test_rejected_key_is_not_logged[invalid_key, logs/ws]` |
+| Monitor API key accepted, Monitor token still refused | `test_logs_ws_rejects_monitor_role` |
+| Monitor role accepted, key and token | `test_logs_ws_rejects_monitor_role`, `test_logs_websocket_rejects_monitor_token` |
+| Filename check off | `test_logs_ws_rejects_path_traversal`, `test_logs_ws_rejects_invalid_extension` |
+| Filename check looks at the extension only | `test_logs_ws_rejects_path_traversal` |
+| Filename check looks at the path only | `test_logs_ws_rejects_invalid_extension` |
+| Containment check off | `test_logs_ws_rejects_symlink_attack` |
+| Filename and containment checks off | `test_logs_ws_rejects_path_traversal`, `test_logs_ws_rejects_invalid_extension`, `test_logs_ws_rejects_symlink_attack` |
+| `OSError` from resolving the path not caught | `test_logs_ws_rejects_path_with_oserror` |
+| Missing file check off | `test_logs_ws_rejects_missing_file` |
+
+These breaks show that the tests named as cover for deleted ones can fail:
+
+| Break | Tests that failed |
+|---|---|
+| `LogFileAccessError` from the history not caught | `test_logs_ws_tail_file_access_exception` |
+| `LogFileNotFoundError` from the history not caught | `test_logs_ws_handles_missing_file_during_tail`, `test_logs_ws_handles_tail_file_not_found_error` |
+| `OSError` while streaming ends the stream | `test_logs_ws_keeps_streaming_after_read_error` |
+| Rotation not noticed | `test_logs_ws_detects_file_rotation` |
+| Deletion not handled | `test_logs_ws_handles_file_deletion` |
+| New content not sent | 13 tests, among them `test_logs_ws_reads_new_content_in_chunks` |
+
 ### File List
+
+- `_bmad-output/implementation-artifacts/37-1-the-refusal-tests-can-fail.md`
+- `api/tests/console/test_coverage_additions.py`
+- `api/tests/console/test_logs_endpoint.py`
+- `api/tests/console/test_logs_streaming.py`
 
 ### Change Log
 
 - 2026-12-23: story created.
+- 2026-12-23: Task 1 done.
 
 ### Review
