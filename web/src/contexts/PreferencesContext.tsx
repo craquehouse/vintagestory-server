@@ -40,6 +40,8 @@ export interface InstalledModsSort {
 export interface UserPreferences {
   theme: ThemePreference;
   consoleFontSize: number;
+  /** Story 35.2: console lines in the colour of their level */
+  consoleLevelColors: boolean;
   /** Story 21.8 (ADR-14): `auto` follows the width; replaces `sidebarCollapsed` */
   sidebar: SidebarPreference;
   gameServerNavExpanded: boolean;
@@ -50,6 +52,7 @@ export interface UserPreferences {
 const DEFAULT_PREFERENCES: UserPreferences = {
   theme: 'system',
   consoleFontSize: 14,
+  consoleLevelColors: false,
   sidebar: 'auto',
   gameServerNavExpanded: true,
   installedModsSort: { column: 'name', direction: 'asc' },
@@ -68,6 +71,7 @@ interface PreferencesContextType {
   preferences: UserPreferences;
   setThemePreference: (theme: ThemePreference) => void;
   setConsoleFontSize: (size: number) => void;
+  setConsoleLevelColors: (isOn: boolean) => void;
   setSidebarPreference: (sidebar: SidebarPreference) => void;
   setGameServerNavExpanded: (expanded: boolean) => void;
   setInstalledModsSort: (sort: InstalledModsSort) => void;
@@ -107,6 +111,10 @@ function loadPreferences(): UserPreferences {
       consoleFontSize: isValidFontSize(parsed.consoleFontSize)
         ? parsed.consoleFontSize
         : DEFAULT_PREFERENCES.consoleFontSize,
+      consoleLevelColors:
+        typeof parsed.consoleLevelColors === 'boolean'
+          ? parsed.consoleLevelColors
+          : DEFAULT_PREFERENCES.consoleLevelColors,
       sidebar: readSidebarPreference(parsed),
       gameServerNavExpanded:
         typeof parsed.gameServerNavExpanded === 'boolean'
@@ -199,6 +207,10 @@ export function PreferencesProvider({ children }: PreferencesProviderProps) {
     setPreferences((prev) => ({ ...prev, consoleFontSize: clampedSize }));
   }, []);
 
+  const setConsoleLevelColors = useCallback((isOn: boolean) => {
+    setPreferences((prev) => ({ ...prev, consoleLevelColors: isOn }));
+  }, []);
+
   const setSidebarPreference = useCallback((sidebar: SidebarPreference) => {
     setPreferences((prev) => ({ ...prev, sidebar }));
   }, []);
@@ -216,6 +228,7 @@ export function PreferencesProvider({ children }: PreferencesProviderProps) {
       preferences,
       setThemePreference,
       setConsoleFontSize,
+      setConsoleLevelColors,
       setSidebarPreference,
       setGameServerNavExpanded,
       setInstalledModsSort,
@@ -224,6 +237,7 @@ export function PreferencesProvider({ children }: PreferencesProviderProps) {
       preferences,
       setThemePreference,
       setConsoleFontSize,
+      setConsoleLevelColors,
       setSidebarPreference,
       setGameServerNavExpanded,
       setInstalledModsSort,

@@ -25,8 +25,8 @@ so that **I spot trouble while scrolling**.
   - [x] `console-lines.ts`: `level` on a line, read from the stamp only; without a stamp, the level before it. Drawing options with `levelColors`; the level's colour is made in `drawConsoleLine`.
   - [x] `console-screen.ts`: remembers the last level itself, so that dropping lines, Clear, an echo or an error does not lose it; a new connection and a new source start without one. `setOptions` redraws when an option changed.
   - [x] ADR-3: the real level names and their colours.
-- [ ] Task 2: The preference + tests (AC: 1, 5)
-  - [ ] `PreferencesContext.tsx`: `consoleLevelColors`, false by default, validated on load, with a setter.
+- [x] Task 2: The preference + tests (AC: 1, 5)
+  - [x] `PreferencesContext.tsx`: `consoleLevelColors`, false by default, validated on load, with a setter.
 - [ ] Task 3: The View menu and the settings page + tests (AC: 1, 2, 3)
   - [ ] New `ConsoleViewMenu.tsx` in the console toolbar: a checkbox item for each view option; the menu stays open after a choice.
   - [ ] `ConsolePanel.tsx` gives the option to the screen. `UIPreferencesPanel.tsx`: a switch in the "Console" group.
@@ -106,6 +106,7 @@ Claude Opus 5.6 (claude-opus-5-6).
 - `web/src/lib/console-screen.ts`, `web/src/lib/console-screen.test.ts` (modified: the last level, `setOptions`)
 - `_bmad-output/planning-artifacts/architecture/epic-35-readable-searchable-console.md` (modified: the facts, ADR-3)
 - `_bmad-output/implementation-artifacts/35-2-console-lines-can-be-coloured-by-level.md` (new: this story)
+- `web/src/contexts/PreferencesContext.tsx`, `web/src/contexts/PreferencesContext.test.tsx` (modified: `consoleLevelColors`)
 
 ## Change Log
 
