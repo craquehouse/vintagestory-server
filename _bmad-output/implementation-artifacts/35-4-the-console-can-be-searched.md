@@ -1,6 +1,6 @@
 # Story 35.4: The Console Can Be Searched
 
-Status: review
+Status: done
 
 <!-- Implements Epic 35 ADR-6. FR448, FR451, FR452. Closes VSS-cb33. Branch story/35-4-the-console-can-be-searched, from story/35-3-the-console-shows-the-games-markup-as-styling at 2b60afd0. -->
 
@@ -153,7 +153,18 @@ The page kept drawing about every 16.6 ms while streaming, 23.0 ms at most.
 - `_bmad-output/planning-artifacts/architecture/epic-35-readable-searchable-console.md` (modified: the facts, ADR-6)
 - `_bmad-output/implementation-artifacts/35-4-the-console-can-be-searched.md` (new: this story)
 
+## Review
+
+Independent review (Gemini Helium, medium, 2026-12-23) of `3bf481d4..7e5f9590`: PASS, two low findings. It read the source of `@xterm/addon-search` 0.16.0 and found the decision for our own search justified.
+
+- Low, fixed: when the bar opened with a kept search text, a screen reader heard the count only after ten seconds. Opening the bar now counts as an action of the reader.
+- Low, left: when xterm drops the first rows of the oldest wrapped line, the rest of that line can miss its highlight until the next search, at most 250 ms later. The text of the dropped rows is gone, so the places of its matches are only known after that search.
+- Not taken: the bar's buttons stay 36 px on phones. No rule or test asks for 44 px everywhere, and the console keeps more rows.
+
+Checks: API 6917 passed and `test-scripts` exit 0 at `7e5f9590`; after the fix, which changes only the web, web 5683 passed, lint and typecheck exit 0.
+
 ## Change Log
 
 - 2026-12-22: Story created.
 - 2026-12-23: Implemented; moved to review.
+- 2026-12-23: Reviewed; done.
