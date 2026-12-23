@@ -34,7 +34,10 @@ Playwright tests against a running Docker stack (the API serving the built web U
   Every `@moddb` test runs against the live mod database here, with no recordings and no
   `VS_MOD_DB_URL`. No workflow runs the tests against the live service on a schedule.
 
-Run `just install-e2e-browsers` once first.
+Run `just install-e2e-browsers` once first. On Linux it also installs the system packages
+Chromium needs. CI uses `just install-e2e-browsers-ci`, which leaves them out: GitHub's image
+has the libraries, and a slow package mirror would hold up the job. It lacks some fonts,
+mostly for Asian scripts, so no test may depend on those.
 
 ## Tags
 

@@ -1,6 +1,6 @@
 # Story 37.3: CI Skips the Browser's System Packages
 
-Status: ready-for-dev
+Status: in-progress
 
 <!-- Implements Epic 37 ADR-3. FR464. No bead of its own; the epic's is VSS-a9oq. Branch story/37-3-ci-skips-the-browsers-system-packages, from chore/epic-37-plan. -->
 
@@ -18,7 +18,7 @@ I want the E2E job to skip set-up and waiting that check nothing, so that a slow
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: The E2E job installs only the browsers (AC 1, 2)
+- [x] Task 1: The E2E job installs only the browsers (AC 1, 2)
 - [ ] Task 2: The same-version test goes (AC 3)
 - [ ] Task 3: Validate (AC 4)
 

@@ -298,17 +298,34 @@ assert_eq "ci.yml e2e job runs just test-e2e-ci" "1" \
 # The e2e job restores the Playwright browsers from a cache keyed by the two Playwright
 # versions, before it installs them (Story 20.5 AC 7)
 cache_index=$(yq '.jobs.e2e.steps | to_entries | map(select(.value.uses | test("^actions/cache@"))) | .[0].key // ""' "$ci")
-install_index=$(yq '.jobs.e2e.steps | to_entries | map(select(.value.run == "just install-e2e-browsers")) | .[0].key // ""' "$ci")
+install_index=$(yq '.jobs.e2e.steps | to_entries | map(select(.value.run == "just install-e2e-browsers-ci")) | .[0].key // ""' "$ci")
 if [[ -n $cache_index && -n $install_index ]] && ((cache_index < install_index)); then
     pass
 else
-    fail "ci.yml e2e job restores the browser cache before just install-e2e-browsers"
+    fail "ci.yml e2e job restores the browser cache before just install-e2e-browsers-ci"
 fi
 assert_eq "the browser cache holds ~/.cache/ms-playwright" "true" \
     "$(i=${cache_index:-0} yq '.jobs.e2e.steps[env(i)].with.path == "~/.cache/ms-playwright"' "$ci")"
 assert_eq "the browser cache key comes from the playwright step" "true" \
     "$(i=${cache_index:-0} want="\${{ steps.playwright.outputs.key }}" \
         yq '.jobs.e2e.steps[env(i)].with.key == strenv(want)' "$ci")"
+# The e2e job installs no system packages: a slow package mirror would hold up the pull
+# request. A developer's recipe still does (Story 37.3). recipe_commands prints what a recipe
+# would run, dependencies included, and runs nothing
+recipe_commands() { just --justfile "$ROOT/Justfile" --dry-run "$@" 2>&1; }
+job_commands=$(yq '.jobs.e2e.steps[].run // ""' "$ci")
+while read -r -a recipe; do
+    commands=$(recipe_commands "${recipe[@]:1}") || fail "just --dry-run ${recipe[*]:1}" "$commands"
+    job_commands+=$'\n'"$commands"
+done < <(grep -E '^just ' <<<"$job_commands")
+assert_eq "the ci.yml e2e job installs no system packages" "" \
+    "$(grep -E -- '--with-deps|install-deps|apt(-get)? ' <<<"$job_commands")"
+for tool in "bunx" "uv run"; do
+    assert_contains "the ci.yml e2e job installs Chromium with $tool" \
+        "$tool playwright install chromium" "$job_commands"
+done
+assert_contains "just install-e2e-browsers installs the system packages" \
+    "playwright install --with-deps chromium" "$(recipe_commands install-e2e-browsers)"
 # Several workers, a number a run started by hand can choose, and a test that passed only on
 # a retry shown on the pull request with its trace kept (Story 36.3)
 pw_config="$ROOT/web/playwright.config.ts"
