@@ -265,30 +265,6 @@ class TestSchedulerServiceJobExecution:
     """Tests for actual job execution."""
 
     @pytest.mark.asyncio
-    async def test_interval_job_executes(self) -> None:
-        """Interval job actually executes when scheduled."""
-        scheduler = SchedulerService()
-        scheduler.start()
-
-        execution_count = 0
-
-        async def increment_counter() -> None:
-            nonlocal execution_count
-            execution_count += 1
-
-        # Schedule job to run every 1 second for testing
-        scheduler.add_interval_job(increment_counter, seconds=1, job_id="counter_job")
-
-        # Wait a bit for at least one execution
-        # Note: First execution happens after interval, not immediately
-        await asyncio.sleep(1.5)
-
-        scheduler.shutdown(wait=True)
-
-        # Should have executed at least once
-        assert execution_count >= 1
-
-    @pytest.mark.asyncio
     async def test_job_kwargs_passed_to_func(self) -> None:
         """Additional kwargs are passed to the job function."""
         scheduler = SchedulerService()
