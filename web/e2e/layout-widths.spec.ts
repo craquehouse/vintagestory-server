@@ -66,6 +66,9 @@ import { rawWorldsData, twoWorlds } from '../tests/worlds';
  *   `chromium-wide-font` project runs this spec and
  *   version-sort-and-close-buttons.spec.ts once more with a wide font forced (wide-font.ts).
  *
+ * Story 37.2 (FR463; Epic 37 ADR-2): a page checked at several widths is loaded once and
+ * resized (`atEachWidth`); each width is a step of the test. 390 and 1024px stay fresh loads.
+ *
  * Reads only. The installed mods, their update status and the compatibility lookups are
  * stubbed with `page.route` (the three mods of installed-mods-phone.spec.ts), as are the
  * Version page's versions, its installed version and the Scheduled Jobs (Story 21.7), and the
@@ -376,6 +379,99 @@ async function openPage(
   await page.goto(url);
 }
 
+/**
+ * Wait until the layout no longer moves: no transition runs (buttons, the header and the page's
+ * margin animate their size when a breakpoint is crossed) and every element has kept its place
+ * and size for three frames. A spinner never ends and is left out; offsets ignore its turning.
+ * After 10 s it fails and names what still moves, instead of using up the test's time.
+ */
+async function layoutSettled(page: Page) {
+  await page.evaluate(async () => {
+    const name = (item: Element | null) =>
+      item ? `<${item.tagName.toLowerCase()} class="${item.getAttribute('class') ?? ''}">` : '?';
+    const animated = () =>
+      document
+        .getAnimations()
+        .filter(
+          (animation) =>
+            animation.playState === 'running' &&
+            animation.effect?.getComputedTiming().endTime !== Infinity
+        )
+        .map(({ effect }) => name(effect instanceof KeyframeEffect ? effect.target : null));
+    const places = () =>
+      new Map(
+        [...document.querySelectorAll<HTMLElement>('body *')].map((item) => [
+          item,
+          [item.offsetLeft, item.offsetTop, item.offsetWidth, item.offsetHeight].join(),
+        ])
+      );
+    const deadline = performance.now() + 10_000;
+    let before = places();
+    let unchanged = 0;
+    while (unchanged < 3) {
+      await new Promise(requestAnimationFrame);
+      const now = places();
+      const moved = [...now].filter(([item, place]) => before.get(item) !== place);
+      const moving = [...animated(), ...moved.map(([item]) => name(item))];
+      if (now.size < before.size) moving.push('an element that went away');
+      if (moving.length > 0 && performance.now() > deadline) {
+        throw new Error(`The layout still moves after 10 s: ${moving.slice(0, 5).join(', ')}`);
+      }
+      unchanged = moving.length === 0 ? unchanged + 1 : 0;
+      before = now;
+    }
+  });
+}
+
+/** Change the width of a page that is open, scrolled back to its start as a fresh load is. */
+async function resizeTo(page: Page, width: number) {
+  await page.evaluate(() => {
+    for (const element of document.querySelectorAll('*')) element.scrollTo(0, 0);
+  });
+  await page.setViewportSize({ width, height: page.viewportSize()?.height ?? HEIGHT });
+  await layoutSettled(page);
+}
+
+interface WidthChecks {
+  /** Load the page, at the first width only */
+  open: (width: number) => Promise<void>;
+  /** Everything checked, at every width */
+  check: (width: number) => Promise<void>;
+  /** Undo what `check` changed on the page, before the next width */
+  restore?: () => Promise<void>;
+}
+
+/**
+ * Load a page once and check it at each width (Story 37.2, Epic 37 ADR-2). Each width is a step,
+ * so the report names the one that failed; the widths after it do not run.
+ *
+ * The first width is the fresh load, which covers the first render; the others are resizes. So
+ * a list with 390 or 1024px starts with it, and a page with both has two lists.
+ */
+async function atEachWidth(
+  page: Page,
+  widths: readonly number[],
+  { open, check, restore }: WidthChecks
+) {
+  for (const [index, width] of widths.entries()) {
+    await test.step(`at ${width}px`, async () => {
+      if (index === 0) {
+        await open(width);
+      } else {
+        await restore?.();
+        await resizeTo(page, width);
+      }
+      await check(width);
+    });
+  }
+}
+
+// Every page asks for the server's status again and again: drop requests still in flight when a
+// test ends, or their stubs fail it
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 const SIDEBAR = [
   { collapsed: false, label: 'sidebar expanded' },
   { collapsed: true, label: 'sidebar collapsed' },
@@ -383,46 +479,55 @@ const SIDEBAR = [
 
 test.describe('Installed mods at every width (Story 17.8, AC 1-2)', () => {
   for (const { collapsed, label } of SIDEBAR) {
-    for (const width of [320, 390, 430, 768, 900, 1023]) {
-      test(`cards with every control inside the viewport at ${width}px, ${label}`, async ({
-        page,
-      }) => {
-        await openPage(page, width, collapsed, INSTALLED, { mods: true });
+    test(`cards with every control inside the viewport below 1024px, ${label}`, async ({
+      page,
+    }) => {
+      await atEachWidth(page, [390, 320, 430, 768, 900, 1023], {
+        open: (width) => openPage(page, width, collapsed, INSTALLED, { mods: true }),
+        check: async (width) => {
+          await expect(page.getByTestId('installed-mod-cards')).toBeVisible({ timeout: 30_000 });
+          await expect(page.getByTestId('mod-table')).toHaveCount(0);
+          await expect(page.getByTestId('mod-update-button-longnamemod')).toBeVisible();
 
-        await expect(page.getByTestId('installed-mod-cards')).toBeVisible({ timeout: 30_000 });
-        await expect(page.getByTestId('mod-table')).toHaveCount(0);
-        await expect(page.getByTestId('mod-update-button-longnamemod')).toBeVisible();
+          expect(await horizontalOverflow(page)).toEqual({ document: 0, scrolling: [] });
 
-        expect(await horizontalOverflow(page)).toEqual({ document: 0, scrolling: [] });
-
-        const card = page.getByTestId('installed-mod-card-longnamemod');
-        await expectInsideViewport(page, card.getByText('v1.0.0-rc.12'), width);
-        await expectInsideViewport(page, 'mod-update-button-longnamemod', width);
-        await expectInsideViewport(
-          page,
-          page.getByTestId('installed-mod-card-offmod').locator('label'),
-          width
-        );
-        await expectInsideViewport(page, 'mod-remove-longnamemod', width);
+          const card = page.getByTestId('installed-mod-card-longnamemod');
+          await expectInsideViewport(page, card.getByText('v1.0.0-rc.12'), width);
+          await expectInsideViewport(page, 'mod-update-button-longnamemod', width);
+          await expectInsideViewport(
+            page,
+            page.getByTestId('installed-mod-card-offmod').locator('label'),
+            width
+          );
+          await expectInsideViewport(page, 'mod-remove-longnamemod', width);
+        },
       });
-    }
+    });
 
-    for (const width of [1024, 1440, 1920]) {
-      test(`the table at ${width}px, ${label}`, async ({ page }) => {
-        await openPage(page, width, collapsed, INSTALLED, { mods: true });
+    test(`the table from 1024px, ${label}`, async ({ page }) => {
+      await atEachWidth(page, [1024, 1440, 1920], {
+        open: (width) => openPage(page, width, collapsed, INSTALLED, { mods: true }),
+        check: async () => {
+          const table = page.getByTestId('mod-table');
+          await expect(table).toBeVisible({ timeout: 30_000 });
+          await expect(page.getByTestId('installed-mod-cards')).toHaveCount(0);
+          for (const header of [
+            'Name',
+            'Version',
+            'Available',
+            'Side',
+            'Compatibility',
+            'Status',
+          ]) {
+            await expect(table.getByRole('columnheader', { name: header })).toBeVisible();
+          }
+          await expect(page.getByTestId(/^mod-row-/)).toHaveCount(3);
 
-        const table = page.getByTestId('mod-table');
-        await expect(table).toBeVisible({ timeout: 30_000 });
-        await expect(page.getByTestId('installed-mod-cards')).toHaveCount(0);
-        for (const header of ['Name', 'Version', 'Available', 'Side', 'Compatibility', 'Status']) {
-          await expect(table.getByRole('columnheader', { name: header })).toBeVisible();
-        }
-        await expect(page.getByTestId(/^mod-row-/)).toHaveCount(3);
-
-        // Story 18.4: no width scrolls, 1024px included
-        expect(await horizontalOverflow(page)).toEqual({ document: 0, scrolling: [] });
+          // Story 18.4: no width scrolls, 1024px included
+          expect(await horizontalOverflow(page)).toEqual({ document: 0, scrolling: [] });
+        },
       });
-    }
+    });
   }
 
   test('the Update action on a card opens the confirmation at 900px, sidebar expanded', async ({
@@ -442,13 +547,18 @@ async function heightOf(page: Page, testId: string): Promise<number> {
   return (await boxOf(page.getByTestId(testId), testId)).height;
 }
 
-/** Open Installed mods as the table, with every update status rendered. */
-async function openTable(page: Page, width: number, collapsed: boolean, fixture: FakeMod[]) {
-  await openPage(page, width, collapsed, INSTALLED, { mods: true, fixture });
+/** Installed mods shows the table, with every update status rendered. */
+async function expectTable(page: Page, fixture: FakeMod[]) {
   await expect(page.getByTestId('mod-table')).toBeVisible({ timeout: 30_000 });
   for (const mod of fixture) {
     await expect(page.getByTestId(`mod-update-${mod.slug}`)).toBeVisible({ timeout: 30_000 });
   }
+}
+
+/** Open Installed mods as the table. */
+async function openTable(page: Page, width: number, collapsed: boolean, fixture: FakeMod[]) {
+  await openPage(page, width, collapsed, INSTALLED, { mods: true, fixture });
+  await expectTable(page, fixture);
 }
 
 /** Every name and Available cell on one line: names as tall as Off Mod's, Update beside its version. */
@@ -509,39 +619,46 @@ test.describe('Installed mods table fits from 1024px (Story 18.4, AC 5-6)', () =
       await expectInsideViewport(page, 'mod-remove-longnamemod', 1024);
     });
 
-    for (const width of [1280, 1440, 1920]) {
-      test(`short names and the Available cell on one line at ${width}px, ${label}`, async ({
-        page,
-      }) => {
-        await openTable(page, width, collapsed, SHORT_MODS);
+    test(`short names and the Available cell on one line from 1280px, ${label}`, async ({
+      page,
+    }) => {
+      await atEachWidth(page, [1280, 1440, 1920], {
+        open: (width) => openTable(page, width, collapsed, SHORT_MODS),
+        check: async (width) => {
+          await expectTable(page, SHORT_MODS);
 
-        expect(await horizontalOverflow(page)).toEqual({ document: 0, scrolling: [] });
-        await expectOneLine(page, SHORT_MODS, `${width}px, ${label}`);
+          expect(await horizontalOverflow(page)).toEqual({ document: 0, scrolling: [] });
+          await expectOneLine(page, SHORT_MODS, `${width}px, ${label}`);
+        },
       });
-    }
+    });
   }
 
   // AC 6, narrowed by Story 21.8: the table is at most 1280px wide, so the long name wraps
   // where it used to fit on one line (1440px collapsed, 1920px) and, as at 1440px expanded
   // (1232px) before the cap, its Update button drops under the offered version; its
   // controls stay on screen
-  for (const { width, collapsed, label } of [
-    { width: 1440, collapsed: true, label: 'sidebar collapsed' },
-    { width: 1920, collapsed: false, label: 'sidebar expanded' },
-    { width: 1920, collapsed: true, label: 'sidebar collapsed' },
+  for (const { widths, collapsed, label } of [
+    { widths: [1440, 1920], collapsed: true, label: 'sidebar collapsed' },
+    { widths: [1920], collapsed: false, label: 'sidebar expanded' },
   ]) {
-    test(`the long name wraps inside the 1280px table at ${width}px, ${label}`, async ({
+    test(`the long name wraps inside the 1280px table at ${widths.join(' and ')}px, ${label}`, async ({
       page,
     }) => {
-      await openTable(page, width, collapsed, MODS);
+      await atEachWidth(page, widths, {
+        open: (width) => openTable(page, width, collapsed, MODS),
+        check: async (width) => {
+          await expectTable(page, MODS);
 
-      expect(await horizontalOverflow(page)).toEqual({ document: 0, scrolling: [] });
-      await expectInsideViewport(page, 'mod-toggle-longnamemod', width);
-      await expectInsideViewport(page, 'mod-remove-longnamemod', width);
-      expect(await heightOf(page, 'mod-detail-link-longnamemod')).toBeGreaterThan(
-        await heightOf(page, 'mod-detail-link-offmod')
-      );
-      await expectInsideViewport(page, 'mod-update-button-longnamemod', width);
+          expect(await horizontalOverflow(page)).toEqual({ document: 0, scrolling: [] });
+          await expectInsideViewport(page, 'mod-toggle-longnamemod', width);
+          await expectInsideViewport(page, 'mod-remove-longnamemod', width);
+          expect(await heightOf(page, 'mod-detail-link-longnamemod')).toBeGreaterThan(
+            await heightOf(page, 'mod-detail-link-offmod')
+          );
+          await expectInsideViewport(page, 'mod-update-button-longnamemod', width);
+        },
+      });
     });
   }
 });
@@ -630,69 +747,91 @@ test.describe('Sort control above the installed mod cards (Story 18.4, AC 1-4)',
 // Story 29.2: the File Manager tab is now the Game Server page Config Files
 const CONFIG_TABS = ['ui-preferences', 'api-settings', 'scheduled-jobs'];
 
+/** Back to the tab a fresh load of Settings shows, with nothing focused. */
+async function showFirstSettingsTab(page: Page) {
+  const trigger = page.getByTestId('ui-preferences-tab');
+  await trigger.click();
+  await expect(page.getByTestId('ui-preferences-panel')).toBeVisible();
+  await trigger.blur();
+}
+
 test.describe('Settings tabs on phones (Story 17.8, AC 3)', () => {
   // Below md the sidebar is a sheet, so its state does not matter
-  for (const width of [320, 390, 430]) {
-    test(`every tab fits and can be selected by click at ${width}px`, async ({ page }) => {
-      await openPage(page, width, false, '/config');
-      await expect(page.getByTestId('ui-preferences-panel')).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByTestId('scheduled-jobs-tab')).toBeVisible();
+  test('every tab fits and can be selected by click', async ({ page }) => {
+    await atEachWidth(page, [390, 320, 430], {
+      open: (width) => openPage(page, width, false, '/config'),
+      check: async (width) => {
+        await expect(page.getByTestId('ui-preferences-panel')).toBeVisible({ timeout: 30_000 });
+        await expect(page.getByTestId('scheduled-jobs-tab')).toBeVisible();
 
-      expect(await documentOverflow(page)).toBe(0);
-      for (const tab of CONFIG_TABS) {
-        await expectInsideViewport(page, `${tab}-tab`, width);
-      }
+        expect(await documentOverflow(page)).toBe(0);
+        for (const tab of CONFIG_TABS) {
+          await expectInsideViewport(page, `${tab}-tab`, width);
+        }
 
-      for (const tab of CONFIG_TABS) {
-        const trigger = page.getByTestId(`${tab}-tab`);
-        await trigger.click();
-        await expect(trigger).toHaveAttribute('aria-selected', 'true');
-        await expect(page.getByTestId(`${tab}-panel`)).toBeVisible({ timeout: 30_000 });
-        await expectInsideViewport(page, `${tab}-tab`, width);
-        expect(await documentOverflow(page), `document overflow on ${tab}`).toBe(0);
-      }
+        for (const tab of CONFIG_TABS) {
+          const trigger = page.getByTestId(`${tab}-tab`);
+          await trigger.click();
+          await expect(trigger).toHaveAttribute('aria-selected', 'true');
+          await expect(page.getByTestId(`${tab}-panel`)).toBeVisible({ timeout: 30_000 });
+          await expectInsideViewport(page, `${tab}-tab`, width);
+          expect(await documentOverflow(page), `document overflow on ${tab}`).toBe(0);
+        }
+      },
+      restore: () => showFirstSettingsTab(page),
     });
+  });
 
-    test(`the arrow keys select each tab at ${width}px`, async ({ page }) => {
-      await openPage(page, width, false, '/config');
-      await expect(page.getByTestId('ui-preferences-panel')).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByTestId('scheduled-jobs-tab')).toBeVisible();
+  test('the arrow keys select each tab', async ({ page }) => {
+    await atEachWidth(page, [390, 320, 430], {
+      open: (width) => openPage(page, width, false, '/config'),
+      check: async (width) => {
+        await expect(page.getByTestId('ui-preferences-panel')).toBeVisible({ timeout: 30_000 });
+        await expect(page.getByTestId('scheduled-jobs-tab')).toBeVisible();
 
-      await page.getByTestId('ui-preferences-tab').focus();
-      for (const tab of CONFIG_TABS.slice(1)) {
-        await page.keyboard.press('ArrowRight');
-        const trigger = page.getByTestId(`${tab}-tab`);
-        await expect(trigger).toBeFocused();
-        await expect(trigger).toHaveAttribute('aria-selected', 'true');
-        await expectInsideViewport(page, `${tab}-tab`, width);
-      }
-      expect(await documentOverflow(page)).toBe(0);
+        await page.getByTestId('ui-preferences-tab').focus();
+        for (const tab of CONFIG_TABS.slice(1)) {
+          await page.keyboard.press('ArrowRight');
+          const trigger = page.getByTestId(`${tab}-tab`);
+          await expect(trigger).toBeFocused();
+          await expect(trigger).toHaveAttribute('aria-selected', 'true');
+          await expectInsideViewport(page, `${tab}-tab`, width);
+        }
+        expect(await documentOverflow(page)).toBe(0);
+      },
+      restore: () => showFirstSettingsTab(page),
     });
-  }
+  });
 });
 
 test.describe('Other tab lists on phones (Story 17.8, AC 4)', () => {
-  for (const width of [320, 390]) {
-    test(`the Mods tabs fit at ${width}px`, async ({ page }) => {
-      await openPage(page, width, false, INSTALLED, { mods: true });
-      await expect(page.getByTestId('installed-mod-cards')).toBeVisible({ timeout: 30_000 });
+  test('the Mods tabs fit', async ({ page }) => {
+    await atEachWidth(page, [390, 320], {
+      open: (width) => openPage(page, width, false, INSTALLED, { mods: true }),
+      check: async (width) => {
+        await expect(page.getByTestId('installed-mod-cards')).toBeVisible({ timeout: 30_000 });
 
-      expect(await documentOverflow(page)).toBe(0);
-      await expectInsideViewport(
-        page,
-        page.locator('[data-testid="mods-page"] [data-slot="tabs-list"]'),
-        width
-      );
+        expect(await documentOverflow(page)).toBe(0);
+        await expectInsideViewport(
+          page,
+          page.locator('[data-testid="mods-page"] [data-slot="tabs-list"]'),
+          width
+        );
+      },
     });
+  });
 
-    test(`the Version page channel tabs fit at ${width}px`, async ({ page }) => {
-      await openPage(page, width, false, '/game-server/version');
-      await expect(page.getByTestId('channel-filter-tabs')).toBeVisible({ timeout: 30_000 });
+  test('the Version page channel tabs fit', async ({ page }) => {
+    await atEachWidth(page, [390, 320], {
+      open: (width) => openPage(page, width, false, '/game-server/version'),
+      check: async (width) => {
+        await expect(page.getByTestId('channel-filter-tabs')).toBeVisible({ timeout: 30_000 });
 
-      expect(await documentOverflow(page)).toBe(0);
-      await expectInsideViewport(page, 'channel-filter-tabs', width);
+        expect(await documentOverflow(page)).toBe(0);
+        await expectInsideViewport(page, 'channel-filter-tabs', width);
+      },
     });
-  }
+  });
 });
 
 /** The Version page's four versions (Story 21.7); the vendor's list is empty in CI's first pass. */
@@ -826,13 +965,8 @@ async function runningWithPlayers(page: Page) {
 
 /** Tab heights at every width below lg (Story 21.7, AC 1). */
 const TAB_WIDTHS = [
-  { width: 320, collapsed: false, label: 'sidebar expanded' },
-  { width: 390, collapsed: false, label: 'sidebar expanded' },
-  { width: 430, collapsed: false, label: 'sidebar expanded' },
-  { width: 768, collapsed: false, label: 'sidebar expanded' },
-  { width: 768, collapsed: true, label: 'sidebar collapsed' },
-  { width: 1023, collapsed: false, label: 'sidebar expanded' },
-  { width: 1023, collapsed: true, label: 'sidebar collapsed' },
+  { widths: [390, 320, 430, 768, 1023], collapsed: false, label: 'sidebar expanded' },
+  { widths: [768, 1023], collapsed: true, label: 'sidebar collapsed' },
 ];
 
 interface TabList {
@@ -874,26 +1008,36 @@ const TAB_LISTS: TabList[] = [
   },
 ];
 
+/** The page with the tab list is ready. */
+async function expectTabList(page: Page, tabList: TabList) {
+  await expect(page.getByTestId(tabList.ready)).toBeVisible({ timeout: 30_000 });
+}
+
 /** Open a page with one of the three tab lists, its data stubbed. */
 async function openTabList(page: Page, width: number, collapsed: boolean, tabList: TabList) {
   await openPage(page, width, collapsed, tabList.url, tabList.options);
-  await expect(page.getByTestId(tabList.ready)).toBeVisible({ timeout: 30_000 });
+  await expectTabList(page, tabList);
 }
 
 test.describe('Tab heights (Story 21.7, AC 1-2)', () => {
   for (const tabList of TAB_LISTS) {
-    for (const { width, collapsed, label } of TAB_WIDTHS) {
-      test(`${tabList.name} tabs are at least 44px tall at ${width}px, ${label}`, async ({
+    for (const { widths, collapsed, label } of TAB_WIDTHS) {
+      test(`${tabList.name} tabs are at least 44px tall below 1024px, ${label}`, async ({
         page,
       }) => {
-        await openTabList(page, width, collapsed, tabList);
+        await atEachWidth(page, widths, {
+          open: (width) => openTabList(page, width, collapsed, tabList),
+          check: async (width) => {
+            await expectTabList(page, tabList);
 
-        for (const trigger of tabList.triggers) {
-          const box = await boxOf(page.getByTestId(trigger), trigger);
-          expect(box.height, `${trigger} height at ${width}px`).toBeGreaterThanOrEqual(44);
-          await expectInsideViewport(page, trigger, width);
-        }
-        expect(await documentOverflow(page)).toBe(0);
+            for (const trigger of tabList.triggers) {
+              const box = await boxOf(page.getByTestId(trigger), trigger);
+              expect(box.height, `${trigger} height at ${width}px`).toBeGreaterThanOrEqual(44);
+              await expectInsideViewport(page, trigger, width);
+            }
+            expect(await documentOverflow(page)).toBe(0);
+          },
+        });
       });
     }
 
@@ -910,71 +1054,81 @@ test.describe('Tab heights (Story 21.7, AC 1-2)', () => {
   }
 
   // Below md the sidebar is a sheet, so its state does not matter
-  for (const width of [320, 390, 430]) {
-    test(`the Settings tabs wrap inside their list at ${width}px`, async ({ page }) => {
-      await openTabList(page, width, false, TAB_LISTS[0]);
-      const listLocator = page.locator(TAB_LISTS[0].list);
-      const activePanel = page.locator(
-        '[data-testid="settings-page"] [data-slot="tabs-content"][data-state="active"]'
-      );
+  test('the Settings tabs wrap inside their list on phones', async ({ page }) => {
+    await atEachWidth(page, [390, 320, 430], {
+      open: (width) => openTabList(page, width, false, TAB_LISTS[0]),
+      check: async () => {
+        await expectTabList(page, TAB_LISTS[0]);
+        const listLocator = page.locator(TAB_LISTS[0].list);
+        const activePanel = page.locator(
+          '[data-testid="settings-page"] [data-slot="tabs-content"][data-state="active"]'
+        );
 
-      const list = await boxOf(listLocator, 'Settings tab list');
-      // Story 29.2: with three tabs the list may fit one row at 430px; whatever the rows,
-      // every tab stays inside it
-      for (const trigger of TAB_LISTS[0].triggers) {
-        const box = await boxOf(page.getByTestId(trigger), trigger);
-        expect(box.x, `${trigger} left`).toBeGreaterThanOrEqual(list.x);
-        expect(box.x + box.width, `${trigger} right`).toBeLessThanOrEqual(list.x + list.width);
-        expect(box.y, `${trigger} top`).toBeGreaterThanOrEqual(list.y);
-        expect(box.y + box.height, `${trigger} bottom`).toBeLessThanOrEqual(list.y + list.height);
-      }
-      const panel = await boxOf(activePanel, 'active panel');
-      expect(panel.y, 'panel below the list').toBeGreaterThanOrEqual(list.y + list.height);
+        const list = await boxOf(listLocator, 'Settings tab list');
+        // Story 29.2: with three tabs the list may fit one row at 430px; whatever the rows,
+        // every tab stays inside it
+        for (const trigger of TAB_LISTS[0].triggers) {
+          const box = await boxOf(page.getByTestId(trigger), trigger);
+          expect(box.x, `${trigger} left`).toBeGreaterThanOrEqual(list.x);
+          expect(box.x + box.width, `${trigger} right`).toBeLessThanOrEqual(list.x + list.width);
+          expect(box.y, `${trigger} top`).toBeGreaterThanOrEqual(list.y);
+          expect(box.y + box.height, `${trigger} bottom`).toBeLessThanOrEqual(list.y + list.height);
+        }
+        const panel = await boxOf(activePanel, 'active panel');
+        expect(panel.y, 'panel below the list').toBeGreaterThanOrEqual(list.y + list.height);
 
-      await page.getByTestId('scheduled-jobs-tab').click();
-      await expect(page.getByTestId('scheduled-jobs-tab')).toHaveAttribute('aria-selected', 'true');
-      const lastPanel = await boxOf(activePanel, 'active panel after the last tab');
-      const listAfter = await boxOf(listLocator, 'Settings tab list');
-      expect(lastPanel.y, 'panel below the list').toBeGreaterThanOrEqual(
-        listAfter.y + listAfter.height
-      );
-      expect(await documentOverflow(page)).toBe(0);
+        await page.getByTestId('scheduled-jobs-tab').click();
+        await expect(page.getByTestId('scheduled-jobs-tab')).toHaveAttribute(
+          'aria-selected',
+          'true'
+        );
+        const lastPanel = await boxOf(activePanel, 'active panel after the last tab');
+        const listAfter = await boxOf(listLocator, 'Settings tab list');
+        expect(lastPanel.y, 'panel below the list').toBeGreaterThanOrEqual(
+          listAfter.y + listAfter.height
+        );
+        expect(await documentOverflow(page)).toBe(0);
+      },
+      restore: () => showFirstSettingsTab(page),
     });
-  }
+  });
 });
 
 /** Every width below lg in both sidebar states (Story 21.7, AC 6). */
-const BELOW_LG = [320, 390, 430, 768, 1023];
+const BELOW_LG = [390, 320, 430, 768, 1023];
 
 test.describe('Scheduled Jobs below lg (Story 21.7, AC 6)', () => {
   for (const { collapsed, label } of SIDEBAR) {
-    for (const width of BELOW_LG) {
-      test(`each job is a card at ${width}px, ${label}`, async ({ page }) => {
-        await openPage(page, width, collapsed, '/config', { jobs: true });
-        await page.getByTestId('scheduled-jobs-tab').click({ timeout: 30_000 });
+    test(`each job is a card below 1024px, ${label}`, async ({ page }) => {
+      await atEachWidth(page, BELOW_LG, {
+        open: (width) => openPage(page, width, collapsed, '/config', { jobs: true }),
+        check: async () => {
+          await page.getByTestId('scheduled-jobs-tab').click({ timeout: 30_000 });
 
-        await expect(page.getByTestId('job-cards')).toBeVisible({ timeout: 30_000 });
-        await expect(page.getByTestId('jobs-table')).toHaveCount(0);
-        const cards = page.getByTestId(/^job-card-/);
-        await expect(cards).toHaveCount(JOBS.length);
-        for (const job of JOBS) {
-          const card = page.getByTestId(`job-card-${job.id}`);
-          for (const label of ['Job Name', 'Schedule', 'Next Run', 'Trigger']) {
-            await expect(card.getByText(label, { exact: true })).toBeVisible();
+          await expect(page.getByTestId('job-cards')).toBeVisible({ timeout: 30_000 });
+          await expect(page.getByTestId('jobs-table')).toHaveCount(0);
+          const cards = page.getByTestId(/^job-card-/);
+          await expect(cards).toHaveCount(JOBS.length);
+          for (const job of JOBS) {
+            const card = page.getByTestId(`job-card-${job.id}`);
+            for (const label of ['Job Name', 'Schedule', 'Next Run', 'Trigger']) {
+              await expect(card.getByText(label, { exact: true })).toBeVisible();
+            }
+            const cardBox = await boxOf(card, `job-card-${job.id}`);
+            for (const prefix of ['job-name', 'job-schedule', 'job-next-run', 'job-trigger']) {
+              const value = await boxOf(card.getByTestId(`${prefix}-${job.id}`), prefix);
+              expect(value.x, `${prefix}-${job.id} left`).toBeGreaterThanOrEqual(cardBox.x);
+              expect(value.x + value.width, `${prefix}-${job.id} right`).toBeLessThanOrEqual(
+                cardBox.x + cardBox.width
+              );
+            }
           }
-          const cardBox = await boxOf(card, `job-card-${job.id}`);
-          for (const prefix of ['job-name', 'job-schedule', 'job-next-run', 'job-trigger']) {
-            const value = await boxOf(card.getByTestId(`${prefix}-${job.id}`), prefix);
-            expect(value.x, `${prefix}-${job.id} left`).toBeGreaterThanOrEqual(cardBox.x);
-            expect(value.x + value.width, `${prefix}-${job.id} right`).toBeLessThanOrEqual(
-              cardBox.x + cardBox.width
-            );
-          }
-        }
-        await expect(page.getByTestId('job-next-run-server_versions_check')).toHaveText('Never');
-        expect(await horizontalOverflow(page)).toEqual({ document: 0, scrolling: [] });
+          await expect(page.getByTestId('job-next-run-server_versions_check')).toHaveText('Never');
+          expect(await horizontalOverflow(page)).toEqual({ document: 0, scrolling: [] });
+        },
+        restore: () => showFirstSettingsTab(page),
       });
-    }
+    });
 
     test(`the table at 1024px, ${label}`, async ({ page }) => {
       await openPage(page, 1024, collapsed, '/config', { jobs: true });
@@ -990,37 +1144,45 @@ test.describe('Scheduled Jobs below lg (Story 21.7, AC 6)', () => {
   }
 });
 
+/** The Version page shows the four versions, 1.22.7 installed. */
+async function expectVersions(page: Page) {
+  await expect(page.getByTestId('version-table')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('version-table-installed-1.22.7')).toHaveCount(1);
+}
+
 /** Open the Version page with the four versions, 1.22.7 installed. */
 async function openVersions(page: Page, width: number, collapsed: boolean) {
   await openPage(page, width, collapsed, '/game-server/version', {
     versions: true,
     installed: '1.22.7',
   });
-  await expect(page.getByTestId('version-table')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId('version-table-installed-1.22.7')).toHaveCount(1);
+  await expectVersions(page);
 }
 
 test.describe('Version table on phones (Story 21.7, AC 7)', () => {
   // Below md the sidebar is a sheet, so its state does not matter
-  for (const width of [320, 390, 430]) {
-    test(`the table fits and shows each row's channel at ${width}px`, async ({ page }) => {
-      await openVersions(page, width, false);
+  test("the table fits and shows each row's channel", async ({ page }) => {
+    await atEachWidth(page, [390, 320, 430], {
+      open: (width) => openVersions(page, width, false),
+      check: async (width) => {
+        await expectVersions(page);
 
-      expect(await horizontalOverflow(page)).toEqual({ document: 0, scrolling: [] });
-      await expect(page.getByTestId('version-table-header-channel')).toBeHidden();
-      await expect(page.getByTestId('version-table-header-status')).toBeHidden();
-      for (const { version, channel } of VERSIONS) {
-        await expect(page.getByTestId(`version-table-inline-channel-${version}`)).toHaveText(
-          channel === 'stable' ? 'Stable' : 'Unstable'
-        );
-        const select = page.getByTestId(`version-table-select-${version}`);
-        expect((await boxOf(select, version)).height).toBeGreaterThanOrEqual(44);
-        await expectInsideViewport(page, select, width);
-      }
-      await expect(page.getByTestId('version-table-inline-latest-1.22.7')).toBeVisible();
-      await expect(page.getByTestId('version-table-inline-installed-1.22.7')).toBeVisible();
+        expect(await horizontalOverflow(page)).toEqual({ document: 0, scrolling: [] });
+        await expect(page.getByTestId('version-table-header-channel')).toBeHidden();
+        await expect(page.getByTestId('version-table-header-status')).toBeHidden();
+        for (const { version, channel } of VERSIONS) {
+          await expect(page.getByTestId(`version-table-inline-channel-${version}`)).toHaveText(
+            channel === 'stable' ? 'Stable' : 'Unstable'
+          );
+          const select = page.getByTestId(`version-table-select-${version}`);
+          expect((await boxOf(select, version)).height).toBeGreaterThanOrEqual(44);
+          await expectInsideViewport(page, select, width);
+        }
+        await expect(page.getByTestId('version-table-inline-latest-1.22.7')).toBeVisible();
+        await expect(page.getByTestId('version-table-inline-installed-1.22.7')).toBeVisible();
+      },
     });
-  }
+  });
 
   for (const { collapsed, label } of SIDEBAR) {
     test(`the Channel column is back at 768px, ${label}`, async ({ page }) => {
@@ -1044,28 +1206,30 @@ test.describe('Version table on phones (Story 21.7, AC 7)', () => {
 
 test.describe('Console header on phones (Story 21.7, AC 8)', () => {
   // Measured before the fix: the document scrolled 170, 100 and 60px sideways
-  for (const width of [320, 390, 430]) {
-    test(`the console's controls wrap inside the page at ${width}px`, async ({ page }) => {
-      await openPage(page, width, false, '/game-server/console');
-      await expect(page.getByTestId('console-panel')).toBeVisible({ timeout: 30_000 });
+  test("the console's controls wrap inside the page", async ({ page }) => {
+    await atEachWidth(page, [390, 320, 430], {
+      open: (width) => openPage(page, width, false, '/game-server/console'),
+      check: async (width) => {
+        await expect(page.getByTestId('console-panel')).toBeVisible({ timeout: 30_000 });
 
-      expect(await documentOverflow(page)).toBe(0);
-      await expectInsideViewport(page, 'source-selector', width);
-      await expectInsideViewport(page, 'console-font-increase', width);
-      // Story 21.7 review: the font size buttons are 44 by 44px below lg
-      for (const button of ['console-font-decrease', 'console-font-increase']) {
-        await expectInsideViewport(page, button, width);
-        const box = await boxOf(page.getByTestId(button), button);
-        expect(box.height, `${button} height at ${width}px`).toBeGreaterThanOrEqual(44);
-        expect(box.width, `${button} width at ${width}px`).toBeGreaterThanOrEqual(44);
-      }
-      await expectInsideViewport(
-        page,
-        page.getByTestId('console-page').getByRole('button', { name: /restart/i }),
-        width
-      );
+        expect(await documentOverflow(page)).toBe(0);
+        await expectInsideViewport(page, 'source-selector', width);
+        await expectInsideViewport(page, 'console-font-increase', width);
+        // Story 21.7 review: the font size buttons are 44 by 44px below lg
+        for (const button of ['console-font-decrease', 'console-font-increase']) {
+          await expectInsideViewport(page, button, width);
+          const box = await boxOf(page.getByTestId(button), button);
+          expect(box.height, `${button} height at ${width}px`).toBeGreaterThanOrEqual(44);
+          expect(box.width, `${button} width at ${width}px`).toBeGreaterThanOrEqual(44);
+        }
+        await expectInsideViewport(
+          page,
+          page.getByTestId('console-page').getByRole('button', { name: /restart/i }),
+          width
+        );
+      },
     });
-  }
+  });
 });
 
 test('the console font size buttons are 28px from 1024px (Story 21.7 review)', async ({ page }) => {
@@ -1082,54 +1246,62 @@ test('the console font size buttons are 28px from 1024px (Story 21.7 review)', a
 
 test.describe('Game Settings title row on wide screens (Story 17.8, AC 5)', () => {
   for (const { collapsed, label } of SIDEBAR) {
-    for (const width of [1024, 1440, 1600, 1920]) {
-      test(`title and badge line up with the panel at ${width}px, ${label}`, async ({ page }) => {
-        await openPage(page, width, collapsed, '/game-server/settings');
-        const header = page.getByTestId('settings-page-header');
-        await expect(header).toBeVisible({ timeout: 30_000 });
-        const layout = page.getByTestId('game-config-layout');
-        await expect(layout).toBeVisible({ timeout: 30_000 });
+    test(`title and badge line up with the panel from 1024px, ${label}`, async ({ page }) => {
+      await atEachWidth(page, [1024, 1440, 1600, 1920], {
+        open: (width) => openPage(page, width, collapsed, '/game-server/settings'),
+        check: async () => {
+          const header = page.getByTestId('settings-page-header');
+          await expect(header).toBeVisible({ timeout: 30_000 });
+          const layout = page.getByTestId('game-config-layout');
+          await expect(layout).toBeVisible({ timeout: 30_000 });
 
-        const title = await boxOf(header.locator('h1'), 'title');
-        const badge = await boxOf(header.locator(':scope > :last-child'), 'status badge');
-        const panel = await boxOf(layout, 'game-config-layout');
+          const title = await boxOf(header.locator('h1'), 'title');
+          const badge = await boxOf(header.locator(':scope > :last-child'), 'status badge');
+          const panel = await boxOf(layout, 'game-config-layout');
 
-        expect(Math.abs(title.x - panel.x), 'title left vs panel left').toBeLessThanOrEqual(1);
-        expect(
-          Math.abs(badge.x + badge.width - (panel.x + panel.width)),
-          'badge right vs panel right'
-        ).toBeLessThanOrEqual(1);
-        expect(panel.width).toBeLessThanOrEqual(1280);
-        expect(await documentOverflow(page)).toBe(0);
+          expect(Math.abs(title.x - panel.x), 'title left vs panel left').toBeLessThanOrEqual(1);
+          expect(
+            Math.abs(badge.x + badge.width - (panel.x + panel.width)),
+            'badge right vs panel right'
+          ).toBeLessThanOrEqual(1);
+          expect(panel.width).toBeLessThanOrEqual(1280);
+          expect(await documentOverflow(page)).toBe(0);
+        },
       });
-    }
+    });
   }
 });
 
 test.describe('Game Settings uses the page width (after Story 21.8)', () => {
   // The page used to pad itself inside Layout's padding, so its panel was 24px narrower on
   // each side than every other page from 1024px (16px below), and 1232px under the cap.
-  const cases = [
-    { width: 390, collapsed: false },
-    ...SIDEBAR.flatMap(({ collapsed }) =>
-      [1024, 1440, 1920, 2560].map((width) => ({ width, collapsed }))
-    ),
-  ];
-  for (const { width, collapsed } of cases) {
-    const label = width < 768 ? 'phone' : collapsed ? 'sidebar collapsed' : 'sidebar expanded';
-    test(`the panel spans the page content at ${width}px, ${label}`, async ({ page }) => {
-      await openPage(page, width, collapsed, '/game-server/settings');
-      const layout = page.getByTestId('game-config-layout');
-      await expect(layout).toBeVisible({ timeout: 30_000 });
+  for (const { widths, collapsed, label } of [
+    { widths: [390], collapsed: false, label: 'at 390px, phone' },
+    ...SIDEBAR.map(({ collapsed, label }) => ({
+      widths: [1024, 1440, 1920, 2560],
+      collapsed,
+      label: `from 1024px, ${label}`,
+    })),
+  ]) {
+    test(`the panel spans the page content ${label}`, async ({ page }) => {
+      await atEachWidth(page, widths, {
+        open: (width) => openPage(page, width, collapsed, '/game-server/settings'),
+        check: async () => {
+          const layout = page.getByTestId('game-config-layout');
+          await expect(layout).toBeVisible({ timeout: 30_000 });
 
-      const content = await boxOf(page.getByTestId('page-content'), 'page-content');
-      const panel = await boxOf(layout, 'game-config-layout');
-      expect(Math.abs(panel.x - content.x), 'panel left vs content left').toBeLessThanOrEqual(1);
-      expect(
-        Math.abs(panel.x + panel.width - (content.x + content.width)),
-        'panel right vs content right'
-      ).toBeLessThanOrEqual(1);
-      expect(await documentOverflow(page)).toBe(0);
+          const content = await boxOf(page.getByTestId('page-content'), 'page-content');
+          const panel = await boxOf(layout, 'game-config-layout');
+          expect(Math.abs(panel.x - content.x), 'panel left vs content left').toBeLessThanOrEqual(
+            1
+          );
+          expect(
+            Math.abs(panel.x + panel.width - (content.x + content.width)),
+            'panel right vs content right'
+          ).toBeLessThanOrEqual(1);
+          expect(await documentOverflow(page)).toBe(0);
+        },
+      });
     });
   }
 });
@@ -1183,11 +1355,6 @@ async function openFresh(page: Page, width: number, url = '/') {
 }
 
 test.describe('Sidebar default and choice (Story 21.8)', () => {
-  // These tests end quickly; drop status requests still in flight when one ends
-  test.afterEach(async ({ page }) => {
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
-  });
-
   // S1: no animation on the first load, so the width is read as soon as the sidebar shows
   for (const { width, expected } of [
     { width: 768, expected: 64 },
@@ -1396,30 +1563,18 @@ const CAPPED_PAGES = [
 ];
 
 test.describe('Content width on wide screens (Story 21.8)', () => {
-  // Drop status requests still in flight when a test ends
-  test.afterEach(async ({ page }) => {
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
-  });
-
   for (const { collapsed, label } of SIDEBAR) {
     const sidebar = collapsed ? 64 : 160;
 
-    for (const width of [1280, 1440, 1920, 2560]) {
-      test(`pages are at most 1280px wide and centered at ${width}px, ${label} (AC 9, 13)`, async ({
-        page,
-      }) => {
-        const expected = cappedWidth(width, sidebar);
-        for (const [index, { url, ready }] of CAPPED_PAGES.entries()) {
-          await test.step(url, async () => {
-            if (index === 0) {
-              await openPage(page, width, collapsed, url, { mods: true, browse: true });
-            } else {
-              await page.goto(url);
-            }
+    for (const { url, ready } of CAPPED_PAGES) {
+      test(`${url} is at most 1280px wide and centered, ${label} (AC 9, 13)`, async ({ page }) => {
+        await atEachWidth(page, [1280, 1440, 1920, 2560], {
+          open: (width) => openPage(page, width, collapsed, url, { mods: true, browse: true }),
+          check: async (width) => {
             await expect(page.getByTestId(ready)).toBeVisible({ timeout: 30_000 });
             expect(await sidebarWidth(page)).toBe(sidebar);
 
-            await expectCentered(page, width, sidebar, expected);
+            await expectCentered(page, width, sidebar, cappedWidth(width, sidebar));
             const header = await boxOf(page.locator('header'), 'header');
             expect(
               Math.abs(header.x - sidebar),
@@ -1429,8 +1584,8 @@ test.describe('Content width on wide screens (Story 21.8)', () => {
               Math.abs(header.x + header.width - width),
               'header ends at the window edge'
             ).toBeLessThanOrEqual(1);
-          });
-        }
+          },
+        });
       });
     }
 
@@ -1492,30 +1647,29 @@ test.describe('Content width on wide screens (Story 21.8)', () => {
 });
 
 test.describe('Players card at every width (Story 22.1, AC 8)', () => {
-  // Drop status requests still in flight when a test ends
-  test.afterEach(async ({ page }) => {
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
-  });
-
   for (const { collapsed, label } of SIDEBAR) {
-    for (const width of [320, 390, 768, 1024, 1440, 2560]) {
-      test(`Players card shows the count after Uptime at ${width}px, ${label}`, async ({
-        page,
-      }) => {
-        await openPage(page, width, collapsed, '/', { players: true });
+    for (const { widths, range } of [
+      { widths: [390, 320, 768], range: 'below 1024px' },
+      { widths: [1024, 1440, 2560], range: 'from 1024px' },
+    ]) {
+      test(`Players card shows the count after Uptime ${range}, ${label}`, async ({ page }) => {
+        await atEachWidth(page, widths, {
+          open: (width) => openPage(page, width, collapsed, '/', { players: true }),
+          check: async (width) => {
+            const card = page.getByTestId('players-card');
+            await expect(card).toBeVisible({ timeout: 30_000 });
+            await expect(page.getByTestId('players-card-value')).toHaveText('2');
+            await expectInsideViewport(page, 'players-card', width);
+            expect(await documentOverflow(page)).toBe(0);
 
-        const card = page.getByTestId('players-card');
-        await expect(card).toBeVisible({ timeout: 30_000 });
-        await expect(page.getByTestId('players-card-value')).toHaveText('2');
-        await expectInsideViewport(page, 'players-card', width);
-        expect(await documentOverflow(page)).toBe(0);
-
-        const order = await page
-          .getByTestId('dashboard-stats-grid')
-          .evaluate((grid) =>
-            Array.from(grid.children).map((child) => child.getAttribute('data-testid'))
-          );
-        expect(order.indexOf('players-card')).toBe(order.indexOf('uptime-card') + 1);
+            const order = await page
+              .getByTestId('dashboard-stats-grid')
+              .evaluate((grid) =>
+                Array.from(grid.children).map((child) => child.getAttribute('data-testid'))
+              );
+            expect(order.indexOf('players-card')).toBe(order.indexOf('uptime-card') + 1);
+          },
+        });
       });
     }
   }
@@ -1540,44 +1694,51 @@ test.describe('Phone header, restart bar and file manager', () => {
       await route.fulfill({ response, json: body });
     });
     await page.goto(url);
+    await expectLongName(page);
+  }
+
+  async function expectLongName(page: Page) {
     await expect(page.locator('header').getByText(SERVER_NAME)).toBeVisible({ timeout: 30_000 });
   }
 
-  for (const width of [320, 375]) {
-    test(`a long name, the status and the restart bar fit at ${width}px`, async ({ page }) => {
-      await openOnPhone(page, width, '/game-server/console');
-      const header = page.locator('header');
+  test('a long name, the status and the restart bar fit', async ({ page }) => {
+    await atEachWidth(page, [320, 375], {
+      open: (width) => openOnPhone(page, width, '/game-server/console'),
+      check: async (width) => {
+        await expectLongName(page);
+        const header = page.locator('header');
 
-      const menu = await boxOf(header.getByRole('button', { name: 'Open menu' }), 'menu');
-      const name = await boxOf(header.getByText(SERVER_NAME), 'name');
-      const badge = await boxOf(header.getByRole('status'), 'badge');
-      const theme = await boxOf(header.getByRole('button', { name: /theme/ }), 'theme');
-      expect(menu.x).toBeGreaterThanOrEqual(0);
-      expect(name.x).toBeGreaterThanOrEqual(menu.x + menu.width);
-      expect(name.width).toBeGreaterThan(60);
-      expect(badge.x).toBeGreaterThanOrEqual(name.x + name.width);
-      expect(theme.x).toBeGreaterThanOrEqual(badge.x + badge.width);
-      expect(theme.x + theme.width).toBeLessThanOrEqual(width);
-      for (const button of [menu, theme]) {
-        expect(button.width).toBeGreaterThanOrEqual(44);
-        expect(button.height).toBeGreaterThanOrEqual(44);
-      }
+        const menu = await boxOf(header.getByRole('button', { name: 'Open menu' }), 'menu');
+        const name = await boxOf(header.getByText(SERVER_NAME), 'name');
+        const badge = await boxOf(header.getByRole('status'), 'badge');
+        const theme = await boxOf(header.getByRole('button', { name: /theme/ }), 'theme');
+        expect(menu.x).toBeGreaterThanOrEqual(0);
+        expect(name.x).toBeGreaterThanOrEqual(menu.x + menu.width);
+        expect(name.width).toBeGreaterThan(60);
+        expect(badge.x).toBeGreaterThanOrEqual(name.x + name.width);
+        expect(theme.x).toBeGreaterThanOrEqual(badge.x + badge.width);
+        expect(theme.x + theme.width).toBeLessThanOrEqual(width);
+        for (const button of [menu, theme]) {
+          expect(button.width).toBeGreaterThanOrEqual(44);
+          expect(button.height).toBeGreaterThanOrEqual(44);
+        }
 
-      const bar = await boxOf(page.getByTestId('pending-restart-bar'), 'restart bar');
-      expect(bar).toMatchObject({ x: 0, y: 48, width, height: 48 });
-      const restart = await boxOf(page.getByTestId('restart-button'), 'restart button');
-      expect(restart.height).toBeGreaterThanOrEqual(44);
+        const bar = await boxOf(page.getByTestId('pending-restart-bar'), 'restart bar');
+        expect(bar).toMatchObject({ x: 0, y: 48, width, height: 48 });
+        const restart = await boxOf(page.getByTestId('restart-button'), 'restart button');
+        expect(restart.height).toBeGreaterThanOrEqual(44);
 
-      // The console ends above the bottom padding, with the bar taken into account
-      const panel = await boxOf(page.getByTestId('console-panel'), 'console panel');
-      expect(panel.y + panel.height).toBeLessThanOrEqual(667 - 16);
-      const overflow = await page.evaluate(() => {
-        const root = document.documentElement;
-        return [root.scrollWidth - root.clientWidth, root.scrollHeight - root.clientHeight];
-      });
-      expect(overflow).toEqual([0, 0]);
+        // The console ends above the bottom padding, with the bar taken into account
+        const panel = await boxOf(page.getByTestId('console-panel'), 'console panel');
+        expect(panel.y + panel.height).toBeLessThanOrEqual(667 - 16);
+        const overflow = await page.evaluate(() => {
+          const root = document.documentElement;
+          return [root.scrollWidth - root.clientWidth, root.scrollHeight - root.clientHeight];
+        });
+        expect(overflow).toEqual([0, 0]);
+      },
     });
-  }
+  });
 
   test('the file list and the file each use the full width at 375px', async ({ page }) => {
     await openOnPhone(page, 375, '/game-server/files');
@@ -1766,63 +1927,75 @@ test.describe('World dialogs on phones (Story 32.5, AC 5)', () => {
     await expectInsideViewport(page, dialog, width);
   }
 
-  for (const width of [320, 390]) {
-    test(`the Worlds page's recommendations and the New world and Reset dialogs fit at ${width}px`, async ({
-      page,
-    }) => {
-      // Worlds of its own: copy-mod-list.spec.ts creates and deletes real ones meanwhile
-      await page.route(/\/api\/v1alpha1\/worlds(\?|$)/, (route) =>
-        route.request().method() === 'GET'
-          ? route.fulfill({ json: { status: 'ok', data: rawWorldsData(twoWorlds()) } })
-          : route.fallback()
-      );
-      // Before openPage: its read-only route passes a GET on to this one. With or without
-      // `?world=` (the Reset dialog asks for the world it resets)
-      await page.route(/\/api\/v1alpha1\/world-options(\?|$)/, (route) => {
-        const world = new URL(route.request().url()).searchParams.get('world');
-        const values = world === null ? null : { ...WORLD_OPTIONS.primary, world_id: world };
-        return route.fulfill({ json: { status: 'ok', data: { ...WORLD_OPTIONS, world: values } } });
-      });
-      // Story 33.3: every world has the two disagreeing recommendations
-      await page.route(/\/api\/v1alpha1\/worldgen-recommendations(\?|$)/, (route) => {
-        const world = new URL(route.request().url()).searchParams.get('world');
-        return route.fulfill({
-          json: { status: 'ok', data: { ...WORLDGEN_RECOMMENDATIONS, world } },
-        });
-      });
-      await openPage(page, width, false, '/game-server/worlds');
-      const worldsPage = page.getByTestId('worlds-page');
-      await expect(worldsPage.getByRole('button', { name: 'New world', exact: true })).toBeEnabled({
-        timeout: 30_000,
-      });
-      // Story 33.3 review: each ready world's row shows its recommendations, read-only
-      const rowRecommendations = worldsPage.locator('[data-testid^="world-recommendations-"]');
-      await expect(rowRecommendations.first()).toBeVisible();
-      expect(await documentOverflow(page), 'Worlds page: the document scrolls sideways').toBe(0);
-      for (const row of await rowRecommendations.all()) {
-        await expectInsideViewport(page, row, width);
-      }
-
-      await worldsPage.getByRole('button', { name: 'New world', exact: true }).click();
-      await page.getByRole('dialog').getByLabel('Name').fill('A Rather Long New World Name');
-      // Story 33.3: Mods from… shows the source world's recommendations
-      await page.getByRole('dialog').getByRole('radio', { name: 'Mods from…' }).check();
-      await page.getByRole('button', { name: 'World generation' }).click();
-      await expect(page.getByRole('combobox', { name: 'Play style' })).toBeVisible();
-      await expect(page.getByRole('dialog').getByTestId('recommendation-conflicts')).toBeVisible();
-      await page.getByRole('button', { name: /^Apply Terra Prety/ }).click();
-      await expect(page.getByTestId('world-height-warning')).toBeVisible();
-      await expectNoOverflow(page, width, 'New world');
-      await page.getByRole('button', { name: 'Cancel' }).click();
-      await expect(page.getByRole('dialog')).toBeHidden();
-
-      const reset = worldsPage.getByRole('button', { name: /^Reset / }).first();
-      await reset.click();
-      await page.getByRole('radio', { name: 'This seed:' }).check();
-      await page.getByRole('button', { name: 'World generation' }).click();
-      await expect(page.getByRole('combobox', { name: 'Play style' })).toBeVisible();
-      await expect(page.getByRole('dialog').getByTestId('recommendation-conflicts')).toBeVisible();
-      await expectNoOverflow(page, width, 'Reset');
+  test("the Worlds page's recommendations and the New world and Reset dialogs fit", async ({
+    page,
+  }) => {
+    // Worlds of its own: copy-mod-list.spec.ts creates and deletes real ones meanwhile
+    await page.route(/\/api\/v1alpha1\/worlds(\?|$)/, (route) =>
+      route.request().method() === 'GET'
+        ? route.fulfill({ json: { status: 'ok', data: rawWorldsData(twoWorlds()) } })
+        : route.fallback()
+    );
+    // Before openPage: its read-only route passes a GET on to this one. With or without
+    // `?world=` (the Reset dialog asks for the world it resets)
+    await page.route(/\/api\/v1alpha1\/world-options(\?|$)/, (route) => {
+      const world = new URL(route.request().url()).searchParams.get('world');
+      const values = world === null ? null : { ...WORLD_OPTIONS.primary, world_id: world };
+      return route.fulfill({ json: { status: 'ok', data: { ...WORLD_OPTIONS, world: values } } });
     });
-  }
+    // Story 33.3: every world has the two disagreeing recommendations
+    await page.route(/\/api\/v1alpha1\/worldgen-recommendations(\?|$)/, (route) => {
+      const world = new URL(route.request().url()).searchParams.get('world');
+      return route.fulfill({
+        json: { status: 'ok', data: { ...WORLDGEN_RECOMMENDATIONS, world } },
+      });
+    });
+    const worldsPage = page.getByTestId('worlds-page');
+    await atEachWidth(page, [390, 320], {
+      open: (width) => openPage(page, width, false, '/game-server/worlds'),
+      check: async (width) => {
+        await expect(
+          worldsPage.getByRole('button', { name: 'New world', exact: true })
+        ).toBeEnabled({
+          timeout: 30_000,
+        });
+        // Story 33.3 review: each ready world's row shows its recommendations, read-only
+        const rowRecommendations = worldsPage.locator('[data-testid^="world-recommendations-"]');
+        await expect(rowRecommendations.first()).toBeVisible();
+        expect(await documentOverflow(page), 'Worlds page: the document scrolls sideways').toBe(0);
+        for (const row of await rowRecommendations.all()) {
+          await expectInsideViewport(page, row, width);
+        }
+
+        await worldsPage.getByRole('button', { name: 'New world', exact: true }).click();
+        await page.getByRole('dialog').getByLabel('Name').fill('A Rather Long New World Name');
+        // Story 33.3: Mods from… shows the source world's recommendations
+        await page.getByRole('dialog').getByRole('radio', { name: 'Mods from…' }).check();
+        await page.getByRole('button', { name: 'World generation' }).click();
+        await expect(page.getByRole('combobox', { name: 'Play style' })).toBeVisible();
+        await expect(
+          page.getByRole('dialog').getByTestId('recommendation-conflicts')
+        ).toBeVisible();
+        await page.getByRole('button', { name: /^Apply Terra Prety/ }).click();
+        await expect(page.getByTestId('world-height-warning')).toBeVisible();
+        await expectNoOverflow(page, width, 'New world');
+        await page.getByRole('button', { name: 'Cancel' }).click();
+        await expect(page.getByRole('dialog')).toBeHidden();
+
+        const reset = worldsPage.getByRole('button', { name: /^Reset / }).first();
+        await reset.click();
+        await page.getByRole('radio', { name: 'This seed:' }).check();
+        await page.getByRole('button', { name: 'World generation' }).click();
+        await expect(page.getByRole('combobox', { name: 'Play style' })).toBeVisible();
+        await expect(
+          page.getByRole('dialog').getByTestId('recommendation-conflicts')
+        ).toBeVisible();
+        await expectNoOverflow(page, width, 'Reset');
+      },
+      restore: async () => {
+        await page.getByRole('button', { name: 'Cancel' }).click();
+        await expect(page.getByRole('dialog')).toBeHidden();
+      },
+    });
+  });
 });
