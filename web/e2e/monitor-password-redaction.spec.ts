@@ -1,5 +1,6 @@
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
 import { fetchOnNewConnection, pretendServerInstalled, serveConfigKey } from './config-js';
+import { expect, test } from './test';
 
 /**
  * E2E tests for the game server password with a Monitor key.

@@ -1,7 +1,8 @@
-import { test, expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { contrast } from '../src/test/contrast';
 import { pretendServerInstalled, serveConfigKey } from './config-js';
 import { drawnConsole, type DrawnText } from './drawn-console';
+import { expect, test } from './test';
 
 /**
  * E2E tests: console lines in the colour of their level (Story 35.2).

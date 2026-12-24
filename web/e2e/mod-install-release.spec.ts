@@ -1,5 +1,6 @@
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
 import { pretendServerInstalled, serveConfigKey, serveModImagePlaceholders } from './config-js';
+import { expect, test } from './test';
 
 /**
  * E2E tests for which release Install picks.

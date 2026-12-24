@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { expect, test } from './test';
 
 /**
  * E2E test for Entity Spawning from the running game (Story 25.3, FR349, FR350, Epic 25

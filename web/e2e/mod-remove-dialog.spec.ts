@@ -1,5 +1,6 @@
-import { test, expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { pretendServerInstalled, serveConfigKey } from './config-js';
+import { expect, test } from './test';
 
 /**
  * E2E tests for the remove mod dialog while its request runs.
@@ -207,11 +208,6 @@ test.describe('Remove mod dialog waits for the removal (Story 21.4)', () => {
   test.beforeEach(async ({ page }) => {
     await serveConfigKey(page, API_KEY);
     await pretendServerInstalled(page);
-  });
-
-  // Drop a removal still held when a test fails before it releases it
-  test.afterEach(async ({ page }) => {
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 
   test('table: stays open until the removal succeeds, then one toast', async ({ page }) => {

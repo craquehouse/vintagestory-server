@@ -1,4 +1,4 @@
-import { test as base } from '@playwright/test';
+import { test as base } from './test';
 
 /**
  * A wide font forced on every page (Story 32.5, VSS-wshu, Epic 32 ADR-5 decision 5).

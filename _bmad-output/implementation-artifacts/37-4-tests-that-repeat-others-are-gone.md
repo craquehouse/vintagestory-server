@@ -1,6 +1,6 @@
 # Story 37.4: Tests That Repeat Others Are Gone
 
-Status: review
+Status: done
 
 <!-- Implements Epic 37 ADR-4. FR465. No bead of its own; the epic's is VSS-a9oq. Branch story/37-4-tests-that-repeat-others-are-gone, from chore/epic-37-plan. -->
 

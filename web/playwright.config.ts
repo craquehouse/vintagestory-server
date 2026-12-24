@@ -11,6 +11,24 @@ function ciWorkers(): number {
 }
 
 /**
+ * The files a run leaves out: CI's two E2E jobs each run a part of the untagged tests (Story
+ * 37.5, Epic 37 ADR-5). `rest` is all that `layout` leaves out, so a new spec always runs.
+ */
+function specsLeftOut(): RegExp[] {
+  const value = process.env.E2E_SPECS || '';
+  switch (value) {
+    case '':
+      return [];
+    case 'layout':
+      return [/^(?!.*[\\/]layout-widths\.spec\.ts$)/];
+    case 'rest':
+      return [/[\\/]layout-widths\.spec\.ts$/];
+    default:
+      throw new Error(`E2E_SPECS must be layout or rest, not "${value}"`);
+  }
+}
+
+/**
  * Playwright configuration for E2E tests.
  *
  * Tests run against a Docker stack that serves the full application (API and web UI).
@@ -24,6 +42,8 @@ function ciWorkers(): number {
  * Environment variables:
  * - E2E_BASE_URL: Override base URL (default: http://localhost:9080)
  * - E2E_WORKERS: Tests that run side by side in CI (default: 4)
+ * - E2E_SPECS: `layout` for layout-widths.spec.ts only, `rest` for every other spec (default:
+ *   all). `scripts/e2e-ci.sh` sets it from E2E_PART
  */
 export default defineConfig<WideFontOptions>({
   testDir: './e2e',
@@ -50,7 +70,7 @@ export default defineConfig<WideFontOptions>({
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
-      testIgnore: /wide-font\.spec\.ts$/,
+      testIgnore: [/wide-font\.spec\.ts$/, ...specsLeftOut()],
     },
     {
       // Story 32.5 (VSS-wshu, Epic 32 ADR-5 decision 5): the width specs once more with a
@@ -58,6 +78,7 @@ export default defineConfig<WideFontOptions>({
       name: 'chromium-wide-font',
       use: { ...devices['Desktop Chrome'], wideFont: true },
       testMatch: /(layout-widths|version-sort-and-close-buttons|wide-font)\.spec\.ts$/,
+      testIgnore: specsLeftOut(),
     },
   ],
 

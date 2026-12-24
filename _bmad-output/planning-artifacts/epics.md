@@ -713,7 +713,7 @@ This document provides the complete epic and story breakdown for vintagestory-se
 | FR463 | Epic 37 | One page load, several widths |
 | FR464 | Epic 37 | Less set-up and waiting in E2E |
 | FR465 | Epic 37 | No repeated tests |
-| FR466 | Epic 37 | E2E in two jobs (undecided) |
+| FR466 | Epic 37 | E2E in two jobs |
 
 ## Epic List
 
@@ -10068,13 +10068,13 @@ As a maintainer, I want no copied tests and none that only test a library, so th
 4. **Given** coverage before and after, **then** the story records both, and any line or branch no longer covered is explained (decision 4).
 5. The story lists what was removed, by file and reason, with test counts before and after. No product code changes. `just check` green.
 
-### Story 37.5: E2E in Two Jobs (Waits for a Decision)
+### Story 37.5: E2E in Two Jobs
 
-As a maintainer, I want to decide on a split with the new times in front of me, so that it is only built if the wait is still too long.
+As a maintainer, I want the E2E tests to run in two CI jobs side by side, so that a pull request waits less. (Accepted 2026-12-23, after the new times were measured.)
 
 **Acceptance criteria:**
 
-1. **Given** Stories 37.2 and 37.3 on `main`, **then** the E2E job's time over five runs is recorded and the maintainer decides (FR466; ADR-5).
-2. **Given** a yes, **then** the layout spec and the other E2E tests run in two jobs, no test is lost, and the required check "E2E tests" fails when either job fails or is cancelled and passes when E2E is not needed.
+1. **Given** Stories 37.2 and 37.3 on `main`, **then** the E2E job's new times are recorded and the maintainer decides (FR466; ADR-5). Decided: yes.
+2. **Given** a yes, **then** the layout spec with the recorded mod database tests, and the other E2E tests, run in two jobs, no test is lost, and the required check "E2E tests" fails when either job fails or is cancelled and passes when E2E is not needed.
 3. **Given** a no, **then** the story is withdrawn with the reason in ADR-5.
 4. `just check` green.

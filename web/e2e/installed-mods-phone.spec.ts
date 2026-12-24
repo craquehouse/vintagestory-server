@@ -1,5 +1,6 @@
-import { test, expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { pretendServerInstalled, serveConfigKey } from './config-js';
+import { expect, test } from './test';
 
 /**
  * E2E tests for the Installed mods layout on phones and desktops.

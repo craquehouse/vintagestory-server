@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { expect, test } from './test';
 
 /**
  * E2E test for the serverconfig.json path check (Story 25.1, FR346, FR347, Epic 25 ADR-2).

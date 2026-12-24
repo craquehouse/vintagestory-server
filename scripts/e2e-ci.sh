@@ -18,12 +18,25 @@
 # Usage: scripts/e2e-ci.sh [playwright args...]   (via `just test-e2e-ci`)
 #   Arguments go to every Playwright run; a run that then finds no test passes. The @worlds
 #   run keeps one worker whatever they say.
+#   E2E_PART         run one part, as each of CI's two E2E jobs does (Story 37.5); unset runs all:
+#                      layout  the untagged tests of layout-widths.spec.ts, and the second pass
+#                      rest    every other untagged test, the @worlds tests and the API's
 #   E2E_IMAGE        an image that is already built (CI sets it); unset builds vintagestory-server:e2e
 #   E2E_PORT         first API container's host port, on 127.0.0.1 only (default 18080)
 #   E2E_MODDB_PORT   second API container's host port, on 127.0.0.1 only (default 18081)
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+# Before the exit trap below, which removes containers: a wrong name must touch nothing
+PART="${E2E_PART:-}"
+case "$PART" in
+    "" | layout | rest) ;;
+    *)
+        echo "E2E_PART must be layout or rest (or unset, for everything), not \"$PART\"" >&2
+        exit 2
+        ;;
+esac
 
 # Placeholder keys, made up for this throwaway container. Never read from the environment:
 # mise loads a developer's .env, which holds the real keys.
@@ -157,25 +170,32 @@ export PLAYWRIGHT_BASE_URL="$BASE_URL"
 export E2E_CONTAINER="$CONTAINER"
 # A failed local run would otherwise serve the HTML report and never return
 export PLAYWRIGHT_HTML_OPEN=never
+# For the untagged run only: the other runs choose their tests by tag, from every spec
+unset E2E_SPECS
 
 failed=0
-(cd web && bun run test:e2e --grep-invert "$TAGS" "${no_tests[@]}" "$@") || failed=1
-# Story 31.4: the @worlds tests switch the active world or need it to themselves, so they run
-# alone, one at a time, after the untagged tests, against the same container. Their own report
-# and results directories, so a failure in the untagged run keeps its report
-(cd web && PLAYWRIGHT_HTML_OUTPUT_DIR=playwright-report-worlds \
-    bun run test:e2e --grep '@worlds' \
-    --output test-results-worlds "${no_tests[@]}" "$@" --workers=1) || failed=1
-# The API's E2E tests skip when the address does not answer, and pytest passes on all-skip,
-# so a container that died during the web tests must fail the run here instead.
-if ! curl -sf "$BASE_URL/healthz" >/dev/null 2>&1; then
-    echo "API stopped answering /healthz before the API E2E tests" >&2
-    failed=1
-else
-    # The API's E2E tests import the app, which reads VS_DATA_DIR; keep it off dev/ and ./data
-    PYTEST_DATA_DIR=$(mktemp -d)
-    (cd api && VS_DATA_DIR="$PYTEST_DATA_DIR" uv run pytest tests/e2e) || failed=1
+# web/playwright.config.ts leaves out the specs of the other part, so the caller's arguments
+# can only narrow the part down
+(cd web && E2E_SPECS="$PART" bun run test:e2e --grep-invert "$TAGS" "${no_tests[@]}" "$@") || failed=1
+if [[ $PART != layout ]]; then
+    # Story 31.4: the @worlds tests switch the active world or need it to themselves, so they run
+    # alone, one at a time, after the untagged tests, against the same container. Their own report
+    # and results directories, so a failure in the untagged run keeps its report
+    (cd web && PLAYWRIGHT_HTML_OUTPUT_DIR=playwright-report-worlds \
+        bun run test:e2e --grep '@worlds' \
+        --output test-results-worlds "${no_tests[@]}" "$@" --workers=1) || failed=1
+    # The API's E2E tests skip when the address does not answer, and pytest passes on all-skip,
+    # so a container that died during the web tests must fail the run here instead.
+    if ! curl -sf "$BASE_URL/healthz" >/dev/null 2>&1; then
+        echo "API stopped answering /healthz before the API E2E tests" >&2
+        failed=1
+    else
+        # The API's E2E tests import the app, which reads VS_DATA_DIR; keep it off dev/ and ./data
+        PYTEST_DATA_DIR=$(mktemp -d)
+        (cd api && VS_DATA_DIR="$PYTEST_DATA_DIR" uv run pytest tests/e2e) || failed=1
+    fi
 fi
+if [[ $PART == rest ]]; then exit "$failed"; fi
 
 # --- Second pass: the @moddb tests on recorded answers; runs even when the first failed ---
 echo "Starting $REPLAY_CONTAINER with the recordings in $MODDB_DIR..."

@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { test, expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { serveConfigKey } from './config-js';
+import { expect, test } from './test';
 
 /**
  * E2E tests for editing a config file in the file browser (Story 23.5, FR319, FR320).

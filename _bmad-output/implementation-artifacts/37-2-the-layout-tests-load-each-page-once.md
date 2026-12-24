@@ -1,6 +1,6 @@
 # Story 37.2: The Layout Tests Load Each Page Once
 
-Status: review
+Status: done
 
 <!-- Implements Epic 37 ADR-2. FR463. No bead of its own; the epic's is VSS-a9oq. Branch story/37-2-the-layout-tests-load-each-page-once, from chore/epic-37-plan. -->
 

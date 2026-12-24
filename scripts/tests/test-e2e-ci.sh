@@ -350,6 +350,103 @@ assert_eq "ci.yml keeps the report of a failed or flaky run" \
 secrets=$(grep -n 'secrets\.' "$ci" || true)
 assert_eq "ci.yml reads no secret" "" "$secrets"
 
+# E2E_PART runs one part, as each of CI's two E2E jobs does (Story 37.5, Epic 37 ADR-5). The
+# script runs here with stand-ins for docker, curl, bun and uv that write down each call, so
+# this checks what it does, not how it is written. web/playwright.config.test.ts checks which
+# specs E2E_SPECS chooses
+stand_ins=$(make_tmp)
+calls="$stand_ins/calls"
+for tool in docker curl bun uv; do
+    # A call that contains $FAIL_ON fails. A container's log is empty
+    cat >"$stand_ins/$tool" <<'SH'
+#!/usr/bin/env bash
+[[ $1 == logs ]] && exit 0
+call="$(basename "$0") $* [specs=${E2E_SPECS:-} replay=${E2E_MODDB_REPLAY:-}]"
+printf '%s\n' "$call" >>"$CALLS"
+[[ -z ${FAIL_ON:-} || $call != *"$FAIL_ON"* ]]
+SH
+    chmod +x "$stand_ins/$tool"
+done
+# run_part <part> [playwright args...]: run the script; its status is in $part_status, the
+# calls in $calls, and the test runs among them in $part_runs
+run_part() {
+    local part=$1
+    shift
+    : >"$calls"
+    PATH="$stand_ins:$PATH" CALLS="$calls" E2E_PART="$part" E2E_IMAGE=stand-in E2E_SPECS=inherited \
+        "$e2e_script" "$@" >"$stand_ins/output" 2>&1
+    part_status=$?
+    part_runs=$(grep -E '^(bun|uv) ' "$calls" || true)
+}
+untagged="bun run test:e2e --grep-invert @moddb|@game-server|@install|@worlds"
+worlds="bun run test:e2e --grep @worlds --output test-results-worlds --workers=1 [specs= replay=]"
+api="uv run pytest tests/e2e [specs= replay=]"
+recorded="bun run test:e2e --grep @moddb --grep-invert @moddb-live|@install --output test-results-moddb [specs= replay=1]"
+
+run_part ""
+assert_eq "no part: every run, in order" \
+    "$(printf '%s\n' "$untagged [specs= replay=]" "$worlds" "$api" "$recorded")" "$part_runs"
+assert_eq "no part: passes when every run passes" "0" "$part_status"
+run_part layout
+assert_eq "part layout: the layout spec and the second pass" \
+    "$(printf '%s\n' "$untagged [specs=layout replay=]" "$recorded")" "$part_runs"
+assert_eq "part layout: passes when every run passes" "0" "$part_status"
+run_part rest
+assert_eq "part rest: the other untagged tests, @worlds and the API's" \
+    "$(printf '%s\n' "$untagged [specs=rest replay=]" "$worlds" "$api")" "$part_runs"
+assert_eq "part rest: passes when every run passes" "0" "$part_status"
+assert_eq "part rest starts no container of the second pass" "" \
+    "$(grep -E '^docker (network create|(create|start) .*vintagestory-(moddb-replay-e2e|manager-e2e-moddb) )' "$calls" || true)"
+
+# A caller's arguments reach every run of a part
+run_part layout e2e/a.spec.ts -g "a b"
+assert_eq "part layout passes the arguments on" "2" \
+    "$(grep -c -- '--pass-with-no-tests e2e/a.spec.ts -g a b \[' <<<"$part_runs")"
+run_part rest e2e/a.spec.ts -g "a b"
+assert_eq "part rest passes the arguments on" "2" \
+    "$(grep -cE -- '--pass-with-no-tests e2e/a.spec.ts -g a b (--workers=1 )?\[' <<<"$part_runs")"
+
+# Each run that fails fails its part, after the runs behind it
+for case in "layout|--grep-invert @moddb|" "layout|--grep @moddb" "rest|--grep-invert @moddb|" \
+    "rest|--grep @worlds" "rest|pytest"; do
+    part=${case%%|*}
+    run_part "$part"
+    want_runs=$part_runs
+    FAIL_ON="${case#*|}" run_part "$part"
+    assert_eq "part $part fails when '${case#*|}' fails" "1" "$part_status"
+    assert_eq "part $part goes on when '${case#*|}' fails" "$want_runs" "$part_runs"
+done
+
+# A name that is no part fails before anything is started, built or removed
+for part in layuot Layout "layout rest" " "; do
+    run_part "$part"
+    if ((part_status != 0)); then pass; else fail "part '$part' is refused"; fi
+    assert_contains "part '$part' is named in the error" "not \"$part\"" "$(cat "$stand_ins/output")"
+    assert_eq "part '$part' touches nothing" "" "$(cat "$calls")"
+done
+
+# The e2e job runs once for each part (Story 37.5), and its parts together run what the script
+# runs without one, the untagged tests in two halves (web/playwright.config.test.ts)
+assert_eq "ci.yml e2e job passes its part on" "\${{ matrix.part }}" "$(yq '.jobs.e2e.env.E2E_PART' "$ci")"
+assert_eq "ci.yml e2e job varies the part only" "part" "$(yq '.jobs.e2e.strategy.matrix | keys | join(" ")' "$ci")"
+ci_runs=$(while IFS= read -r part; do
+    run_part "$part"
+    printf '%s\n' "$part_runs"
+done < <(yq '.jobs.e2e.strategy.matrix.part[]' "$ci"))
+assert_eq "ci.yml's parts together run everything, each once" \
+    "$(printf '%s\n' "$untagged [specs=layout replay=]" "$untagged [specs=rest replay=]" \
+        "$worlds" "$api" "$recorded" | sort)" "$(sort <<<"$ci_runs")"
+assert_eq "one part's failure does not cancel the other" "false" "$(yq '.jobs.e2e.strategy.fail-fast' "$ci")"
+assert_eq "each part uploads its report under its own name" "playwright-report-\${{ matrix.part }}" \
+    "$(yq '.jobs.e2e.steps[] | select(.uses | test("^actions/upload-artifact@")) | .with.name' "$ci")"
+
+# Every spec takes `test` from web/e2e/test.ts or wide-font.ts, which drop the stubs still at
+# work when a test ends; with Playwright's own, such a stub fails a test that passed. Types
+# may come from Playwright
+own_test=$(perl -0ne 'print "$ARGV\n" if /^(?:import|export)\b(?! type\b)[^;]*?["\x27]\@playwright\/test["\x27]/m
+    || /\b(?:await\s+import|require)\(\s*["\x27]\@playwright\/test["\x27]/' "$ROOT"/web/e2e/*.spec.ts)
+assert_eq "no spec imports test from Playwright itself" "" "$own_test"
+
 # A pull request that only changes docs skips E2E; anything else, or no paths, runs it
 needed="$ROOT/scripts/e2e-needed.sh"
 e2e_needed() { printf '%s' "$1" | "$needed"; }

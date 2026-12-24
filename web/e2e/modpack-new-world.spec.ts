@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { test, expect, type APIRequestContext } from '@playwright/test';
+import type { APIRequestContext } from '@playwright/test';
 import { pretendServerInstalled, serveConfigKey, serveModImagePlaceholders } from './config-js';
+import { expect, test } from './test';
 
 /**
  * E2E test for a new world from a RiftLauncher modpack (Story 34.6, FR442, Epic 34 ADR-5

@@ -1,5 +1,5 @@
-import { test, expect } from '@playwright/test';
 import { pretendServerInstalled, serveConfigKey } from './config-js';
+import { expect, test } from './test';
 
 /**
  * E2E tests for the Players page (Stories 27.6 and 27.7, FR380 to FR382, Epic 27 ADR-9).

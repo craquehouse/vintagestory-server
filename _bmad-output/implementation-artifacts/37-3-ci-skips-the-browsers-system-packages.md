@@ -1,6 +1,6 @@
 # Story 37.3: CI Skips the Browser's System Packages
 
-Status: review
+Status: done
 
 <!-- Implements Epic 37 ADR-3. FR464. No bead of its own; the epic's is VSS-a9oq. Branch story/37-3-ci-skips-the-browsers-system-packages, from Story 37.2's branch at d56245c6. -->
 

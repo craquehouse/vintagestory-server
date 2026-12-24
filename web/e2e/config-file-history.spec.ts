@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { test, expect, type APIRequestContext } from '@playwright/test';
+import type { APIRequestContext } from '@playwright/test';
 import { serveConfigKey } from './config-js';
+import { expect, test } from './test';
 
 /**
  * E2E test for config file history (Story 23.7, FR324): compare an earlier version with

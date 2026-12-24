@@ -319,12 +319,12 @@ expect_refused_local "no origin remote" "cannot fetch origin/main"
 ci="$REPO_ROOT/.github/workflows/ci.yml"
 skip="\${{ !startsWith(github.event.head_commit.message, 'chore(release): ') }}"
 jobs=$(yq '.jobs | keys | .[]' "$ci")
-assert_eq "ci.yml has its seven jobs" "api changes docker e2e scripts semgrep web" "$(sort <<<"$jobs" | xargs)"
+assert_eq "ci.yml has its eight jobs" "api changes docker e2e e2e-result scripts semgrep web" "$(sort <<<"$jobs" | xargs)"
 for job in $jobs; do
-    if [[ $job == e2e ]]; then
-        # e2e also waits on the changes job, so its condition holds the skip with more
-        assert_contains "ci.yml e2e skips the release commit" \
-            "!startsWith(github.event.head_commit.message, 'chore(release): ')" "$(yq ".jobs.e2e.if" "$ci")"
+    if [[ $job == e2e || $job == e2e-result ]]; then
+        # These wait on other jobs, so their conditions hold the skip with more
+        assert_contains "ci.yml $job skips the release commit" \
+            "&& !startsWith(github.event.head_commit.message, 'chore(release): ')" "$(yq ".jobs.$job.if" "$ci")"
     else
         assert_eq "ci.yml $job skips the release commit" "$skip" "$(yq ".jobs.$job.if" "$ci")"
     fi
