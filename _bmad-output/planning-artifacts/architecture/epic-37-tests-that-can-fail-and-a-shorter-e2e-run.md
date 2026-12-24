@@ -58,12 +58,12 @@ For upkeep, not speed.
 
 ## ADR-5: E2E in Two Jobs
 
-**Status:** accepted; the maintainer chose to try it on 2026-12-23, with the CI times of 37.2 and 37.3 (189 and 208 s, before that about 265 s).
+**Status:** accepted and kept; the maintainer chose to try it on 2026-12-23, with the CI times of 37.2 and 37.3 (189 and 208 s, before that about 265 s), and to keep it after the first runs.
 
 1. **One job runs the layout spec and the recorded mod database tests, the other everything else.** The first plan put only the layout spec in the first job. The CI times put that at about 110 s against 150 s; moving the mod database pass, which has its own containers, makes both about 125 s.
 2. **A small job keeps the required check's name, "E2E tests",** and fails unless both jobs passed or E2E was not needed.
 3. **"Everything else" is what the layout job leaves out,** not a list, so a new spec always runs.
-4. **Cost:** about 60 s more runner time for each run, and a third job to keep. If the wait does not get clearly shorter in CI, the split goes again.
+4. **Measured over five CI runs:** the check "E2E tests" is there after 186 s instead of 233 s on average, for about 87 s more runner time. Each job takes 116 to 167 s, more than the 125 s expected, since both repeat the set-up. The price is also a third job to keep.
 5. Epic 36 (ADR-2 decision 6) put a split off unless E2E takes more than 5 minutes. The maintainer's choice replaces that.
 
 ## Left Alone

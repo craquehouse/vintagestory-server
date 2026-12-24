@@ -1,6 +1,6 @@
 # Story 37.5: E2E in Two Jobs
 
-Status: review
+Status: done
 
 <!-- Implements Epic 37 ADR-5. FR466. No bead of its own; the epic's is VSS-a9oq. Branch story/37-5-e2e-in-two-jobs, from main at 1dbdbbdd (Stories 37.1 to 37.4 merged). -->
 
@@ -136,5 +136,9 @@ Gemini Helium (medium) on `efb55416..df0f8843`: approved, no findings. On `38968
 | 51457521358 (PR 351) | one job | 225 s | 208 s | |
 | 51465171750 (`main`) | one job | 249 s | 232 s | |
 | 51468236166 (PR 352) | two jobs | 185 s | 275 s | `layout` 116 s, `rest` 155 s, joining job 4 s |
+| 51469522707 (PR 352) | two jobs | 206 s | 337 s | 167 s, 165 s, 5 s |
+| 51472001926 (`main`) | two jobs | 189 s | 310 s | 148 s, 155 s, 7 s |
+| 51472030159 (`main`, by hand) | two jobs | 181 s | 279 s | 140 s, 133 s, 6 s |
+| 51472034264 (`main`, by hand) | two jobs | 171 s | 282 s | 139 s, 138 s, 5 s |
 
-One run with two jobs: about 48 s less wait for about 65 s more runner time. No failed or flaky test.
+On average the wait is 186 s instead of 233 s, about 47 s (20%) less, for about 87 s more runner time. None of the five runs with two jobs had a failed or flaky E2E test, which meets the epic's criterion of five in a row. The maintainer kept the split on 2026-12-23.
