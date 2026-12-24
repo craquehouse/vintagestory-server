@@ -24,7 +24,7 @@ As a maintainer, I want the E2E tests to run in two CI jobs side by side, so tha
 - [x] Task 2: Two CI jobs and the check that joins them (AC 1, 3, 4)
 - [x] Task 3: Documentation (AC 6)
 - [x] Task 4: Validate (AC 2, 6)
-- [ ] Task 5: Record the CI times (AC 7; coordinator, after the push)
+- [x] Task 5: Record the CI times (AC 7; coordinator, after the push)
 
 ## Dev Notes
 
@@ -124,4 +124,17 @@ The first CI run on `main` with Stories 37.1 to 37.4 (run 51465171750, E2E job 2
 
 ### Review
 
-Gemini Helium (medium) on `efb55416..df0f8843`: approved, no findings.
+Gemini Helium (medium) on `efb55416..df0f8843`: approved, no findings. On `38968c48` (the stubs): approved, two low findings, both taken up: stubs on the browser context are dropped too, and the import guard catches every form of import and allows types.
+
+### CI times (Task 5)
+
+"Wait" is from the start of the run to the end of the check "E2E tests"; "runner time" adds up the E2E jobs.
+
+| Run | E2E in | Wait | Runner time | Jobs |
+|---|---|---|---|---|
+| 51457491958 (PR 349) | one job | 225 s | 189 s | |
+| 51457521358 (PR 351) | one job | 225 s | 208 s | |
+| 51465171750 (`main`) | one job | 249 s | 232 s | |
+| 51468236166 (PR 352) | two jobs | 185 s | 275 s | `layout` 116 s, `rest` 155 s, joining job 4 s |
+
+One run with two jobs: about 48 s less wait for about 65 s more runner time. No failed or flaky test.

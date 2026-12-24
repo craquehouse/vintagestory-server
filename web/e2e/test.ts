@@ -11,7 +11,9 @@ import { test as base } from '@playwright/test';
 export const test = base.extend({
   page: async ({ page }, use) => {
     await use(page);
-    for (const open of page.context().pages()) await open.unrouteAll({ behavior: 'ignoreErrors' });
+    const context = page.context();
+    for (const open of context.pages()) await open.unrouteAll({ behavior: 'ignoreErrors' });
+    await context.unrouteAll({ behavior: 'ignoreErrors' });
   },
 });
 

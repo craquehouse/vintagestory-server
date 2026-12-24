@@ -441,8 +441,10 @@ assert_eq "each part uploads its report under its own name" "playwright-report-\
     "$(yq '.jobs.e2e.steps[] | select(.uses | test("^actions/upload-artifact@")) | .with.name' "$ci")"
 
 # Every spec takes `test` from web/e2e/test.ts or wide-font.ts, which drop the stubs still at
-# work when a test ends; with Playwright's own, such a stub fails a test that passed
-own_test=$(grep -lE "^(import \{|\}) .*from '@playwright/test'|^\} from '@playwright/test'" "$ROOT"/web/e2e/*.spec.ts || true)
+# work when a test ends; with Playwright's own, such a stub fails a test that passed. Types
+# may come from Playwright
+own_test=$(perl -0ne 'print "$ARGV\n" if /^(?:import|export)\b(?! type\b)[^;]*?["\x27]\@playwright\/test["\x27]/m
+    || /\b(?:await\s+import|require)\(\s*["\x27]\@playwright\/test["\x27]/' "$ROOT"/web/e2e/*.spec.ts)
 assert_eq "no spec imports test from Playwright itself" "" "$own_test"
 
 # A pull request that only changes docs skips E2E; anything else, or no paths, runs it
